@@ -880,7 +880,7 @@ export const api = {
   /** Owner, 2026-11-29 — a code for every product and size at the branch that has none (EAN-13, in-store prefix 29). */
   makeBarcodes: (location: string) => post<MadeBarcodes>('/api/v1/products/barcodes', { locationId: location }),
   /** Owner, 2026-11-29 — many prices at once: all or none, refused (409, `code: 'stale'`) when a price changed since the list was read. */
-  changePrices: (location: string, changes: Array<{ productId: string; variantId: string | null; fromMinor: number; toMinor: number }>) =>
+  changePrices: (location: string, changes: Array<{ productId: string; variantId: string | null; fromMinor: number | null; toMinor: number }>) =>
     post<{ batchId: string; changed: number }>('/api/v1/products/prices', { locationId: location, changes }),
   priceChanges: (location: string) => get<{ changes: PriceBatch[] }>(`/api/v1/products/prices/changes?location=${encodeURIComponent(location)}`),
   undoPriceChange: (location: string, batchId: string) => post<{ restored: number; kept: string[] }>('/api/v1/products/prices/undo', { locationId: location, batchId }),

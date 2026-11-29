@@ -5011,7 +5011,13 @@
       "totalRow": "Total",
       "unsavedChanges": "Unsaved changes",
       "allSaved": "All changes saved",
-      "openRowNoneUncounted": "Add sizes or portions (Half, Full)"
+      "openRowNoneUncounted": "Add sizes or portions (Half, Full)",
+      "costHead": "Bought for",
+      "costLabel": "{name}, bought for",
+      "costPlaceholder": "Same as product",
+      "badCost": "{name}: use a cost like 450 or 450.50, or leave it blank.",
+      "baseCostLabel": "Bought for: {cost}",
+      "baseCostNone": "No cost on the product"
     },
     "moveSizes": {
       "open": "Move to another branch",

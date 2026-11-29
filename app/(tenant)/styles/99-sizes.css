@@ -429,7 +429,9 @@
   gap: 0.375rem;
 }
 
-.szg-price-col {
+/* 0222 — a size's own cost sits beside its price, divided off the same way. */
+.szg-price-col,
+.szg-cost-col {
   border-left: 1px solid var(--border);
 }
 

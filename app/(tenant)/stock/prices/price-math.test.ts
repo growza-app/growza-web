@@ -69,4 +69,37 @@ describe('rows and what Apply sends', () => {
     expect(changesFor(rows, all, { kind: 'margin', value: 40, rounding: 'end9' })).toEqual([{ productId: 'ball', variantId: null, fromMinor: 79_900, toMinor: 82_900 }]);
     expect(changesFor(rows, new Set(['jersey|XL']), { kind: 'pctUp', value: 10, rounding: 'end9' })).toEqual([{ productId: 'jersey', variantId: 'XL', fromMinor: 99_900, toMinor: 109_900 }]);
   });
+  // 0222 — a running shoe at ₹2,999 bought for ₹1,500; size 10 is bought for ₹1,800 and sells at the shoe's price.
+  const shoe = [
+    {
+      ...base, id: 'shoe', name: 'Running Shoe', priceMinor: '299900', costMinor: '150000', active: true, categoryName: 'Shoes',
+      sizes: [
+        { id: '6', option1: '6', option2: null, priceMinor: null, costMinor: null, sku: null, barcode: null, stock: 4 },
+        { id: '10', option1: '10', option2: null, priceMinor: null, costMinor: '180000', sku: null, barcode: null, stock: 3 },
+      ],
+    },
+  ] as unknown as Product[];
+
+  it('a size with its own cost is a row of its own, at the product’s price, with its own cost', () => {
+    const rows = priceRows(shoe);
+    expect(rows.map((x) => [x.key, x.priceMinor, x.fromMinor, x.costMinor])).toEqual([
+      ['shoe', 299_900, 299_900, 150_000],
+      ['shoe|10', 299_900, null, 180_000],
+    ]);
+  });
+
+  it('a 40% margin: the shoe goes to ₹2,499 on ₹1,500, and size 10 keeps ₹2,999 on its ₹1,800 — sent, or it would follow the shoe down', () => {
+    const rows = priceRows(shoe);
+    expect(changesFor(rows, new Set(rows.map((x) => x.key)), { kind: 'margin', value: 40, rounding: 'end9' })).toEqual([
+      { productId: 'shoe', variantId: null, fromMinor: 299_900, toMinor: 249_900 },
+      { productId: 'shoe', variantId: '10', fromMinor: null, toMinor: 299_900 },
+    ]);
+  });
+
+  it('up 10%: size 10 lands where the shoe does, so it is not sent and keeps following the shoe', () => {
+    const rows = priceRows(shoe);
+    expect(changesFor(rows, new Set(rows.map((x) => x.key)), { kind: 'pctUp', value: 10, rounding: 'end9' })).toEqual([{ productId: 'shoe', variantId: null, fromMinor: 299_900, toMinor: 329_900 }]);
+    // Size 10 alone, the shoe left as it is: it is given a price of its own.
+    expect(changesFor(rows, new Set(['shoe|10']), { kind: 'pctUp', value: 10, rounding: 'end9' })).toEqual([{ productId: 'shoe', variantId: '10', fromMinor: null, toMinor: 329_900 }]);
+  });
 });

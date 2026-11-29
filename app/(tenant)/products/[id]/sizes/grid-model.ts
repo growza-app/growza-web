@@ -61,6 +61,10 @@ export interface GridState {
   prices: Record<string, string>;
   /** Rows whose price the owner typed into — only these send a price. */
   priceEdited: Record<string, true>;
+  /** 0222 — what one of a row's sizes was bought for, by row key, the same way a price is: '' = the product's own cost. */
+  costs: Record<string, string>;
+  /** Rows whose cost the owner typed into — only these send a cost. */
+  costEdited: Record<string, true>;
 }
 
 export const norm = (s: string): string => s.trim().toLowerCase();
@@ -124,22 +128,32 @@ export function moveValue(values: readonly string[], index: number, by: -1 | 1):
 
 const rupees = (minor: string | null): string => (minor === null ? '' : String(Number(minor) / 100));
 
+/** A price or a cost: both are typed per row, and both mean "the product's own" when blank. */
+export type RowMoney = 'priceMinor' | 'costMinor';
+
+/** The figure each row's sizes share, in rupees; '' when they have none of their own or do not agree (mixed). */
+function rowFigures(sizes: readonly Size[], field: RowMoney): Record<string, string> {
+  const byRow = new Map<string, Set<string>>();
+  for (const v of sizes) {
+    const row = rowKey(v.option1);
+    if (!byRow.has(row)) byRow.set(row, new Set());
+    byRow.get(row)!.add(v[field] ?? '');
+  }
+  const out: Record<string, string> = {};
+  for (const [row, set] of byRow) out[row] = set.size === 1 ? rupees([...set][0]! === '' ? null : [...set][0]!) : '';
+  return out;
+}
+
 /** The grid for a product as the server has it. A product with no sizes starts with one empty option. */
 export function initialState(sizes: ProductSizes | null): { state: GridState; baseline: Baseline } {
   const axes: GridAxis[] = sizes && sizes.axes.length > 0 ? sizes.axes.map((a) => ({ name: a.name, values: [...a.values] })) : [{ name: DEFAULT_AXIS_NAMES[0], values: [] }];
   const counts: Record<string, string> = {};
-  const prices: Record<string, string> = {};
-  const rowPrices = new Map<string, Set<string>>();
-  for (const v of sizes?.variants ?? []) {
-    counts[cellKey(v.option1, v.option2)] = String(v.stock);
-    const row = rowKey(v.option1);
-    if (!rowPrices.has(row)) rowPrices.set(row, new Set());
-    rowPrices.get(row)!.add(v.priceMinor ?? '');
-  }
-  // A row's price is shown when all its sizes share one; when they differ it is left blank (and not sent unless typed over).
-  for (const [row, set] of rowPrices) prices[row] = set.size === 1 ? rupees([...set][0]! === '' ? null : [...set][0]!) : '';
+  for (const v of sizes?.variants ?? []) counts[cellKey(v.option1, v.option2)] = String(v.stock);
+  // A row's price (and cost) is shown when all its sizes share one; when they differ it is left blank (and not sent unless typed over).
+  const prices = rowFigures(sizes?.variants ?? [], 'priceMinor');
+  const costs = rowFigures(sizes?.variants ?? [], 'costMinor');
   return {
-    state: { axes, counts, prices, priceEdited: {} },
+    state: { axes, counts, prices, priceEdited: {}, costs, costEdited: {} },
     baseline: { version: sizes?.version ?? null, axes: sizes?.axes ?? [], sizes: sizes?.variants ?? [] },
   };
 }
@@ -160,7 +174,7 @@ function existingByKey(baseline: Baseline, state?: GridState): Map<string, Size>
   return new Map(baseline.sizes.map((s) => [cellKey(s.option1, s.option2 ?? firstCol), s]));
 }
 
-export type CellIssue = 'count' | 'price';
+export type CellIssue = 'count' | 'price' | 'cost';
 
 export interface GridProblem {
   /** A cell or a row, so the screen can mark it. */
@@ -180,6 +194,7 @@ export function problems(state: GridState): GridProblem[] {
   const { rows, columns } = layout(state);
   for (const row of rows) {
     if (!priceOk(state.prices[rowKey(row)] ?? '')) out.push({ key: rowKey(row), issue: 'price', label: row });
+    if (!priceOk(state.costs[rowKey(row)] ?? '')) out.push({ key: `cost:${rowKey(row)}`, issue: 'cost', label: row });
     for (const col of columns) {
       const key = cellKey(row, col);
       if (!countOk(state.counts[key] ?? '')) out.push({ key, issue: 'count', label: cellLabel(row, col) });
@@ -202,21 +217,26 @@ export const cleanCount = (text: string): string => text.replace(/[^\d.]/g, '').
 /** What may be typed in a price box. */
 export const cleanPrice = (text: string): string => text.replace(/[^\d.]/g, '').slice(0, 10);
 
-/** The price a row had when the screen loaded, in rupees ('' for the product's own). Mixed rows read as ''. */
-function loadedRowPrice(baseline: Baseline, row: string): string {
-  const prices = new Set(baseline.sizes.filter((s) => rowKey(s.option1) === rowKey(row)).map((s) => s.priceMinor ?? ''));
-  return prices.size === 1 ? rupees([...prices][0]! === '' ? null : [...prices][0]!) : '';
+/** Whether a row's sizes loaded with different figures (a price, or a cost). */
+export function rowMixed(baseline: Baseline, row: string, field: RowMoney): boolean {
+  return new Set(baseline.sizes.filter((s) => rowKey(s.option1) === rowKey(row)).map((s) => s[field] ?? '')).size > 1;
 }
 
-/** A price typed on a row. Only a price that differs from what the row had counts as an edit: typing it back is no change. */
-export function setPriceText(state: GridState, baseline: Baseline, row: string, text: string): GridState {
+/** A figure typed on a row. Only one that differs from what the row had counts as an edit: typing it back is no change. */
+function setRowText(state: GridState, baseline: Baseline, row: string, text: string, field: RowMoney): GridState {
   const key = rowKey(row);
-  const edited = { ...state.priceEdited };
-  const mixed = new Set(baseline.sizes.filter((s) => rowKey(s.option1) === key).map((s) => s.priceMinor ?? '')).size > 1;
-  if (!mixed && text.trim() === loadedRowPrice(baseline, row)) delete edited[key];
+  const [values, editedKey] = field === 'priceMinor' ? (['prices', 'priceEdited'] as const) : (['costs', 'costEdited'] as const);
+  const edited = { ...state[editedKey] };
+  const loaded = rowFigures(baseline.sizes.filter((s) => rowKey(s.option1) === key), field)[key] ?? '';
+  if (!rowMixed(baseline, row, field) && text.trim() === loaded) delete edited[key];
   else edited[key] = true;
-  return { ...state, prices: { ...state.prices, [key]: text }, priceEdited: edited };
+  return { ...state, [values]: { ...state[values], [key]: text }, [editedKey]: edited };
 }
+
+/** A price typed on a row. */
+export const setPriceText = (state: GridState, baseline: Baseline, row: string, text: string): GridState => setRowText(state, baseline, row, text, 'priceMinor');
+/** 0222 — a cost typed on a row: what one of its sizes was bought for. */
+export const setCostText = (state: GridState, baseline: Baseline, row: string, text: string): GridState => setRowText(state, baseline, row, text, 'costMinor');
 
 /** Takes a value out of an option, with its counts (and, for a size, its price). The screen offers this only for a value no size has. */
 export function removeValue(state: GridState, axisIndex: 0 | 1, value: string): GridState {
@@ -225,11 +245,15 @@ export function removeValue(state: GridState, axisIndex: 0 | 1, value: string): 
   const counts = Object.fromEntries(Object.entries(state.counts).filter(([key]) => key.split(GAP)[axisIndex] !== gone));
   const prices = { ...state.prices };
   const priceEdited = { ...state.priceEdited };
+  const costs = { ...state.costs };
+  const costEdited = { ...state.costEdited };
   if (axisIndex === 0) {
     delete prices[gone];
     delete priceEdited[gone];
+    delete costs[gone];
+    delete costEdited[gone];
   }
-  return { ...state, axes, counts, prices, priceEdited };
+  return { ...state, axes, counts, prices, priceEdited, costs, costEdited };
 }
 
 /** A second option, empty, named Colour until the owner renames it. */
@@ -296,7 +320,7 @@ function requestAxes(state: GridState): SizeAxis[] {
 
 /**
  * The one request. A cell is sent for every size that is stocked (so it stays on the shelf); its COUNT only if it is
- * new or the owner changed it, and its PRICE only if the owner typed into its row. A retired size the owner did not
+ * new or the owner changed it, and its PRICE (or COST) only if the owner typed into that box on its row. A retired size the owner did not
  * touch is left out, which keeps it retired; a size on the shelf with a blank cell is left out, which retires it.
  */
 export function toRequest(state: GridState, baseline: Baseline): { axes: SizeAxis[]; cells: SizeGridCell[]; version?: string } {
@@ -318,6 +342,10 @@ export function toRequest(state: GridState, baseline: Baseline): { axes: SizeAxi
         const p = (state.prices[rowKey(row)] ?? '').trim();
         cell.priceMinor = p === '' ? null : Math.round(Number(p) * 100);
       }
+      if (state.costEdited[rowKey(row)]) {
+        const c = (state.costs[rowKey(row)] ?? '').trim();
+        cell.costMinor = c === '' ? null : Math.round(Number(c) * 100);
+      }
       cells.push(cell);
     }
   }
@@ -329,7 +357,7 @@ export function isDirty(state: GridState, baseline: Baseline): boolean {
   const same = (a: GridAxis[], b: SizeAxis[]) => a.length === b.length && a.every((x, i) => x.name === b[i]!.name && x.values.length === b[i]!.values.length && x.values.every((v, j) => v === b[i]!.values[j]));
   const current = state.axes.filter((a) => a.values.length > 0);
   if (!same(current, baseline.axes)) return true;
-  if (Object.keys(state.priceEdited).length > 0) return true;
+  if (Object.keys(state.priceEdited).length > 0 || Object.keys(state.costEdited).length > 0) return true;
   const { rows, columns } = layout(state);
   const byKey = existingByKey(baseline, state);
   const firstCol = (state.axes[1]?.values.length ?? 0) > 0 ? state.axes[1]!.values[0]! : null;

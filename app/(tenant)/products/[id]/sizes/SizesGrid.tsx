@@ -33,6 +33,8 @@ import {
   removeValue as dropValue,
   rowKey,
   setPriceText,
+  setCostText,
+  rowMixed,
   SIZE_PRESET_GROUPS,
   toRequest,
   willRetire,
@@ -78,6 +80,9 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
 
   const { rows, columns } = layout(state);
   const dirty = isDirty(state, baseline);
+  // 0222 — each size's own cost, for whoever may see costs: the API sends the style's cost only to them. A kitchen's
+  // food cost comes from its recipes, so the column is a counted shop's.
+  const seesCost = counted && sizes.product.costMinor !== undefined;
   const retiring = willRetire(state, baseline);
   const locked: [Set<string>, Set<string>] = [lockedValues(baseline, 0), lockedValues(baseline, 1)];
   const secondLocked = baseline.sizes.some((s) => s.option2 !== null);
@@ -133,6 +138,7 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
 
   const setCount = (key: string, text: string) => edit((s) => ({ ...s, counts: { ...s.counts, [key]: cleanCount(text) } }));
   const setPrice = (row: string, text: string) => edit((s) => setPriceText(s, baseline, row, cleanPrice(text)));
+  const setCost = (row: string, text: string) => edit((s) => setCostText(s, baseline, row, cleanPrice(text)));
 
   const refuse = (message: string, keys: string[] = []) => {
     setError(message);
@@ -143,7 +149,7 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
     if (busy || !dirty) return;
     const bad = problems(state);
     if (bad[0]) {
-      refuse(t(bad[0].issue === 'count' ? 'badCount' : 'badPrice', { name: bad[0].label }), bad.map((b) => b.key));
+      refuse(t(bad[0].issue === 'count' ? 'badCount' : bad[0].issue === 'cost' ? 'badCost' : 'badPrice', { name: bad[0].label }), bad.map((b) => b.key));
       return;
     }
     if (rows.length === 0) return refuse(t('needValues'));
@@ -356,6 +362,9 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
         <div className="szg-summary-main">
           <span className="szg-summary-product">{sizes.product.name}</span>
           {counted ? <span className="szg-summary-price">{t('basePriceLabel', { price: formatMoney(sizes.product.priceMinor) })}</span> : null}
+          {seesCost ? (
+            <span className="szg-summary-price">{sizes.product.costMinor ? t('baseCostLabel', { cost: formatMoney(sizes.product.costMinor) }) : t('baseCostNone')}</span>
+          ) : null}
         </div>
         <div className="szg-summary-pills">
           <span className="szg-summary-pill">{t('summarySizes', { count: rows.length })}</span>
@@ -436,6 +445,11 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
                   <th scope="col" className="szg-price-col">
                     {t('priceHead')}
                   </th>
+                  {seesCost ? (
+                    <th scope="col" className="szg-cost-col">
+                      {t('costHead')}
+                    </th>
+                  ) : null}
                 </tr>
               </thead>
               <tbody>
@@ -480,6 +494,21 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
                         onChange={(e) => setPrice(rowKey(row), e.target.value)}
                       />
                     </td>
+                    {seesCost ? (
+                      <td className="szg-cost-col">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          className="szg-input szg-price"
+                          value={state.costs[rowKey(row)] ?? ''}
+                          placeholder={state.costEdited[rowKey(row)] || state.costs[rowKey(row)] ? undefined : rowMixed(baseline, row, 'costMinor') ? t('priceMixed') : t('costPlaceholder')}
+                          aria-label={t('costLabel', { name: row })}
+                          aria-invalid={marked.has(`cost:${rowKey(row)}`) || undefined}
+                          disabled={!writable}
+                          onChange={(e) => setCost(rowKey(row), e.target.value)}
+                        />
+                      </td>
+                    ) : null}
                   </tr>
                 ))}
               </tbody>
@@ -495,6 +524,7 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
                     </td>
                   ))}
                   <td className="szg-foot-val szg-price-col">{ t('summaryUnits', { count: grandTotal }) }</td>
+                  {seesCost ? <td className="szg-foot-val szg-cost-col" /> : null}
                 </tr>
               </tfoot>
               ) : null}

@@ -5011,7 +5011,13 @@
       "totalRow": "कुल",
       "unsavedChanges": "बदलाव सेव नहीं हुए",
       "allSaved": "सभी बदलाव सेव हैं",
-      "openRowNoneUncounted": "साइज़ या मात्रा जोड़ें (हाफ़, फ़ुल)"
+      "openRowNoneUncounted": "साइज़ या मात्रा जोड़ें (हाफ़, फ़ुल)",
+      "costHead": "खरीद दाम",
+      "costLabel": "{name}, खरीद दाम",
+      "costPlaceholder": "सामान जितना",
+      "badCost": "{name}: 450 या 450.50 जैसा दाम लिखें, या खाली छोड़ें।",
+      "baseCostLabel": "खरीद दाम: {cost}",
+      "baseCostNone": "सामान पर खरीद दाम नहीं"
     },
     "moveSizes": {
       "open": "दूसरी ब्रांच में भेजें",

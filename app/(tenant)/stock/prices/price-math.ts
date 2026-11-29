@@ -72,7 +72,10 @@ export function newPrice(priceMinor: number, costMinor: number | null, rule: Pri
   return out > MAX_PRICE_MINOR ? null : out;
 }
 
-/** One price on the screen: a product's own, or a size's that has its own (a size at the product's price moves with it). */
+/**
+ * One price on the screen: a product's own, or a size's that has its own price or its own cost (0222). A size with
+ * neither moves with its product and is not a row of its own.
+ */
 export interface PriceRow {
   key: string;
   productId: string;
@@ -80,20 +83,24 @@ export interface PriceRow {
   name: string;
   size: string | null;
   category: string | null;
-  /** What it is now; for a size, its own price. */
+  /** What it sells at now; for a size at the product's price, the product's price. */
   priceMinor: number;
+  /** What Apply says it was: the size's own price, or null for a size at the product's price (the server checks the same). */
+  fromMinor: number | null;
+  /** The size's own cost, else the product's. */
   costMinor: number | null;
 }
 
-/** Every price on the shelf, as rows: products first by name, each sized product's own-price sizes under it. */
+/** Every price on the shelf, as rows: products first by name, each sized product's sizes with their own price or cost under it. */
 export function priceRows(products: readonly Product[]): PriceRow[] {
   const rows: PriceRow[] = [];
   for (const p of [...products].sort((a, b) => a.name.localeCompare(b.name))) {
     if (!p.active) continue;
     const cost = p.costMinor === null || p.costMinor === undefined ? null : Number(p.costMinor);
-    rows.push({ key: p.id, productId: p.id, variantId: null, name: p.name, size: null, category: p.categoryName ?? null, priceMinor: Number(p.priceMinor), costMinor: cost });
+    rows.push({ key: p.id, productId: p.id, variantId: null, name: p.name, size: null, category: p.categoryName ?? null, priceMinor: Number(p.priceMinor), fromMinor: Number(p.priceMinor), costMinor: cost });
     for (const s of p.sizes ?? []) {
-      if (s.priceMinor === null) continue;
+      const ownCost = s.costMinor === null || s.costMinor === undefined ? null : Number(s.costMinor);
+      if (s.priceMinor === null && ownCost === null) continue;
       rows.push({
         key: `${p.id}|${s.id}`,
         productId: p.id,
@@ -101,22 +108,36 @@ export function priceRows(products: readonly Product[]): PriceRow[] {
         name: p.name,
         size: s.option2 ? `${s.option1} / ${s.option2}` : s.option1,
         category: p.categoryName ?? null,
-        priceMinor: Number(s.priceMinor),
-        costMinor: cost,
+        priceMinor: Number(s.priceMinor ?? p.priceMinor),
+        fromMinor: s.priceMinor === null ? null : Number(s.priceMinor),
+        costMinor: ownCost ?? cost,
       });
     }
   }
   return rows;
 }
 
-/** What Apply sends: only rows whose price changes, each with the price it was when the list was read. */
+/**
+ * What Apply sends: only rows whose price changes, each with the price it was when the list was read. A size at the
+ * product's price that would land on the product's own new price is not sent: it moves with the product, and stays
+ * moving with it. One that lands anywhere else (a margin on its own cost) is given a price of its own — even when that
+ * is today's price, if the product is moving away from it.
+ */
 export function changesFor(rows: readonly PriceRow[], chosen: ReadonlySet<string>, rule: PriceRule) {
-  const out: Array<{ productId: string; variantId: string | null; fromMinor: number; toMinor: number }> = [];
+  const out: Array<{ productId: string; variantId: string | null; fromMinor: number | null; toMinor: number }> = [];
+  const productTo = new Map<string, number>();
+  for (const r of rows) {
+    if (r.variantId !== null || !chosen.has(r.key)) continue;
+    productTo.set(r.productId, newPrice(r.priceMinor, r.costMinor, rule) ?? r.priceMinor);
+  }
   for (const r of rows) {
     if (!chosen.has(r.key)) continue;
     const to = newPrice(r.priceMinor, r.costMinor, rule);
-    if (to === null || to === r.priceMinor) continue;
-    out.push({ productId: r.productId, variantId: r.variantId, fromMinor: r.priceMinor, toMinor: to });
+    if (to === null) continue;
+    // Where it would be after Apply without a change of its own: a size at the product's price follows the product.
+    const after = r.variantId !== null && r.fromMinor === null ? (productTo.get(r.productId) ?? r.priceMinor) : r.priceMinor;
+    if (to === after) continue;
+    out.push({ productId: r.productId, variantId: r.variantId, fromMinor: r.fromMinor, toMinor: to });
   }
   return out;
 }

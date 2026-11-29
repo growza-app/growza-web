@@ -329,6 +329,8 @@ export interface TillSize {
   option1: string;
   option2: string | null;
   priceMinor: string | null;
+  /** 0222 — this size's own cost; null = the product's. Absent for whoever may not see costs. */
+  costMinor?: string | null;
   sku: string | null;
   barcode: string | null;
   stock: number;
@@ -348,6 +350,8 @@ export interface Size {
   option2: string | null;
   /** Null = the product's own price. */
   priceMinor: string | null;
+  /** 0222 — null = the product's own cost. Absent for whoever may not see costs. */
+  costMinor?: string | null;
   sku: string | null;
   barcode: string | null;
   active: boolean;
@@ -357,7 +361,8 @@ export interface Size {
 /** Jira GRW-598 — a product's options and every size on it, with the token the next save sends back. */
 export interface ProductSizes {
   /** Whose sizes these are. */
-  product: { id: string; name: string; priceMinor: string };
+  /** `costMinor` (0222) is there only for whoever may see costs — its absence is how the grid knows to draw no cost column. */
+  product: { id: string; name: string; priceMinor: string; costMinor?: string | null };
   axes: SizeAxis[];
   variants: Size[];
   version: string;
@@ -369,6 +374,7 @@ export interface SizeGridCell {
   option2?: string | null;
   stock?: number;
   priceMinor?: number | null;
+  costMinor?: number | null;
   sku?: string | null;
   barcode?: string | null;
   active?: boolean;
