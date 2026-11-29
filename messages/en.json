@@ -4603,7 +4603,9 @@
       "sizesNewHint": "Selling this in multiple sizes (S, M, L or 28, 30, 32)? Save & add sizes to enter each size's stock and online codes.",
       "stockEditHint": "Current count on the shelf. Open the Stock tab above to add, remove, or move stock.",
       "costHintUncounted": "What one costs you to make. Only you see this. It shows what you keep.",
-      "costUncounted": "Costs to make"
+      "costUncounted": "Costs to make",
+      "marginField": "Margin %",
+      "marginNeedsCost": "Add the cost first"
     },
     "searchPlaceholder": "Search the shelf",
     "noMatch": "Nothing on the shelf is called \"{q}\".",
@@ -5384,7 +5386,84 @@
         "half": "Half",
         "full": "Full"
       }
-    }
+    },
+    "labels": {
+      "title": "Print labels",
+      "subtitle": "Barcode labels for the shelf: name, size, price and barcode.",
+      "search": "Search products",
+      "size": "Label size",
+      "presets": {
+        "a4_65": "A4 sheet · 65 labels (38 × 21 mm)",
+        "a4_24": "A4 sheet · 24 labels (64 × 34 mm)",
+        "roll_50x25": "Label printer · 50 × 25 mm",
+        "roll_38x25": "Label printer · 38 × 25 mm"
+      },
+      "showPrice": "Show the price",
+      "make": "Make barcodes ({n, number})",
+      "making": "Making…",
+      "made": "{n, plural, one {# barcode made} other {# barcodes made}}.",
+      "noneToMake": "Every product here has a barcode.",
+      "print": "Print {n, plural, one {# label} other {# labels}}",
+      "howMany": "Labels",
+      "noCode": "No barcode",
+      "cannotDraw": "This code is not an EAN-13 barcode, so it cannot be printed. Remove it and make a new one.",
+      "empty": "No products at this branch yet.",
+      "chooseBranch": "Choose a branch at the top to print its labels.",
+      "failed": "This did not load. Try again.",
+      "retry": "Try again",
+      "note": "Codes made here start with 29 and work in your shop only. Flipkart and Amazon need a GS1 barcode."
+    },
+    "prices": {
+      "title": "Change prices",
+      "subtitle": "Change many prices at once. See every new price before you apply.",
+      "rule": "Change",
+      "kinds": {
+        "pctUp": "Raise by %",
+        "pctDown": "Lower by %",
+        "rupeesUp": "Raise by ₹",
+        "rupeesDown": "Lower by ₹",
+        "margin": "Set margin to %"
+      },
+      "value": "By",
+      "rounding": "Round",
+      "roundings": {
+        "rupee": "To the rupee",
+        "end9": "Ending in 9 (₹499)",
+        "end49": "Ending in 49 or 99"
+      },
+      "category": "Category",
+      "allCategories": "All categories",
+      "search": "Search products",
+      "selectAll": "Select all",
+      "selectNone": "Select none",
+      "now": "Now",
+      "new": "New",
+      "margin": "{pct}% margin",
+      "noCost": "No cost price",
+      "belowCost": "Below cost",
+      "noChange": "No change",
+      "count": "{n, plural, =0 {No price will change} one {# price will change} other {# prices will change}}",
+      "apply": "Apply",
+      "confirm": "Change {n, plural, one {# price} other {# prices}}?",
+      "yes": "Yes, change",
+      "cancel": "Cancel",
+      "changed": "{n, plural, one {# price changed} other {# prices changed}}.",
+      "undo": "Undo",
+      "undone": "{n, plural, one {# price put back} other {# prices put back}}.",
+      "kept": "Not put back (changed again since): {names}.",
+      "stale": "Some prices changed since you opened this list. The list is up to date again: check it and apply again.",
+      "history": "Last changes",
+      "historyRow": "{count, plural, one {# price} other {# prices}} · {when}",
+      "by": "by {name}",
+      "wasUndone": "Put back",
+      "empty": "No products at this branch yet.",
+      "chooseBranch": "Choose a branch at the top to change its prices.",
+      "failed": "This did not load. Try again.",
+      "retry": "Try again",
+      "mrpNote": "On packed goods the price may not be more than the MRP printed on the pack."
+    },
+    "labelsLink": "Print labels",
+    "pricesLink": "Change prices"
   },
   "kitchen": {
     "title": "Kitchen",

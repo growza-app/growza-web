@@ -316,6 +316,9 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
   ],
   // Jira GRW-633 — the reorder worklist: the owner's own numbers and each category's lead time, on a page of its own under Stock. Owner and manager only, closed whole by `guardScreen`.
   '/stock/order': ['PUT /api/v1/reports/reorder/override', 'PUT /api/v1/reports/reorder/rules'],
+  // Owner, 2026-11-29 — barcodes made and prices changed many at a time, each on a page of its own under Stock, closed whole by `guardScreen`.
+  '/stock/labels': ['POST /api/v1/products/barcodes'],
+  '/stock/prices': ['POST /api/v1/products/prices', 'POST /api/v1/products/prices/undo'],
   // Jira GRW-737 — kitchen stock: items, the opening count and the owner's switch; the recipe is written from the dish sheet (`/stock`).
   // Jira GRW-741 — all of it is Inventory now, one screen per tab: Stock (items, opening, import, the switch, wastage and counts),
   // Buy (stock in and its bill's photo), Suppliers, and Recipes (the dish sheet's own recipe editor, opened from the list).
@@ -549,6 +552,8 @@ describe('4 — a screen a limited role is not offered is closed at the page', (
     // them; the two that read what was BILLED are every shop's, and guard under the shelf's.
     '/stock/report': /await guardScreen\('\/stock\/report'\);/,
     '/stock/order': /await guardScreen\('\/stock\/order'\);/,
+    '/stock/labels': /await guardScreen\('\/stock\/labels'\);/,
+    '/stock/prices': /await guardScreen\('\/stock\/prices'\);/,
     // Jira GRW-737 — the kitchen's raw materials guard under their own address (a restaurant's, and the cook's too).
     // Jira GRW-741 — that address only sends you on to Inventory, whose screen is the one that guards.
     // Jira GRW-744 — it keeps `?show=to-buy` (Stock's To buy filter) as well as the branch.

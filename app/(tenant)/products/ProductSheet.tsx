@@ -87,6 +87,8 @@ export function ProductSheet({
   const [name, setName] = useState(product?.name ?? '');
   const [price, setPrice] = useState(product ? String(Number(product.priceMinor) / 100) : '');
   const [cost, setCost] = useState(product?.costMinor != null ? String(Number(product.costMinor) / 100) : '');
+  // Owner, 2026-11-29 — "add the margin": typing a margin sets the price from the cost. Null: show the margin the price gives.
+  const [marginText, setMarginText] = useState<string | null>(null);
   const [lowAt, setLowAt] = useState(product && product.lowStockAt > 0 ? String(product.lowStockAt) : '');
   const [categoryId, setCategoryId] = useState<string>(product?.categoryId ?? '');
   /** Jira GRW-574 (0119) — the business's own code, and what a scanner reads off the pack. */
@@ -492,6 +494,34 @@ export function ProductSheet({
                       value={cost}
                       placeholder={tc('optional')}
                       onChange={(e) => setCost(e.target.value)}
+                    />
+                  </div>
+                ) : null}
+                {seesCost ? (
+                  <div className="prd-field">
+                    <label className="prd-field-label" htmlFor="prd-margin">
+                      {t('marginField')}
+                    </label>
+                    <input
+                      id="prd-margin"
+                      className="prd-input"
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      max={95}
+                      step={1}
+                      disabled={costRupees === null || !(costRupees > 0)}
+                      value={marginText ?? (marginPct ?? '')}
+                      placeholder={t('marginNeedsCost')}
+                      onChange={(e) => {
+                        setMarginText(e.target.value);
+                        const m = Number(e.target.value);
+                        // price = cost ÷ (1 − margin): a 40% margin on ₹500 is ₹833.
+                        if (e.target.value.trim() !== '' && Number.isFinite(m) && m >= 0 && m < 100 && costRupees !== null && costRupees > 0) {
+                          setPrice(String(Math.round(costRupees / (1 - m / 100))));
+                        }
+                      }}
+                      onBlur={() => setMarginText(null)}
                     />
                   </div>
                 ) : null}

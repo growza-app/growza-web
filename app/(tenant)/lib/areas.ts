@@ -143,7 +143,8 @@ const SHOP_ROUTES = ['/orders', '/stock', '/settings/channels'] as const;
  * there. What it does not keep is what the shelf is worth (`/stock/report`) or what to order before it runs out
  * (`/stock/order`) — both of which are a count and nothing else.
  */
-const COUNT_ROUTES = ['/stock/report', '/stock/order'] as const;
+// Owner, 2026-11-29 — and its barcode labels: a kitchen's dishes are not scanned off a shelf.
+const COUNT_ROUTES = ['/stock/report', '/stock/order', '/stock/labels'] as const;
 /**
  * What a shop does NOT have beside the diary and the menu: the sales register (Orders is its register) and the staff roster's wizard (a shop's staff are
  * added from Settings › Roles). Its nav is short on purpose.

@@ -557,6 +557,17 @@ export function ProductsList({
               {t('reorder.title')}
             </Link>
           ) : null}
+          {/* Owner, 2026-11-29 — barcodes for the shelf, and prices changed many at a time. */}
+          {heading !== undefined && canStockTake && counted ? (
+            <Link className="btn btn-ghost desktop-only" href="/stock/labels">
+              {t('labelsLink')}
+            </Link>
+          ) : null}
+          {heading !== undefined && canStockTake ? (
+            <Link className="btn btn-ghost desktop-only" href="/stock/prices">
+              {t('pricesLink')}
+            </Link>
+          ) : null}
           {/* The till is Bookings' and Stock's, not this screen's page: drawn when the role may open it, and the business may write. */}
           {live.length > 0 && tillOpen ? (
             <Link className={`btn btn-ghost ${counted ? 'desktop-only' : ''}`} href="/products/sell?from=products">
@@ -733,6 +744,18 @@ export function ProductsList({
         {phoneReports ? (
           <Link className="prd-report-link" href="/stock/order">
             <span>{t('reorder.title')}</span>
+            <IconChevronRight />
+          </Link>
+        ) : null}
+        {phoneReports ? (
+          <Link className="prd-report-link" href="/stock/labels">
+            <span>{t('labelsLink')}</span>
+            <IconChevronRight />
+          </Link>
+        ) : null}
+        {phoneReports ? (
+          <Link className="prd-report-link" href="/stock/prices">
+            <span>{t('pricesLink')}</span>
             <IconChevronRight />
           </Link>
         ) : null}

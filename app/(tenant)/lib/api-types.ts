@@ -3091,3 +3091,18 @@ export interface SalonLoyaltyPage {
   people: Array<{ id: string; name: string; visits: number; rebookPct: number }> | null;
   serviceGaps: Array<{ name: string; returns: number; days: number }>;
 }
+
+/** Owner, 2026-11-29 — the codes Make barcodes gave. */
+export interface MadeBarcodes {
+  products: number;
+  sizes: number;
+  codes: Array<{ productId: string; variantId: string | null; name: string; size: string | null; barcode: string }>;
+}
+/** Owner, 2026-11-29 — one apply of the bulk price screen, for its history and Undo. */
+export interface PriceBatch {
+  batchId: string;
+  at: string;
+  by: string | null;
+  count: number;
+  undone: boolean;
+}

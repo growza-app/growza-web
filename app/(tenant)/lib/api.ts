@@ -207,7 +207,7 @@ import type {
   ManualMovementKind,
   VisitRewards, AddonGroup, AddonGroupInput, KitchenCard, KitchenStockList, StockMaterial, MaterialUnit, DishRecipe, MaterialImportRow, MaterialImportReview,
   StockSupplier, RememberedPack, PurchaseSummary, PurchaseDetail, PurchaseInput, WasteReason, MaterialMovement, StockCount, FinishedCount,
-  BuyList, PriceTrend, DishCost, FoodCostReportPage, StockLossReportPage, RecipeCostDish } from './api-types';
+  BuyList, PriceTrend, DishCost, FoodCostReportPage, StockLossReportPage, RecipeCostDish, MadeBarcodes, PriceBatch } from './api-types';
 import type { DaySummary, HomeOverview, HomePeriod, QueueEntry, ShopDaySummary, TokenBoard } from './home-types';
 import type { BranchSettings } from './branch-types';
 
@@ -877,6 +877,13 @@ export const api = {
   products: (location?: string | null) => get<Product[]>(`/api/v1/products${location ? `?location=${encodeURIComponent(location)}` : ''}`),
   /** The Products screen: the whole shelf at one branch, retired ones too. */
   productsAll: (location: string) => get<Product[]>(`/api/v1/products/all?location=${encodeURIComponent(location)}`),
+  /** Owner, 2026-11-29 — a code for every product and size at the branch that has none (EAN-13, in-store prefix 29). */
+  makeBarcodes: (location: string) => post<MadeBarcodes>('/api/v1/products/barcodes', { locationId: location }),
+  /** Owner, 2026-11-29 — many prices at once: all or none, refused (409, `code: 'stale'`) when a price changed since the list was read. */
+  changePrices: (location: string, changes: Array<{ productId: string; variantId: string | null; fromMinor: number; toMinor: number }>) =>
+    post<{ batchId: string; changed: number }>('/api/v1/products/prices', { locationId: location, changes }),
+  priceChanges: (location: string) => get<{ changes: PriceBatch[] }>(`/api/v1/products/prices/changes?location=${encodeURIComponent(location)}`),
+  undoPriceChange: (location: string, batchId: string) => post<{ restored: number; kept: string[] }>('/api/v1/products/prices/undo', { locationId: location, batchId }),
   createProduct: (location: string, body: ProductInput) => post<Product>('/api/v1/products', { ...body, locationId: location }),
   updateProduct: (id: string, body: Partial<ProductInput>) => patch<Product>(`/api/v1/products/${id}`, body),
   deleteProduct: (id: string) => del<void>(`/api/v1/products/${id}`),
