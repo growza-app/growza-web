@@ -77,6 +77,10 @@ export function PricesClient() {
       const res = await api.changePrices(branch, changes);
       setNotice({ text: t('changed', { n: res.changed }), batchId: res.batchId });
       setConfirming(false);
+      // The list now holds the new prices. A rule that moves a price (up 10%, down ₹50) kept here would move them again on
+      // a second Apply: ₹799 → ₹879 → ₹969. Empty it, so the next change is typed on purpose. A margin is not cleared:
+      // applied again it gives the same prices, so nothing would change.
+      if (rule.kind !== 'margin') setValue('');
       await load();
     } catch (err) {
       const stale = err instanceof ApiError && (err.body as { code?: string } | undefined)?.code === 'stale';
