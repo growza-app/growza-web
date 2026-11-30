@@ -306,6 +306,8 @@ export interface Product {
   /** Jira GRW-574 (0120) — optional GST rate in basis points (0..2800; 0 is 0%, null is not set) and HSN code. */
   gstRateBp: number | null;
   hsn: string | null;
+  /** Jira GRW-770 (0223) — who makes it ("Yonex"). Null until said; absent on an API a deploy behind. */
+  brand?: string | null;
   /** Jira GRW-595 — the options this product is sold in, in the owner's order ("Size", "Colour"). Empty for a product with no sizes. Absent on an API a deploy behind. */
   optionAxes?: SizeAxis[];
   /** How many sizes it has. For a product with sizes, `stock` is their total. */
@@ -400,6 +402,27 @@ export interface ProductImportItem {
   barcode?: string;
   gstRateBp?: number;
   hsn?: string;
+  /** Jira GRW-770 — who makes it. */
+  brand?: string;
+  /** Jira GRW-770 — a NEW product with sizes: its options' names ("Size", "Colour"). */
+  axes?: string[];
+  /** Jira GRW-770 — the product's sizes from the file, a row each. A product with sizes sends no codes or count of its own. */
+  sizes?: ProductImportSize[];
+}
+
+/** Jira GRW-770 — one row of the file that is a size of a product. */
+export interface ProductImportSize {
+  row: number;
+  option1: string;
+  option2?: string;
+  priceMinor?: number;
+  costMinor?: number;
+  sku?: string;
+  barcode?: string;
+  /** The file's count: a NEW size opens with it; a size already on the shelf is left alone. */
+  stock?: number;
+  /** Units that arrived, when the owner chose to add the file's counts. */
+  addStock?: number;
 }
 
 /** Jira GRW-715 — one dish read from a menu file: its portions (sizes) and extras ride with it. */
@@ -447,6 +470,11 @@ export interface ProductImportResult {
   categoriesCreated: number;
   /** The categories the file made, so the owner sees what appeared on their shelf. */
   categoryNames: string[];
+  /** Jira GRW-770 — sizes made and corrected. Absent on an API a deploy behind. */
+  sizesCreated?: number;
+  sizesUpdated?: number;
+  /** Jira GRW-770 — every product the import made or changed: what "Make barcodes" on the Done screen acts on. */
+  productIds?: string[];
 }
 
 /** 0117 — a shelf of the shelf: the owner's own grouping at one branch, with how many live products it holds. */
@@ -481,6 +509,8 @@ export interface ProductInput {
   /** 0120 — null clears it; 0 is 0% GST (kept apart from null). */
   gstRateBp?: number | null;
   hsn?: string | null;
+  /** Jira GRW-770 — null or blank clears it. */
+  brand?: string | null;
 }
 
 /** 0116 · 0122 — why a product's count changed. */

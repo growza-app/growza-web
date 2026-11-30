@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
+import { takeImportedIds } from '../../lib/labels-handoff';
 import { api, ApiError } from '../../lib/api';
 import type { Product } from '../../lib/api-types';
 import { formatMoney } from '../../lib/format';
@@ -131,15 +132,24 @@ export function LabelsClient() {
    * sizes) is found and set to one label each, the rest at none. Once, when the shelf first loads.
    */
   const only = params.get('product');
+  // Jira GRW-770 — from an import's Done screen ("Make barcodes, then print labels"): the products that file made, handed
+  // over in this tab's sessionStorage (a few thousand ids do not fit in an address).
+  const fromImport = params.get('from') === 'import';
   const preset_ = useRef(false);
   useEffect(() => {
-    if (!only || preset_.current || !products) return;
+    if ((!only && !fromImport) || preset_.current || !products) return;
     preset_.current = true;
+    if (fromImport) {
+      const ids = new Set(takeImportedIds());
+      const mine = items.filter((i) => ids.has(i.key.split('|')[0]!));
+      setCounts(Object.fromEntries(mine.filter((i) => asEan13(i.code)).map((i) => [i.key, 1])));
+      return;
+    }
     const mine = items.filter((i) => i.key === only || i.key.startsWith(`${only}|`));
     if (mine.length === 0) return;
     setQ(mine[0]!.name);
     setCounts(Object.fromEntries(mine.filter((i) => asEan13(i.code)).map((i) => [i.key, 1])));
-  }, [only, products, items]);
+  }, [only, fromImport, products, items]);
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase();
     return term ? items.filter((i) => `${i.name} ${i.size ?? ''} ${i.code ?? ''}`.toLowerCase().includes(term)) : items;

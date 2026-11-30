@@ -27,7 +27,8 @@ export const productMatchable = (p: Product): Matchable<Product> => ({
   item: p,
   // Jira GRW-604 — the sizes a style stocks are words it is found by too ("30" finds the shirts that come in 30), each
   // once however many colours carry it. A size that is out still counts: the owner is looking for the style.
-  text: [p.name, p.categoryName ?? '', ...sizeWords(p)],
+  // Jira GRW-770 — and its brand: "yonex" at the till finds every Yonex product.
+  text: [p.name, p.categoryName ?? '', p.brand ?? '', ...sizeWords(p)],
   priceMinor: asMinor(p.priceMinor),
   // Jira GRW-599 — a size's own codes find its product too (the till then opens its sizes).
   codes: [p.barcode, p.sku, ...(p.sizes ?? []).flatMap((s) => [s.barcode, s.sku])],

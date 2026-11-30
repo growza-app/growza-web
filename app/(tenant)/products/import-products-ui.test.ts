@@ -2,11 +2,14 @@ import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { NextIntlClientProvider } from 'next-intl';
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import en from '../../../messages/en.json';
 import hi from '../../../messages/hi.json';
 import type { Product, ProductImportResult } from '../lib/api-types';
 import { ImportProductDone } from './ImportProductDone';
+
+// Jira GRW-770 — the Done screen can open Print labels; rendered here on its own, it has no app router to ask.
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => undefined }) }));
 import { ImportProductReview } from './ImportProductReview';
 import { buildDrafts, suggest, type ProductDraft } from './product-import';
 

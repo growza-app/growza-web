@@ -1,4 +1,4 @@
-import type { Product, ProductImportItem } from '../lib/api-types';
+import type { Product, ProductImportItem, ProductImportSize } from '../lib/api-types';
 
 /**
  * Owner, 2026-10-18 — a shelf loaded from a spreadsheet.
@@ -9,27 +9,31 @@ import type { Product, ProductImportItem } from '../lib/api-types';
  * the row, with the file still open.
  */
 
-export type Field = 'name' | 'size' | 'price' | 'stock' | 'barcode' | 'sku' | 'category' | 'gst' | 'hsn' | 'cost' | 'lowStock';
+export type Field = 'name' | 'brand' | 'size' | 'colour' | 'price' | 'stock' | 'barcode' | 'sku' | 'category' | 'gst' | 'hsn' | 'cost' | 'lowStock';
 
 /** `field → column index` in the owner's file; -1 is "not in the file". */
 export type ColumnMap = Record<Field, number>;
 
 /**
- * In the order the owner is asked about them. `hints` are header words to recognise, whole words, lower case, in
- * English as the files usually are.
+ * In the order the owner is asked about them. `hints` are header words to recognise, whole words, lower case: English
+ * as the files usually are, the words Tally, Marg, Busy and Vyapar exports use, and Hindi (Jira GRW-770).
  */
 export const FIELDS: { key: Field; required: boolean; hints: string[] }[] = [
-  { key: 'name', required: true, hints: ['product name', 'product', 'dish name', 'dish', 'menu item', 'name', 'item name', 'item', 'description', 'title', 'particulars'] },
+  { key: 'name', required: true, hints: ['product name', 'product', 'dish name', 'dish', 'menu item', 'name', 'item name', 'item', 'description', 'title', 'particulars', 'नाम', 'वस्तु', 'उत्पाद', 'सामान'] },
+  // Jira GRW-770 — who makes it, as a column of its own rather than inside the name.
+  { key: 'brand', required: false, hints: ['brand', 'company', 'make', 'manufacturer', 'mfr', 'ब्रांड', 'कंपनी'] },
   // Retail hardening 2026-11-28 — a delivery of a product with sizes says which size each row is ("32", "32 / White").
-  { key: 'size', required: false, hints: ['size', 'variant'] },
-  { key: 'price', required: true, hints: ['mrp', 'selling price', 'selling', 'sale price', 'price', 'rate', 'amount', 'sp'] },
-  { key: 'stock', required: false, hints: ['stock', 'qty', 'quantity', 'opening', 'on hand', 'units', 'count'] },
-  { key: 'barcode', required: false, hints: ['barcode', 'bar code', 'ean', 'upc', 'gtin'] },
+  { key: 'size', required: false, hints: ['size', 'variant', 'साइज़', 'साइज', 'आकार'] },
+  // Jira GRW-770 — a product's second option.
+  { key: 'colour', required: false, hints: ['colour', 'color', 'shade', 'रंग'] },
+  { key: 'price', required: true, hints: ['mrp', 'selling price', 'selling', 'sale price', 'price', 'rate', 'amount', 'sp', 'कीमत', 'मूल्य', 'दाम', 'एमआरपी'] },
+  { key: 'stock', required: false, hints: ['stock', 'qty', 'quantity', 'opening', 'on hand', 'units', 'count', 'closing stock', 'मात्रा', 'स्टॉक'] },
+  { key: 'barcode', required: false, hints: ['barcode', 'bar code', 'ean', 'upc', 'gtin', 'बारकोड'] },
   { key: 'sku', required: false, hints: ['sku', 'item code', 'product code', 'article code', 'article no'] },
-  { key: 'category', required: false, hints: ['category', 'group', 'type', 'department', 'section'] },
-  { key: 'gst', required: false, hints: ['gst', 'igst', 'tax rate', 'tax', 'vat'] },
+  { key: 'category', required: false, hints: ['category', 'group', 'type', 'department', 'section', 'श्रेणी', 'कैटेगरी'] },
+  { key: 'gst', required: false, hints: ['gst', 'igst', 'tax rate', 'tax', 'vat', 'जीएसटी'] },
   { key: 'hsn', required: false, hints: ['hsn', 'sac'] },
-  { key: 'cost', required: false, hints: ['cost price', 'cost', 'purchase', 'buying', 'cp'] },
+  { key: 'cost', required: false, hints: ['cost price', 'cost', 'purchase', 'purch', 'purchase rate', 'buying', 'cp', 'लागत', 'खरीद'] },
   { key: 'lowStock', required: false, hints: ['low stock', 'reorder', 'min stock', 'minimum', 'threshold', 'alert'] },
 ];
 
@@ -38,10 +42,35 @@ export const FIELDS: { key: Field; required: boolean; hints: string[] }[] = [
  * Price" is the cost before it is the price, "Item Code" the SKU before "item" makes it the name, and "Low stock"
  * the alert line before "stock" makes it the count.
  */
-const CLAIM_ORDER: Field[] = ['barcode', 'hsn', 'sku', 'gst', 'lowStock', 'stock', 'cost', 'price', 'size', 'name', 'category'];
+const CLAIM_ORDER: Field[] = ['barcode', 'hsn', 'sku', 'gst', 'lowStock', 'stock', 'cost', 'price', 'size', 'colour', 'brand', 'name', 'category'];
 
-const words = (header: string) => header.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+// Letters of any script, their vowel signs and digits: a Hindi header ("कीमत") is words too, not punctuation.
+const words = (header: string) => header.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 const hasHint = (header: string, hint: string) => new RegExp(`(^| )${hint}( |$)`).test(words(header));
+
+/**
+ * Jira GRW-770 — a match the business remembered (`header → field`, from the API) as a map for these headers. A header
+ * the file no longer has, or a field that is gone, is left out; one field is read from one column only.
+ */
+export function fromRemembered(headers: readonly string[], remembered: Readonly<Record<string, string>>): ColumnMap {
+  const out = {} as ColumnMap;
+  for (const f of FIELDS) out[f.key] = -1;
+  headers.forEach((h, i) => {
+    const field = remembered[h] as Field | undefined;
+    if (field && FIELDS.some((f) => f.key === field) && out[field] < 0) out[field] = i;
+  });
+  return out;
+}
+
+/** Jira GRW-770 — the map as `header → field`, for the API to remember. Columns not used are left out. */
+export function toRemembered(headers: readonly string[], map: ColumnMap): Record<string, Field> {
+  const out: Record<string, Field> = {};
+  for (const f of FIELDS) {
+    const header = map[f.key] >= 0 ? headers[map[f.key]]?.trim() : '';
+    if (header) out[header] = f.key;
+  }
+  return out;
+}
 
 /** Best-guess mapping so a conventionally named sheet needs no work at all. */
 export function suggest(headers: string[]): ColumnMap {
@@ -76,15 +105,19 @@ export const matchedAll = (map: ColumnMap): boolean => missingRequired(map).leng
 /* ------------------------------------------------------------------ drafts */
 
 /** Why a row is not going onto the shelf — a key of `products.import.skipped`, said in the owner's language after the import too. */
-export type SkipReason = 'negativePrice' | 'negativeStock' | 'negativeCost' | 'negativeLowStock' | 'negativeGst' | 'repeat' | 'owner';
+export type SkipReason = 'negativePrice' | 'negativeStock' | 'negativeCost' | 'negativeLowStock' | 'negativeGst' | 'repeat' | 'owner' | 'problem';
 
 /** One row of the file on its way onto the shelf. Every cell is the text the owner can see and fix. */
 export interface ProductDraft {
   /** Its number among the file's rows (the header is not one) — what the owner finds in their spreadsheet and what an error names. */
   row: number;
   name: string;
+  /** Jira GRW-770 — who makes it; '' for not said. */
+  brand: string;
   /** Retail hardening 2026-11-28 — the size this row's units arrived in, for a product with sizes; '' for none. */
   size: string;
+  /** Jira GRW-770 — the colour, a product's second option; '' for none. */
+  colour: string;
   price: string;
   stock: string;
   barcode: string;
@@ -100,6 +133,8 @@ export interface ProductDraft {
   skip: boolean;
   /** Set whenever `skip` is, so the owner is told why the row is not going in. */
   skipReason: SkipReason | null;
+  /** Jira GRW-770 — for `skipReason: 'problem'` ("Skip rows with problems"): which problem, said again after the import. */
+  skipProblem?: ProductProblem;
 }
 
 /**
@@ -131,7 +166,7 @@ export const rupeeText = (amount: string): string => (amount.startsWith('-') ? `
 const isNegative = (s: string) => /^-\s*\d/.test(s.trim());
 
 export function blankDraft(): ProductDraft {
-  return { row: 0, name: '', size: '', price: '', stock: '', barcode: '', sku: '', category: '', gst: '', hsn: '', cost: '', lowStock: '', existing: null, skip: false, skipReason: null };
+  return { row: 0, name: '', brand: '', size: '', colour: '', price: '', stock: '', barcode: '', sku: '', category: '', gst: '', hsn: '', cost: '', lowStock: '', existing: null, skip: false, skipReason: null };
 }
 
 /** The shelf's own lookup: a barcode first (the surest), then a SKU, then the name. Retired products are found by name only — their codes are free. */
@@ -166,10 +201,18 @@ export const isSized = (p: Product | null): boolean => (p?.variantCount ?? 0) > 
 /** "32/White", "32 / white" and " 32 /White " are one size, as the API reads them. */
 export const sizeKey = (size: string): string => size.trim().replace(/\s*\/\s*/g, ' / ').toLowerCase();
 
+/** Jira GRW-770 — the row is one size of a product: it names a size or a colour. */
+export const isSizeRow = (d: Pick<ProductDraft, 'size' | 'colour'>): boolean => d.size.trim() !== '' || d.colour.trim() !== '';
+
+/** The size a row names, size and colour together, as one key. */
+const optionKey = (d: Pick<ProductDraft, 'size' | 'colour'>) => `${sizeKey(d.size)}|${d.colour.trim().toLowerCase()}`;
+
+/** The product a row belongs to: one on the shelf, or a new one by its name. */
+export const productKey = (d: Pick<ProductDraft, 'existing' | 'name'>): string => (d.existing ? d.existing.id : `new:${d.name.trim().toLowerCase()}`);
+
 /** What makes a row a repeat: the product, and for a product with sizes the size too (one row per size). */
-function draftKey(d: Pick<ProductDraft, 'existing' | 'name' | 'size'>): string {
-  if (!d.existing) return `new:${d.name.trim().toLowerCase()}`;
-  return d.size.trim() ? `${d.existing.id}|${sizeKey(d.size)}` : d.existing.id;
+function draftKey(d: Pick<ProductDraft, 'existing' | 'name' | 'size' | 'colour'>): string {
+  return isSizeRow(d) ? `${productKey(d)}|${optionKey(d)}` : productKey(d);
 }
 
 /**
@@ -181,10 +224,20 @@ export function buildDrafts(rows: string[][], map: ColumnMap, shelf: readonly Pr
   const at = (r: string[], key: Field) => (map[key] >= 0 ? (r[map[key]] ?? '').trim() : '');
   const seen = new Set<string>();
   return rows.map((r, index) => {
+    // A Size cell like "8 / White" with no Colour column is the size and the colour, the way a delivery file writes it.
+    let size = at(r, 'size');
+    let colour = at(r, 'colour');
+    if (!colour && /\//.test(size)) {
+      const [first, ...rest] = size.split('/');
+      size = first!.trim();
+      colour = rest.join('/').trim();
+    }
     const draft: ProductDraft = {
       row: index + 1,
       name: at(r, 'name'),
-      size: at(r, 'size'),
+      brand: at(r, 'brand'),
+      size,
+      colour,
       price: plainNumber(at(r, 'price')),
       stock: plainNumber(at(r, 'stock')),
       barcode: plainCode(at(r, 'barcode')),
@@ -238,6 +291,9 @@ export type ProductProblem =
   | 'needsSize'
   | 'notSized'
   | 'sizeNewProduct'
+  | 'mixedSizes'
+  | 'needsBoth'
+  | 'differs'
   | 'negative'
   | 'twice'
   | 'barcodeTaken'
@@ -252,23 +308,32 @@ const SCIENTIFIC = /^\d(\.\d+)?e\+?\d+$/i;
 const MAX_RUPEES = 1_000_000;
 const MAX_COUNT = 1_000_000;
 
+/**
+ * Jira GRW-770 — what the review needs to know beyond the rows: whether this business has sizes switched on (a size
+ * column is refused where it does not), and whether the owner chose to add the file's counts to the shelf's.
+ */
+export interface ReviewOptions {
+  addStock?: boolean;
+  sizesOn?: boolean;
+}
+
+const opts = (o: boolean | ReviewOptions | undefined): Required<ReviewOptions> =>
+  typeof o === 'boolean' ? { addStock: o, sizesOn: false } : { addStock: o?.addStock ?? false, sizesOn: o?.sizesOn ?? false };
+
 /** What is wrong with one row on its own, or null. `addStock`: the owner chose to add the file's counts to the shelf's. */
-export function rowProblem(d: ProductDraft, addStock = false): ProductProblem | null {
+export function rowProblem(d: ProductDraft, options: boolean | ReviewOptions = false, priceOptional = false): ProductProblem | null {
+  const { addStock, sizesOn } = opts(options);
   if (!d.existing && !d.name.trim()) return 'needsName';
-  // Retail hardening 2026-11-28 — a size says where a delivery of a sized product goes, and only that.
-  if (d.size.trim()) {
-    if (!d.existing) return 'sizeNewProduct';
-    if (!isSized(d.existing)) return 'notSized';
-    if (d.size.trim().length > 81) return 'tooLong';
-    if (d.stock.trim() && !isWhole(d.stock.trim())) return 'stockNotWhole';
-    if (Number(d.stock) > MAX_COUNT) return 'tooLarge';
-    return null;
-  }
-  if (addStock && isSized(d.existing) && Number(d.stock) > 0) return 'needsSize';
-  if (d.name.trim().length > 120 || d.category.trim().length > 60 || d.sku.trim().length > 40 || d.barcode.trim().length > 64) return 'tooLong';
+  // Jira GRW-770 — a row that is one size of a product: a new product with sizes, or one already on the shelf.
+  if (isSizeRow(d)) {
+    if (!sizesOn) return d.existing ? (isSized(d.existing) ? null : 'notSized') : 'sizeNewProduct';
+    if (d.existing && !isSized(d.existing)) return 'notSized';
+    if (d.size.trim().length > 40 || d.colour.trim().length > 40) return 'tooLong';
+  } else if (addStock && isSized(d.existing) && Number(d.stock) > 0) return 'needsSize';
+  if (d.name.trim().length > 120 || d.category.trim().length > 60 || d.sku.trim().length > 40 || d.barcode.trim().length > 64 || d.brand.trim().length > 60) return 'tooLong';
   if ([d.price, d.stock, d.cost, d.lowStock, d.gst].some(isNegative)) return 'negative';
   if (d.price.trim() === '') {
-    if (!d.existing) return 'needsPrice';
+    if (!d.existing && !priceOptional) return 'needsPrice';
   } else if (!isNumber(d.price.trim())) return 'priceNotNumber';
   if (d.stock.trim() && !isWhole(d.stock.trim())) return 'stockNotWhole';
   if (d.cost.trim() && !isNumber(d.cost.trim())) return 'costNotNumber';
@@ -278,11 +343,31 @@ export function rowProblem(d: ProductDraft, addStock = false): ProductProblem | 
     if (Number(d.gst) > 28) return 'gstRange';
   }
   if (Number(d.price) > MAX_RUPEES || Number(d.cost) > MAX_RUPEES || Number(d.stock) > MAX_COUNT || Number(d.lowStock) > MAX_COUNT) return 'tooLarge';
-  if (addStock && d.existing && d.stock.trim() && Number(d.stock) + d.existing.stock > MAX_COUNT) return 'stockTooLarge';
+  if (addStock && d.existing && !isSizeRow(d) && d.stock.trim() && Number(d.stock) + d.existing.stock > MAX_COUNT) return 'stockTooLarge';
   if (d.hsn.trim() && !/^\d{4,8}$/.test(d.hsn.trim())) return 'hsnDigits';
   if (SCIENTIFIC.test(d.barcode.trim())) return 'barcodeScientific';
   if (d.barcode.trim() && !/^[!-~]+$/.test(d.barcode.trim())) return 'barcodeSpaces';
   return null;
+}
+
+/** The product-level cells a product's later rows must not contradict (FR-03): said once, on the first row that says it. */
+const PRODUCT_CELLS = ['brand', 'category', 'gst', 'hsn', 'lowStock'] as const;
+
+/**
+ * Jira GRW-770 — the rows going in, grouped by the product they belong to, in the order the file first names each.
+ * A product's rows are its sizes when they name one; a plain product is one row.
+ */
+export function groupRows(drafts: readonly ProductDraft[]): { key: string; indexes: number[] }[] {
+  const groups = new Map<string, number[]>();
+  drafts.forEach((d, i) => {
+    if (d.skip) return;
+    const key = productKey(d);
+    if (!d.existing && !d.name.trim()) return;
+    const list = groups.get(key);
+    if (list) list.push(i);
+    else groups.set(key, [i]);
+  });
+  return [...groups.entries()].map(([key, indexes]) => ({ key, indexes }));
 }
 
 /**
@@ -290,8 +375,13 @@ export function rowProblem(d: ProductDraft, addStock = false): ProductProblem | 
  * already holds. A skipped row is not going to be saved, so it neither has a problem nor causes one. The same
  * bookkeeping as the API's: a retired product holds no code, and a row that moves a product off a code frees it
  * for the rows after.
+ *
+ * Jira GRW-770 — and the ones that show across a product's rows: a new product whose rows mix sizes and none (BR-01),
+ * a size row missing the colour its product's other rows give, and a later row that contradicts the product's brand,
+ * category, GST, HSN or low-stock line (FR-03). A size of a new product may leave its price out: it sells at the
+ * product's, which is the first row's.
  */
-export function reviewProblems(drafts: readonly ProductDraft[], shelf: readonly Product[], addStock = false): (ProductProblem | null)[] {
+export function reviewProblems(drafts: readonly ProductDraft[], shelf: readonly Product[], options: boolean | ReviewOptions = false): (ProductProblem | null)[] {
   const ownerOf = { barcode: new Map<string, string>(), sku: new Map<string, string>() };
   const held = new Map<string, { barcode: string | null; sku: string | null }>();
   for (const p of shelf) {
@@ -300,28 +390,60 @@ export function reviewProblems(drafts: readonly ProductDraft[], shelf: readonly 
     if (p.barcode) ownerOf.barcode.set(p.barcode.toLowerCase(), p.id);
     if (p.sku) ownerOf.sku.set(p.sku.toLowerCase(), p.id);
   }
+  const out: (ProductProblem | null)[] = drafts.map(() => null);
+  const first = new Map<number, boolean>();
+  for (const g of groupRows(drafts)) {
+    const rows = g.indexes.map((i) => drafts[i]!);
+    const sized = rows.filter(isSizeRow);
+    g.indexes.forEach((i, n) => first.set(i, n === 0));
+    if (sized.length === 0) continue;
+    // BR-01 — a new product either has sizes or it does not: every row of a group that mixes them is refused.
+    if (!rows[0]!.existing && sized.length < rows.length) {
+      for (const i of g.indexes) out[i] = 'mixedSizes';
+      continue;
+    }
+    // A product sold in size AND colour needs both on every row.
+    const sizes = sized.some((d) => d.size.trim());
+    const colours = sized.some((d) => d.colour.trim());
+    if (sizes && colours) g.indexes.forEach((i) => {
+      const d = drafts[i]!;
+      if (isSizeRow(d) && (!d.size.trim() || !d.colour.trim())) out[i] = 'needsBoth';
+    });
+    // FR-03 — the first row that says a product-level cell says it for the product; a later one that differs is flagged.
+    const said: Partial<Record<(typeof PRODUCT_CELLS)[number], string>> = {};
+    g.indexes.forEach((i) => {
+      const d = drafts[i]!;
+      for (const cell of PRODUCT_CELLS) {
+        const v = d[cell].trim().toLowerCase();
+        if (!v) continue;
+        if (said[cell] === undefined) said[cell] = v;
+        else if (said[cell] !== v && !out[i]) out[i] = 'differs';
+      }
+    });
+  }
   const seenProduct = new Set<string>();
   return drafts.map((d, index) => {
     if (d.skip) return null;
-    const alone = rowProblem(d, addStock);
+    if (out[index]) return out[index]!;
+    const priceOptional = isSizeRow(d) && !d.existing && first.get(index) === false;
+    const alone = rowProblem(d, options, priceOptional);
     if (alone) return alone;
     const key = draftKey(d);
     if (seenProduct.has(key)) return 'twice';
     seenProduct.add(key);
-    // A size row carries no codes: the rest of it is not sent (toItems).
-    if (d.size.trim()) return null;
     // A retired product holds no code, so correcting one neither clashes nor claims.
-    if (d.existing && !held.has(d.existing.id)) return null;
-    const self = d.existing?.id ?? `row-${index}`;
+    if (!isSizeRow(d) && d.existing && !held.has(d.existing.id)) return null;
+    // A size holds its own codes: its row is the holder, never the product.
+    const self = isSizeRow(d) ? `row-${index}` : (d.existing?.id ?? `row-${index}`);
     for (const code of ['barcode', 'sku'] as const) {
       const value = d[code].trim().toLowerCase();
       if (!value) continue;
       const holder = ownerOf[code].get(value);
       if (holder && holder !== self) return code === 'barcode' ? 'barcodeTaken' : 'skuTaken';
-      const old = d.existing ? held.get(d.existing.id)?.[code] : null;
+      const old = !isSizeRow(d) && d.existing ? held.get(d.existing.id)?.[code] : null;
       if (old && old !== value) ownerOf[code].delete(old);
       ownerOf[code].set(value, self);
-      if (d.existing) held.get(d.existing.id)![code] = value;
+      if (!isSizeRow(d) && d.existing) held.get(d.existing.id)![code] = value;
     }
     return null;
   });
@@ -331,50 +453,134 @@ export function reviewProblems(drafts: readonly ProductDraft[], shelf: readonly 
 
 const minor = (rupees: string) => Math.round(Number(rupees) * 100);
 
+/** Jira GRW-770 — what the options of a new product are called, in the owner's language. */
+export interface AxisNames {
+  size: string;
+  colour: string;
+}
+
+const looksLikeColour = (name: string) => /colou?r|shade|रंग/i.test(name);
+
+/** The first non-blank value of a product-level cell among a product's rows (FR-03: the first row that says it). */
+const firstSaid = (rows: readonly ProductDraft[], cell: (typeof PRODUCT_CELLS)[number]) => rows.find((d) => d[cell].trim())?.[cell].trim() ?? '';
+
 /**
  * What goes to the API. A correction carries only the cells the file filled, and its count only when the owner chose
  * to add the file's numbers to the shelf's — then as units that arrived, which the API writes to the ledger.
+ *
+ * Jira GRW-770 — a product's size rows go as ONE item with its sizes: a new product with its options and sizes, or
+ * the sizes to add or correct on a product already on the shelf.
  */
-export function toItems(drafts: readonly ProductDraft[], addStock = false): ProductImportItem[] {
-  return drafts
-    .filter((d) => !d.skip)
-    .map((d): ProductImportItem => {
-      // Retail hardening 2026-11-28 — a size row adds to that size and nothing else: its product's other rows could
-      // each carry a different price, and the last would win.
-      if (d.existing && d.size.trim()) {
-        const sized: ProductImportItem = { mode: 'update', row: d.row, existingId: d.existing.id, size: d.size.trim() };
-        if (addStock && Number(d.stock) > 0) sized.addStock = Number(d.stock);
-        return sized;
-      }
-      const item: ProductImportItem = d.existing ? { mode: 'update', row: d.row, existingId: d.existing.id } : { mode: 'create', row: d.row, name: d.name.trim() };
-      if (d.price.trim()) item.priceMinor = minor(d.price.trim());
-      if (d.cost.trim()) item.costMinor = minor(d.cost.trim());
-      if (d.lowStock.trim()) item.lowStockAt = Number(d.lowStock);
-      if (d.category.trim()) item.categoryName = d.category.trim();
-      if (d.sku.trim()) item.sku = d.sku.trim();
-      if (d.barcode.trim()) item.barcode = d.barcode.trim();
-      if (d.gst.trim()) item.gstRateBp = Math.round(Number(d.gst) * 100);
-      if (d.hsn.trim()) item.hsn = d.hsn.trim();
-      if (!d.existing && d.stock.trim()) item.stock = Number(d.stock);
-      if (addStock && d.existing && Number(d.stock) > 0) item.addStock = Number(d.stock);
-      return item;
+export function toItems(drafts: readonly ProductDraft[], addStock = false, names: AxisNames = { size: 'Size', colour: 'Colour' }): ProductImportItem[] {
+  const items: ProductImportItem[] = [];
+  for (const g of groupRows(drafts)) {
+    const rows = g.indexes.map((i) => drafts[i]!);
+    const head = rows[0]!;
+    if (!rows.some(isSizeRow)) {
+      for (const d of rows) items.push(plainItem(d, addStock));
+      continue;
+    }
+    const sizeRows = rows.filter(isSizeRow);
+    const hasSize = sizeRows.some((d) => d.size.trim());
+    const hasColour = sizeRows.some((d) => d.colour.trim());
+    const brand = firstSaid(rows, 'brand');
+    const category = firstSaid(rows, 'category');
+    const gst = firstSaid(rows, 'gst');
+    const hsn = firstSaid(rows, 'hsn');
+    const low = firstSaid(rows, 'lowStock');
+    const common: Partial<ProductImportItem> = {};
+    if (brand) common.brand = brand;
+    if (category) common.categoryName = category;
+    if (gst) common.gstRateBp = Math.round(Number(gst) * 100);
+    if (hsn) common.hsn = hsn;
+    if (low) common.lowStockAt = Number(low);
+
+    if (!head.existing) {
+      // A new product: its price and cost are the first row's; a size at another price carries its own.
+      const price = head.price.trim();
+      const cost = head.cost.trim();
+      const item: ProductImportItem = { mode: 'create', row: head.row, name: head.name.trim(), priceMinor: minor(price), ...common };
+      if (cost) item.costMinor = minor(cost);
+      item.axes = hasSize && hasColour ? [names.size, names.colour] : hasSize ? [names.size] : [names.colour];
+      item.sizes = sizeRows.map((d) => {
+        const size: ProductImportSize = hasSize && hasColour ? { row: d.row, option1: d.size.trim(), option2: d.colour.trim() } : { row: d.row, option1: (d.size || d.colour).trim() };
+        if (d.price.trim()) size.priceMinor = minor(d.price.trim());
+        if (d.cost.trim()) size.costMinor = minor(d.cost.trim());
+        if (d.sku.trim()) size.sku = d.sku.trim();
+        if (d.barcode.trim()) size.barcode = d.barcode.trim();
+        if (d.stock.trim()) size.stock = Number(d.stock);
+        return size;
+      });
+      items.push(item);
+      continue;
+    }
+
+    // A product already on the shelf: its sizes are matched by their values, in the order of the product's options.
+    const axes = head.existing.optionAxes ?? [];
+    const colourFirst = axes.length === 2 && looksLikeColour(axes[0]!.name);
+    const item: ProductImportItem = { mode: 'update', row: head.row, existingId: head.existing.id, ...common };
+    item.sizes = sizeRows.map((d) => {
+      const s = d.size.trim();
+      const c = d.colour.trim();
+      const size: ProductImportSize =
+        axes.length === 2 ? { row: d.row, option1: colourFirst ? c : s, option2: colourFirst ? s : c } : { row: d.row, option1: s && c ? `${s} / ${c}` : s || c };
+      if (d.price.trim()) size.priceMinor = minor(d.price.trim());
+      if (d.cost.trim()) size.costMinor = minor(d.cost.trim());
+      if (d.sku.trim()) size.sku = d.sku.trim();
+      if (d.barcode.trim()) size.barcode = d.barcode.trim();
+      if (d.stock.trim()) size.stock = Number(d.stock);
+      if (addStock && Number(d.stock) > 0) size.addStock = Number(d.stock);
+      return size;
     });
+    items.push(item);
+  }
+  return items;
+}
+
+/** One row that is a whole product (no sizes): made, or corrected. */
+function plainItem(d: ProductDraft, addStock: boolean): ProductImportItem {
+  const item: ProductImportItem = d.existing ? { mode: 'update', row: d.row, existingId: d.existing.id } : { mode: 'create', row: d.row, name: d.name.trim() };
+  if (d.price.trim()) item.priceMinor = minor(d.price.trim());
+  if (d.cost.trim()) item.costMinor = minor(d.cost.trim());
+  if (d.lowStock.trim()) item.lowStockAt = Number(d.lowStock);
+  if (d.category.trim()) item.categoryName = d.category.trim();
+  if (d.brand.trim()) item.brand = d.brand.trim();
+  if (d.sku.trim()) item.sku = d.sku.trim();
+  if (d.barcode.trim()) item.barcode = d.barcode.trim();
+  if (d.gst.trim()) item.gstRateBp = Math.round(Number(d.gst) * 100);
+  if (d.hsn.trim()) item.hsn = d.hsn.trim();
+  if (!d.existing && d.stock.trim()) item.stock = Number(d.stock);
+  if (addStock && d.existing && Number(d.stock) > 0) item.addStock = Number(d.stock);
+  return item;
 }
 
 export interface ImportCounts {
+  /** Products the file makes, and products it corrects — a product with sizes counts once. */
   create: number;
   update: number;
+  /** Jira GRW-770 — rows that are a size of a product. */
+  sizes: number;
   skipped: number;
   fix: number;
 }
 
 export function countDrafts(drafts: readonly ProductDraft[], problems: readonly (ProductProblem | null)[]): ImportCounts {
+  const groups = groupRows(drafts);
   return {
-    create: drafts.filter((d) => !d.skip && !d.existing).length,
-    update: drafts.filter((d) => !d.skip && d.existing).length,
+    create: groups.filter((g) => !drafts[g.indexes[0]!]!.existing).length,
+    update: groups.filter((g) => !!drafts[g.indexes[0]!]!.existing).length,
+    sizes: drafts.filter((d) => !d.skip && isSizeRow(d)).length,
     skipped: drafts.filter((d) => d.skip).length,
     fix: problems.filter((p) => p !== null).length,
   };
+}
+
+/**
+ * Jira GRW-770 — the rows that will need a barcode once the file is in: a plain product, or a size, with none of its
+ * own. What "Make N barcodes" on the Done screen counts.
+ */
+export function needingBarcode(drafts: readonly ProductDraft[]): number {
+  return drafts.filter((d) => !d.skip && (isSizeRow(d) || !isSized(d.existing)) && !d.barcode.trim() && !(d.existing && !isSizeRow(d) && d.existing.barcode)).length;
 }
 
 /** Most new categories one file may make — the API refuses more, so the review says so first. */
@@ -409,8 +615,36 @@ export function stockToAdd(drafts: readonly ProductDraft[]): { count: number; un
 export const hasStockToChoose = (drafts: readonly ProductDraft[]): boolean => stockOnShelfRows(drafts).length > 0;
 
 /** The rows that did not go in, with why — shown while reviewing and again after the import. */
-export function notImported(drafts: readonly ProductDraft[]): { row: number; name: string; reason: SkipReason }[] {
-  return drafts.filter((d) => d.skip && d.skipReason).map((d) => ({ row: d.row, name: d.name.trim() || d.existing?.name || '', reason: d.skipReason! }));
+export function notImported(drafts: readonly ProductDraft[]): { row: number; name: string; reason: SkipReason; problem?: ProductProblem }[] {
+  return drafts
+    .filter((d) => d.skip && d.skipReason)
+    .map((d) => ({ row: d.row, name: d.name.trim() || d.existing?.name || '', reason: d.skipReason!, ...(d.skipProblem ? { problem: d.skipProblem } : {}) }));
+}
+
+/** Jira GRW-770 (FR-08) — every row with a problem set aside in one go, each keeping its problem to be said after. */
+export function skipProblemRows(drafts: readonly ProductDraft[], problems: readonly (ProductProblem | null)[]): ProductDraft[] {
+  return drafts.map((d, i) => (problems[i] && !d.skip ? { ...d, skip: true, skipReason: 'problem' as const, skipProblem: problems[i]! } : d));
+}
+
+/** A cell of a CSV line: quoted when it holds a comma, a quote or a line break. A leading = + - @ that a spreadsheet would run as a formula is neutralised; a negative number stays a number. */
+function csvCell(value: string): string {
+  const safe = /^[=+@]/.test(value) || (/^-/.test(value) && !/^-\d+(\.\d+)?$/.test(value)) ? `'${value}` : value;
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+/**
+ * Jira GRW-770 (FR-08) — the rows that did not go in, as a CSV the owner can fix and upload again: the same columns
+ * the sample uses, the row's number in their file, and why. `labels` are the column names and reasons in the owner's
+ * language.
+ */
+export function notImportedCsv(drafts: readonly ProductDraft[], labels: { columns: Record<'row' | Field | 'problem', string>; reason: (d: ProductDraft) => string }): string {
+  const cols: Array<'row' | Field> = ['row', 'name', 'brand', 'category', 'size', 'colour', 'barcode', 'sku', 'price', 'cost', 'stock', 'gst', 'hsn', 'lowStock'];
+  const head = [...cols.map((c) => labels.columns[c]), labels.columns.problem].map(csvCell).join(',');
+  const lines = drafts
+    .filter((d) => d.skip && d.skipReason)
+    .map((d) => [...cols.map((c) => (c === 'row' ? String(d.row) : c === 'name' ? d.name.trim() || d.existing?.name || '' : d[c])), labels.reason(d)].map(csvCell).join(','));
+  // A byte-order mark so Excel opens Hindi and ₹ as written.
+  return `\uFEFF${[head, ...lines].join('\r\n')}\r\n`;
 }
 
 /** How the owner's columns were read, for the check after the import: each column with what it became, and the ones not used. */
@@ -427,7 +661,22 @@ export function mappingSummary(headers: readonly string[], map: ColumnMap): { us
 }
 
 /** A starter file: the headers the importer recognises, and one row to show how a line looks. */
-export const SAMPLE_CSV = 'Product name,Barcode,Price,Stock,GST %,HSN,Cost,SKU,Category,Low stock\nArgan Hair Oil 100ml,8901234567890,450,12,18,33059090,300,ARG-100,Hair care,3\n';
+export const SAMPLE_CSV = 'Product name,Brand,Barcode,Price,Stock,GST %,HSN,Cost,SKU,Category,Low stock\nArgan Hair Oil 100ml,Moroccan Gold,8901234567890,450,12,18,33059090,300,ARG-100,Hair care,3\n';
+
+/**
+ * Jira GRW-770 — for a business with sizes: one plain product, and one sold in size and colour — a row per size, the
+ * product's name on every row, its brand, category and tax on the first. A size with no barcode gets one from
+ * "Make barcodes" after the import.
+ */
+export const SAMPLE_SIZED_CSV = [
+  'Product name,Brand,Category,Size,Colour,Barcode,SKU,Price,Cost,Stock,GST %,HSN,Low stock',
+  'Badminton Shoes,Yonex,Shoes,7,White,8909876543201,SHO-7W,1999,1240,5,12,64041190,2',
+  'Badminton Shoes,,,8,White,8909876543202,SHO-8W,1999,1240,3,,,',
+  'Badminton Shoes,,,8,Black,8909876543203,SHO-8B,2099,1300,2,,,',
+  'Badminton Shoes,,,9,Black,,SHO-9B,2099,1300,0,,,',
+  'Yonex Racket,Yonex,Racket sports,,,8901234567890,RKT-101,1299,885,16,12,95067090,3',
+  '',
+].join('\n');
 
 /**
  * Retail hardening 2026-11-28 — a delivery of products that come in sizes: one row per size, and only the count. The

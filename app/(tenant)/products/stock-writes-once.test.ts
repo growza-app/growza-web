@@ -62,7 +62,7 @@ describe('a request id per stock action', () => {
     expect(read('StockPanel.tsx')).toMatch(/transferProduct\(product\.id, \{[^}]*idempotencyKey,/s);
     expect(read('StockPanel.tsx')).toContain('qty: n, note: note.trim() || undefined, idempotencyKey }');
     expect(read('MoveSizesSheet.tsx')).toContain('idempotencyKey: requestKey.current');
-    expect(read('ImportProductReview.tsx')).toContain('toItems(rows, adding), requestKey.current');
+    expect(read('ImportProductReview.tsx')).toContain("toItems(rows, adding, { size: t('fields.size'), colour: t('fields.colour') }), requestKey.current");
   });
 });
 
@@ -75,21 +75,28 @@ describe('a delivery file for products with sizes', () => {
     expect(headers![map.stock]).toBe('Stock');
   });
 
-  it('one row per size: each adds to its size and nothing else', () => {
+  it('one row per size: the product goes once, each size with what arrived for it (Jira GRW-770)', () => {
     const drafts = buildDrafts(body, map, [shirt]);
     expect(drafts.map((d) => d.skip)).toEqual([false, false, false]);
     expect(reviewProblems(drafts, [shirt], true)).toEqual([null, null, null]);
     expect(toItems(drafts, true)).toEqual([
-      { mode: 'update', row: 1, existingId: 'shirt', size: '30', addStock: 10 },
-      { mode: 'update', row: 2, existingId: 'shirt', size: '32', addStock: 12 },
-      { mode: 'update', row: 3, existingId: 'shirt', size: '34', addStock: 8 },
+      {
+        mode: 'update',
+        row: 1,
+        existingId: 'shirt',
+        sizes: [
+          { row: 1, option1: '30', stock: 10, addStock: 10 },
+          { row: 2, option1: '32', stock: 12, addStock: 12 },
+          { row: 3, option1: '34', stock: 8, addStock: 8 },
+        ],
+      },
     ]);
   });
 
-  it('a price on a size row is not sent: the product’s other rows could each say another', () => {
+  it('a price on a size row is that size’s own price (Jira GRW-770: a size can sell for more)', () => {
     const m = suggest(['Product name', 'Size', 'Price', 'Stock']);
     const drafts = buildDrafts([['School Shirt', '30', '499', '5']], m, [shirt]);
-    expect(toItems(drafts, true)).toEqual([{ mode: 'update', row: 1, existingId: 'shirt', size: '30', addStock: 5 }]);
+    expect(toItems(drafts, true)).toEqual([{ mode: 'update', row: 1, existingId: 'shirt', sizes: [{ row: 1, option1: '30', priceMinor: 49900, stock: 5, addStock: 5 }] }]);
   });
 
   it('the same size twice is a repeat; "32/White" and "32 / white" are one size', () => {

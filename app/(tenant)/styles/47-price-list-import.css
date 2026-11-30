@@ -439,3 +439,22 @@
   min-height: 44px;
 }
 
+
+/* Jira GRW-770 — "Remember these columns for next time": a whole-row tap target, the box at the start. */
+.import-remember {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 44px;
+  margin-top: var(--sp-2);
+  font-size: var(--fs-3);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.import-remember input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--accent);
+}

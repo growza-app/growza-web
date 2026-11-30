@@ -34,7 +34,7 @@ const product = (over: Partial<Product>): Product => ({
   ...over,
 });
 
-const draft = (over: Partial<ProductDraft>): ProductDraft => ({ row: 1, skipReason: null, name: 'X', size: '', price: '10', stock: '', barcode: '', sku: '', category: '', gst: '', hsn: '', cost: '', lowStock: '', existing: null, skip: false, ...over });
+const draft = (over: Partial<ProductDraft>): ProductDraft => ({ row: 1, skipReason: null, name: 'X', brand: '', size: '', colour: '', price: '10', stock: '', barcode: '', sku: '', category: '', gst: '', hsn: '', cost: '', lowStock: '', existing: null, skip: false, ...over });
 
 describe('which column is which', () => {
   it('reads the headers of the sample file, each to its own field', () => {
@@ -43,6 +43,7 @@ describe('which column is which', () => {
     const read = Object.fromEntries(FIELDS.map((f) => [f.key, headers[map[f.key]]]));
     expect(read).toEqual({
       name: 'Product name',
+      brand: 'Brand',
       price: 'Price',
       stock: 'Stock',
       barcode: 'Barcode',

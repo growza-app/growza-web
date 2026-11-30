@@ -1,8 +1,12 @@
 'use client';
 
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { api } from '../lib/api';
 import type { ProductImportResult } from '../lib/api-types';
-import { mappingSummary, notImported, stockNotApplied, type ColumnMap, type ProductDraft } from './product-import';
+import { leaveImportedIds } from '../lib/labels-handoff';
+import { mappingSummary, needingBarcode, notImported, notImportedCsv, stockNotApplied, type ColumnMap, type Field, type ProductDraft } from './product-import';
 
 /** Rows listed by name before the rest are counted; a thousand-row file with a wrong column could skip all of them. */
 const LISTED = 50;
@@ -21,6 +25,7 @@ export function ImportProductDone({
   addStock,
   headers,
   map,
+  branchId,
   onClose,
 }: {
   result: ProductImportResult;
@@ -28,9 +33,47 @@ export function ImportProductDone({
   addStock: boolean;
   headers: string[];
   map: ColumnMap;
+  /** Jira GRW-770 — the branch the file went to: where its barcodes are made. */
+  branchId?: string;
   onClose: () => void;
 }) {
   const t = useTranslations('products.import');
+  const router = useRouter();
+  const [making, setMaking] = useState(false);
+  const [makeFailed, setMakeFailed] = useState(false);
+  // FR-11 — codes for what THIS file made and has none, then their labels. Only when the API said which products those
+  // were (an API a deploy behind does not) and there is at least one to make.
+  const toCode = result.productIds && result.productIds.length > 0 && branchId ? needingBarcode(drafts) : 0;
+  const makeAndPrint = async () => {
+    if (!branchId || !result.productIds) return;
+    setMaking(true);
+    setMakeFailed(false);
+    try {
+      await api.makeBarcodes(branchId, undefined, result.productIds);
+      leaveImportedIds(result.productIds);
+      router.push(`/stock/labels?location=${encodeURIComponent(branchId)}&from=import`);
+    } catch {
+      setMakeFailed(true);
+      setMaking(false);
+    }
+  };
+  const reasonOf = (r: { reason: string; problem?: string }) => (r.reason === 'problem' && r.problem ? t('skipped.problem', { problem: t(`problems.${r.problem}` as 'problems.needsName') }) : t(`skipped.${r.reason}` as 'skipped.owner', { problem: '' }));
+  /** FR-08 — the rows that did not go in, as a file to fix and upload again. Made here; nothing is fetched. */
+  const downloadNotImported = () => {
+    const fieldNames = Object.fromEntries(
+      (['name', 'brand', 'size', 'colour', 'price', 'stock', 'barcode', 'sku', 'category', 'gst', 'hsn', 'cost', 'lowStock'] as Field[]).map((f) => [f, t(`fields.${f}`)]),
+    ) as Record<Field, string>;
+    const csv = notImportedCsv(drafts, {
+      columns: { row: t('csvRow'), problem: t('csvError'), ...fieldNames },
+      reason: (d) => reasonOf({ reason: d.skipReason ?? 'owner', problem: d.skipProblem }),
+    });
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'not-imported.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
   const skipped = notImported(drafts);
   const stockUnused = stockNotApplied(drafts, addStock);
   const { used, unused } = mappingSummary(headers, map);
@@ -47,6 +90,11 @@ export function ImportProductDone({
         {result.updated > 0 && (
           <li>
             <span className="import-matched-col">{t('doneUpdated', { count: result.updated })}</span>
+          </li>
+        )}
+        {(result.sizesCreated ?? 0) > 0 && (
+          <li>
+            <span className="import-matched-col">{t('doneSizes', { count: result.sizesCreated! })}</span>
           </li>
         )}
         {result.stockAdded > 0 && (
@@ -70,11 +118,14 @@ export function ImportProductDone({
             {skipped.slice(0, LISTED).map((r) => (
               <li key={r.row}>
                 <span className="import-matched-col">{t('notImportedRow', { row: r.row, name: r.name || t('unnamed') })}</span>
-                <span className="import-matched-becomes">{t(`skipped.${r.reason}`)}</span>
+                <span className="import-matched-becomes">{reasonOf(r)}</span>
               </li>
             ))}
           </ul>
           {skipped.length > LISTED && <p className="import-unused">{t('notImportedMore', { count: skipped.length - LISTED })}</p>}
+          <button type="button" className="btn btn-ghost import-change" onClick={downloadNotImported}>
+            {t('downloadProblems')}
+          </button>
         </section>
       )}
 
@@ -92,7 +143,17 @@ export function ImportProductDone({
         <p className="import-unused">{t('mappingCheck')}</p>
       </section>
 
+      {makeFailed && (
+        <div role="alert" className="field-error">
+          {t('makeBarcodesFailed')}
+        </div>
+      )}
       <div className="modal-actions">
+        {toCode > 0 && (
+          <button type="button" className="btn btn-ghost" disabled={making} onClick={() => void makeAndPrint()}>
+            {making ? t('makingBarcodes') : t('makeBarcodes', { count: toCode })}
+          </button>
+        )}
         <button type="button" className="btn" onClick={onClose}>
           {t('close')}
         </button>

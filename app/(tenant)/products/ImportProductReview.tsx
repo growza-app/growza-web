@@ -16,6 +16,7 @@ import {
   newCategoryNames,
   reviewProblems,
   rupeeText,
+  skipProblemRows,
   stockNotApplied,
   stockToAdd,
   toItems,
@@ -26,9 +27,11 @@ import {
 type Filter = 'all' | 'fix' | 'existing' | 'skipped';
 
 /** The cells the owner can open a row to fix, in the order they are drawn. `numeric` ones bring up the number keypad. */
-const EDITABLE: { key: keyof ProductDraft & string; field: 'name' | 'size' | 'price' | 'stock' | 'barcode' | 'gst' | 'hsn' | 'cost' | 'sku' | 'category' | 'lowStock'; numeric?: 'numeric' | 'decimal' }[] = [
+const EDITABLE: { key: keyof ProductDraft & string; field: 'name' | 'brand' | 'size' | 'colour' | 'price' | 'stock' | 'barcode' | 'gst' | 'hsn' | 'cost' | 'sku' | 'category' | 'lowStock'; numeric?: 'numeric' | 'decimal' }[] = [
   { key: 'name', field: 'name' },
+  { key: 'brand', field: 'brand' },
   { key: 'size', field: 'size' },
+  { key: 'colour', field: 'colour' },
   { key: 'price', field: 'price', numeric: 'decimal' },
   { key: 'stock', field: 'stock', numeric: 'numeric' },
   { key: 'barcode', field: 'barcode' },
@@ -56,6 +59,7 @@ export function ImportProductReview({
   branchId,
   addStock,
   setAddStock,
+  sizesOn = false,
   onBack,
   onImported,
 }: {
@@ -68,6 +72,8 @@ export function ImportProductReview({
   /** Add the file's counts to the shelf's for products already on it, instead of leaving those counts alone. */
   addStock: boolean;
   setAddStock: (on: boolean) => void;
+  /** Jira GRW-770 — products can have sizes here: a new product's rows may name a size and a colour. */
+  sizesOn?: boolean;
   onBack: () => void;
   onImported: (result: ProductImportResult) => void;
 }) {
@@ -91,7 +97,7 @@ export function ImportProductReview({
   const rows = useMemo(() => (counted ? drafts : drafts.map((d) => ({ ...d, stock: '' }))), [counted, drafts]);
   const adding = counted && addStock;
 
-  const problems = useMemo(() => reviewProblems(rows, shelf, adding), [rows, shelf, adding]);
+  const problems = useMemo(() => reviewProblems(rows, shelf, { addStock: adding, sizesOn }), [rows, shelf, adding, sizesOn]);
   const counts = countDrafts(rows, problems);
   const newCategories = useMemo(() => newCategoryNames(rows, categories), [rows, categories]);
   const tooManyCategories = newCategories.length > MAX_NEW_CATEGORIES;
@@ -128,7 +134,7 @@ export function ImportProductReview({
     setError(null);
     requestKey.current ??= newRequestKey();
     try {
-      const done = await api.importProducts(branchId, toItems(rows, adding), requestKey.current);
+      const done = await api.importProducts(branchId, toItems(rows, adding, { size: t('fields.size'), colour: t('fields.colour') }), requestKey.current);
       requestKey.current = null;
       onImported(done);
     } catch (err) {
@@ -183,6 +189,7 @@ export function ImportProductReview({
           <p className="confirm-body">{adding ? t('stockModeAddNote', { count: stockAdding.count, units: stockAdding.units }) : t('stockNotApplied', { count: stockUnused })}</p>
         </>
       )}
+      {counts.sizes > 0 && <p className="confirm-body">{t('summarySizes', { count: counts.sizes })}</p>}
       {counts.skipped > 0 && <p className="confirm-body">{t('willSkip', { count: counts.skipped })}</p>}
       <div className="rv-chips" role="group" aria-label={t('filterLabel')}>
         {chips
@@ -199,7 +206,7 @@ export function ImportProductReview({
           {visible.map(({ draft: d, index: i, problem }) => {
             const open = !d.skip && (editing === i || problem !== null);
             const meta = [
-              d.size.trim() ? t('sizeShort', { size: d.size.trim() }) : null,
+              d.size.trim() || d.colour.trim() ? t('sizeShort', { size: [d.size.trim(), d.colour.trim()].filter(Boolean).join(' / ') }) : null,
               d.price.trim() ? rupeeText(d.price) : d.existing ? formatMoney(d.existing.priceMinor, d.existing.currency) : t('noPrice'),
               !d.existing && d.stock.trim() ? t('stockShort', { n: d.stock }) : null,
               adding && d.existing && Number(d.stock) > 0 ? t('stockAddShort', { n: d.stock }) : null,
@@ -222,7 +229,9 @@ export function ImportProductReview({
                       <span className="rv-name">{d.name.trim() || d.existing?.name || t('unnamed')}</span>
                       <span className="rv-meta">{meta}</span>
                       {d.skip && d.skipReason ? (
-                        <span className="import-issue rv-flag">{t(`skipped.${d.skipReason}`)}</span>
+                        <span className="import-issue rv-flag">
+                          {d.skipReason === 'problem' && d.skipProblem ? t('skipped.problem', { problem: problemText(d.skipProblem) }) : t(`skipped.${d.skipReason}`, { problem: '' })}
+                        </span>
                       ) : problem ? (
                         <span className="import-issue rv-flag">{problemText(problem)}</span>
                       ) : d.existing ? (
@@ -236,7 +245,7 @@ export function ImportProductReview({
                     )}
                   </button>
                   {d.skip && (
-                    <button type="button" className="btn btn-ghost rv-include" onClick={() => update(i, { skip: false, skipReason: null })}>
+                    <button type="button" className="btn btn-ghost rv-include" onClick={() => update(i, { skip: false, skipReason: null, skipProblem: undefined })}>
                       {t('include')}
                     </button>
                   )}
@@ -256,7 +265,8 @@ export function ImportProductReview({
                         )
                     )
                       // Retail hardening 2026-11-28 — the size cell only where a size can go: a row that has one, or a product with sizes.
-                      .filter((f) => f.key !== 'size' || (counted && (d.size.trim() !== '' || isSized(d.existing))))
+                      .filter((f) => (f.key !== 'size' && f.key !== 'colour') || (counted && (d.size.trim() !== '' || d.colour.trim() !== '' || isSized(d.existing) || (sizesOn && !d.existing))))
+                      .filter((f) => f.key !== 'brand' || counted)
                       .map((f) => {
                       // A correction never renames a product or moves its count; the cell is shown, not editable.
                       const locked = !!d.existing && (f.key === 'name' || (f.key === 'stock' && !adding));
@@ -296,6 +306,12 @@ export function ImportProductReview({
         <div role="alert" className="field-error" style={{ marginTop: 12 }}>
           {error}
         </div>
+      )}
+      {/* FR-08 — a long file with a few bad rows: the good rows go in now, the rest come back as a file to fix. */}
+      {counts.fix > 0 && toSave > 0 && (
+        <button type="button" className="btn btn-ghost import-change" disabled={busy} onClick={() => setDrafts((prev) => skipProblemRows(prev, problems))}>
+          {t('skipProblems', { count: counts.fix })}
+        </button>
       )}
       <div className="modal-actions">
         <button type="button" className="btn btn-ghost" disabled={busy} onClick={onBack}>

@@ -95,13 +95,36 @@ export const hasSizes = (p: Pick<Product, 'variantCount'>): boolean => (p.varian
 export const sizeTone = (stock: number, lowStockAt: number): 'ok' | 'low' | 'out' =>
   stock <= 0 ? 'out' : lowStockAt > 0 && stock <= lowStockAt ? 'low' : 'ok';
 
+/** Jira GRW-770 — a brand picked in the Categories filter rides in the same list, as `brand:<name in lower case>`. */
+export const BRAND_PREFIX = 'brand:';
+export const brandKey = (brand: string): string => `${BRAND_PREFIX}${brand.trim().toLowerCase()}`;
+
+/** The brands on these products, each with how many carry it, A–Z. */
+export function brandCounts(rows: readonly Pick<Product, 'brand'>[]): { key: string; name: string; count: number }[] {
+  const out = new Map<string, { key: string; name: string; count: number }>();
+  for (const p of rows) {
+    const name = p.brand?.trim();
+    if (!name) continue;
+    const key = brandKey(name);
+    const hit = out.get(key);
+    if (hit) hit.count += 1;
+    else out.set(key, { key, name, count: 1 });
+  }
+  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export function matchesCategories(
-  p: Pick<Product, 'categoryId'>,
+  p: Pick<Product, 'categoryId'> & Partial<Pick<Product, 'brand'>>,
   category: string | readonly string[] = ALL_CATEGORIES,
 ): boolean {
   if (Array.isArray(category)) {
     if (category.length === 0) return true;
-    return category.some((c) => (c === NO_CATEGORY ? p.categoryId === null : p.categoryId === c));
+    // A category picked AND a brand picked: the product must be in one of the categories and of one of the brands.
+    const brands = category.filter((c) => c.startsWith(BRAND_PREFIX));
+    const cats = category.filter((c) => !c.startsWith(BRAND_PREFIX));
+    const inBrand = brands.length === 0 || (!!p.brand && brands.includes(brandKey(p.brand)));
+    const inCat = cats.length === 0 || cats.some((c) => (c === NO_CATEGORY ? p.categoryId === null : p.categoryId === c));
+    return inBrand && inCat;
   }
   if (category === ALL_CATEGORIES) return true;
   if (category === NO_CATEGORY) return p.categoryId === null;
@@ -949,12 +972,15 @@ export function ProductsList({
         </div>
       </div>
     ) : null;
+  // Jira GRW-770 (BR-04) — the brands in use at this branch, for the filter beside Categories.
+  const brands = brandCounts(live);
   const categoriesDropdown =
     liveCategories.length > 0 || noneCount > 0 || writable ? (
       <ProductCategoriesDropdown
         fixedMenu={desk === false && counted}
         selected={selectedCategories}
         categories={liveCategories}
+        brands={counted ? brands : undefined}
         noneCount={noneCount}
         onToggle={toggleCategory}
         onClear={clearCategories}
@@ -1092,7 +1118,8 @@ export function ProductsList({
           const priceNum = Number(p.priceMinor);
           const costNum = p.costMinor != null ? Number(p.costMinor) : null;
           const pct = costNum != null && priceNum > 0 ? Math.round(((priceNum - costNum) / priceNum) * 100) : null;
-          const sub = [p.categoryName, p.sku].filter(Boolean).join(' • ');
+          // Jira GRW-770 — the brand leads: it is what a shop says first ("a Yonex racket").
+          const sub = [p.brand, p.categoryName, p.sku].filter(Boolean).join(' • ');
           const short = sizesShort(p);
           return (
             <li key={p.id} className={`prd-row prd-row2 ${p.active ? '' : 'prd-row-retired'} ${sized ? 'has-sizes' : ''} ${open ? 'is-open' : ''} ${tools.length ? 'has-menu' : ''}`}>
@@ -1231,7 +1258,7 @@ export function ProductsList({
                           <ProductPhoto className="prd-photo" product={p} />
                           <span className="prd-name">
                             {p.name}
-                            <span className="prd-name-cat">{p.categoryName ?? t('categories.none')}</span>
+                            <span className="prd-name-cat">{[p.brand, p.categoryName ?? t('categories.none')].filter(Boolean).join(' • ')}</span>
                           </span>
                         </button>
                       </div>
