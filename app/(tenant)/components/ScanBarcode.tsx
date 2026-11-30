@@ -41,7 +41,8 @@ export function nativeDetector(): NativeDetectorClass | null {
 }
 
 /** What went wrong with the camera, in the words the sheet shows. */
-export function cameraProblem(err: unknown): 'denied' | 'none' | 'busy' | 'failed' {
+export type CameraProblem = 'insecure' | 'denied' | 'none' | 'busy' | 'failed';
+export function cameraProblem(err: unknown): Exclude<CameraProblem, 'insecure'> {
   const name = (err as { name?: string } | null)?.name ?? '';
   if (name === 'NotAllowedError' || name === 'SecurityError') return 'denied';
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'none';
@@ -55,7 +56,7 @@ function ScanSheet({ onScan, onClose }: { onScan: (code: string) => void; onClos
   const t = useTranslations('scan');
   const video = useRef<HTMLVideoElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
-  const [problem, setProblem] = useState<ReturnType<typeof cameraProblem> | null>(null);
+  const [problem, setProblem] = useState<CameraProblem | null>(null);
   const [ready, setReady] = useState(false);
   useDialog(dialog, { onClose });
   // The page behind may re-render while the camera runs: the latest handler is read when a code arrives, so the camera
@@ -77,6 +78,12 @@ function ScanSheet({ onScan, onClose }: { onScan: (code: string) => void; onClos
     const start = async () => {
       const el = video.current;
       if (!el) return;
+      // Owner, 2026-11-30 — on a plain http address (a laptop's LAN address, say) the phone will not open a camera at
+      // all; the sheet says so and points to the scanner that does work, rather than the button hiding.
+      if (!cameraScanPossible()) {
+        setProblem(window.isSecureContext ? 'none' : 'insecure');
+        return;
+      }
       const Native = nativeDetector();
       try {
         if (Native) {
@@ -144,7 +151,7 @@ function ScanSheet({ onScan, onClose }: { onScan: (code: string) => void; onClos
             </p>
           ) : null}
         </div>
-        <p className="scan-hint">{t('hint')}</p>
+        {problem ? null : <p className="scan-hint">{t('hint')}</p>}
         <div className="modal-actions">
           <button type="button" className="btn btn-ghost" onClick={onClose}>
             {t('cancel')}
@@ -156,8 +163,9 @@ function ScanSheet({ onScan, onClose }: { onScan: (code: string) => void; onClos
 }
 
 /**
- * The Scan button and its sheet. `onScan` gets the code once and the sheet closes. Drawn only where a camera can be
- * asked for; `label` shows a word beside the mark (the product sheet), else the mark alone with the word for a reader.
+ * The Scan button and its sheet. `onScan` gets the code once and the sheet closes. Always drawn once the page is in a
+ * browser (owner, 2026-11-30: on a phone it looked as if there were no scanner): where no camera can be opened, the
+ * sheet says why. `label` shows a word beside the mark (the product sheet), else the mark alone with the word for a reader.
  */
 export function ScanBarcodeButton({
   onScan,
@@ -171,7 +179,7 @@ export function ScanBarcodeButton({
   const t = useTranslations('scan');
   const [possible, setPossible] = useState(false);
   const [open, setOpen] = useState(false);
-  useEffect(() => setPossible(cameraScanPossible()), []);
+  useEffect(() => setPossible(typeof window !== 'undefined'), []);
   if (!possible) return null;
   return (
     <>

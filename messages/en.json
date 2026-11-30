@@ -7637,7 +7637,8 @@
       "denied": "The camera is blocked. Allow it for this site in the browser's settings, then try again.",
       "none": "No camera was found on this device.",
       "busy": "Another app is using the camera. Close it and try again.",
-      "failed": "The camera did not start. Try again."
+      "failed": "The camera did not start. Try again.",
+      "insecure": "The camera needs a secure (https) address. Here, use a USB or Bluetooth barcode scanner: it types the code for you."
     }
   }
 }

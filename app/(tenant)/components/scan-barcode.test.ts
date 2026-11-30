@@ -83,3 +83,14 @@ describe('where Scan is', () => {
     expect(grid.indexOf('className="pos-scan"')).toBeLessThan(grid.indexOf('</div>', grid.indexOf('className="pos-scan"')));
   });
 });
+
+describe('on an address where no camera can open', () => {
+  it('still shows Scan, and the sheet says the camera needs https and points to a USB or Bluetooth scanner', () => {
+    expect(src).toContain("useEffect(() => setPossible(typeof window !== 'undefined'), []);");
+    expect(src).toContain("setProblem(window.isSecureContext ? 'none' : 'insecure');");
+    const en = JSON.parse(readFileSync(new URL('../../../messages/en.json', import.meta.url), 'utf8'));
+    const hi = JSON.parse(readFileSync(new URL('../../../messages/hi.json', import.meta.url), 'utf8'));
+    expect(en.scan.problem.insecure).toMatch(/https/);
+    expect(hi.scan.problem.insecure).toMatch(/https/);
+  });
+});
