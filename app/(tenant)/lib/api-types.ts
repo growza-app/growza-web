@@ -329,6 +329,8 @@ export interface TillSize {
   option1: string;
   option2: string | null;
   priceMinor: string | null;
+  /** 0222 — this size's own cost; null = the product's. Absent for whoever may not see costs. */
+  costMinor?: string | null;
   sku: string | null;
   barcode: string | null;
   stock: number;
@@ -348,6 +350,8 @@ export interface Size {
   option2: string | null;
   /** Null = the product's own price. */
   priceMinor: string | null;
+  /** 0222 — null = the product's own cost. Absent for whoever may not see costs. */
+  costMinor?: string | null;
   sku: string | null;
   barcode: string | null;
   active: boolean;
@@ -357,7 +361,8 @@ export interface Size {
 /** Jira GRW-598 — a product's options and every size on it, with the token the next save sends back. */
 export interface ProductSizes {
   /** Whose sizes these are. */
-  product: { id: string; name: string; priceMinor: string };
+  /** `costMinor` (0222) is there only for whoever may see costs — its absence is how the grid knows to draw no cost column. */
+  product: { id: string; name: string; priceMinor: string; costMinor?: string | null };
   axes: SizeAxis[];
   variants: Size[];
   version: string;
@@ -369,6 +374,7 @@ export interface SizeGridCell {
   option2?: string | null;
   stock?: number;
   priceMinor?: number | null;
+  costMinor?: number | null;
   sku?: string | null;
   barcode?: string | null;
   active?: boolean;
@@ -2930,6 +2936,21 @@ export interface RestaurantCustomersPage {
   pointsWaiting?: RestaurantPointsWaiting | null;
   /** Owner, 2026-11-27 — fans of a dish (3+ bills with it) not in for 15 days, by dish; absent on an older API. */
   dishFans?: RestaurantDishFans;
+  /** Owner, 2026-11-28 — three lists that help a shop grow (reports/GrowthLists.tsx); absent on an older API. */
+  growth?: CustomerGrowth;
+}
+
+/** Owner, 2026-11-28 — counted back from today. `rows` (at most 20) only for someone allowed to see customers; `count` is the whole. */
+export interface CustomerGrowth {
+  boughtOnce: { count: number; rows: Array<GrowthPerson & { daysAgo: number; salesMinor: number }> };
+  spendingLess: { count: number; rows: Array<GrowthPerson & { beforeMinor: number; nowMinor: number; dropPct: number }> };
+  /** Null in a business's first year: there is no "this time last year". */
+  lastYearNow: { count: number; from: string; to: string; rows: Array<GrowthPerson & { lastYearDay: string; lastYearMinor: number }> } | null;
+}
+export interface GrowthPerson {
+  customerId: string;
+  name: string | null;
+  phone: string;
 }
 
 export interface RestaurantDishFans {
@@ -3075,4 +3096,19 @@ export interface SalonLoyaltyPage {
   curve: Array<{ month: number; clients: number; came: number; pct: number | null }>;
   people: Array<{ id: string; name: string; visits: number; rebookPct: number }> | null;
   serviceGaps: Array<{ name: string; returns: number; days: number }>;
+}
+
+/** Owner, 2026-11-29 — the codes Make barcodes gave. */
+export interface MadeBarcodes {
+  products: number;
+  sizes: number;
+  codes: Array<{ productId: string; variantId: string | null; name: string; size: string | null; barcode: string }>;
+}
+/** Owner, 2026-11-29 — one apply of the bulk price screen, for its history and Undo. */
+export interface PriceBatch {
+  batchId: string;
+  at: string;
+  by: string | null;
+  count: number;
+  undone: boolean;
 }

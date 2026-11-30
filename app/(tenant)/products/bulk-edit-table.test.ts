@@ -47,7 +47,9 @@ describe('Option 1 — Edit / Delete Big Spreadsheet Table for Products/Menu and
     expect(css).toContain('.bulk-cell-input');
     expect(css).toMatch(/\.page-body\.prd-desk\s*\{[\s\S]*?overflow:\s*hidden;/);
     expect(css).toMatch(/\.prd-menu-cards-wrap\s*\{[\s\S]*?overflow-y:\s*auto;/);
-    expect(css).toContain('.prd-desk-grid.has-sheet .prd-table th:nth-last-child(3)');
+    // With the sheet open the SKU and the cost step aside, by class (stock redesign 2026-11-30), not by column position.
+    expect(css).toContain('.prd-desk-grid.has-sheet .prd-table .prd-col-sku,');
+    expect(css).toContain('.prd-desk-grid.has-sheet .prd-table .prd-col-cost {');
     expect(productsList).toContain("activeEl?.scrollIntoView({ block: 'nearest' })");
   });
 

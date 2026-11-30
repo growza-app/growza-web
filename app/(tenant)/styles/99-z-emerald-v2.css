@@ -29,12 +29,12 @@
   --radius-lg: 22px;
 }
 
-/* ---------- the face: Plus Jakarta Sans for Latin (owner, 14 Nov 2026 — the shot's closest; was Hanken Grotesk) ----------
- * Sharper than Figtree, closer to the shot. Devanagari still falls through to Noto Sans Devanagari, and
- * Figtree stays in the stack behind it, so removing this rule is the whole undo. Form fields inherit. */
+/* ---------- the face: Noto Sans (owner, 30 Nov 2026 — was Plus Jakarta Sans, before that Hanken Grotesk) ----------
+ * Chosen from samples of the Stock screen in English and Hindi: Noto Sans and the Noto Sans Devanagari the Hindi is
+ * set in are one family, so mixed lines keep one height and weight. Form fields inherit. */
 html,
 body {
-  font-family: var(--font-jakarta, ui-sans-serif), var(--font-figtree, ui-sans-serif), var(--font-devanagari, ui-sans-serif), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-noto, ui-sans-serif), var(--font-devanagari, ui-sans-serif), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
 :is(button, input, select, textarea) {

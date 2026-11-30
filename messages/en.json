@@ -4603,9 +4603,15 @@
       "sizesNewHint": "Selling this in multiple sizes (S, M, L or 28, 30, 32)? Save & add sizes to enter each size's stock and online codes.",
       "stockEditHint": "Current count on the shelf. Open the Stock tab above to add, remove, or move stock.",
       "costHintUncounted": "What one costs you to make. Only you see this. It shows what you keep.",
-      "costUncounted": "Costs to make"
+      "costUncounted": "Costs to make",
+      "marginField": "Margin %",
+      "marginNeedsCost": "Add the cost first",
+      "generateBarcode": "Generate",
+      "generateBarcodeAria": "Generate a barcode for this product",
+      "scanBarcode": "Scan",
+      "scanReplaced": "Scanned {code}. It replaces {old} when you save."
     },
-    "searchPlaceholder": "Search the shelf",
+    "searchPlaceholder": "Name, SKU, barcode",
     "noMatch": "Nothing on the shelf is called \"{q}\".",
     "lowStock": "{n} left — low",
     "strip": {
@@ -4614,7 +4620,10 @@
       "low": "Running low",
       "out": "Out of stock",
       "onMenu": "On the menu",
-      "offMenu": "Taken off"
+      "offMenu": "Taken off",
+      "label": "Stock summary",
+      "atCost": "Stock value at cost",
+      "noCostNote": "{count, plural, one {1 item has} other {# items have}} no cost, left out"
     },
     "filters": {
       "label": "Show",
@@ -4689,7 +4698,8 @@
       "cost": "Bought for",
       "stock": "Stock",
       "sold": "Sold",
-      "status": "Status"
+      "status": "Status",
+      "costMargin": "Bought for / margin"
     },
     "sort": {
       "label": "Sort",
@@ -4944,7 +4954,7 @@
       "countOf": "{name}, how many",
       "priceHead": "Price",
       "priceLabel": "{name}, price",
-      "pricePlaceholder": "Same as product",
+      "pricePlaceholder": "Same price",
       "priceMixed": "Different",
       "arrange": "Change order",
       "arrangeDone": "Done",
@@ -5009,7 +5019,15 @@
       "totalRow": "Total",
       "unsavedChanges": "Unsaved changes",
       "allSaved": "All changes saved",
-      "openRowNoneUncounted": "Add sizes or portions (Half, Full)"
+      "openRowNoneUncounted": "Add sizes or portions (Half, Full)",
+      "costHead": "Bought for",
+      "costLabel": "{name}, bought for",
+      "costPlaceholder": "Same cost",
+      "badCost": "{name}: use a cost like 450 or 450.50, or leave it blank.",
+      "baseCostLabel": "Bought for: {cost}",
+      "baseCostNone": "No cost on the product",
+      "ownCostNote": "{count, plural, one {# size has} other {# sizes have}} a cost of its own and will not follow a new cost here.",
+      "ownCostOpen": "Check the sizes"
     },
     "moveSizes": {
       "open": "Move to another branch",
@@ -5075,7 +5093,7 @@
     "stockReport": {
       "title": "Stock report",
       "open": "Stock report",
-      "searchPlaceholder": "Search by name",
+      "searchPlaceholder": "Search",
       "searchLabel": "Search the styles by name",
       "categoryLabel": "Category",
       "allCategories": "All categories",
@@ -5384,6 +5402,113 @@
         "half": "Half",
         "full": "Full"
       }
+    },
+    "labels": {
+      "title": "Print labels",
+      "subtitle": "Barcode labels for the shelf: name, size, price and barcode.",
+      "search": "Search products",
+      "size": "Label size",
+      "presets": {
+        "a4_65": "A4 sheet · 65 labels (38 × 21 mm)",
+        "a4_24": "A4 sheet · 24 labels (64 × 34 mm)",
+        "roll_50x25": "Label printer · 50 × 25 mm",
+        "roll_38x25": "Label printer · 38 × 25 mm"
+      },
+      "showPrice": "Show the price",
+      "make": "Make barcodes ({n, number})",
+      "making": "Making…",
+      "made": "{n, plural, one {# barcode made} other {# barcodes made}}.",
+      "noneToMake": "Every product here has a barcode.",
+      "print": "Print {n, plural, one {# label} other {# labels}}",
+      "howMany": "Labels",
+      "noCode": "No barcode",
+      "cannotDraw": "This code is not an EAN-13 barcode, so it cannot be printed. Remove it and make a new one.",
+      "empty": "No products at this branch yet.",
+      "chooseBranch": "Choose a branch at the top to print its labels.",
+      "failed": "This did not load. Try again.",
+      "retry": "Try again",
+      "note": "Codes made here start with 29 and work in your shop only. Flipkart and Amazon need a GS1 barcode.",
+      "fillOne": "1 of each",
+      "fillStock": "As many as in stock",
+      "howManyHint": "Type how many labels for each product, or tap 1 of each."
+    },
+    "prices": {
+      "title": "Change prices",
+      "subtitle": "Change many prices at once. See every new price before you apply.",
+      "rule": "Change",
+      "kinds": {
+        "pctUp": "Raise by %",
+        "pctDown": "Lower by %",
+        "rupeesUp": "Raise by ₹",
+        "rupeesDown": "Lower by ₹",
+        "margin": "Set margin to %"
+      },
+      "value": "By",
+      "rounding": "Round",
+      "roundings": {
+        "rupee": "To the rupee",
+        "end9": "Ending in 9 (₹499)",
+        "end49": "Ending in 49 or 99"
+      },
+      "category": "Category",
+      "allCategories": "All categories",
+      "search": "Search products",
+      "selectAll": "Select all",
+      "selectNone": "Select none",
+      "now": "Now",
+      "new": "New",
+      "margin": "{pct}% margin",
+      "noCost": "No cost price",
+      "belowCost": "Below cost",
+      "noChange": "No change",
+      "count": "{n, plural, =0 {No price will change} one {# price will change} other {# prices will change}}",
+      "apply": "Apply",
+      "confirm": "Change {n, plural, one {# price} other {# prices}}?",
+      "yes": "Yes, change",
+      "cancel": "Cancel",
+      "changed": "{n, plural, one {# price changed} other {# prices changed}}.",
+      "undo": "Undo",
+      "undone": "{n, plural, one {# price put back} other {# prices put back}}.",
+      "kept": "Not put back (changed again since): {names}.",
+      "stale": "Some prices changed since you opened this list. The list is up to date again: check it and apply again.",
+      "history": "Last changes",
+      "historyRow": "{count, plural, one {# price} other {# prices}} · {when}",
+      "by": "by {name}",
+      "wasUndone": "Put back",
+      "empty": "No products at this branch yet.",
+      "chooseBranch": "Choose a branch at the top to change its prices.",
+      "failed": "This did not load. Try again.",
+      "retry": "Try again",
+      "mrpNote": "On packed goods the price may not be more than the MRP printed on the pack.",
+      "valuePlaceholder": "Type a number",
+      "belowCostRefused": "{n, plural, one {# price} other {# prices}} would go below what the shop paid ({names}). Nothing changed. Ask the owner to change {n, plural, one {it} other {them}}."
+    },
+    "labelsLink": "Print labels",
+    "pricesLink": "Change prices",
+    "toolsRetired": "Retired products ({n})",
+    "moreButton": "More",
+    "reorderLow": "Reorder low stock",
+    "sizesList": {
+      "title": "Sizes",
+      "count": "{count, plural, one {1 size} other {# sizes}}",
+      "show": "Show the sizes of {name}",
+      "hide": "Hide the sizes of {name}",
+      "loading": "Loading the sizes…",
+      "failed": "The sizes did not load.",
+      "retry": "Try again",
+      "none": "No size is on sale.",
+      "shortN": "{count} low or out"
+    },
+    "lowStockWord": "Low stock",
+    "rowCost": "Cost {cost} · {pct}%",
+    "rowCostOnly": "Cost {cost}",
+    "filtersButton": "Category and sort",
+    "rowMenu": {
+      "label": "More for {name}",
+      "generate": "Generate barcode",
+      "print": "Print label",
+      "made": "{n, plural, one {1 barcode} other {# barcodes}} made for {name}.",
+      "none": "{name} already has its barcodes."
     }
   },
   "kitchen": {
@@ -6676,7 +6801,7 @@
         "not_recorded": "Not recorded"
       },
       "modeLine": "{received} in · {refunded} back",
-      "counterOnly": "Counter bills only. Swiggy, Zomato and online orders are paid to you separately — see Sales by channel.",
+      "counterOnly": "Counter bills only. Orders from delivery apps and online stores are paid to you separately — see Sales by channel.",
       "none": "No money came in at the counter in this period.",
       "byDayTitle": "By day",
       "dayRefund": "{value} refunded",
@@ -7359,5 +7484,161 @@
     "loading": "Loading…",
     "save": "Add coupon",
     "saveBogo": "Add offer"
+  },
+  "reportPeriod": {
+    "label": "Period",
+    "custom": "Custom dates",
+    "from": "From",
+    "to": "To",
+    "presets": {
+      "last7": "Last 7 days",
+      "thisWeek": "This week",
+      "lastWeek": "Last week",
+      "thisMonth": "This month"
+    }
+  },
+  "shopReports": {
+    "tabsLabel": "Reports",
+    "tabs": {
+      "overview": "Overview",
+      "sales": "Sales",
+      "customers": "Customers",
+      "products": "Products",
+      "stock": "Stock",
+      "returns": "Returns",
+      "reorder": "Reorder list"
+    },
+    "rangeLabel": "Dates",
+    "from": "From",
+    "to": "To",
+    "empty": "No sales on these days yet.",
+    "error": "This did not load. Try again.",
+    "retry": "Try again",
+    "loading": "Loading…",
+    "seeAll": "See all",
+    "freshness": "Updated {when} · today is live",
+    "delta": {
+      "up": "↑ {pct}% vs the days before",
+      "down": "↓ {pct}% vs the days before",
+      "same": "Same as the days before"
+    },
+    "overview": {
+      "sales": "Sales",
+      "bills": "Orders",
+      "average": "Average order",
+      "profit": "Profit",
+      "byDay": "Sales by day",
+      "thrown": "Includes {amount} of food thrown away",
+      "today": "Today",
+      "weekdays": "Mon–Fri",
+      "weekend": "Sat–Sun",
+      "noCostYet": "No cost prices yet",
+      "missingDishes": "{n, plural, one {# product has} other {# products have}} no cost price",
+      "profitOn": "On {part} of {all} sales",
+      "sources": "Where sales came from",
+      "worth": "Worth a look",
+      "topDish": "{name} sold most",
+      "topDishSub": "{n} sold · {amount}",
+      "busiest": "Busiest time {from}–{to}",
+      "busiestSub": "{n, plural, one {# order} other {# orders}} · {pct}% of all orders",
+      "tips": "{n, plural, one {# tip} other {# tips}} this week",
+      "tipsSub": "What changed, and what to try"
+    },
+    "sales": {
+      "moneyIn": "Money in",
+      "discounts": "Discounts",
+      "refunds": "Refunds",
+      "appCut": "Delivery app cut",
+      "busy": "Busy times",
+      "busySub": "Each hour, added up over these dates",
+      "byPayment": "How people paid",
+      "byType": "How it was eaten",
+      "bills": "{n, plural, one {# order} other {# orders}}",
+      "perHead": "Spend per head",
+      "perHeadSub": "Dine-in · {guests, plural, one {# guest} other {# guests}} at {tables, plural, one {# table} other {# tables}}"
+    },
+    "mode": {
+      "cash": "Cash",
+      "upi": "UPI",
+      "card": "Card",
+      "other": "Other",
+      "not_recorded": "Not noted"
+    },
+    "type": {
+      "dine_in": "Dine-in",
+      "takeaway": "Takeaway",
+      "delivery": "Delivery",
+      "counter": "Counter"
+    },
+    "source": {
+      "swiggy": "Swiggy",
+      "zomato": "Zomato",
+      "other": "Other"
+    },
+    "items": {
+      "dishesSold": "Items sold",
+      "cancelled": "Cancelled items",
+      "cancelledValue": "{n} · {amount}",
+      "cooked": "after cooking",
+      "wholeOrder": "whole order cancelled",
+      "top": "Top sellers",
+      "plates": "{n} sold",
+      "profit": "profit {amount}",
+      "moreSold": "and {n} more products sold",
+      "notSelling": "Not selling",
+      "moreNotSelling": "and {n} more",
+      "thrown": "{n} after cooking",
+      "thrownCost": "{n} after cooking · {amount} of food",
+      "noCost": "no cost price",
+      "perPlate": "Most profit per item",
+      "perPlateSub": "Price less what it cost",
+      "movers": "Selling more or less",
+      "moversSub": "Items sold against the days before",
+      "moversNote": "{now} sold, {before} before",
+      "notSellingSub": "On the shelf, none sold in these dates",
+      "rankBy": "Rank top sellers by",
+      "bySales": "By sales",
+      "byPlates": "By items sold",
+      "seeAll": "Top sellers and unsold stock"
+    },
+    "returns": {
+      "givenBack": "Money given back",
+      "line": "{returns, plural, one {# return} other {# returns}} · {items, plural, one {# item} other {# items}}",
+      "none": "Nothing came back in these dates.",
+      "recent": "What came back",
+      "seeAll": "All returns",
+      "online": "Online refunds"
+    }
+  },
+  "customerGrowth": {
+    "onceTitle": "Bought once, not back",
+    "onceSub": "One bill, 15 to 60 days ago. A second visit is where a shop grows.",
+    "onceNote": "{n} days ago",
+    "lessTitle": "Top customers spending less",
+    "lessSub": "Your biggest customers: last 90 days against the 90 before, 30% or more down.",
+    "lessNote": "{before} before, {now} now",
+    "lessValue": "↓ {pct}%",
+    "seasonTitle": "Bought at this time last year",
+    "seasonSub": "Bought between {from} and {to} last year, not in for 30 days.",
+    "seasonNote": "{day} last year",
+    "seeAll": "See all {n}",
+    "more": "{n} more are not listed here",
+    "count": "{n, plural, one {# customer} other {# customers}}",
+    "waAria": "Send {name} a message on WhatsApp",
+    "hidden": "Customer"
+  },
+  "scan": {
+    "title": "Scan a barcode",
+    "starting": "Starting the camera…",
+    "hint": "Hold the barcode inside the box. It reads by itself.",
+    "cancel": "Cancel",
+    "button": "Scan with camera",
+    "problem": {
+      "denied": "The camera is blocked. Allow it for this site in the browser's settings, then try again.",
+      "none": "No camera was found on this device.",
+      "busy": "Another app is using the camera. Close it and try again.",
+      "failed": "The camera did not start. Try again.",
+      "insecure": "The camera needs a secure (https) address. Here, use a USB or Bluetooth barcode scanner: it types the code for you."
+    }
   }
 }

@@ -66,9 +66,9 @@ describe('the loopholes (owner, 2026-11-17)', () => {
 describe('the Menu screen', () => {
   it("a kitchen's Import opens the menu file; a shop's opens the column-by-column import", () => {
     expect(list).toContain('const openImport = () => (counted ? setImportOpen(true) : setMenuOpen(true));');
-    // The shop's desk tools, the footer row and the empty state each carry one; the kitchen's Menu card has it in its
-    // ⋮ of set-up jobs (owner, 2026-11-20, "quiet table").
-    expect(list.match(/onClick=\{openImport\}/g)).toHaveLength(3);
+    // The kitchen's phone footer row and the empty state carry one; the kitchen's Menu card and the shop's shelf menu
+    // (QA 2026-11-30) have it as a word in their ⋮ of set-up jobs (owner, 2026-11-20, "quiet table").
+    expect(list.match(/onClick=\{openImport\}/g)).toHaveLength(2);
     expect(list).toContain("{ label: t('import.open'), onSelect: openImport }");
   });
 

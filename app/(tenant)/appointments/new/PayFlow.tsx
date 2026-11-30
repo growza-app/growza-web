@@ -45,6 +45,7 @@ import { hasAreaPrices, withAreaPrices, type AreaPricing } from '../../lib/area-
 import { useBillOffers } from '../../lib/use-bill-offers';
 import { CouponRow, OfferLines } from './CouponRow';
 import { SizeSheet } from './SizeSheet';
+import { ScanBarcodeButton } from '../../components/ScanBarcode';
 import { ChoiceSheet, type DishChoice } from './ChoiceSheet';
 import { useAddonsOn } from '../../components/SessionProvider';
 import { AppOrderNoSheet } from './AppOrderNoSheet';
@@ -2863,6 +2864,7 @@ export function PayFlow({
               productsOnly={productsOnly}
               productCategory={productCategory}
               searchSeed={searchSeed}
+              onCameraScan={counted ? (code) => (productsLoaded ? onScans([code]) : queueScan(code)) : undefined}
               categoryBar={
                 productsOnly ? (
                   <DeskProductCategories
@@ -3256,7 +3258,13 @@ export function PayFlow({
                 <IconSearch />
                 <span className="pf-who-search-text">{t(counted ? 'desk.searchProducts' : 'desk.searchDishes', { count: products.length })}</span>
               </button>
-              <span className="pf-who-add pf-who-gap" aria-hidden="true" />
+              {/* Owner, 2026-11-30 — the phone's camera scans onto the bill exactly as a USB scanner does (onScans). A
+                  kitchen's dishes carry no codes, so its slot stays empty. */}
+              {counted ? (
+                <ScanBarcodeButton className="pf-who-add pf-who-scan" onScan={(code) => (productsLoaded ? onScans([code]) : queueScan(code))} />
+              ) : (
+                <span className="pf-who-add pf-who-gap" aria-hidden="true" />
+              )}
             </div>
           </div>
           {sellableCategories.length > 0 ? (

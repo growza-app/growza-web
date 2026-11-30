@@ -2,53 +2,65 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Owner's review 2026-11-13 — the reorder list (`/stock/order`) had four doors: Home's Needs attention card, the
- * Reports tab row (fifth tab, off-screen on a phone), and a button on the stock report and on Top sellers. None of
- * them was the shelf, which is where you notice you are short. The Stock screen now has it: beside Stock report in
- * the header on a desk, and in a two-link row under the four figures on a phone. Each door is drawn exactly once
- * per width, only on a counted shelf (a kitchen has no reorder list — `/stock/order` is a COUNT_ROUTE), and only
- * for a role that may read a report.
+ * Owner's review 2026-11-13 — the reorder list (`/stock/order`) had four doors and none of them was the shelf, which is
+ * where you notice you are short; the Stock screen got one.
+ *
+ * QA 2026-11-30 (D3/D6) — by then the shelf had six such doors drawn as equal buttons on a phone (the first product
+ * 46% down the screen) and seven in a laptop's header. They are words in ONE menu now: ⋮ beside the search on a
+ * phone, "More" in a laptop's header. Each is still drawn once per width, only on a shop's counted shelf (a kitchen
+ * has no reorder list — `/stock/order` is a COUNT_ROUTE), and only for a role that may read a report.
+ *
+ * Stock redesign 2026-11-30 — the owner asked for Reorder low stock to be easy to find: it left the menu for a link of
+ * its own, at the end of the laptop's toolbar and under the phone's filters. The rest stay in the menu.
  */
 const list = readFileSync(new URL('./ProductsList.tsx', import.meta.url), 'utf8');
-const css = readFileSync(new URL('../styles/96-products.css', import.meta.url), 'utf8');
+const kebab = readFileSync(new URL('./MenuKebab.tsx', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../styles/99-menu-manager.css', import.meta.url), 'utf8');
+const en = JSON.parse(readFileSync(new URL('../../../messages/en.json', import.meta.url), 'utf8'));
+const hi = JSON.parse(readFileSync(new URL('../../../messages/hi.json', import.meta.url), 'utf8'));
 
 describe('the reorder list is a door on the Stock screen', () => {
-  it('sits beside Stock report in the header on a desk, under the same gate', () => {
-    const stockReport = list.indexOf('<Link className="btn btn-ghost desktop-only" href="/stock/report">');
-    const reorder = list.indexOf('<Link className="btn btn-ghost desktop-only" href="/stock/order">');
-    expect(stockReport).toBeGreaterThan(-1);
-    expect(reorder).toBeGreaterThan(stockReport);
-    const gate = 'heading !== undefined && canStockTake && counted ? (';
-    expect(list.slice(reorder - 160, reorder)).toContain(gate);
-    expect(list.slice(reorder, reorder + 160)).toContain("{t('reorder.title')}");
+  it('is a link in the tools, under the reporting gate, and no longer a word in the menu', () => {
+    expect(list).toMatch(/const reorderLink =\s*counted && isStock && canStockTake \? \(\s*<Link className="prd-reorder-link" href="\/stock\/order">/);
+    // The laptop's toolbar ends with it; a phone's ⋮ carries it (its tools row has no room for a link).
+    expect(list).toMatch(/\{sortBox\}\s*\{reorderLink\}\s*<\/div>/);
+    expect((list.match(/\{reorderLink\}/g) ?? []).length).toBe(1);
+    expect(list).toContain("...(counted && isStock && canStockTake ? [{ label: t('reorderLow'), onSelect: go('/stock/order') }] : []),");
+    expect(en.products.reorderLow).toBe('Reorder low stock');
+    expect(hi.products.reorderLow.length).toBeGreaterThan(0);
   });
 
-  it('is a phone-only row under the figures, drawn in both the desk and the phone layout', () => {
-    expect(list).toContain('<nav className="prd-report-links mobile-only"');
-    // …and their header buttons hide on a phone, so each action is drawn once per width.
-    expect(list).toContain("<Link className={`btn btn-ghost ${counted ? 'desktop-only' : ''}`} href=\"/products/sell?from=products\">");
-    expect(list).toMatch(/className="btn btn-ghost desktop-only"\n\s*onClick=\{\(\) => \{\n\s*setEditing\(\(cur\) => \(cur === 'new' \? null : cur\)\);\n\s*setStockTakeOpen\(true\);/);
-    // No ⓘ on a phone's counted shelf: hidden by width in CSS (a client flag flashed it — review 2026-11-13).
-    expect(list).toContain("<div className={`page-body prd-page ${counted ? 'prd-shelf' : ''}`}>");
-    expect(readFileSync(new URL('../styles/96-products.css', import.meta.url), 'utf8')).toMatch(/@media \(max-width: 860px\) \{\s*\.topbar:has\(\+ \.page-body\.prd-shelf\) \.topbar-info \{\s*display: none;/);
-    expect(list).toContain('<Link className="prd-report-link" href="/stock/report">');
-    expect(list).toContain('<Link className="prd-report-link" href="/stock/order">');
-    expect(list.match(/\{reportLinks\}/g)).toHaveLength(2);
-    expect(list).toMatch(/\{strip\}\n\s*\{reportLinks\}/);
-    // The row is gated exactly as the header buttons are: counted shelf, Stock's own heading, a reporting role.
-    // Owner's review 2026-11-13 (A) — the row also carries Sell and Count stock, each gated as its header button is;
-    // the two reports keep the reporting-role gate.
-    expect(list).toContain('const phoneReports = heading !== undefined && canStockTake && counted;');
-    expect(list).toContain('const phoneSell = counted && live.length > 0 && tillOpen;');
-    expect(list).toContain('const phoneCount = counted && live.length > 0 && canStockTake && writable;');
+  it('keeps the less frequent jobs in the shelf menu, under the reporting gate', () => {
+    const tools = list.slice(list.indexOf('const shelfTools: KebabItem[]'), list.indexOf('const phoneTools'));
+    expect(tools).toMatch(/\.\.\.\(isStock && canStockTake\s*\?/);
+    for (const [word, href] of [
+      ['pricesLink', '/stock/prices'],
+      ['stockReport.open', '/stock/report'],
+    ]) {
+      expect(tools, word).toContain(`{ label: t('${word}'), onSelect: go('${href}') }`);
+    }
+    expect(tools).not.toContain("t('reorder.title')");
+    // Print labels opens on THIS branch's shelf, whatever the header's shared choice says (stock redesign, phone).
+    expect(tools).toContain("{ label: t('labelsLink'), onSelect: go(`/stock/labels?location=${encodeURIComponent(branchId)}`) },");
+    // Set-up jobs follow, for whoever may write: Edit / Delete and Import from file.
+    expect(tools).toContain("{ label: t('bulkTable.open'), onSelect: () => setBulkEditOpen(true) }");
+    expect(tools).toContain("{ label: t('import.open'), onSelect: openImport }");
   });
 
-  it('is a 44px tap target in the accent, hidden where the header carries the same buttons', () => {
-    expect(css).toMatch(/\.prd-report-link \{[^}]*min-height: 2\.75rem;/);
-    expect(css).toMatch(/\.prd-report-link \{[^}]*color: var\(--accent-deep\);/);
-    expect(css).toMatch(/\.prd-report-links \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
-    // 96-products.css loads after the shared `.mobile-only` rule, so its own `display: grid` would win at ≥861px
-    // by source order; the sheet hides the row itself in the same desktop query.
-    expect(css).toMatch(/@media \(min-width: 861px\) \{\s*\.prd-report-links \{\s*display: none;/);
+  it('is drawn once per width: "More" in the laptop header, ⋮ beside the search on a phone', () => {
+    expect(list).toContain("<MenuKebab className=\"desktop-only prd-more\" text={t('moreButton')} label={tm('moreTools')} items={shelfTools} />");
+    expect(list).toContain("<MenuKebab className=\"prd-tools-kebab\" label={tm('moreTools')} items={phoneTools} />");
+    // A phone's menu leads with Count stock (a laptop keeps it as a header button) — and no row of tiles is left.
+    expect(list).toMatch(/const phoneTools: KebabItem\[\] = \[\s*\.\.\.\(mayCount \? \[\{ label: t\('stockTake\.open'\), onSelect: openCount \}\] : \[\]\),/);
+    expect(list).not.toContain('prd-report-links');
+    expect(list).not.toContain('{reportLinks}');
+    // The laptop's "More" is the same menu behind a word.
+    expect(kebab).toContain('text?: string;');
+    expect(kebab).toMatch(/\{text \? \(\s*<button type="button" className="btn btn-ghost mnu-kebab-text" aria-haspopup="menu"/);
+  });
+
+  it('gives the phone menu a 44px button and lets the chips wrap rather than run off the edge', () => {
+    expect(css).toMatch(/\.prd-search-row \.prd-tools-kebab \.kebab-btn \{[^}]*width: 2\.75rem;[^}]*height: 2\.75rem;/);
+    expect(css).toMatch(/\.prd-filter-row\.prd-filter-wrap \{[^}]*flex-wrap: wrap;/);
   });
 });

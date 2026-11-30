@@ -72,7 +72,8 @@ describe('the Menu screen draws a dish without a count', () => {
   it('leaves out the three filters and the one sort that are a count', () => {
     expect(list).toMatch(/UNCOUNTED_FILTERS: readonly ShelfFilter\[\] = \['all', 'retired'\]/);
     expect(list).toMatch(/UNCOUNTED_SORTS: readonly ShelfSort\[\] = \['name', 'sold', 'price', 'cost', 'status'\]/);
-    expect(list).toMatch(/\(counted \? SHELF_FILTERS : UNCOUNTED_FILTERS\)\.map/);
+    // QA 2026-11-30 (D4) — a shelf draws All · Low · Out (plus the chosen one); a kitchen its own two.
+    expect(list).toMatch(/\(counted \? shelfChipFilters : UNCOUNTED_FILTERS\)\.map/);
     // QA 2026-11-14 — and the cost sort only for a viewer who is sent the cost (cost-is-the-owners.test.ts).
     expect(list).toMatch(/\(counted \? SHELF_SORTS : UNCOUNTED_SORTS\)\.(filter|map)\(/);
   });
@@ -83,7 +84,9 @@ describe('the Menu screen draws a dish without a count', () => {
   });
 
   it('shows two figures instead of four: stock value, running low and out of stock are all a count', () => {
-    expect(list).toMatch(/const strip = !counted \? \(\s*uncountedStrip/);
+    // QA 2026-11-30 (D5) — a counted shelf draws no strip at all (one line under its chips); the strip is the kitchen's.
+    expect(list).toMatch(/const strip = uncountedStrip;/);
+    expect(list).toContain('{!counted ? strip : null}');
     expect(list).toMatch(/prd-strip prd-strip-2/);
     expect(list).toMatch(/strip\.onMenu/);
     // Taken off is the Menu's tab now (owner, 2026-11-20); its row chip says it in MenuTable.
@@ -92,13 +95,17 @@ describe('the Menu screen draws a dish without a count', () => {
   });
 
   it('drops the Stock column from the desk table and the count pill from the phone row', () => {
-    expect(list).toMatch(/\{counted \? \(\s*<SortableTh col="stock"/);
+    // QA 2026-11-30 (D8) — the stock table is the counted shelf's alone; a kitchen's laptop draws MenuTable, with no Stock column.
+    const menuHead = list.slice(list.indexOf('const menuTable'), list.indexOf('const importRow'));
+    expect(menuHead).not.toMatch(/col="stock"/);
+    expect(list).toMatch(/\) : \(\s*<>\s*<div className="prd-desk-tools prd-toolbar">[\s\S]*?\{table\}/);
     expect(list).toMatch(/if \(!counted\) return <span className=\{`prd-pill prd-pill-\$\{p\.active \? 'ok' : 'off'\}`\}/);
   });
 
   it('offers neither the stock take nor the stock report from its header', () => {
-    expect(list).toMatch(/heading !== undefined && canStockTake && counted \?/);
-    expect(list).toMatch(/live\.length > 0 && canStockTake && counted \?/);
+    // QA 2026-11-30 (D3/D6) — the report, the reorder list and Count stock are in the shelf's menu, built only when counted.
+    expect(list).toMatch(/const shelfTools: KebabItem\[\] = counted\s*\?/);
+    expect(list).toContain('const mayCount = counted && live.length > 0 && canStockTake && writable;');
   });
 
   it('says plainly what the screen is, instead of a subtitle about counts', () => {
@@ -170,12 +177,20 @@ describe('what the review found', () => {
     // outright leaves one more cell than headings and shifts every row left by one under the wrong word.
     const head = list.slice(list.indexOf('<thead>'), list.indexOf('</thead>'));
     const body = list.slice(list.indexOf('<tbody>'), list.indexOf('</tbody>'));
-    expect(head).toMatch(/\{counted \? \(\s*<SortableTh col="stock"/);
-    expect(head).toMatch(/\) : \(\s*<SortableTh col="sold" label=\{t\('cols\.sold'\)\}/);
-    expect(body).toMatch(/\{counted \? \(\s*<td className="prd-td-num">/);
-    expect(body).toMatch(/\) : \(\s*<td className="prd-td-num prd-td-muted">/);
-    // Neither arm of either ternary may be `null`: that is the shape the review caught.
-    expect(head).not.toMatch(/\{counted \? <SortableTh col="stock"[^}]*\/> : null\}/);
+    // Stock redesign 2026-11-30 — six columns; the two that may be left out (the SKU, the cost) are left out of the head
+    // and the body under the same question, so every row keeps a cell under each heading. The sizes row under a style
+    // is one cell spanning them all (`colSpan={tableCols}`), counted apart.
+    const row = body.slice(0, body.indexOf('{open ? ('));
+    expect((head.match(/<SortableTh |<th /g) ?? []).length).toBe((row.match(/<td[ >]/g) ?? []).length);
+    expect(head).toMatch(/\{skuCol \? <th className="prd-col-sku">/);
+    expect(row).toMatch(/\{skuCol \? <td className="prd-col-sku prd-td-muted">/);
+    expect(head).toMatch(/\{seesCost \? <SortableTh col="cost"/);
+    expect(row).toMatch(/\{seesCost \? \(\s*<td className="prd-td-num prd-td-muted prd-col-cost">/);
+    expect(body).toContain('<td colSpan={tableCols}>{sizesPanel(p)}</td>');
+    expect(list).toContain('const tableCols = 4 + (skuCol ? 1 : 0) + (seesCost ? 1 : 0) + (rowMenuOn ? 1 : 0);');
+    expect(head).toContain('{rowMenuOn ? <th className="prd-col-act"');
+    expect(row).toContain('{rowMenuOn ? (\n                      <td className="prd-col-act">');
+    expect(head).toMatch(/<SortableTh col="sold" label=\{t\('cols\.sold'\)\}/);
     expect(en.products.cols.sold).toBe('Sold');
     expect(hi.products.cols.sold.length).toBeGreaterThan(0);
   });

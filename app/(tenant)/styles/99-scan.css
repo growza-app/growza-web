@@ -1,0 +1,143 @@
+/*
+ * Owner, 2026-11-30 — Scan with the phone's camera: one button (a barcode mark, 44px) and one sheet (the camera, a
+ * frame to aim with, the state in words). Growza tokens only; the video area is dark because a camera picture is.
+ */
+.scan-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  cursor: pointer;
+}
+
+.scan-btn svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/* Stock's search, with Scan at its end. */
+.prd-search-scan {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: stretch;
+}
+
+.prd-search-scan > .prd-search {
+  flex: 1;
+  min-width: 0;
+}
+
+.scan-btn.prd-scan,
+.scan-btn.pos-scan {
+  flex: none;
+  width: 2.75rem;
+  min-height: 2.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.scan-btn.pos-scan {
+  height: 2.75rem;
+}
+
+/* The wide till: the search and Scan on one row (QA 2026-11-30, F2). */
+.pos-search-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.pos-search-row > .pf-wide-search {
+  flex: 1;
+  min-width: 0;
+}
+
+.prd-scan-note {
+  color: var(--amber-ink);
+}
+
+/* The phone till: the slot beside the search bar, a quiet circle where the green + is the client's. */
+.scan-btn.pf-who-scan {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* The product sheet: Scan and Generate side by side under the barcode box. */
+.prd-code-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.prd-code-actions:empty {
+  display: none;
+}
+
+.scan-sheet {
+  width: min(100% - 2 * var(--sp-4), 28rem);
+}
+
+.scan-sheet h3 {
+  margin: 0;
+}
+
+.scan-view {
+  position: relative;
+  margin-top: var(--sp-3);
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #111;
+}
+
+.scan-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Where to hold the code: a wide box, as a barcode is wide. */
+.scan-frame {
+  position: absolute;
+  inset: 30% 12%;
+  border: 2px solid #fff;
+  border-radius: var(--radius);
+  box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.35);
+  pointer-events: none;
+}
+
+.scan-msg {
+  position: absolute;
+  inset: auto var(--sp-3) var(--sp-3);
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius);
+  background: rgb(0 0 0 / 0.6);
+  color: #fff;
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.scan-msg-error {
+  inset: 50% var(--sp-3) auto;
+  transform: translateY(-50%);
+  background: var(--surface);
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.scan-hint {
+  margin: var(--sp-2) 0 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+/* In the till's one-row tools (a salon's desk), the search row takes the room the search box used to. */
+.pf-wide-tools > .pos-search-row {
+  flex: 1;
+}

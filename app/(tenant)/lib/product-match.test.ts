@@ -245,7 +245,9 @@ describe("StockTake — count a branch's shelf in one pass (GRW-574 part 4)", ()
   it('offers Stock take in the Products header for owner/manager when live products exist, and posts once to /api/v1/products/stock-take without a note field', () => {
     const css = readFileSync(resolve(__dirname, '../styles/96-products.css'), 'utf8');
     // `&& counted` — a kitchen keeps no count, so there is nothing to count; every other business is unchanged.
-    expect(list).toMatch(/live\.length > 0 && canStockTake && counted \? \([\s\S]*setStockTakeOpen\(true\)/);
+    expect(list).toContain('const mayCount = counted && live.length > 0 && canStockTake && writable;');
+    expect(list).toMatch(/const openCount = \(\) => \{[\s\S]*?setStockTakeOpen\(true\);/);
+    expect(list).toMatch(/\{mayCount \? \(\s*<button type="button" className="btn btn-ghost desktop-only" onClick=\{openCount\}>/);
     expect(list).toMatch(/<StockTake[\s\S]*branchId=\{branchId\}/);
     expect(list).toMatch(/<ProductCategoriesDropdown[\s\S]*selected=\{selectedCategories\}/);
     expect(take).toMatch(/api\s*\.stockTakeProducts\(branchId\)/);
@@ -268,7 +270,8 @@ describe("StockTake — count a branch's shelf in one pass (GRW-574 part 4)", ()
     expect(take).toMatch(/<IconCheck \/> \{t\('form\.saved'\)\}/);
     expect(list).toMatch(/const worth = useMemo\(\(\) => shelfWorthMinor\(inCategory\), \[inCategory\]\);/);
     expect(take).toMatch(/const worth = useMemo\(\(\) => shelfWorthMinor\(countedInCategory\), \[countedInCategory\]\);/);
-    expect(list).toMatch(/setFilter\(\(cur\) => \(cur === 'low' \|\| lowCount === 0 \? 'all' : 'low'\)\)/);
+    // QA 2026-11-30 (D5) — the Low card went with the figure cards; the Low chip picks the same filter.
+    expect(list).toMatch(/onClick=\{\(\) => pick\(\(\) => setFilter\(f\)\)\}/);
     const savedFn = list.match(/const stockTakeSaved = [\s\S]*?\n  \};/)?.[0] ?? '';
     expect(savedFn).toContain('router.refresh()');
     expect(savedFn).not.toContain('setStockTakeOpen(false)');

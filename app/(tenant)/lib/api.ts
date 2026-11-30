@@ -207,7 +207,7 @@ import type {
   ManualMovementKind,
   VisitRewards, AddonGroup, AddonGroupInput, KitchenCard, KitchenStockList, StockMaterial, MaterialUnit, DishRecipe, MaterialImportRow, MaterialImportReview,
   StockSupplier, RememberedPack, PurchaseSummary, PurchaseDetail, PurchaseInput, WasteReason, MaterialMovement, StockCount, FinishedCount,
-  BuyList, PriceTrend, DishCost, FoodCostReportPage, StockLossReportPage, RecipeCostDish } from './api-types';
+  BuyList, PriceTrend, DishCost, FoodCostReportPage, StockLossReportPage, RecipeCostDish, MadeBarcodes, PriceBatch } from './api-types';
 import type { DaySummary, HomeOverview, HomePeriod, QueueEntry, ShopDaySummary, TokenBoard } from './home-types';
 import type { BranchSettings } from './branch-types';
 
@@ -877,6 +877,15 @@ export const api = {
   products: (location?: string | null) => get<Product[]>(`/api/v1/products${location ? `?location=${encodeURIComponent(location)}` : ''}`),
   /** The Products screen: the whole shelf at one branch, retired ones too. */
   productsAll: (location: string) => get<Product[]>(`/api/v1/products/all?location=${encodeURIComponent(location)}`),
+  /** Owner, 2026-11-29 — a code for every product and size at the branch that has none (EAN-13, in-store prefix 29). */
+  /** Stock redesign 2026-11-30 — with `productId`, only that product's codes (its row's Generate barcode). */
+  makeBarcodes: (location: string, productId?: string) =>
+    post<MadeBarcodes>('/api/v1/products/barcodes', { locationId: location, ...(productId ? { productId } : {}) }),
+  /** Owner, 2026-11-29 — many prices at once: all or none, refused (409, `code: 'stale'`) when a price changed since the list was read. */
+  changePrices: (location: string, changes: Array<{ productId: string; variantId: string | null; fromMinor: number | null; toMinor: number }>) =>
+    post<{ batchId: string; changed: number }>('/api/v1/products/prices', { locationId: location, changes }),
+  priceChanges: (location: string) => get<{ changes: PriceBatch[] }>(`/api/v1/products/prices/changes?location=${encodeURIComponent(location)}`),
+  undoPriceChange: (location: string, batchId: string) => post<{ restored: number; kept: string[] }>('/api/v1/products/prices/undo', { locationId: location, batchId }),
   createProduct: (location: string, body: ProductInput) => post<Product>('/api/v1/products', { ...body, locationId: location }),
   updateProduct: (id: string, body: Partial<ProductInput>) => patch<Product>(`/api/v1/products/${id}`, body),
   deleteProduct: (id: string) => del<void>(`/api/v1/products/${id}`),
@@ -1138,7 +1147,9 @@ export const api = {
     return res.text();
   },
   /** Jira GRW-635 — what came back and why, by reason, with a parcel that never arrived apart. */
-  returnsReport: (q: { range: SellersRange; location?: string }) => get<ReturnsReportPage>(`/api/v1/reports/returns?${sellersParams({ range: q.range, location: q.location })}`),
+  // Owner, 2026-11-28 — the shop's Reports › Returns tab asks for its two dates (`range: 'custom'`), as the other tabs do.
+  returnsReport: (q: { range: SellersRange | 'custom'; from?: string; to?: string; location?: string }) =>
+    get<ReturnsReportPage>(`/api/v1/reports/returns?${sellersParams({ range: q.range as SellersRange, location: q.location, from: q.from, to: q.to })}`),
   /** Jira GRW-591 — the counter report: what was taken, what earned it, when the rush was, what changed. */
   counterReport: (q: { range: ReportRangeKey; location?: string | null; from?: string; to?: string }) =>
     get<CounterReportPage>(`/api/v1/reports/counter?${sellersParams({ range: q.range, location: q.location ?? undefined, from: q.from, to: q.to })}`),

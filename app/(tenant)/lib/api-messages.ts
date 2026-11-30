@@ -329,6 +329,17 @@ export const API_MESSAGES_HI: Record<string, string> = {
   'The sales register is not open to your role': 'बिक्री का रजिस्टर आपकी भूमिका के लिए खुला नहीं है',
   'There is not enough stock at this branch to move that many': 'इस ब्रांच में इतना स्टॉक नहीं है कि इतना भेजा जा सके',
   'That is more than a shelf can hold here (10,00,000). Check the number.': 'यह शेल्फ़ की सीमा (10,00,000) से ज़्यादा है। संख्या जाँचें।',
+  // Owner, 2026-11-29 — barcodes made and prices changed many at a time.
+  'Some prices changed since you opened this list. Open it again and check them.': 'सूची खोलने के बाद कुछ कीमतें बदलीं। इसे फिर से खोलकर जाँचें।',
+  'A product or size in the list is not at this branch': 'सूची का कोई सामान या साइज़ इस ब्रांच में नहीं है',
+  'That price change is not at this branch': 'कीमत का वह बदलाव इस ब्रांच का नहीं है',
+  'That price change was already put back': 'कीमत का वह बदलाव पहले ही वापस हो चुका है',
+  'Give each item a price': 'हर सामान की कीमत डालें',
+  'Give each item a price in whole paise': 'हर सामान की कीमत पूरे पैसों में डालें',
+  'That price is too high': 'यह कीमत बहुत ज़्यादा है',
+  'Choose at least one price to change': 'बदलने के लिए कम से कम एक कीमत चुनें',
+  'Change 2000 prices or fewer at a time': 'एक बार में 2000 या कम कीमतें बदलें',
+  'The same item is in the list twice': 'एक ही सामान सूची में दो बार है',
   // Retail hardening 2026-11-28 — a stock write sent twice, and a delivery file that names sizes.
   'That request id is not valid': 'यह अनुरोध पहचान सही नहीं है',
   'This is still being saved. Wait a moment, then look at the count.': 'यह अभी सेव हो रहा है। थोड़ा रुकें, फिर गिनती देखें।',
