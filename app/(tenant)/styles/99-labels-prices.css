@@ -1,0 +1,253 @@
+/*
+ * Owner, 2026-11-29 — Stock › Print labels and Stock › Change prices. Phone first (344px): one column, 44px controls,
+ * the search and the choices wrap; a laptop puts them on one line.
+ */
+.lbl,
+.prc {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.lbl-tools,
+.lbl-actions,
+.prc-rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-2);
+}
+.lbl-search {
+  flex: 1 1 14rem;
+  min-height: 2.75rem;
+}
+.lbl-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  font-size: 0.8125rem;
+  color: var(--muted);
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.lbl-field .input {
+  min-height: 2.75rem;
+  font-size: 16px;
+}
+.prc-value {
+  flex: 0 1 7rem;
+}
+/* A number box keeps the browser's own ~20-character width unless told otherwise; it ran off a 375px screen. */
+.lbl-field .input,
+.lbl-count .input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.lbl-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 2.75rem;
+}
+.lbl-actions .btn,
+.lbl-tools .btn,
+.prc-bar .btn,
+.prc-notice .btn,
+.prc-history .btn {
+  min-height: 2.75rem;
+}
+.lbl-list,
+.prc-list,
+.prc-history ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.lbl-row,
+.prc-row,
+.prc-history li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border-top: 1px solid var(--border);
+  min-height: 3.25rem;
+}
+.lbl-row:first-child,
+.prc-row:first-child,
+.prc-history li:first-child {
+  border-top: 0;
+}
+.lbl-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.lbl-name,
+.prc-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.lbl-size {
+  font-weight: 400;
+  color: var(--muted);
+}
+.lbl-meta {
+  font-size: 0.8125rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.lbl-warn {
+  color: var(--amber-ink);
+}
+.lbl-count {
+  flex: 0 0 4.5rem;
+}
+.lbl-count .input {
+  width: 100%;
+  min-height: 2.75rem;
+  text-align: right;
+  font-size: 16px;
+}
+/* On a phone the label size takes its own line: "A4 sheet · 65 labels (38 × 21 mm)" was cut beside the price switch. */
+@media (max-width: 640px) {
+  .lbl-tools .lbl-field {
+    flex: 1 1 100%;
+  }
+}
+
+/* Change prices: a row is the item, now, and new; on a phone, now and new sit under the name. */
+.prc-row {
+  flex-wrap: wrap;
+}
+.prc-row.is-off {
+  opacity: 0.55;
+}
+.prc-pick {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: 1 1 100%;
+  min-height: 2.75rem;
+  min-width: 0;
+}
+.prc-pick input {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+}
+.prc-now,
+.prc-new {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  font-variant-numeric: tabular-nums;
+}
+.prc-new {
+  font-weight: 600;
+}
+.prc-new.is-below {
+  color: var(--danger-deep);
+}
+.prc-k {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+.prc-m {
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+.prc-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.prc-count {
+  font-weight: 600;
+}
+.prc-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.prc-notice {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+@media (min-width: 861px) {
+  .prc-pick {
+    flex: 2 1 0;
+  }
+}
+
+/* The label sheet: millimetres, black on white, only when printing. */
+.lbl-print {
+  display: none;
+}
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .lbl-print,
+  .lbl-print * {
+    visibility: visible;
+  }
+  .lbl-print {
+    display: grid;
+    position: absolute;
+    left: 0;
+    top: 0;
+    background: white;
+  }
+  .lbl-label {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 1mm 1.5mm;
+    overflow: hidden;
+    color: black;
+    break-inside: avoid;
+  }
+  .lbl-print.is-roll .lbl-label {
+    break-after: page;
+  }
+  .lbl-l-name {
+    font-size: 2.4mm;
+    line-height: 1.15;
+    max-height: 5.6mm;
+    overflow: hidden;
+  }
+  .lbl-l-price {
+    font-size: 3mm;
+    font-weight: 700;
+  }
+  .lbl-code {
+    display: block;
+    width: 100%;
+    height: 9mm;
+    flex: none;
+  }
+}

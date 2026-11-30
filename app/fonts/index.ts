@@ -19,7 +19,21 @@ import localFont from 'next/font/local';
  * file. The weight RANGE below has to match what the family actually ships.
  */
 
-/** The product's own face. */
+/**
+ * The product's face from 2026-11-30 (owner: "go with Noto Sans", after samples of Jakarta, Noto Sans and Mukta on the
+ * Stock screen in English and Hindi). Noto Sans is drawn as one family with the Noto Sans Devanagari the Hindi was
+ * already set in, so a line that mixes the two scripts keeps one height and one weight; its figures line up in
+ * columns. Latin only (Google Fonts' latin subset, 400–700, 36 KB); ₹ and Devanagari fall through to the Hindi face.
+ */
+export const notoSans = localFont({
+  src: './noto-sans-latin-var.woff2',
+  weight: '400 700',
+  style: 'normal',
+  display: 'swap',
+  variable: '--font-noto',
+});
+
+/** The product's face until 2026-11-30, kept as the fallback behind Noto Sans. */
 export const figtree = localFont({
   src: './figtree-latin-var.woff2',
   weight: '400 800',

@@ -958,11 +958,10 @@
     padding-right: 14px;
   }
 
+  /* With the product's sheet open beside it the table has half the room: the SKU and the cost step aside (both are in the sheet). */
   @media (max-width: 1560px) {
-    .prd-desk-grid.has-sheet .prd-table th:nth-child(3):nth-last-child(5),
-    .prd-desk-grid.has-sheet .prd-table td:nth-child(3):nth-last-child(5),
-    .prd-desk-grid.has-sheet .prd-table th:nth-last-child(3),
-    .prd-desk-grid.has-sheet .prd-table td:nth-last-child(3) {
+    .prd-desk-grid.has-sheet .prd-table .prd-col-sku,
+    .prd-desk-grid.has-sheet .prd-table .prd-col-cost {
       display: none;
     }
   }
@@ -2645,61 +2644,6 @@
   }
 }
 
-/* Owner's review 2026-11-13 — the two reports under the figures on a phone (the header has no room there);
-   `.mobile-only` hides the row at ≥861px, where the header carries the same two buttons. */
-.prd-report-links {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-2);
-  margin: calc(-1 * var(--sp-1)) 0 var(--sp-3);
-}
-
-.prd-report-link {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-1);
-  min-height: 2.75rem;
-  padding: 0 var(--sp-2) 0 var(--sp-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--accent-deep);
-  font-size: 0.875rem;
-  font-weight: 600;
-  text-decoration: none;
-}
-
-/* Owner's review 2026-11-13 (A) — Sell and Count stock are tiles in the same row: a button styled as the links
-   are, with its icon leading the word rather than a chevron trailing it. */
-.prd-report-act {
-  justify-content: flex-start;
-  gap: var(--sp-2);
-  padding: 0 var(--sp-3);
-  font: inherit;
-  font-size: 0.875rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.prd-report-act svg {
-  color: var(--accent-deep);
-}
-
-.prd-report-link svg {
-  flex: none;
-  width: 1rem;
-  height: 1rem;
-  color: var(--muted);
-}
-
-/* The shared `.mobile-only` rule lives in an earlier sheet, so this sheet's `display: grid` would beat it at equal
-   specificity by source order — the gotcha 32-customers.css documents. Hidden here, in the same desktop query. */
-@media (min-width: 861px) {
-  .prd-report-links {
-    display: none;
-  }
-}
 
 /* Owner's review 2026-11-13 — the shop's shelf on a phone, compacted.
 
@@ -2757,17 +2701,6 @@
   font-weight: 600;
 }
 
-.prd-chip-edit {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-}
-
-.prd-chip-edit svg {
-  width: 1rem;
-  height: 1rem;
-}
-
 /* QA 13 Nov 2026, bug 3 — every control in the phone's scroller measured 36px: the status chips, Categories, the sort
    and Bulk edit. A phone gets the 44px tap target the rest of the app uses; the laptop's tools keep their size. */
 @media (max-width: 860px) {
@@ -2787,5 +2720,712 @@
 @media (max-width: 860px) {
   .topbar:has(+ .page-body.prd-shelf) .topbar-info {
     display: none;
+  }
+}
+
+/*
+ * Stock redesign 2026-11-30 — a compact summary on a laptop, one toolbar, stock in words with a mark, and a style's
+ * sizes opened in place. Growza tokens only; the mark beside Low and Out means the state never rests on colour.
+ */
+.prd-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.prd-pill svg,
+.prd-size svg {
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.prd-reorder-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: 2.75rem;
+  padding: 0 var(--sp-2);
+  border-radius: var(--radius);
+  color: var(--accent-ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.prd-reorder-link svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.prd-reorder-link:hover {
+  background: var(--accent-soft);
+}
+
+/* A style's sizes, in a row that wraps: "6  4", "7  2  Low", "8  0  Out of stock". */
+.prd-sizes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+}
+
+.prd-sizes-h {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.prd-sizes-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-2);
+}
+
+.prd-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 1.75rem;
+  padding: 2px var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.prd-size-l {
+  color: var(--muted);
+}
+
+.prd-size.is-low {
+  border-color: transparent;
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+}
+
+.prd-size.is-out {
+  border-color: transparent;
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.prd-size.is-low .prd-size-l,
+.prd-size.is-out .prd-size-l {
+  color: inherit;
+}
+
+.prd-size-w {
+  font-weight: 600;
+}
+
+.prd-sizes-msg {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.prd-sizes-retry {
+  min-height: 2.75rem;
+  padding: 0 var(--sp-1);
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* The phone's row: a style with sizes carries a 44px "4 sizes" bar under it, and the sizes open below that. */
+.prd-row.has-sizes .prd-row-tap {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.prd-row-sizes {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border);
+  border-top: 0;
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+}
+
+.prd-row-sizes svg,
+.prd-sizes-toggle svg {
+  width: 1rem;
+  height: 1rem;
+  transition: transform 0.15s ease;
+}
+
+.prd-row.is-open .prd-row-sizes {
+  border-radius: 0;
+}
+
+.prd-row-sizes[aria-expanded='true'] svg,
+.prd-sizes-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+.prd-row-sizes-panel {
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  border: 1px solid var(--border);
+  border-top: 0;
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--page-bg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .prd-row-sizes svg,
+  .prd-sizes-toggle svg {
+    transition: none;
+  }
+}
+
+@media (min-width: 1101px) {
+  /* The branch's shelf in one line of five figures, each with its word and its mark. */
+  .prd-sum {
+    display: flex;
+    flex-wrap: wrap;
+    margin: 0 0 var(--sp-3);
+    padding: var(--sp-2) 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+
+  .prd-sum-cell {
+    flex: 1 1 10rem;
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    min-width: 0;
+    padding: var(--sp-1) var(--sp-4);
+    border-left: 1px solid var(--border);
+  }
+
+  .prd-sum-cell:first-child {
+    border-left: 0;
+  }
+
+  /* Each mark sits in a round tile as tall as the two lines beside it, so it lines up with the figure as a whole and
+     not with whichever line happens to be nearer (owner, 2026-11-30: "alignment issue"). */
+  .prd-sum-cell {
+    gap: var(--sp-3);
+  }
+
+  .prd-sum-icon {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 999px;
+    background: var(--slate-soft);
+    color: var(--muted);
+  }
+
+  .prd-sum-icon svg {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+
+  .prd-sum-cell.is-low .prd-sum-icon {
+    background: var(--amber-soft);
+    color: var(--amber-ink);
+  }
+
+  .prd-sum-cell.is-out .prd-sum-icon {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+
+  .prd-sum-l,
+  .prd-sum-n {
+    line-height: 1.25;
+  }
+
+  .prd-sum-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .prd-sum-l {
+    font-size: 0.8125rem;
+    color: var(--muted);
+  }
+
+  .prd-sum-n {
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .prd-sum-note {
+    font-size: 0.75rem;
+    color: var(--muted);
+  }
+
+  /* One toolbar: search, All · Low · Out, Categories, the sort, and Reorder low stock at the far end. */
+  .prd-toolbar {
+    margin-bottom: var(--sp-3);
+  }
+
+  .prd-toolbar .prd-chips {
+    flex: none;
+    gap: var(--sp-1);
+    margin: 0;
+  }
+
+  .prd-toolbar .prd-reorder-link {
+    margin-left: auto;
+  }
+
+  .prd-cell-lead {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+    min-width: 0;
+  }
+
+  .prd-cell-lead .prd-cell-name {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .prd-sizes-toggle,
+  .prd-sizes-toggle-gap {
+    flex: none;
+    width: 2rem;
+    height: 2rem;
+  }
+
+  .prd-sizes-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .prd-sizes-toggle:hover {
+    background: var(--slate-soft);
+    color: var(--text);
+  }
+
+  .prd-tr.is-open td {
+    border-bottom-color: transparent;
+  }
+
+  .prd-table .prd-sizes-tr td {
+    padding: var(--sp-2) 14px var(--sp-3) calc(14px + 2rem + var(--sp-1));
+    background: var(--page-bg);
+    white-space: normal;
+    width: auto;
+    max-width: none;
+  }
+}
+
+/* The phone's tools: All · Low · Out on one line, Categories and the sort sharing the next, Reorder low stock under them. */
+@media (max-width: 1100px) {
+  .prd-filter-wrap .sls-dd,
+  .prd-filter-wrap .prd-sort {
+    flex: 1 1 8rem;
+    min-width: 0;
+  }
+
+  .prd-filter-wrap .sls-dd-btn,
+  .prd-filter-wrap .prd-sort select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .prd-filter-wrap .prd-reorder-link {
+    flex: 1 0 100%;
+    justify-content: flex-start;
+    padding-left: 0;
+  }
+}
+
+/* The shelf's table on a wide screen: the product takes about a third and the figures share the rest, so a price is
+   never a hand's width from its name (owner, 2026-11-30: "table has big space"). The Menu's table keeps its own rule. */
+@media (min-width: 1101px) {
+  .prd-shelf-table th,
+  .prd-shelf-table td {
+    width: auto;
+  }
+
+  .prd-shelf-table th:first-child,
+  .prd-shelf-table td:first-child {
+    width: 34%;
+    min-width: 14rem;
+    max-width: none;
+  }
+
+  .prd-shelf-table .prd-sizes-tr td:first-child {
+    width: auto;
+  }
+
+  /* With the space shared out, a figure under a right-hand heading drifts from it: every column starts at its left edge. */
+  .prd-shelf-table td.prd-td-num,
+  .prd-shelf-table th.prd-td-num {
+    text-align: left;
+  }
+
+  .prd-shelf-table th.prd-td-num button {
+    justify-content: flex-start;
+  }
+}
+
+/*
+ * Stock redesign, phone, 2026-11-30 — two summary lines, a full-width search, All · Low · Out as tabs with Category
+ * and sort folded behind one button, and a row a product with the count and its state on the right.
+ */
+.prd-psum {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-2) 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.prd-psum-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 var(--sp-3);
+}
+
+.prd-psum-cell + .prd-psum-cell {
+  border-left: 1px solid var(--border);
+}
+
+.prd-psum-l {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.prd-psum-n {
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.prd-tabs-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  margin-top: var(--sp-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.prd-tabs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: var(--sp-1);
+}
+
+.prd-tab {
+  min-height: 2.75rem;
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.prd-tab-n {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.prd-tab.is-on {
+  border-bottom-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.prd-filter-btn {
+  position: relative;
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.prd-filter-btn svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.prd-filter-btn.is-open {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* A dot says a category or a sort is chosen while the panel is folded away. */
+.prd-filter-btn.is-set::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.prd-tabs-row .prd-tools-kebab .kebab-btn {
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: var(--fs-7, 1.125rem);
+}
+
+.prd-filter-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+
+/* The row: photo · name, category and SKU, price and cost · the count and its state. The ⋮ sits in the top corner. */
+.prd-row2 {
+  position: relative;
+}
+
+.prd-row2 .prd-row2-tap {
+  grid-template-columns: 2.75rem minmax(0, 1fr) auto;
+  grid-template-areas: 'photo main stock';
+  align-items: start;
+  column-gap: var(--sp-3);
+  padding: var(--sp-3);
+}
+
+.prd-row2.has-menu .prd-row2-tap {
+  padding-right: calc(var(--sp-3) + 2.25rem);
+}
+
+.prd-row2-main {
+  grid-area: main;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.prd-row2-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.prd-row2-sub {
+  font-size: 0.8125rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.prd-row2-money {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sp-2);
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.prd-row2-price {
+  font-weight: 700;
+}
+
+.prd-row2-cost {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.prd-row2-stock {
+  grid-area: stock;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.prd-row2-stock.is-low {
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+}
+
+.prd-row2-stock.is-out {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.prd-row2-stock.is-off {
+  background: var(--slate-soft);
+  color: var(--muted);
+}
+
+.prd-row2-qty {
+  font-weight: 700;
+}
+
+.prd-row2-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.prd-row2-status svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.prd-row-kebab {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+}
+
+.prd-row-kebab .kebab-btn.mnu-kebab-btn {
+  width: 2.75rem;
+  height: 2.75rem;
+  font-size: 1.125rem;
+}
+
+.prd-row-kebab .dropdown-panel {
+  min-width: 12rem;
+}
+
+.prd-row-kebab .dropdown-item {
+  min-height: 2.75rem;
+}
+
+.prd-row-sizes-short {
+  color: var(--amber-ink);
+}
+
+/* The phone's sizes: two columns of "6 … 4", low and out ones in their colour with the word. */
+.prd-row-sizes-panel .prd-sizes-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-1) var(--sp-3);
+  width: 100%;
+}
+
+.prd-row-sizes-panel .prd-sizes {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.prd-row-sizes-panel .prd-size {
+  justify-content: flex-start;
+  border: 0;
+  border-radius: 0;
+  padding: 2px 0;
+  background: none;
+  white-space: normal;
+}
+
+.prd-row-sizes-panel .prd-size.is-low,
+.prd-row-sizes-panel .prd-size.is-out {
+  background: none;
+}
+
+/* The product sheet: Generate sits under the barcode box, the size of a link-weight button. */
+.prd-gen-code {
+  align-self: flex-start;
+  min-height: 2.75rem;
+  margin-top: var(--sp-1);
+}
+
+@media (min-width: 1101px) {
+  .prd-shelf-table th.prd-col-act,
+  .prd-shelf-table td.prd-col-act {
+    width: 3rem;
+    padding: 0 var(--sp-1);
+    text-align: right;
+  }
+
+  .prd-shelf-table .prd-row-kebab {
+    position: static;
+    display: inline-block;
+  }
+
+  .prd-shelf-table .prd-row-kebab .kebab-btn.mnu-kebab-btn {
+    width: 2rem;
+    height: 2rem;
+  }
+
+  .prd-gen-code {
+    min-height: 2.25rem;
+  }
+}
+
+/* A narrow phone (344–420px) has no room for a third column: the count and its state go on their own line under the
+   price, so the name keeps the row's width; the two money figures stack instead of wrapping under a divider. */
+@media (max-width: 420px) {
+  .prd-row2 .prd-row2-tap {
+    grid-template-columns: 2.75rem minmax(0, 1fr);
+    grid-template-areas:
+      'photo main'
+      'photo stock';
+    row-gap: var(--sp-1);
+  }
+
+  .prd-row2-stock {
+    justify-self: start;
   }
 }

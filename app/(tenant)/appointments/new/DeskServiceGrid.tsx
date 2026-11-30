@@ -14,6 +14,7 @@ import { PackageSheet } from '../../components/PackageSheet';
 import { MENU_SORTS, sortMenu, type MenuSort } from '../../lib/menu-sort';
 import { NO_CATEGORY } from '../../products/DeskProductCategories';
 import { SearchClear } from '../../components/SearchClear';
+import { ScanBarcodeButton } from '../../components/ScanBarcode';
 import { useAreas } from '../../components/SessionProvider';
 import { useBranch } from '../../components/BranchProvider';
 import { extraSuggestions } from '../../lib/service-suggest';
@@ -50,6 +51,7 @@ export function DeskServiceGrid({
   productCategory = '',
   searchSeed,
   categoryBar,
+  onCameraScan,
 }: {
   /** In display order: most sold first. */
   services: Service[];
@@ -78,6 +80,8 @@ export function DeskServiceGrid({
   searchSeed?: { text: string; n: number } | null;
   /** Horizontal category filter pills on the desktop product-only POS terminal. */
   categoryBar?: ReactNode;
+  /** Owner, 2026-11-30 — a code read by the device's camera; it goes on the bill the way a scanner's does. */
+  onCameraScan?: (code: string) => void;
 }) {
   const t = useTranslations('payFlow');
   const tc = useTranslations('common');
@@ -252,6 +256,8 @@ export function DeskServiceGrid({
         </div>
       ) : null}
       <div className={`pf-wide-tools${productsOnly ? ' pos-wide-tools' : ''}`}>
+        {/* QA 2026-11-30 (F2) — the search and Scan share one row; Scan wrapped onto a line of its own under the box. */}
+        <div className="pos-search-row">
         <label className="pf-wide-search">
           <IconSearch />
           <input
@@ -271,6 +277,8 @@ export function DeskServiceGrid({
           ) : null}
           <SearchClear value={term} onClear={() => { setTerm(''); }} onVoice={setTerm} />
         </label>
+        {productsOnly && onCameraScan ? <ScanBarcodeButton className="pos-scan" onScan={onCameraScan} /> : null}
+        </div>
         <div className="pos-filter-bar">
           {productsOnly && categoryBar ? <div className="pos-cat-pills-wrap">{categoryBar}</div> : null}
           <div className="pos-filter-controls">

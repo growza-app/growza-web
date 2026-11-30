@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../lib/api';
+import { ScanBarcodeButton } from '../components/ScanBarcode';
 import type { Product, ProductCategory } from '../lib/api-types';
 import { useDialog } from '../../shared/a11y/useDialog';
 import { autoFocusField } from '../../shared/a11y/soft-keyboard';
@@ -81,12 +82,33 @@ export function ProductSheet({
   // Review 2026-11-13 — the WhatsApp share (Jira GRW-671) lives on the sheet's head, bound once; null when retired or none left.
   const shareItem = product && counted ? productShareItem(product, { counted }) : null;
   const sizeCount = product?.variantCount ?? 0;
+  /**
+   * QA 2026-11-30 (L4) — how many of this product's sizes keep a cost of their own (0222). Those do not follow a new
+   * cost typed here, so the sheet says so beside the box rather than letting their margins go stale without a word.
+   */
+  const [ownCostSizes, setOwnCostSizes] = useState(0);
+  const productId = product?.id ?? null;
+  useEffect(() => {
+    if (!productId || !sizesOn || !seesCost || !counted || sizeCount === 0) return;
+    let live = true;
+    api
+      .productSizes(productId)
+      .then((s) => {
+        if (live) setOwnCostSizes(s.variants.filter((v) => v.active && v.costMinor != null).length);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [productId, sizesOn, seesCost, counted, sizeCount]);
   const sheetRef = useRef<HTMLDivElement>(null);
   const photoRef = useRef<HTMLInputElement>(null);
   const [part, setPart] = useState<Part>(initialPart === 'recipe' && recipesOn && product ? 'recipe' : 'details');
   const [name, setName] = useState(product?.name ?? '');
   const [price, setPrice] = useState(product ? String(Number(product.priceMinor) / 100) : '');
   const [cost, setCost] = useState(product?.costMinor != null ? String(Number(product.costMinor) / 100) : '');
+  // Owner, 2026-11-29 — "add the margin": typing a margin sets the price from the cost. Null: show the margin the price gives.
+  const [marginText, setMarginText] = useState<string | null>(null);
   const [lowAt, setLowAt] = useState(product && product.lowStockAt > 0 ? String(product.lowStockAt) : '');
   const [categoryId, setCategoryId] = useState<string>(product?.categoryId ?? '');
   /** Jira GRW-574 (0119) — the business's own code, and what a scanner reads off the pack. */
@@ -154,6 +176,27 @@ export function ProductSheet({
   /** The API's own rule (printable characters, no spaces), said here so the owner is told before Save, in their language. */
   // Only where the field is drawn: a kitchen never sees the barcode box, so a stored code can never block its Save unseen.
   const barcodeBad = counted && barcode.trim() !== '' && !/^[!-~]+$/.test(barcode.trim());
+  const [generating, setGenerating] = useState(false);
+  const [scanNote, setScanNote] = useState<string | null>(null);
+  const canGenerate = counted && !!product && product.active && sizeCount === 0 && !product.barcode && barcode.trim() === '';
+  const generateCode = async () => {
+    if (!product || generating) return;
+    setGenerating(true);
+    setError(null);
+    try {
+      const made = await api.makeBarcodes(product.locationId, product.id);
+      const code = made.codes.find((c) => c.productId === product.id && !c.variantId)?.barcode;
+      if (code) {
+        setBarcode(code);
+        // Already stored by the server: the list learns it now, so the sheet is not left "unsaved".
+        onSaved({ ...product, barcode: code });
+      }
+    } catch (err) {
+      setError(err instanceof ApiError && err.status < 500 ? err.message : tc('actionFailed'));
+    } finally {
+      setGenerating(false);
+    }
+  };
   // QA 2026-10-23 — a minus sign greyed Save out and said nothing; the sheet says why, where it is.
   const belowZero = [price, cost, product ? '' : stock].some((v) => v.trim() !== '' && Number(v) < 0);
   const valid =
@@ -495,6 +538,34 @@ export function ProductSheet({
                     />
                   </div>
                 ) : null}
+                {seesCost ? (
+                  <div className="prd-field">
+                    <label className="prd-field-label" htmlFor="prd-margin">
+                      {t('marginField')}
+                    </label>
+                    <input
+                      id="prd-margin"
+                      className="prd-input"
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      max={95}
+                      step={1}
+                      disabled={costRupees === null || !(costRupees > 0)}
+                      value={marginText ?? (marginPct ?? '')}
+                      placeholder={t('marginNeedsCost')}
+                      onChange={(e) => {
+                        setMarginText(e.target.value);
+                        const m = Number(e.target.value);
+                        // price = cost ÷ (1 − margin): a 40% margin on ₹500 is ₹833.
+                        if (e.target.value.trim() !== '' && Number.isFinite(m) && m >= 0 && m < 100 && costRupees !== null && costRupees > 0) {
+                          setPrice(String(Math.round(costRupees / (1 - m / 100))));
+                        }
+                      }}
+                      onBlur={() => setMarginText(null)}
+                    />
+                  </div>
+                ) : null}
               </div>
               {belowZero ? (
                 <div className="sheet-foot sheet-foot-error" role="alert">
@@ -502,6 +573,12 @@ export function ProductSheet({
                 </div>
               ) : seesCost ? (
                 <div className="sheet-foot">{t(counted ? 'costHint' : 'costHintUncounted')}</div>
+              ) : null}
+              {seesCost && ownCostSizes > 0 && product ? (
+                <div className="sheet-foot" role="note">
+                  {ts('ownCostNote', { count: ownCostSizes })}{' '}
+                  <AppLink href={`/products/${product.id}/sizes`}>{ts('ownCostOpen')}</AppLink>
+                </div>
               ) : null}
               <GstInPrice priceMinor={Math.round(rupees * 100)} rateBp={gstRateBp} />
 
@@ -629,8 +706,35 @@ export function ProductSheet({
                     spellCheck={false}
                     aria-invalid={barcodeBad || undefined}
                     aria-describedby={barcodeBad ? 'prd-barcode-error' : 'prd-codes-hint'}
-                    onChange={(e) => setBarcode(e.target.value)}
+                    onChange={(e) => {
+                      setScanNote(null);
+                      setBarcode(e.target.value);
+                    }}
                   />
+                  {scanNote ? (
+                    <p className="sheet-foot prd-scan-note" role="status">
+                      {scanNote}
+                    </p>
+                  ) : null}
+                  {/* Stock redesign 2026-11-30 — no code on the box: make the shop's own (the same numbering as Make
+                      barcodes), for a saved product with no sizes. A scanner types into the box like a keyboard. */}
+                  <div className="prd-code-actions">
+                    <ScanBarcodeButton
+                      className="btn btn-ghost prd-gen-code"
+                      label={t('scanBarcode')}
+                      onScan={(code) => {
+                        // QA 2026-11-30 (L2) — a scan over a code already there (often the maker's) says so before Save.
+                        const old = barcode.trim();
+                        setScanNote(old && old !== code ? t('scanReplaced', { code, old }) : null);
+                        setBarcode(code);
+                      }}
+                    />
+                    {canGenerate ? (
+                      <button type="button" className="btn btn-ghost prd-gen-code" disabled={generating} aria-label={t('generateBarcodeAria')} onClick={() => void generateCode()}>
+                        {t('generateBarcode')}
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               </div>
               {barcodeBad ? (

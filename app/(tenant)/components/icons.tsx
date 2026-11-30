@@ -890,3 +890,39 @@ export const IconDelivery = () => (
     <path d="M8.5 17h7M15 7h2l3 6v4M4 13h9V9H8" />
   </svg>
 );
+
+/*
+ * Stock redesign 2026-11-30 — the Stock summary's marks, from Feather like the rest: a box for a product, a crossed
+ * circle for none left (Ban reads as "not allowed"), a stack for what the shelf holds at cost, a price tag for selling.
+ */
+export const IconPackage = () => (
+  <svg {...base}>
+    <line x1="16.5" y1="9.4" x2="7.5" y2="4.21" />
+    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+    <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+    <line x1="12" y1="22.08" x2="12" y2="12" />
+  </svg>
+);
+
+export const IconXCircle = () => (
+  <svg {...base}>
+    <circle cx="12" cy="12" r="10" />
+    <line x1="15" y1="9" x2="9" y2="15" />
+    <line x1="9" y1="9" x2="15" y2="15" />
+  </svg>
+);
+
+export const IconLayers = () => (
+  <svg {...base}>
+    <polygon points="12 2 2 7 12 12 22 7 12 2" />
+    <polyline points="2 17 12 22 22 17" />
+    <polyline points="2 12 12 17 22 12" />
+  </svg>
+);
+
+export const IconTag = () => (
+  <svg {...base}>
+    <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
+    <line x1="7" y1="7" x2="7.01" y2="7" />
+  </svg>
+);

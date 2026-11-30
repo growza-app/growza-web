@@ -124,6 +124,9 @@ const SCREENS: Readonly<Record<string, Who>> = {
   '/stock/channels': 'shop',
   '/stock/order': 'counted',
   '/stock/sellers': 'shop',
+  // Owner, 2026-11-29 — barcode labels are a counted shelf's; changing many prices at once is every catalogue's.
+  '/stock/labels': 'counted',
+  '/stock/prices': 'shop',
   '/try-whatsapp': 'both',
 };
 
@@ -208,7 +211,7 @@ describe('FR-01 … FR-03 — each kind of business is offered exactly the scree
     // Jira GRW-741 — and Inventory, its own section now.
     expect(differ.sort()).toEqual([
       '/inventory', '/inventory/buy', '/inventory/recipes', '/inventory/reports', '/inventory/suppliers',
-      '/kitchen', '/reports/food-cost', '/settings/kitchen-stations', '/settings/tables', '/settings/tables/[branchId]', '/stock/kitchen', '/stock/order', '/stock/report',
+      '/kitchen', '/reports/food-cost', '/settings/kitchen-stations', '/settings/tables', '/settings/tables/[branchId]', '/stock/kitchen', '/stock/labels', '/stock/order', '/stock/report',
     ]);
     // …and the menu itself is NOT one of them: that is where a restaurant's dishes live.
     expect(areaAllows('/stock', KITCHEN)).toBe(true);

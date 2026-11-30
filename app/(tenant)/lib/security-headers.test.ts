@@ -43,8 +43,11 @@ describe('the Permissions-Policy header', () => {
     expect(policy).not.toMatch(/microphone=\(\)/);
   });
 
-  it('still refuses the camera, which nothing here uses', () => {
-    expect(policy).toContain('camera=()');
+  // Owner, 2026-11-30 — the camera reads barcodes (Stock, the product sheet, the till): this site only, never a frame.
+  it('allows the camera to this site and to no embedded third party', () => {
+    expect(policy).toContain('camera=(self)');
+    expect(policy).not.toMatch(/camera=\(\)/);
+    expect(policy).not.toMatch(/camera=\*/);
   });
 
   it('does not open the microphone to embedded third parties', () => {

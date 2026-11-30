@@ -64,8 +64,9 @@ describe('who sees it, and where', () => {
   });
 
   it('is offered from the shop’s Stock screen only, to the owner and manager', () => {
-    expect(list).toContain('heading !== undefined && canStockTake');
-    expect(list).toContain('href="/stock/report"');
+    // QA 2026-11-30 (D3/D6) — a word in the shelf's menu, built only on the shop's Stock (`isStock`) for a reporting role.
+    expect(list).toContain('const isStock = heading !== undefined;');
+    expect(list).toMatch(/\.\.\.\(isStock && canStockTake\s*\?[\s\S]*?go\('\/stock\/report'\)/);
   });
 
   it('follows the header’s branch picker rather than keeping a second one, and offers categories only when one branch is in view', () => {

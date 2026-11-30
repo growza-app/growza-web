@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProductSizes, Size } from '../../../lib/api-types';
-import { addAxisValues, addSecondAxis, addValues, anyStocked, cellKey, cleanCount, countOk, fillUncounted, initialState, isDirty, layout, lockedValues, moveValue, parseValues, priceOk, problems, removeSecondAxis, removeValue, rowKey, secondOptionBlocked, setPriceText, toRequest, willRetire, type GridState } from './grid-model';
+import { addAxisValues, addSecondAxis, addValues, anyStocked, cellKey, cleanCount, countOk, fillUncounted, initialState, isDirty, layout, lockedValues, moveValue, parseValues, priceOk, problems, removeSecondAxis, removeValue, rowKey, secondOptionBlocked, setCostText, setPriceText, toRequest, willRetire, type GridState } from './grid-model';
 
 /**
  * Jira GRW-598 — the sizes grid's rules, without a browser.
@@ -313,6 +313,52 @@ describe('a price typed on a row', () => {
     expect(next.priceEdited[rowKey('30')]).toBe(true);
     next = setPriceText(next, baseline, '30', '');
     expect(next.priceEdited[rowKey('30')]).toBeUndefined();
+  });
+});
+
+describe('0222 — a cost typed on a row', () => {
+  // Running shoe: size 10 bought for ₹1,800, sizes 6 and 8 at the shoe's own cost.
+  const loaded = sizes([size({ option1: '6', stock: 4 }), size({ option1: '8', stock: 2 }), size({ option1: '10', stock: 3, costMinor: '180000' })]);
+
+  it('loads each row’s own cost in rupees, blank for a row at the product’s cost', () => {
+    const { state } = stateOf(loaded);
+    expect(state.costs).toEqual({ [rowKey('6')]: '', [rowKey('8')]: '', [rowKey('10')]: '1800' });
+    expect(state.costEdited).toEqual({});
+  });
+
+  it('only a row whose cost was typed sends one; blank sends null (back to the product’s cost)', () => {
+    const { state, baseline } = stateOf(loaded);
+    let next = setCostText(state, baseline, '6', '1450.50');
+    next = setCostText(next, baseline, '10', '');
+    expect(isDirty(next, baseline)).toBe(true);
+    const cells = toRequest(next, baseline).cells;
+    expect(cells.find((c) => c.option1 === '6')).toEqual({ option1: '6', costMinor: 145_050 });
+    expect(cells.find((c) => c.option1 === '8')).toEqual({ option1: '8' });
+    expect(cells.find((c) => c.option1 === '10')).toEqual({ option1: '10', costMinor: null });
+  });
+
+  it('typing the loaded cost back is no change, and a price edit sends no cost', () => {
+    const { state, baseline } = stateOf(loaded);
+    let next = setCostText(state, baseline, '10', '2000');
+    next = setCostText(next, baseline, '10', '1800');
+    expect(isDirty(next, baseline)).toBe(false);
+    next = setPriceText(next, baseline, '10', '3199');
+    expect(toRequest(next, baseline).cells.find((c) => c.option1 === '10')).toEqual({ option1: '10', priceMinor: 319_900 });
+  });
+
+  it('a bad cost is named by its row and nothing is sent', () => {
+    const { state, baseline } = stateOf(loaded);
+    const next = setCostText(state, baseline, '8', '12.345');
+    expect(problems(next)).toEqual([{ key: `cost:${rowKey('8')}`, issue: 'cost', label: '8' }]);
+  });
+
+  it('removing a size takes its cost edit with it', () => {
+    const { state, baseline } = stateOf(null);
+    state.axes = [{ name: 'Size', values: ['28', '30'] }];
+    state.counts = { [cellKey('28', null)]: '3', [cellKey('30', null)]: '4' };
+    const next = removeValue(setCostText(state, baseline, '30', '600'), 0, '30');
+    expect(next.costEdited).toEqual({});
+    expect(toRequest(next, baseline).cells).toEqual([{ option1: '28', stock: 3 }]);
   });
 });
 
