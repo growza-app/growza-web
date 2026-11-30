@@ -11,12 +11,14 @@
   },
   "dependencies": {
     "@growza-app/shared": "1.0.39",
+    "@parcel/watcher": "file:./vendor/no-file-watcher",
+    "@zxing/browser": "0.2.1",
+    "@zxing/library": "0.23.0",
     "luxon": "^3.7.2",
     "next": "^16.4.5",
     "next-intl": "^4.14.5",
     "react": "^19.2.8",
-    "react-dom": "^19.2.8",
-    "@parcel/watcher": "file:./vendor/no-file-watcher"
+    "react-dom": "^19.2.8"
   },
   "devDependencies": {
     "@formatjs/icu-messageformat-parser": "^2.11.2",

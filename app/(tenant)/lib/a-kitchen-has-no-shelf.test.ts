@@ -98,7 +98,7 @@ describe('the Menu screen draws a dish without a count', () => {
     // QA 2026-11-30 (D8) — the stock table is the counted shelf's alone; a kitchen's laptop draws MenuTable, with no Stock column.
     const menuHead = list.slice(list.indexOf('const menuTable'), list.indexOf('const importRow'));
     expect(menuHead).not.toMatch(/col="stock"/);
-    expect(list).toMatch(/\) : \(\s*<>\s*<div className="prd-desk-tools">[\s\S]*?\{table\}/);
+    expect(list).toMatch(/\) : \(\s*<>\s*<div className="prd-desk-tools prd-toolbar">[\s\S]*?\{table\}/);
     expect(list).toMatch(/if \(!counted\) return <span className=\{`prd-pill prd-pill-\$\{p\.active \? 'ok' : 'off'\}`\}/);
   });
 
@@ -177,11 +177,19 @@ describe('what the review found', () => {
     // outright leaves one more cell than headings and shifts every row left by one under the wrong word.
     const head = list.slice(list.indexOf('<thead>'), list.indexOf('</thead>'));
     const body = list.slice(list.indexOf('<tbody>'), list.indexOf('</tbody>'));
-    // QA 2026-11-30 (D8) — five columns, and the one that may be left out (the cost) is left out of the head and the body
-    // under the same question, so every row keeps a cell under each heading.
-    expect((head.match(/<SortableTh /g) ?? []).length).toBe((body.match(/<td[ >]/g) ?? []).length);
+    // Stock redesign 2026-11-30 — six columns; the two that may be left out (the SKU, the cost) are left out of the head
+    // and the body under the same question, so every row keeps a cell under each heading. The sizes row under a style
+    // is one cell spanning them all (`colSpan={tableCols}`), counted apart.
+    const row = body.slice(0, body.indexOf('{open ? ('));
+    expect((head.match(/<SortableTh |<th /g) ?? []).length).toBe((row.match(/<td[ >]/g) ?? []).length);
+    expect(head).toMatch(/\{skuCol \? <th className="prd-col-sku">/);
+    expect(row).toMatch(/\{skuCol \? <td className="prd-col-sku prd-td-muted">/);
     expect(head).toMatch(/\{seesCost \? <SortableTh col="cost"/);
-    expect(body).toMatch(/\{seesCost \? \(\s*<td className="prd-td-num prd-td-muted">/);
+    expect(row).toMatch(/\{seesCost \? \(\s*<td className="prd-td-num prd-td-muted prd-col-cost">/);
+    expect(body).toContain('<td colSpan={tableCols}>{sizesPanel(p)}</td>');
+    expect(list).toContain('const tableCols = 4 + (skuCol ? 1 : 0) + (seesCost ? 1 : 0) + (rowMenuOn ? 1 : 0);');
+    expect(head).toContain('{rowMenuOn ? <th className="prd-col-act"');
+    expect(row).toContain('{rowMenuOn ? (\n                      <td className="prd-col-act">');
     expect(head).toMatch(/<SortableTh col="sold" label=\{t\('cols\.sold'\)\}/);
     expect(en.products.cols.sold).toBe('Sold');
     expect(hi.products.cols.sold.length).toBeGreaterThan(0);

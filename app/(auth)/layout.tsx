@@ -12,6 +12,7 @@ import { AUTH_MESSAGES } from '../../i18n/client-messages';
 import { pickNamespaces, type Messages } from '../../i18n/messages';
 import { serverLang } from '../(tenant)/lib/lang';
 import { APP_ICONS } from '../icons.generated';
+import { devanagari, notoSans } from '../fonts';
 
 /**
  * Jira GRW-66 · GRW-160 — the sign-in screen's own root layout.
@@ -65,7 +66,7 @@ export default async function AuthLayout({ children }: { children: ReactNode }) 
   const nonce = (await headers()).get('x-nonce') ?? undefined;
   const messages = await getMessages();
   return (
-    <html lang={lang}>
+    <html lang={lang} className={`${notoSans.variable} ${devanagari.variable}`}>
       <body>
         <NextIntlClientProvider locale={lang} messages={pickNamespaces(messages as Messages, AUTH_MESSAGES)}>
         {/* GRW-197 — the sign-in screen is where an unsupported browser lands

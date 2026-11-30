@@ -4605,9 +4605,13 @@
       "costHintUncounted": "What one costs you to make. Only you see this. It shows what you keep.",
       "costUncounted": "Costs to make",
       "marginField": "Margin %",
-      "marginNeedsCost": "Add the cost first"
+      "marginNeedsCost": "Add the cost first",
+      "generateBarcode": "Generate",
+      "generateBarcodeAria": "Generate a barcode for this product",
+      "scanBarcode": "Scan",
+      "scanReplaced": "Scanned {code}. It replaces {old} when you save."
     },
-    "searchPlaceholder": "Search the shelf",
+    "searchPlaceholder": "Name, SKU, barcode",
     "noMatch": "Nothing on the shelf is called \"{q}\".",
     "lowStock": "{n} left — low",
     "strip": {
@@ -4616,7 +4620,10 @@
       "low": "Running low",
       "out": "Out of stock",
       "onMenu": "On the menu",
-      "offMenu": "Taken off"
+      "offMenu": "Taken off",
+      "label": "Stock summary",
+      "atCost": "Stock value at cost",
+      "noCostNote": "{count, plural, one {1 item has} other {# items have}} no cost, left out"
     },
     "filters": {
       "label": "Show",
@@ -4691,7 +4698,8 @@
       "cost": "Bought for",
       "stock": "Stock",
       "sold": "Sold",
-      "status": "Status"
+      "status": "Status",
+      "costMargin": "Bought for / margin"
     },
     "sort": {
       "label": "Sort",
@@ -5478,7 +5486,30 @@
     "labelsLink": "Print labels",
     "pricesLink": "Change prices",
     "toolsRetired": "Retired products ({n})",
-    "moreButton": "More"
+    "moreButton": "More",
+    "reorderLow": "Reorder low stock",
+    "sizesList": {
+      "title": "Sizes",
+      "count": "{count, plural, one {1 size} other {# sizes}}",
+      "show": "Show the sizes of {name}",
+      "hide": "Hide the sizes of {name}",
+      "loading": "Loading the sizes…",
+      "failed": "The sizes did not load.",
+      "retry": "Try again",
+      "none": "No size is on sale.",
+      "shortN": "{count} low or out"
+    },
+    "lowStockWord": "Low stock",
+    "rowCost": "Cost {cost} · {pct}%",
+    "rowCostOnly": "Cost {cost}",
+    "filtersButton": "Category and sort",
+    "rowMenu": {
+      "label": "More for {name}",
+      "generate": "Generate barcode",
+      "print": "Print label",
+      "made": "{n, plural, one {1 barcode} other {# barcodes}} made for {name}.",
+      "none": "{name} already has its barcodes."
+    }
   },
   "kitchen": {
     "title": "Kitchen",
@@ -7595,5 +7626,18 @@
     "count": "{n, plural, one {# customer} other {# customers}}",
     "waAria": "Send {name} a message on WhatsApp",
     "hidden": "Customer"
+  },
+  "scan": {
+    "title": "Scan a barcode",
+    "starting": "Starting the camera…",
+    "hint": "Hold the barcode inside the box. It reads by itself.",
+    "cancel": "Cancel",
+    "button": "Scan with camera",
+    "problem": {
+      "denied": "The camera is blocked. Allow it for this site in the browser's settings, then try again.",
+      "none": "No camera was found on this device.",
+      "busy": "Another app is using the camera. Close it and try again.",
+      "failed": "The camera did not start. Try again."
+    }
   }
 }

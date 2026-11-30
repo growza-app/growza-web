@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { api, ApiError } from '../../lib/api';
 import type { Product } from '../../lib/api-types';
@@ -79,7 +80,29 @@ export function LabelsClient() {
   const locale = useLocale();
   const session = useSession();
   const branchContext = useBranch();
-  const branch = branchContext.multi ? branchContext.choice : (session?.branches?.[0]?.id ?? null);
+  /*
+   * Opened from a branch's Stock (`?location=`): that branch becomes the header's choice, so the header and the labels
+   * agree, and picking another branch in the header changes the labels (QA 2026-11-30, F1 — the page kept printing
+   * the Stock branch's labels under a header that said another). Until the header has taken it, the link's branch is
+   * used; a person who may not choose keeps their own branch, and the server refuses a branch they do not have.
+   */
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const fromStock = params.get('location');
+  const [adopting, setAdopting] = useState(Boolean(fromStock) && branchContext.multi);
+  useEffect(() => {
+    if (!adopting || !fromStock) return;
+    if (branchContext.choice === fromStock) {
+      setAdopting(false);
+      const rest = new URLSearchParams(params.toString());
+      rest.delete('location');
+      router.replace(rest.size > 0 ? `${pathname}?${rest.toString()}` : pathname, { scroll: false });
+      return;
+    }
+    branchContext.setBranch(fromStock);
+  }, [adopting, fromStock, branchContext, params, pathname, router]);
+  const branch = adopting ? fromStock : branchContext.multi ? branchContext.choice : (session?.branches?.[0]?.id ?? null);
   const [products, setProducts] = useState<Product[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [q, setQ] = useState('');
@@ -103,6 +126,20 @@ export function LabelsClient() {
   }, [load]);
 
   const items = useMemo(() => (products ? labelItems(products) : []), [products]);
+  /*
+   * Stock redesign 2026-11-30 — Print label on a product's row opens here with `?product=`: that product (each of its
+   * sizes) is found and set to one label each, the rest at none. Once, when the shelf first loads.
+   */
+  const only = params.get('product');
+  const preset_ = useRef(false);
+  useEffect(() => {
+    if (!only || preset_.current || !products) return;
+    preset_.current = true;
+    const mine = items.filter((i) => i.key === only || i.key.startsWith(`${only}|`));
+    if (mine.length === 0) return;
+    setQ(mine[0]!.name);
+    setCounts(Object.fromEntries(mine.filter((i) => asEan13(i.code)).map((i) => [i.key, 1])));
+  }, [only, products, items]);
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase();
     return term ? items.filter((i) => `${i.name} ${i.size ?? ''} ${i.code ?? ''}`.toLowerCase().includes(term)) : items;

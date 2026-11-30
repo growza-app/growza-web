@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../lib/api';
+import { ScanBarcodeButton } from '../components/ScanBarcode';
 import type { Product, ProductCategory } from '../lib/api-types';
 import { useDialog } from '../../shared/a11y/useDialog';
 import { autoFocusField } from '../../shared/a11y/soft-keyboard';
@@ -175,6 +176,27 @@ export function ProductSheet({
   /** The API's own rule (printable characters, no spaces), said here so the owner is told before Save, in their language. */
   // Only where the field is drawn: a kitchen never sees the barcode box, so a stored code can never block its Save unseen.
   const barcodeBad = counted && barcode.trim() !== '' && !/^[!-~]+$/.test(barcode.trim());
+  const [generating, setGenerating] = useState(false);
+  const [scanNote, setScanNote] = useState<string | null>(null);
+  const canGenerate = counted && !!product && product.active && sizeCount === 0 && !product.barcode && barcode.trim() === '';
+  const generateCode = async () => {
+    if (!product || generating) return;
+    setGenerating(true);
+    setError(null);
+    try {
+      const made = await api.makeBarcodes(product.locationId, product.id);
+      const code = made.codes.find((c) => c.productId === product.id && !c.variantId)?.barcode;
+      if (code) {
+        setBarcode(code);
+        // Already stored by the server: the list learns it now, so the sheet is not left "unsaved".
+        onSaved({ ...product, barcode: code });
+      }
+    } catch (err) {
+      setError(err instanceof ApiError && err.status < 500 ? err.message : tc('actionFailed'));
+    } finally {
+      setGenerating(false);
+    }
+  };
   // QA 2026-10-23 — a minus sign greyed Save out and said nothing; the sheet says why, where it is.
   const belowZero = [price, cost, product ? '' : stock].some((v) => v.trim() !== '' && Number(v) < 0);
   const valid =
@@ -684,8 +706,35 @@ export function ProductSheet({
                     spellCheck={false}
                     aria-invalid={barcodeBad || undefined}
                     aria-describedby={barcodeBad ? 'prd-barcode-error' : 'prd-codes-hint'}
-                    onChange={(e) => setBarcode(e.target.value)}
+                    onChange={(e) => {
+                      setScanNote(null);
+                      setBarcode(e.target.value);
+                    }}
                   />
+                  {scanNote ? (
+                    <p className="sheet-foot prd-scan-note" role="status">
+                      {scanNote}
+                    </p>
+                  ) : null}
+                  {/* Stock redesign 2026-11-30 — no code on the box: make the shop's own (the same numbering as Make
+                      barcodes), for a saved product with no sizes. A scanner types into the box like a keyboard. */}
+                  <div className="prd-code-actions">
+                    <ScanBarcodeButton
+                      className="btn btn-ghost prd-gen-code"
+                      label={t('scanBarcode')}
+                      onScan={(code) => {
+                        // QA 2026-11-30 (L2) — a scan over a code already there (often the maker's) says so before Save.
+                        const old = barcode.trim();
+                        setScanNote(old && old !== code ? t('scanReplaced', { code, old }) : null);
+                        setBarcode(code);
+                      }}
+                    />
+                    {canGenerate ? (
+                      <button type="button" className="btn btn-ghost prd-gen-code" disabled={generating} aria-label={t('generateBarcodeAria')} onClick={() => void generateCode()}>
+                        {t('generateBarcode')}
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               </div>
               {barcodeBad ? (

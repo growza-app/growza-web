@@ -9,23 +9,39 @@ import { describe, expect, it } from 'vitest';
  * 46% down the screen) and seven in a laptop's header. They are words in ONE menu now: ⋮ beside the search on a
  * phone, "More" in a laptop's header. Each is still drawn once per width, only on a shop's counted shelf (a kitchen
  * has no reorder list — `/stock/order` is a COUNT_ROUTE), and only for a role that may read a report.
+ *
+ * Stock redesign 2026-11-30 — the owner asked for Reorder low stock to be easy to find: it left the menu for a link of
+ * its own, at the end of the laptop's toolbar and under the phone's filters. The rest stay in the menu.
  */
 const list = readFileSync(new URL('./ProductsList.tsx', import.meta.url), 'utf8');
 const kebab = readFileSync(new URL('./MenuKebab.tsx', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../styles/99-menu-manager.css', import.meta.url), 'utf8');
+const en = JSON.parse(readFileSync(new URL('../../../messages/en.json', import.meta.url), 'utf8'));
+const hi = JSON.parse(readFileSync(new URL('../../../messages/hi.json', import.meta.url), 'utf8'));
 
 describe('the reorder list is a door on the Stock screen', () => {
-  it('is a word in the shelf menu, beside the stock report, under the reporting gate', () => {
+  it('is a link in the tools, under the reporting gate, and no longer a word in the menu', () => {
+    expect(list).toMatch(/const reorderLink =\s*counted && isStock && canStockTake \? \(\s*<Link className="prd-reorder-link" href="\/stock\/order">/);
+    // The laptop's toolbar ends with it; a phone's ⋮ carries it (its tools row has no room for a link).
+    expect(list).toMatch(/\{sortBox\}\s*\{reorderLink\}\s*<\/div>/);
+    expect((list.match(/\{reorderLink\}/g) ?? []).length).toBe(1);
+    expect(list).toContain("...(counted && isStock && canStockTake ? [{ label: t('reorderLow'), onSelect: go('/stock/order') }] : []),");
+    expect(en.products.reorderLow).toBe('Reorder low stock');
+    expect(hi.products.reorderLow.length).toBeGreaterThan(0);
+  });
+
+  it('keeps the less frequent jobs in the shelf menu, under the reporting gate', () => {
     const tools = list.slice(list.indexOf('const shelfTools: KebabItem[]'), list.indexOf('const phoneTools'));
     expect(tools).toMatch(/\.\.\.\(isStock && canStockTake\s*\?/);
     for (const [word, href] of [
-      ['reorder.title', '/stock/order'],
-      ['labelsLink', '/stock/labels'],
       ['pricesLink', '/stock/prices'],
       ['stockReport.open', '/stock/report'],
     ]) {
       expect(tools, word).toContain(`{ label: t('${word}'), onSelect: go('${href}') }`);
     }
+    expect(tools).not.toContain("t('reorder.title')");
+    // Print labels opens on THIS branch's shelf, whatever the header's shared choice says (stock redesign, phone).
+    expect(tools).toContain("{ label: t('labelsLink'), onSelect: go(`/stock/labels?location=${encodeURIComponent(branchId)}`) },");
     // Set-up jobs follow, for whoever may write: Edit / Delete and Import from file.
     expect(tools).toContain("{ label: t('bulkTable.open'), onSelect: () => setBulkEditOpen(true) }");
     expect(tools).toContain("{ label: t('import.open'), onSelect: openImport }");

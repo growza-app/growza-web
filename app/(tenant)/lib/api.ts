@@ -878,7 +878,9 @@ export const api = {
   /** The Products screen: the whole shelf at one branch, retired ones too. */
   productsAll: (location: string) => get<Product[]>(`/api/v1/products/all?location=${encodeURIComponent(location)}`),
   /** Owner, 2026-11-29 — a code for every product and size at the branch that has none (EAN-13, in-store prefix 29). */
-  makeBarcodes: (location: string) => post<MadeBarcodes>('/api/v1/products/barcodes', { locationId: location }),
+  /** Stock redesign 2026-11-30 — with `productId`, only that product's codes (its row's Generate barcode). */
+  makeBarcodes: (location: string, productId?: string) =>
+    post<MadeBarcodes>('/api/v1/products/barcodes', { locationId: location, ...(productId ? { productId } : {}) }),
   /** Owner, 2026-11-29 — many prices at once: all or none, refused (409, `code: 'stale'`) when a price changed since the list was read. */
   changePrices: (location: string, changes: Array<{ productId: string; variantId: string | null; fromMinor: number | null; toMinor: number }>) =>
     post<{ batchId: string; changed: number }>('/api/v1/products/prices', { locationId: location, changes }),
