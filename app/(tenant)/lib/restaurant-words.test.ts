@@ -78,6 +78,7 @@ describe('each screen passes the noun, and says only what can be true', () => {
     expect(src('orders/[id]/OrderClient.tsx')).toMatch(/order\.channel === 'counter'\s*\?\s*t\('detail\.placedCounter'\)/);
   });
   it('the menu hides a column of dashes when nothing listed has a SKU', () => {
-    expect(src('products/ProductsList.tsx')).toContain('const showSku = shown.some((p) => Boolean(p.sku));');
+    // QA 2026-11-30 (D8) — no SKU column at all now: the SKU is in the product's sheet, and the search still finds it.
+    expect(src('products/ProductsList.tsx')).not.toContain("t('cols.sku')");
   });
 });

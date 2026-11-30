@@ -81,6 +81,25 @@ export function ProductSheet({
   // Review 2026-11-13 — the WhatsApp share (Jira GRW-671) lives on the sheet's head, bound once; null when retired or none left.
   const shareItem = product && counted ? productShareItem(product, { counted }) : null;
   const sizeCount = product?.variantCount ?? 0;
+  /**
+   * QA 2026-11-30 (L4) — how many of this product's sizes keep a cost of their own (0222). Those do not follow a new
+   * cost typed here, so the sheet says so beside the box rather than letting their margins go stale without a word.
+   */
+  const [ownCostSizes, setOwnCostSizes] = useState(0);
+  const productId = product?.id ?? null;
+  useEffect(() => {
+    if (!productId || !sizesOn || !seesCost || !counted || sizeCount === 0) return;
+    let live = true;
+    api
+      .productSizes(productId)
+      .then((s) => {
+        if (live) setOwnCostSizes(s.variants.filter((v) => v.active && v.costMinor != null).length);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [productId, sizesOn, seesCost, counted, sizeCount]);
   const sheetRef = useRef<HTMLDivElement>(null);
   const photoRef = useRef<HTMLInputElement>(null);
   const [part, setPart] = useState<Part>(initialPart === 'recipe' && recipesOn && product ? 'recipe' : 'details');
@@ -532,6 +551,12 @@ export function ProductSheet({
                 </div>
               ) : seesCost ? (
                 <div className="sheet-foot">{t(counted ? 'costHint' : 'costHintUncounted')}</div>
+              ) : null}
+              {seesCost && ownCostSizes > 0 && product ? (
+                <div className="sheet-foot" role="note">
+                  {ts('ownCostNote', { count: ownCostSizes })}{' '}
+                  <AppLink href={`/products/${product.id}/sizes`}>{ts('ownCostOpen')}</AppLink>
+                </div>
               ) : null}
               <GstInPrice priceMinor={Math.round(rupees * 100)} rateBp={gstRateBp} />
 

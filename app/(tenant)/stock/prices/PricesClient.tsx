@@ -28,8 +28,10 @@ export function PricesClient() {
   const [products, setProducts] = useState<Product[] | null>(null);
   const [history, setHistory] = useState<PriceBatch[]>([]);
   const [failed, setFailed] = useState(false);
-  const [rule, setRule] = useState<PriceRule>({ kind: 'pctUp', value: 10, rounding: 'end9' });
-  const [valueText, setValueText] = useState('10');
+  // QA 2026-11-30 (D2) — the screen opens with no amount, so nothing will change until a number is typed: opened with
+  // "Raise by 10%" and every product ticked, two taps raised the whole shop. The same empty box Apply leaves behind.
+  const [rule, setRule] = useState<PriceRule>({ kind: 'pctUp', value: Number.NaN, rounding: 'end9' });
+  const [valueText, setValueText] = useState('');
   const [category, setCategory] = useState('');
   const [q, setQ] = useState('');
   const [off, setOff] = useState<Set<string>>(new Set());
@@ -83,8 +85,19 @@ export function PricesClient() {
       if (rule.kind !== 'margin') setValue('');
       await load();
     } catch (err) {
-      const stale = err instanceof ApiError && (err.body as { code?: string } | undefined)?.code === 'stale';
-      setNotice({ text: stale ? t('stale') : err instanceof ApiError && err.status < 500 ? err.message : t('failed') });
+      const body = err instanceof ApiError ? (err.body as { code?: string; names?: string[] } | undefined) : undefined;
+      const stale = body?.code === 'stale';
+      // QA 2026-11-30 (L3) — someone who is not shown the cost is told which prices would go under it, not what it is.
+      const below = body?.code === 'below_cost' ? (body.names ?? []) : null;
+      setNotice({
+        text: stale
+          ? t('stale')
+          : below
+            ? t('belowCostRefused', { n: below.length, names: below.slice(0, 5).join(', ') })
+            : err instanceof ApiError && err.status < 500
+              ? err.message
+              : t('failed'),
+      });
       setConfirming(false);
       if (stale) await load();
     } finally {
@@ -134,7 +147,7 @@ export function PricesClient() {
         </label>
         <label className="lbl-field prc-value">
           <span>{t('value')}</span>
-          <input className="input" type="number" inputMode="decimal" min={0} step="any" value={valueText} onChange={(e) => setValue(e.target.value)} />
+          <input className="input" type="number" inputMode="decimal" min={0} step="any" placeholder={t('valuePlaceholder')} value={valueText} onChange={(e) => setValue(e.target.value)} />
         </label>
         <label className="lbl-field">
           <span>{t('rounding')}</span>

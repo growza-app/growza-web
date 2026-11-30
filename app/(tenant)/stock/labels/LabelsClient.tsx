@@ -108,8 +108,15 @@ export function LabelsClient() {
     return term ? items.filter((i) => `${i.name} ${i.size ?? ''} ${i.code ?? ''}`.toLowerCase().includes(term)) : items;
   }, [items, q]);
   const missing = items.filter((i) => !i.code).length;
-  // How many labels of each: what the owner typed, else what is on the shelf (at least none).
-  const countOf = (i: LabelItem) => counts[i.key] ?? Math.max(0, i.stock);
+  // How many labels of each: what the owner typed or filled, else none. QA 2026-11-30 (L2) — it opened at one label per
+  // piece on the shelf, "Print 1,160 labels": one tap spent eighteen sheets. Now the owner says how many, or taps a fill.
+  const countOf = (i: LabelItem) => counts[i.key] ?? 0;
+  const fill = (how: 'one' | 'stock') =>
+    setCounts((c) => {
+      const next = { ...c };
+      for (const i of shown) if (asEan13(i.code)) next[i.key] = how === 'one' ? 1 : Math.max(0, Math.min(500, i.stock));
+      return next;
+    });
   const printable = shown.filter((i) => asEan13(i.code));
   const total = printable.reduce((n, i) => n + countOf(i), 0);
   const money = (m: number) => formatMoney(m, 'INR', locale);
@@ -167,6 +174,12 @@ export function LabelsClient() {
         </label>
       </div>
       <div className="lbl-actions">
+        <button type="button" className="btn btn-ghost" disabled={printable.length === 0} onClick={() => fill('one')}>
+          {t('fillOne')}
+        </button>
+        <button type="button" className="btn btn-ghost" disabled={printable.length === 0} onClick={() => fill('stock')}>
+          {t('fillStock')}
+        </button>
         {missing > 0 ? (
           <button type="button" className="btn btn-ghost" disabled={making} onClick={() => void make()}>
             {making ? t('making') : t('make', { n: missing })}
@@ -181,6 +194,7 @@ export function LabelsClient() {
           {notice}
         </p>
       ) : null}
+      {total === 0 && printable.length > 0 ? <p className="srp-hint">{t('howManyHint')}</p> : null}
       <p className="srp-hint">{t('note')}</p>
       <ul className="lbl-list">
         {shown.map((i) => {

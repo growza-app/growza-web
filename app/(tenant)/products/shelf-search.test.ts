@@ -122,7 +122,8 @@ describe('Products status filter, column sorting, and save confirmation', () => 
   it('wires sortable headers on all five desk columns and shows Saved confirmation on the sheet', () => {
     const listSrc = readFileSync(join(__dirname, 'ProductsList.tsx'), 'utf8');
     const sheetSrc = readFileSync(join(__dirname, 'ProductSheet.tsx'), 'utf8');
-    for (const col of ['name', 'price', 'cost', 'stock', 'status']) {
+    // QA 2026-11-30 (D8) — the status is the stock pill now; sorting by it stays in the Sort menu.
+    for (const col of ['name', 'price', 'cost', 'stock', 'sold']) {
       expect(listSrc, col).toMatch(new RegExp(`<SortableTh col="${col}"`));
     }
     expect(sheetSrc).toMatch(/const canSave = valid && dirty;/);
@@ -134,10 +135,10 @@ describe('Products status filter, column sorting, and save confirmation', () => 
     const listSrc = readFileSync(join(__dirname, 'ProductsList.tsx'), 'utf8');
     const sheetSrc = readFileSync(join(__dirname, 'ProductSheet.tsx'), 'utf8');
     expect(listSrc).toContain('subtitleAsInfo');
-    expect(listSrc).toContain('className="prd-strip prd-strip-4"');
-    expect(listSrc).toContain("t('strip.out')");
-    expect(listSrc).toContain("t('cols.category')");
-    expect(listSrc).toContain("t('cols.sku')");
+    // QA 2026-11-30 (D5/D8) — no figure cards on a shelf (the line under the chips), and the category under the name.
+    expect(listSrc).not.toContain('className="prd-strip prd-strip-4"');
+    expect(listSrc).toContain("{p.categoryName ?? t('categories.none')}");
+    expect(listSrc).not.toContain("t('cols.sku')");
     expect(listSrc).toContain("className={`pf-wide-grid prd-desk-grid ${editing ? 'has-sheet' : 'is-full'}`}");
     expect(sheetSrc).toContain('className="prd-form-section"');
     expect(sheetSrc).toContain('className="prd-field-grid-2"');

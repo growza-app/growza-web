@@ -31,22 +31,25 @@ describe('the shelf on a phone, compacted', () => {
     expect(list).toContain('{shownBranchName && !counted ? <div className="banner banner-info prd-branch-note">');
   });
 
-  it('draws one line where the four tiles were, on the phone layout of a counted shelf', () => {
+  it('draws one line where the four tiles were, under the chips, on the phone and the laptop', () => {
     expect(list).toContain("const shelfLine = <p className=\"prd-shelf-line\">{t('shelfLine', { count: inCategory.length, worth: formatMoney(worth) })}</p>;");
-    expect(list).toContain('{counted ? shelfLine : strip}');
-    // The desk keeps its four tiles.
-    expect(list).toContain('className="prd-strip prd-strip-4"');
+    // QA 2026-11-30 (D5) — the laptop's four tiles went too: they repeated the chips. The line sits under the chips.
+    expect(list).toContain('{counted ? shelfLine : null}');
+    expect(list).toMatch(/\{chips\}\s*\{shelfLine\}/);
+    expect(list).not.toContain('className="prd-strip prd-strip-4"');
     expect(en.products.shelfLine).toContain('{count, plural,');
     expect(hi.products.shelfLine).toContain('{worth}');
   });
 
-  it('puts the chips, Categories, the sort and Bulk edit in one scroller', () => {
-    expect(list).toContain('<div className="prd-chips prd-filter-row" role="group" aria-label={t(\'filters.label\')}>');
-    const row = list.indexOf('prd-filter-row');
+  it('puts All · Low · Out, Categories and the sort in one row that wraps (QA 2026-11-30, D4)', () => {
+    expect(list).toContain('<div className="prd-chips prd-filter-row prd-filter-wrap" role="group" aria-label={t(\'filters.label\')}>');
+    const row = list.indexOf('prd-filter-wrap');
     const block = list.slice(row, row + 1400);
-    expect(block.indexOf('SHELF_FILTERS.map')).toBeLessThan(block.indexOf('{categoriesDropdown}'));
+    expect(block.indexOf('shelfChipFilters.map')).toBeLessThan(block.indexOf('{categoriesDropdown}'));
     expect(block.indexOf('{categoriesDropdown}')).toBeLessThan(block.indexOf('{sortBox}'));
-    expect(block).toContain('className="prd-chip prd-chip-edit"');
+    // Edit / Delete is a word in the shelf's menu now, not a chip that sat off the screen.
+    expect(block).not.toContain('prd-chip-edit');
+    expect(list).toContain("const shelfChipFilters: ShelfFilter[] = ['all', 'low', 'out', ...(filter === 'inStock' || filter === 'retired' ? [filter] : [])];");
     // The old chips row is not drawn beside it on the phone (the desk keeps its own chips under its tools).
     const phone = list.slice(list.indexOf('<div className="page-body prd-page">'));
     expect(phone).not.toContain('{counted ? chips : null}');
@@ -58,8 +61,10 @@ describe('the shelf on a phone, compacted', () => {
     expect(css).toMatch(/\.prd-filter-row \.sls-dd-menu\.is-fixed \{[^}]*overflow-y: auto;/);
   });
 
-  it('shares from the product sheet, not from every row', () => {
-    const row = list.slice(list.indexOf('<ul className="prd-list">'), list.indexOf('const showSku'));
+  it('shares from the product sheet, not from every row — on the laptop table too (QA 2026-11-30, D8)', () => {
+    const table = list.slice(list.indexOf('const table ='), list.indexOf('const menuCostCol'));
+    expect(table).not.toContain('ShareOnWhatsAppButton');
+    const row = list.slice(list.indexOf('<ul className="prd-list">'), list.indexOf('const table ='));
     expect(row).not.toContain('ShareOnWhatsAppButton');
     expect(row).not.toContain('prd-row-share');
     expect(sheet).toContain('const shareItem = product && counted ? productShareItem(product, { counted }) : null;');

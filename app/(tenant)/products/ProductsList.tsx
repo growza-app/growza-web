@@ -13,9 +13,9 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Pagination, PAGE_SIZE } from '../components/Pagination';
 import { useAreas, useBusinessWritable, useRecipesOn, useSession, useWritable } from '../components/SessionProvider';
 import { canSee, type MemberRole } from '../lib/nav-policy';
-import { IconCart, IconCheck, IconChevronRight, IconClipboardCheck, IconEdit, IconGrid, IconPlus, IconMenu, IconPos, IconSearch, IconSort, IconTrendUp, IconUpload, IconWhatsApp } from '../components/icons';
+import { IconCart, IconCheck, IconEdit, IconGrid, IconPlus, IconMenu, IconPos, IconSearch, IconSort, IconTrendUp, IconUpload, IconWhatsApp } from '../components/icons';
 import { MenuTable, sectionKey } from './MenuTable';
-import { MenuKebab } from './MenuKebab';
+import { MenuKebab, type KebabItem } from './MenuKebab';
 import { MenuRows } from './MenuRows';
 import { averagePct, groupedOrder, lacksCost, needsRecipe, recipeStates, type MenuTab, type RecipeInfo } from './menu-manager';
 import { ProductPhoto } from '../components/ProductPhoto';
@@ -532,6 +532,49 @@ export function ProductsList({
     router.refresh();
   };
 
+  /*
+   * QA 2026-11-30 (D3–D7) — the shelf's one job is finding a product and seeing how many are left. Six equal buttons
+   * on a phone (and seven in a laptop's header) pushed the first product 46% down the screen, so the jobs done now and
+   * then are words in ONE menu: ⋮ beside the search on a phone, "More" in a laptop's header. Count stock stays a button
+   * on a laptop, where there is room. "Sell product" is gone from a shop's Stock: the POS button already sells.
+   */
+  const isStock = heading !== undefined;
+  const openCount = () => {
+    setEditing((cur) => (cur === 'new' ? null : cur));
+    setStockTakeOpen(true);
+  };
+  const mayCount = counted && live.length > 0 && canStockTake && writable;
+  const sellHere = live.length > 0 && tillOpen && !(counted && isStock);
+  const go = (href: string) => () => router.push(href);
+  const shelfTools: KebabItem[] = counted
+    ? [
+        ...(isStock && canStockTake
+          ? [
+              { label: t('reorder.title'), onSelect: go('/stock/order') },
+              { label: t('labelsLink'), onSelect: go('/stock/labels') },
+              { label: t('pricesLink'), onSelect: go('/stock/prices') },
+              { label: t('stockReport.open'), onSelect: go('/stock/report') },
+            ]
+          : []),
+        ...(canStockTake && writable
+          ? [
+              { label: t('bulkTable.open'), onSelect: () => setBulkEditOpen(true) },
+              { label: t('import.open'), onSelect: openImport },
+            ]
+          : []),
+        ...(counts.retired > 0 ? [{ label: t('toolsRetired', { n: counts.retired }), onSelect: () => pick(() => setFilter('retired')) }] : []),
+      ]
+    : [];
+  // A phone's header has no room for Count stock (or a salon's Sell): they lead the same menu there.
+  const phoneTools: KebabItem[] = [
+    ...(mayCount ? [{ label: t('stockTake.open'), onSelect: openCount }] : []),
+    ...(counted && sellHere ? [{ label: t('sell'), onSelect: go('/products/sell?from=products') }] : []),
+    ...shelfTools,
+  ];
+  /* All, Low and Out — the three a shop reaches for. "In stock" is All less Out, and Retired is in the menu; either one
+     still shows as a chip while it is the one chosen (a link from Home can open on it), so the screen says what it shows. */
+  const shelfChipFilters: ShelfFilter[] = ['all', 'low', 'out', ...(filter === 'inStock' || filter === 'retired' ? [filter] : [])];
+
   // Jira GRW-737 — a kitchen's Menu has a second half, its raw materials: the two tabs sit under the heading (drawn only where they apply).
   const header = (
     <>
@@ -546,47 +589,27 @@ export function ProductsList({
             344px. It is a destination, not an action, and the same report is a link on Home's money card and in
             Reports — the call made for Returns on the Orders header (QA 2026-10-28).
           */}
-          {heading !== undefined && canStockTake && counted ? (
-            <Link className="btn btn-ghost desktop-only" href="/stock/report">
-              {t('stockReport.open')}
-            </Link>
-          ) : null}
-          {/* Owner's review 2026-11-13 — the reorder list was reachable only from Home, Reports and the two reports; the shelf is where you notice you are short. */}
-          {heading !== undefined && canStockTake && counted ? (
-            <Link className="btn btn-ghost desktop-only" href="/stock/order">
-              {t('reorder.title')}
-            </Link>
-          ) : null}
-          {/* Owner, 2026-11-29 — barcodes for the shelf, and prices changed many at a time. */}
-          {heading !== undefined && canStockTake && counted ? (
-            <Link className="btn btn-ghost desktop-only" href="/stock/labels">
-              {t('labelsLink')}
-            </Link>
-          ) : null}
-          {heading !== undefined && canStockTake ? (
+          {counted ? (
+            <>
+              {mayCount ? (
+                <button type="button" className="btn btn-ghost desktop-only" onClick={openCount}>
+                  {t('stockTake.open')}
+                </button>
+              ) : null}
+              <MenuKebab className="desktop-only prd-more" text={t('moreButton')} label={tm('moreTools')} items={shelfTools} />
+            </>
+          ) : heading !== undefined && canStockTake ? (
             <Link className="btn btn-ghost desktop-only" href="/stock/prices">
               {t('pricesLink')}
             </Link>
           ) : null}
           {/* The till is Bookings' and Stock's, not this screen's page: drawn when the role may open it, and the business may write. */}
-          {live.length > 0 && tillOpen ? (
+          {sellHere ? (
             <Link className={`btn btn-ghost ${counted ? 'desktop-only' : ''}`} href="/products/sell?from=products">
               <IconCart /> {t(counted ? 'sell' : 'sellUncounted')}
             </Link>
           ) : null}
         <WriteOnly>
-          {live.length > 0 && canStockTake && counted ? (
-            <button
-              type="button"
-              className="btn btn-ghost desktop-only"
-              onClick={() => {
-                setEditing((cur) => (cur === 'new' ? null : cur));
-                setStockTakeOpen(true);
-              }}
-            >
-              {t('stockTake.open')}
-            </button>
-          ) : null}
           <button type="button" className="btn" onClick={() => openDish('new')}>
             <IconPlus /> {t(counted ? 'add' : 'addUncounted')}
           </button>
@@ -701,108 +724,12 @@ export function ProductsList({
     </div>
   ) : null;
   /*
-   * Owner's review 2026-11-13 — on a phone the header has no room for the two reports (see the header comment), so
-   * they sit under the four figures instead: the stock report and the reorder list, a 44px row each. Desktop keeps
-   * them in the header, where there is room; the row is phone-only so the same door is never drawn twice.
-   */
-  /*
-   * Owner's review 2026-11-13 (A) — a phone's header is one row (Back, Stock, the branch, Add, avatar): Sell and
-   * Count stock come down here as tiles beside the two reports, so the header no longer wraps to a second row
-   * with an empty left half. Each tile is gated exactly as its header button is; the row is drawn when any apply.
-   */
-  const phoneSell = counted && live.length > 0 && tillOpen;
-  const phoneCount = counted && live.length > 0 && canStockTake && writable;
-  const phoneReports = heading !== undefined && canStockTake && counted;
-  const reportLinks =
-    phoneSell || phoneCount || phoneReports ? (
-      <nav className="prd-report-links mobile-only" aria-label={t('title')}>
-        {phoneSell ? (
-          <Link className="prd-report-link prd-report-act" href="/products/sell?from=products">
-            <IconCart />
-            <span>{t('sell')}</span>
-          </Link>
-        ) : null}
-        {phoneCount ? (
-          <button
-            type="button"
-            className="prd-report-link prd-report-act"
-            onClick={() => {
-              setEditing((cur) => (cur === 'new' ? null : cur));
-              setStockTakeOpen(true);
-            }}
-          >
-            <IconClipboardCheck />
-            <span>{t('stockTake.open')}</span>
-          </button>
-        ) : null}
-        {phoneReports ? (
-          <Link className="prd-report-link" href="/stock/report">
-            <span>{t('stockReport.open')}</span>
-            <IconChevronRight />
-          </Link>
-        ) : null}
-        {phoneReports ? (
-          <Link className="prd-report-link" href="/stock/order">
-            <span>{t('reorder.title')}</span>
-            <IconChevronRight />
-          </Link>
-        ) : null}
-        {phoneReports ? (
-          <Link className="prd-report-link" href="/stock/labels">
-            <span>{t('labelsLink')}</span>
-            <IconChevronRight />
-          </Link>
-        ) : null}
-        {phoneReports ? (
-          <Link className="prd-report-link" href="/stock/prices">
-            <span>{t('pricesLink')}</span>
-            <IconChevronRight />
-          </Link>
-        ) : null}
-      </nav>
-    ) : null;
-  /*
    * Owner's review 2026-11-13 — on a phone the four tiles cost 119px and said what the chips say a row below
    * (Running low / Out of stock are the Low / Out chips); the two figures that were only here are one line now.
    */
   const shelfLine = <p className="prd-shelf-line">{t('shelfLine', { count: inCategory.length, worth: formatMoney(worth) })}</p>;
-  const strip = !counted ? (
-    uncountedStrip
-  ) : (
-    <div className="prd-strip prd-strip-4" role="list">
-      <div className="prd-stat prd-stat-products" role="listitem">
-        <span className="prd-stat-n">{inCategory.length}</span>
-        <span className="prd-stat-l">{t('strip.products')}</span>
-      </div>
-      <div className="prd-stat prd-stat-worth" role="listitem">
-        <span className="prd-stat-n">{formatMoney(worth)}</span>
-        <span className="prd-stat-l">{t('strip.worth')}</span>
-      </div>
-      {/* The listitem is the wrapper: a role on the button itself would strip its button role for a screen reader. */}
-      <div role="listitem" className="prd-stat-cell">
-        <button
-          type="button"
-          className={`prd-stat prd-stat-tap prd-stat-low-card ${lowCount > 0 ? 'prd-stat-low' : ''} ${filter === 'low' ? 'is-on' : ''}`}
-          aria-pressed={filter === 'low'}
-          onClick={() => pick(() => setFilter((cur) => (cur === 'low' || lowCount === 0 ? 'all' : 'low')))}
-        >
-          <span className="prd-stat-n">{lowCount}</span>
-          <span className="prd-stat-l">{t('strip.low')}</span>
-        </button>
-      </div>
-      <div role="listitem" className="prd-stat-cell">
-        <button
-          type="button"
-          className={`prd-stat prd-stat-tap prd-stat-out-card ${outCount > 0 ? 'prd-stat-out' : ''} ${filter === 'out' ? 'is-on' : ''}`}
-          aria-pressed={filter === 'out'}
-          onClick={() => pick(() => setFilter((cur) => (cur === 'out' || outCount === 0 ? 'all' : 'out')))}
-        >
-          <span className="prd-stat-n">{outCount}</span>
-          <span className="prd-stat-l">{t('strip.out')}</span>
-        </button>
-      </div>
-    </div>
-  );
+  // A counted shelf has no figure cards (QA 2026-11-30, D5): the one line under its chips says the count and the worth.
+  const strip = uncountedStrip;
   const searchBox = (
     <label className="search-wrap prd-search">
       <IconSearch />
@@ -880,7 +807,7 @@ export function ProductsList({
     ) : null;
   const chips = (
     <div className="prd-chips" role="group" aria-label={t('filters.label')}>
-      {(counted ? SHELF_FILTERS : UNCOUNTED_FILTERS).map((f) => (
+      {(counted ? shelfChipFilters : UNCOUNTED_FILTERS).map((f) => (
         <button
           key={f}
           type="button"
@@ -979,8 +906,11 @@ export function ProductsList({
         })}
       </ul>
     );
-  // A column of dashes says nothing: the SKU column shows only when something listed here has one (a kitchen's menu rarely does).
-  const showSku = shown.some((p) => Boolean(p.sku));
+  /*
+   * QA 2026-11-30 (D8) — five columns where there were eight: the category sits under the name, the status is the
+   * stock pill itself ("16 left", "4 sizes low"), and the SKU, the barcode and the WhatsApp share are in the product's
+   * sheet, which opens beside the table on a click. The search still finds a product by its SKU or barcode.
+   */
   const table =
     shown.length === 0 ? (
       nothing
@@ -990,19 +920,10 @@ export function ProductsList({
           <thead>
             <tr>
               <SortableTh col="name" label={t('cols.product', { product: nouns.Product })} sort={sort} dir={sortDir} onSort={pickColumnSort} />
-              <th>{t('cols.category')}</th>
-              {showSku ? <th>{t('cols.sku')}</th> : null}
               <SortableTh col="price" label={t('cols.price')} sort={sort} dir={sortDir} onSort={pickColumnSort} numeric />
               {seesCost ? <SortableTh col="cost" label={t('cols.cost')} sort={sort} dir={sortDir} onSort={pickColumnSort} numeric /> : null}
-              {/* Where there is no count, the same column carries what IS there: how many have sold. One header, one cell. */}
-              {counted ? (
-                <SortableTh col="stock" label={t('cols.stock')} sort={sort} dir={sortDir} onSort={pickColumnSort} numeric />
-              ) : (
-                <SortableTh col="sold" label={t('cols.sold')} sort={sort} dir={sortDir} onSort={pickColumnSort} numeric />
-              )}
-              <SortableTh col="status" label={t('cols.status')} sort={sort} dir={sortDir} onSort={pickColumnSort} />
-              {/* Jira GRW-671 — the share column has no title of its own; the button names itself. */}
-              <th className="prd-td-share" aria-label={tShare('button')} />
+              <SortableTh col="stock" label={t('cols.stock')} sort={sort} dir={sortDir} onSort={pickColumnSort} />
+              <SortableTh col="sold" label={t('cols.sold')} sort={sort} dir={sortDir} onSort={pickColumnSort} numeric />
             </tr>
           </thead>
           <tbody>
@@ -1011,7 +932,7 @@ export function ProductsList({
               const costNum = p.costMinor != null ? Number(p.costMinor) : null;
               const marginPct =
                 costNum != null && priceNum > 0 ? Math.round(((priceNum - costNum) / priceNum) * 100) : null;
-              const shareItem = productShareItem(p, { counted });
+              const tone = stockTone(p);
               return (
                 <tr
                   key={p.id}
@@ -1034,26 +955,10 @@ export function ProductsList({
                       <ProductPhoto className="prd-photo" product={p} />
                       <span className="prd-name">
                         {p.name}
-                        {p.barcode ? <span className="prd-name-cat">{p.barcode}</span> : null}
+                        <span className="prd-name-cat">{p.categoryName ?? t('categories.none')}</span>
                       </span>
                     </button>
                   </td>
-                  <td>
-                    {p.categoryName ? (
-                      <span className="prd-pill prd-pill-cat">{p.categoryName}</span>
-                    ) : (
-                      <span className="prd-td-muted">{t('categories.none')}</span>
-                    )}
-                  </td>
-                  {showSku ? (
-                    <td>
-                      {p.sku ? (
-                        <span className="prd-sku-badge">{p.sku}</span>
-                      ) : (
-                        <span className="prd-td-muted">—</span>
-                      )}
-                    </td>
-                  ) : null}
                   <td className="prd-td-num">{formatMoney(p.priceMinor)}</td>
                   {seesCost ? (
                     <td className="prd-td-num prd-td-muted">
@@ -1063,20 +968,14 @@ export function ProductsList({
                       ) : null}
                     </td>
                   ) : null}
-                  {counted ? (
-                    <td className="prd-td-num">
-                      <span className={`prd-td-stock prd-td-stock-${stockTone(p)}`}>{Math.max(0, p.stock)}</span>
-                      <span className="prd-td-sold">{t('sold', { n: p.sold })}</span>
-                    </td>
-                  ) : (
-                    <td className="prd-td-num prd-td-muted">
-                      <span className="prd-td-sold">{t('sold', { n: p.sold })}</span>
-                    </td>
-                  )}
-                  <td>{pill(p)}</td>
-                  <td className="prd-td-share" onClick={(e) => e.stopPropagation()}>
-                    {shareItem ? <ShareOnWhatsAppButton item={shareItem} branchId={p.locationId} bookable={false} photoUrl={p.imageUrl} /> : null}
+                  <td>
+                    {p.active ? (
+                      <span className={`prd-pill prd-pill-${tone}`}>{tone === 'out' ? t('outOfStock') : tone === 'low' ? lowWords(p, t) : t('stock', { n: p.stock })}</span>
+                    ) : (
+                      <span className="prd-pill prd-pill-off">{t('retired')}</span>
+                    )}
                   </td>
+                  <td className="prd-td-num">{p.sold}</td>
                 </tr>
               );
             })}
@@ -1121,8 +1020,9 @@ export function ProductsList({
    * (a fourth button pushed the avatar and the Add button off the screen), and loading a file is a set-up job, not a
    * daily one. An empty shelf puts the same button where the owner is looking.
    */
+  // A counted shelf has Import from file in its menu (QA 2026-11-30); a kitchen's phone keeps this row.
   const importRow =
-    canStockTake && writable ? (
+    !counted && canStockTake && writable ? (
       <div className="prd-import-row">
         <p>{t(counted ? 'import.footer' : 'import.footerUncounted')}</p>
         <button type="button" className="btn btn-ghost" onClick={openImport}>
@@ -1377,8 +1277,9 @@ export function ProductsList({
         {header}
         <div className="page-body prd-desk">
           {note}
-          {strip}
-          {reportLinks}
+          {/* QA 2026-11-30 (D5) — a shelf's four figure cards said what the chips say (Products 42 = All 42, Running low
+              12 = Low 12); the worth is the one line under the chips. A kitchen's Menu keeps its strip. */}
+          {!counted ? strip : null}
           <div className={`pf-wide-grid prd-desk-grid ${editing ? 'has-sheet' : 'is-full'}`}>
             <section className="pf-wide-mid prd-desk-mid" aria-label={t('title')}>
               {!counted ? (
@@ -1448,18 +1349,9 @@ export function ProductsList({
                     {searchBox}
                     {categoriesDropdown}
                     {sortBox}
-                    {canStockTake && writable ? (
-                      <button type="button" className="btn btn-ghost prd-bulk-edit-btn" onClick={() => setBulkEditOpen(true)}>
-                        {t('bulkTable.open')}
-                      </button>
-                    ) : null}
-                    {canStockTake && writable ? (
-                      <button type="button" className="btn btn-ghost prd-import-btn" onClick={openImport}>
-                        <IconUpload /> {t('import.open')}
-                      </button>
-                    ) : null}
                   </div>
                   {chips}
+                  {shelfLine}
                   {alsoTryRow}
                   <div className="card prd-desk-card">
                     {table}
@@ -1504,11 +1396,16 @@ export function ProductsList({
           </div>
         ) : (
           <>
-            {counted ? shelfLine : strip}
-            {reportLinks}
+            {!counted ? strip : null}
             {!counted ? menuTabs : null}
             <div className="prd-tools">
-              {hasMenuToShare ? (
+              {counted ? (
+                /* QA 2026-11-30 (D3) — the search, and beside it the one menu that holds the shelf's other jobs. */
+                <div className="mnu-search-row prd-search-row">
+                  {searchBox}
+                  <MenuKebab className="prd-tools-kebab" label={tm('moreTools')} items={phoneTools} />
+                </div>
+              ) : hasMenuToShare ? (
                 <div className="mnu-search-row">
                   {searchBox}
                   <button type="button" className="mnu-share-menu" aria-label={tm('share.button')} title={tm('share.button')} onClick={shareMenu}>
@@ -1520,12 +1417,11 @@ export function ProductsList({
               )}
               {counted ? (
                 /*
-                 * Owner's review 2026-11-13 — one scroller instead of a selects row AND a chips row: the four
-                 * status chips first (the filter people reach for), then Categories, the sort and Bulk edit.
-                 * The Categories menu is fixed to the viewport so the scroller cannot clip it.
+                 * QA 2026-11-30 (D4) — All, Low, Out, then Categories and the sort, in one row that wraps instead of
+                 * scrolling: at 344px "Categories" and "Edit / Delete" sat off the screen. Edit / Delete is in the menu.
                  */
-                <div className="prd-chips prd-filter-row" role="group" aria-label={t('filters.label')}>
-                  {SHELF_FILTERS.map((f) => (
+                <div className="prd-chips prd-filter-row prd-filter-wrap" role="group" aria-label={t('filters.label')}>
+                  {shelfChipFilters.map((f) => (
                     <button
                       key={f}
                       type="button"
@@ -1538,11 +1434,6 @@ export function ProductsList({
                   ))}
                   {categoriesDropdown}
                   {sortBox}
-                  {canStockTake && writable ? (
-                    <button type="button" className="prd-chip prd-chip-edit" onClick={() => setBulkEditOpen(true)}>
-                      <IconEdit /> {t('bulkTable.open')}
-                    </button>
-                  ) : null}
                 </div>
               ) : categoriesDropdown ? (
                 <div className="prd-selects">
@@ -1571,6 +1462,7 @@ export function ProductsList({
                 </div>
               )}
             </div>
+            {counted ? shelfLine : null}
             {alsoTryRow}
             {!counted ? menuRows : list}
             {pages}

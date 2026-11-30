@@ -442,14 +442,16 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
                       </th>
                     );
                   })}
-                  <th scope="col" className="szg-price-col">
-                    {t('priceHead')}
+                  {/*
+                    QA 2026-11-30 (D1) — the price and what it was bought for share ONE column: side by side on a laptop,
+                    one above the other on a phone, so at 344px the cost box is on the screen instead of 431px to the right.
+                  */}
+                  <th scope="col" className={`szg-price-col szg-money-col ${seesCost ? 'has-cost' : ''}`}>
+                    <span className="szg-money">
+                      <span className="szg-money-head">{t('priceHead')}</span>
+                      {seesCost ? <span className="szg-money-head szg-money-head-cost">{t('costHead')}</span> : null}
+                    </span>
                   </th>
-                  {seesCost ? (
-                    <th scope="col" className="szg-cost-col">
-                      {t('costHead')}
-                    </th>
-                  ) : null}
                 </tr>
               </thead>
               <tbody>
@@ -481,7 +483,8 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
                         </td>
                       );
                     })}
-                    <td className="szg-price-col">
+                    <td className={`szg-price-col szg-money-col ${seesCost ? 'has-cost' : ''}`}>
+                      <span className="szg-money">
                       <input
                         type="text"
                         inputMode="decimal"
@@ -493,13 +496,11 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
                         disabled={!writable}
                         onChange={(e) => setPrice(rowKey(row), e.target.value)}
                       />
-                    </td>
                     {seesCost ? (
-                      <td className="szg-cost-col">
                         <input
                           type="text"
                           inputMode="decimal"
-                          className="szg-input szg-price"
+                          className="szg-input szg-price szg-cost"
                           value={state.costs[rowKey(row)] ?? ''}
                           placeholder={state.costEdited[rowKey(row)] || state.costs[rowKey(row)] ? undefined : rowMixed(baseline, row, 'costMinor') ? t('priceMixed') : t('costPlaceholder')}
                           aria-label={t('costLabel', { name: row })}
@@ -507,8 +508,9 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
                           disabled={!writable}
                           onChange={(e) => setCost(rowKey(row), e.target.value)}
                         />
-                      </td>
                     ) : null}
+                      </span>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -523,8 +525,7 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
                       {sum}
                     </td>
                   ))}
-                  <td className="szg-foot-val szg-price-col">{ t('summaryUnits', { count: grandTotal }) }</td>
-                  {seesCost ? <td className="szg-foot-val szg-cost-col" /> : null}
+                  <td className={`szg-foot-val szg-price-col szg-money-col ${seesCost ? 'has-cost' : ''}`}>{t('summaryUnits', { count: grandTotal })}</td>
                 </tr>
               </tfoot>
               ) : null}
