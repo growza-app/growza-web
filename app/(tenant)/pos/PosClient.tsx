@@ -658,6 +658,9 @@ export function PosClient({
 
   // Owner, 10 Nov 2026 — only a kitchen has an order queue; a salon's or a shop's till is Sell and Return alone.
   const areas = useAreas();
+  // Owner, 2026-12-01 — a shop numbers its WhatsApp bill at payment: stock counted and no bookings. A kitchen and a
+  // salon only name a number a printed bill already has, so their returns and their invoice series stay as they were.
+  const countedShelf = areas.stock && !areas.bookings;
   const orderQueue = hasOrderQueue(areas);
   // Jira GRW-747 — at a business that counts no stock (a kitchen's) a name alone stays on the order, not in Guests.
   const guestOptional = !areas.stock;
@@ -1066,7 +1069,7 @@ export function PosClient({
         setPayingToken(null);
         setLastKot(null);
         // Owner, 2026-12-01 — the bill's own number for the WhatsApp bill, asked before the till prints the same bill.
-        const billNo = await billNumberOf(tk.id);
+        const billNo = await billNumberOf(tk.id, { issue: countedShelf });
         // Jira GRW-713 — the guest's bill, printed by itself where this till is set to.
         // A waiter prints no bill (owner decision 2026-11-16).
         if (!waiter) printer.autoBill(tk.id);

@@ -126,10 +126,10 @@ describe('the till asks for the number before it prints the same bill', () => {
   const pay = readFileSync(new URL('../appointments/new/PayFlow.tsx', import.meta.url), 'utf8');
   const pos = readFileSync(new URL('../pos/PosClient.tsx', import.meta.url), 'utf8');
   it('on the pay screen and in the queue', () => {
-    expect(pay.indexOf('await billNumberOf(result.appointmentId)')).toBeGreaterThan(-1);
-    expect(pay.indexOf('await billNumberOf(result.appointmentId)')).toBeLessThan(pay.indexOf('printer.autoBill(result.appointmentId)'));
-    expect(pos.indexOf('await billNumberOf(tk.id)')).toBeGreaterThan(-1);
-    expect(pos.indexOf('await billNumberOf(tk.id)')).toBeLessThan(pos.indexOf('printer.autoBill(tk.id)'));
+    expect(pay.indexOf('await billNumberOf(result.appointmentId, { issue: countedShelf })')).toBeGreaterThan(-1);
+    expect(pay.indexOf('await billNumberOf(result.appointmentId, { issue: countedShelf })')).toBeLessThan(pay.indexOf('printer.autoBill(result.appointmentId)'));
+    expect(pos.indexOf('await billNumberOf(tk.id, { issue: countedShelf })')).toBeGreaterThan(-1);
+    expect(pos.indexOf('await billNumberOf(tk.id, { issue: countedShelf })')).toBeLessThan(pos.indexOf('printer.autoBill(tk.id)'));
   });
 });
 
@@ -144,5 +144,24 @@ describe('the printed bill says the same', () => {
   it('is set by the owner only where goods are sold off a counted shelf, and sent whole', () => {
     expect(form).toContain('const sellsGoods = useAreas().stock;');
     expect(form).toContain('...(sellsGoods ? { returnLine } : {}),');
+  });
+});
+
+describe('the WhatsApp bill never sets a printed bill aside (restaurant suite, spec 32)', () => {
+  const src = readFileSync(new URL('./bill-number.ts', import.meta.url), 'utf8');
+  it('reads the number a bill already has before it issues one', () => {
+    expect(src.indexOf('api.documentPreview(visitKey)')).toBeGreaterThan(-1);
+    expect(src.indexOf('api.documentPreview(visitKey)')).toBeLessThan(src.indexOf('api.issueDocument(visitKey)'));
+    expect(src).toContain('if (existing.issued?.number) return existing.issued.number;');
+  });
+});
+
+describe('a kitchen keeps its returns as they were', () => {
+  const src = readFileSync(new URL('./bill-number.ts', import.meta.url), 'utf8');
+  it('issues a number only where stock is counted; elsewhere it names one only a printed bill already has', () => {
+    expect(src).toMatch(/if \(existing\.issued\?\.number\) return existing\.issued\.number;\s*\/\/[\s\S]*?if \(!opts\.issue\) return null;/);
+    for (const file of ['../appointments/new/PayFlow.tsx', '../pos/PosClient.tsx']) {
+      expect(readFileSync(new URL(file, import.meta.url), 'utf8'), file).toContain('const countedShelf = areas.stock && !areas.bookings;');
+    }
   });
 });

@@ -281,6 +281,9 @@ export function PayFlow({
   // Is there a count behind what the till sells? False for a kitchen, which cooks a dish when it is ordered: nothing
   // here is ever refused or hidden for stock, and no tile says how many are left.
   const areas = useAreas();
+  // Owner, 2026-12-01 — a shop numbers its WhatsApp bill at payment: stock counted and no bookings. A kitchen and a
+  // salon only name a number a printed bill already has, so their returns and their invoice series stay as they were.
+  const countedShelf = areas.stock && !areas.bookings;
   const counted = areas.stock;
   /*
    * Owner, 2026-10-24 — where this order came from: the counter, or one of the business's delivery apps (Swiggy and
@@ -1492,7 +1495,7 @@ export function PayFlow({
       const receipt = offlineToken ? offlineReceipt(offlineToken, paidBy, paidMinor, result.startAt) : undefined;
       // Owner, 2026-12-01 — the bill's own number, asked before the till prints the same bill (see billNumberOf). An
       // offline sale has none yet, and a delivery app's guest is billed by the app.
-      const billNo = receipt || channel !== 'counter' ? null : await billNumberOf(result.appointmentId);
+      const billNo = receipt || channel !== 'counter' ? null : await billNumberOf(result.appointmentId, { issue: countedShelf });
       if (receipt) printer.autoReceipt(receipt);
       else if (productsOnly && channel === 'counter') printer.autoBill(result.appointmentId);
       const here = branch.branches.find((b) => b.id === location) ?? session?.branches?.find((b) => b.id === location);
