@@ -5120,7 +5120,7 @@
       "units": "{units} on the shelf",
       "sizesLabel": "Sizes of {name}",
       "toSellers": "Top sellers",
-      "toOrder": "Reorder list",
+      "toOrder": "To buy",
       "toChannels": "Sales by channel",
       "kpiUnitsLabel": "Units on the shelf",
       "kpiUnitsSub": "Across {sizes} sizes",
@@ -5181,10 +5181,10 @@
       "neverSold": "never sold",
       "notSoldSince": "not sold since {when}",
       "toReport": "Stock report",
-      "toOrder": "Reorder list"
+      "toOrder": "To buy"
     },
     "reorder": {
-      "title": "Reorder list",
+      "title": "To buy",
       "howFarAhead": "Delivery & stock days",
       "categoryLabel": "Category",
       "allCategories": "All categories",
@@ -5487,7 +5487,7 @@
     "pricesLink": "Change prices",
     "toolsRetired": "Retired products ({n})",
     "moreButton": "More",
-    "reorderLow": "Reorder low stock",
+    "reorderLow": "To buy",
     "sizesList": {
       "title": "Sizes",
       "count": "{count, plural, one {1 size} other {# sizes}}",
@@ -7506,7 +7506,7 @@
       "products": "Products",
       "stock": "Stock",
       "returns": "Returns",
-      "reorder": "Reorder list"
+      "reorder": "To buy"
     },
     "rangeLabel": "Dates",
     "from": "From",
