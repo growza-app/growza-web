@@ -5432,18 +5432,9 @@
       "title": "Print labels",
       "subtitle": "Barcode labels for the shelf: name, size, price and barcode.",
       "search": "Search products",
-      "size": "Label size",
-      "presets": {
-        "a4_65": "A4 sheet · 65 labels (38 × 21 mm)",
-        "a4_24": "A4 sheet · 24 labels (64 × 34 mm)",
-        "roll_50x25": "Label printer · 50 × 25 mm",
-        "roll_38x25": "Label printer · 38 × 25 mm"
-      },
       "showPrice": "Show the price",
-      "make": "Make barcodes ({n, number})",
-      "making": "Making…",
+      "making": "Making barcodes…",
       "made": "{n, plural, one {# barcode made} other {# barcodes made}}.",
-      "noneToMake": "Every product here has a barcode.",
       "print": "Print {n, plural, one {# label} other {# labels}}",
       "howMany": "Labels",
       "noCode": "No barcode",
@@ -5455,7 +5446,57 @@
       "note": "Codes made here start with 29 and work in your shop only. Flipkart and Amazon need a GS1 barcode.",
       "fillOne": "1 of each",
       "fillStock": "As many as in stock",
-      "howManyHint": "Type how many labels for each product, or tap 1 of each."
+      "howManyHint": "Tap + on a product to choose how many.",
+      "show": "Show",
+      "filters": {
+        "missing": "No barcode",
+        "chosen": "Chosen",
+        "all": "All"
+      },
+      "noneChosen": "Nothing chosen yet. Tap + on a product.",
+      "noMatch": "No product matches.",
+      "listLabel": "Products and how many labels",
+      "colProduct": "Product",
+      "countOf": "Labels for {name}",
+      "less": "One label fewer for {name}",
+      "more": "One label more for {name}",
+      "labelsN": "{n, plural, one {# label} other {# labels}}",
+      "productsN": "{n, plural, one {# product} other {# products}}",
+      "next": "Next",
+      "backToProducts": "Products",
+      "yourLabel": "Your label",
+      "codeComing": "The barcode is made when you print",
+      "paper": "Paper",
+      "papers": {
+        "a4_65": {
+          "name": "Small stickers on A4",
+          "detail": "65 on a sheet · 38 × 21 mm"
+        },
+        "a4_24": {
+          "name": "Big stickers on A4",
+          "detail": "24 on a sheet · 64 × 34 mm"
+        },
+        "a4_cut": {
+          "name": "A4 paper or uncut sticker sheet",
+          "detail": "24 on a sheet · 64 × 33 mm · cut with scissors along the dashed lines"
+        },
+        "roll_50x25": {
+          "name": "Label printer, wide roll",
+          "detail": "One at a time · 50 × 25 mm"
+        },
+        "roll_38x25": {
+          "name": "Label printer, narrow roll",
+          "detail": "One at a time · 38 × 25 mm"
+        }
+      },
+      "willMake": "{n, plural, one {# product gets its barcode first. It is saved, then printed.} other {# products get their barcodes first. They are saved, then printed.}}",
+      "sheetsN": "{n, plural, one {# sheet} other {# sheets}}",
+      "rollN": "{n, plural, one {# on the roll} other {# on the roll}}",
+      "startAt": "Start at sticker",
+      "startLess": "Start one sticker earlier",
+      "startMore": "Start one sticker later",
+      "startHint": "Using a sheet that is partly used? Skip the stickers already gone.",
+      "startSkipped": "{n, plural, one {Sticker 1 is left empty: it is already used.} =2 {Stickers 1 and 2 are left empty: they are already used.} other {Stickers 1 to # are left empty: they are already used.}}"
     },
     "prices": {
       "title": "Change prices",
