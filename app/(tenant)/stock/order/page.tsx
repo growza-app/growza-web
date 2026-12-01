@@ -9,7 +9,7 @@ import { sendRestaurantToTab } from '../../lib/restaurant-reports-redirect';
 import { OrderClient } from './OrderClient';
 
 export const dynamic = 'force-dynamic';
-export const metadata = screenTitle('Reorder list');
+export const metadata = screenTitle('To buy');
 
 /**
  * Jira GRW-633 — what to order before the season.

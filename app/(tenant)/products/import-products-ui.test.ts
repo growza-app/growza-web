@@ -2,11 +2,14 @@ import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { NextIntlClientProvider } from 'next-intl';
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import en from '../../../messages/en.json';
 import hi from '../../../messages/hi.json';
 import type { Product, ProductImportResult } from '../lib/api-types';
 import { ImportProductDone } from './ImportProductDone';
+
+// Jira GRW-770 — the Done screen can open Print labels; rendered here on its own, it has no app router to ask.
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => undefined }) }));
 import { ImportProductReview } from './ImportProductReview';
 import { buildDrafts, suggest, type ProductDraft } from './product-import';
 
@@ -110,7 +113,7 @@ describe('the report after the import', () => {
 
   it('shows how each column was read, and which were not used, so a wrong guess is caught now', () => {
     const html = done('en');
-    expect(html).toContain('How we read your columns');
+    expect(html).toContain('How your columns were read');
     expect(html).toMatch(/MRP<\/span><span[^>]*>Sell price \(₹\)/);
     expect(html).toContain('Not used: Notes');
   });
@@ -127,7 +130,7 @@ describe('the report after the import', () => {
 
   it('has the same report in Hindi', () => {
     const html = done('hi');
-    expect(html).toContain('हमने आपके कॉलम ऐसे पढ़े');
+    expect(html).toContain('आपके कॉलम ऐसे पढ़े गए');
     expect(html).toContain('पंक्ति 3 · Minus stock');
   });
 });
@@ -146,5 +149,19 @@ describe('closing and refreshing', () => {
     const body = list.slice(list.indexOf('const imported = async'), list.indexOf('const fail = (err: unknown)'));
     expect(body).toContain('setRows(await api.productsAll(branchId))');
     expect(body.match(/router\.refresh\(\)/g)).toHaveLength(1); // only as the fallback when the re-read fails
+  });
+});
+
+describe('QA 2026-12-01 — an open problem row on a phone', () => {
+  const review = readFileSync(new URL('./ImportProductReview.tsx', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../styles/47-price-list-import.css', import.meta.url), 'utf8');
+
+  it('the problem field takes the whole row, so the value and its error are not squeezed into half', () => {
+    expect(review).toMatch(/compact \|\| isBad \? 'rv-field-wide'/);
+    expect(css).toMatch(/\.rv-edit \.rv-field-wide,[\s\S]*?grid-column: 1 \/ -1/);
+  });
+
+  it('the problem is said once — under its field when that field is open, not on the summary too', () => {
+    expect(review).toMatch(/saidUnderField \? null : <span className="import-issue rv-flag">/);
   });
 });
