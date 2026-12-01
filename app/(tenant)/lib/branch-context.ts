@@ -1,3 +1,5 @@
+import type { ReturnLine } from './return-line';
+
 /**
  * Jira GRW-376 · GRW-377 — which branch the dashboard is looking at, decided in one place.
  *
@@ -17,6 +19,8 @@ export interface BranchRef {
   paymentQrUrl?: string | null;
   /** Optional Google review link for this branch (its own, else the business's), included on WhatsApp receipts. */
   googleReviewUrl?: string | null;
+  /** Owner, 2026-12-01 — the business's return and exchange line for the foot of every bill. */
+  returnLine?: ReturnLine | null;
 }
 
 export interface BranchState {

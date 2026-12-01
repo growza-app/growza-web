@@ -1,4 +1,5 @@
 import { ORDER_CHANNEL_WORD } from '@growza-app/shared';
+import type { ReturnLine } from '../return-line';
 import type { DocumentTicket, KitchenSlips, KitchenTicketDto, OrderType } from '../api-types';
 import type { BillData, KotData } from './ticket';
 
@@ -58,6 +59,8 @@ export interface BillWords {
   paidBy: (ways: { mode: string; amount: string | null }[]) => string | null;
   discount: string;
   points: (n: number) => string;
+  /** Owner, 2026-12-01 — the return and exchange line in the reader's language; absent, the bill prints none. */
+  returnLine?: (rl: ReturnLine | null | undefined) => string | null;
   /** Jira GRW-720 — "Takeaway", "Dine-in · T4" beside the date. Optional: absent, the bill names only a delivery app. */
   orderType?: OrderTypeWords;
   /**
@@ -143,6 +146,7 @@ export function billFromDocument(doc: DocumentTicket, words: BillWords, fmt: Bil
         : doc.paymentModes.map((m) => ({ mode: m, amount: doc.paymentModes.length === 1 ? fmt.money(doc.grandTotalMinor) : null })),
     ),
     footer: doc.supplier.footer,
+    returnLine: words.returnLine?.(doc.supplier.returnLine) ?? null,
     reprint,
   };
 }

@@ -9,7 +9,8 @@ import { api, ApiError, formatMoney } from '../../lib/api';
 import { fixVisitHref, nextCustomerHref } from '../../lib/pay-token';
 import type { AddonGroup, Appointment, Offer, PaymentMode, Product, ProductCategory, Provider, Service, TillSize } from '../../lib/api-types';
 import type { QueueEntry } from '../../lib/home-types';
-import { receiptRows, type ReceiptRow } from '../../lib/receipt-text';
+import { receiptRows, splitSized, type ReceiptRow } from '../../lib/receipt-text';
+import { billNumberOf } from '../../lib/bill-number';
 import { useFitToWindow } from '../../lib/use-fit-to-window';
 import { displayPhone } from '../../lib/phone';
 import { formatDate } from '../../lib/format';
@@ -1489,8 +1490,12 @@ export function PayFlow({
       // A delivery app bills its own guest, and issuing has no client of ours to name: only the counter's own bills print.
       // Jira GRW-716 — offline: the receipt the till builds itself, with no bill number yet (owner, 2026-11-16).
       const receipt = offlineToken ? offlineReceipt(offlineToken, paidBy, paidMinor, result.startAt) : undefined;
+      // Owner, 2026-12-01 — the bill's own number, asked before the till prints the same bill (see billNumberOf). An
+      // offline sale has none yet, and a delivery app's guest is billed by the app.
+      const billNo = receipt || channel !== 'counter' ? null : await billNumberOf(result.appointmentId);
       if (receipt) printer.autoReceipt(receipt);
       else if (productsOnly && channel === 'counter') printer.autoBill(result.appointmentId);
+      const here = branch.branches.find((b) => b.id === location) ?? session?.branches?.find((b) => b.id === location);
       const bill = receiptRows(
         {
           businessName: session?.businessName ?? null,
@@ -1500,7 +1505,10 @@ export function PayFlow({
           stylist,
           // Each line at its own price; a whole-bill figure is the one Discount (or Added) row below them.
           singles: lines.map((l, i) => ({ name: l.name, amountMinor: baseAmounts[i]! })).filter((_, i) => !lines[i]!.pkg && !lines[i]!.product),
-          products: lines.map((l, i) => ({ name: l.name, amountMinor: baseAmounts[i]! })).filter((_, i) => lines[i]!.product),
+          // Owner, 2026-12-01 — a size goes on the bill in bold: the till named the line "Shoes (8)".
+          products: lines
+            .map((l, i) => ({ ...splitSized(l.name, Boolean(l.product?.variantId)), amountMinor: baseAmounts[i]! }))
+            .filter((_, i) => lines[i]!.product),
           pkg: null,
           pkgs: pkgsOnBill.map((pkg) => ({
             title: pkg.title,
@@ -1550,9 +1558,12 @@ export function PayFlow({
             : {}),
           paidBy,
           googleReviewUrl,
+          billNo,
+          returnLine: nv.returnLine(here?.returnLine),
         },
         {
           title: nv.receiptTitle,
+          billNo: nv.receiptBillNo,
           thanks: nv.receiptThanks,
           services: nv.receiptServices,
           // The vertical's own word for what was sold: Menu to a restaurant, Products to a shop. The receipt is

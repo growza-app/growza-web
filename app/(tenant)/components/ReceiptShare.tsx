@@ -273,7 +273,7 @@ export function ReceiptShare({
             </div>
 
             <div className="wi-rc-meta">
-              <span>{card.when ?? card.title}</span>
+              <span>{[card.when ?? card.title, card.billLabel].filter(Boolean).join(' · ')}</span>
               <span className="wi-rc-chan-pill">{card.stylist ?? nv.rcVerified}</span>
             </div>
 
@@ -288,7 +288,11 @@ export function ReceiptShare({
                     <div className="wi-rc-item-row">
                       <div className="wi-rc-item-left">
                         {card.isOrder || it.qty > 1 ? <span className="wi-rc-qty">{it.qty}×</span> : null}
-                        <span className="wi-rc-name">{it.name}</span>
+                        <span className="wi-rc-name">
+                          {it.name}
+                          {it.size ? <strong className="wi-rc-size"> {it.size}</strong> : null}
+                          {it.each ? <span className="wi-rc-each"> @ {it.each}</span> : null}
+                        </span>
                       </div>
                       <span className="wi-rc-amt">{it.amount}</span>
                     </div>
@@ -357,6 +361,11 @@ export function ReceiptShare({
               </div>
             ) : null}
 
+            {card.returnLine ? (
+              <div className="wi-rc-footer wi-rc-return">
+                {card.returnLine}
+              </div>
+            ) : null}
             {card.thanks || card.seeYou ? (
               <div className="wi-rc-footer">
                 {[card.thanks, card.seeYou].filter(Boolean).join(' ')}

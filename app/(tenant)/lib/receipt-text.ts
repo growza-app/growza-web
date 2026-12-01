@@ -7,13 +7,25 @@
  *
  * What it leaves out, on purpose:
  * - the client's name: it is whatever the desk typed, and a misspelt name on a receipt reads worse than none;
- * - a bill number: salons have none yet, and an invented one would not match anything;
+ * - a bill number the bill does not have: the number is the bill document's own (Jira GRW-582), passed in once the
+ *   document is issued, never one made up here (owner, 2026-12-01: "one sale, one number everywhere");
  * - a booking link: clients are not given the app.
  */
 
 export interface ReceiptLine {
   name: string;
   amountMinor: number;
+  /** Owner, 2026-12-01 — the size of a sized product ("8", "M / Blue"), printed in bold after the name. */
+  size?: string | null;
+}
+
+/**
+ * A till names a sized line `Name (size)` (`sizedName`, till-sizes.ts). For the bill the size is pulled back out, so
+ * it can be printed in bold — but only for a line the till KNOWS is a size: "Shuttlecocks (tube of 10)" is a name.
+ */
+export function splitSized(name: string, sized: boolean): { name: string; size: string | null } {
+  const m = sized ? /^(.*\S)\s*\(([^()]+)\)$/.exec(name) : null;
+  return m ? { name: m[1]!, size: m[2]!.trim() } : { name, size: null };
 }
 
 export interface ReceiptPackage {
@@ -96,6 +108,13 @@ export interface ReceiptInput {
   rewards?: ReceiptRewards | null;
   /** Optional Google review link for the branch or business, appended at the foot of the receipt. */
   googleReviewUrl?: string | null;
+  /** Owner, 2026-12-01 — the bill's own number (customer document, Jira GRW-582), e.g. `SSH/2026-27/0042`. */
+  billNo?: string | null;
+  /**
+   * Owner, 2026-12-01 — the business's return and exchange line ("Exchange within 7 days with this bill"), already
+   * in the reader's language. Absent while the owner has it off.
+   */
+  returnLine?: string | null;
 }
 
 export interface ReceiptCopy {
@@ -105,6 +124,8 @@ export interface ReceiptCopy {
   /** The heading over the product lines; absent means they are listed under `services`. */
   products?: string;
   token: (n: number) => string;
+  /** "Bill SSH/2026-27/0042". Absent means the bill never names its number. */
+  billNo?: (no: string) => string;
   stylist: (name: string) => string;
   packageName: (title: string) => string;
   separately: (was: string, saved: string) => string;
@@ -145,7 +166,7 @@ export interface ReceiptSeg {
    * from the WhatsApp receipt — the points were earned, the screen showed them, and the customer's message
    * did not. Found while printing a sample of the new format.
    */
-  kind?: 'rewards-heading';
+  kind?: 'rewards-heading' | 'size' | 'bill-no' | 'return-line';
 }
 export type ReceiptRow = ReceiptSeg[];
 
@@ -157,17 +178,33 @@ function plain(name: string): string {
   return name.replace(/[*_~`]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-/** Same service more than once is one line — "Haircut × 2 — ₹600" — in the order they were rung up. */
-function grouped(lines: ReceiptLine[]): Array<{ name: string; count: number; amountMinor: number }> {
-  const out: Array<{ name: string; count: number; amountMinor: number }> = [];
+/**
+ * Same service more than once is one line — "Haircut × 2 — ₹600" — in the order they were rung up. A size is part of
+ * what makes two lines the same: two shoes in size 8 are one line, a size 8 and a size 9 are two.
+ */
+function grouped(lines: ReceiptLine[]): Array<{ name: string; size: string | null; count: number; amountMinor: number; unitMinor: number | null }> {
+  const out: Array<{ name: string; size: string | null; count: number; amountMinor: number; unitMinor: number | null }> = [];
   for (const line of lines) {
-    const same = out.find((x) => x.name === line.name);
+    const size = line.size ? plain(line.size) : null;
+    const same = out.find((x) => x.name === line.name && x.size === size);
     if (same) {
       same.count += 1;
       same.amountMinor += line.amountMinor;
-    } else out.push({ name: line.name, count: 1, amountMinor: line.amountMinor });
+      // The price of one is printed only while every unit cost the same: an uneven split would print a wrong one.
+      if (same.unitMinor !== line.amountMinor) same.unitMinor = null;
+    } else out.push({ name: line.name, size, count: 1, amountMinor: line.amountMinor, unitMinor: line.amountMinor });
   }
   return out;
+}
+
+/**
+ * One item row: the name, the size in bold, "× 2 @ ₹40" when there is more than one, and the amount. The size is its
+ * own piece marked `kind: 'size'`, so the card parser can tell a bold size from a bold heading or total row.
+ */
+function itemRow(g: ReturnType<typeof grouped>[number], money: (minor: number) => string, withEach: boolean): ReceiptSeg[] {
+  // The price of one is for products (owner, 2026-12-01); a salon's "Haircut × 2 — ₹600" keeps its approved shape.
+  const each = g.count > 1 ? ` × ${g.count}${withEach && g.unitMinor !== null ? ` @ ${money(g.unitMinor)}` : ''}` : '';
+  return [{ t: g.name }, ...(g.size ? [{ t: ` ${g.size}`, bold: true, kind: 'size' as const }] : []), { t: `${each} — ${money(g.amountMinor)}` }];
 }
 
 export function receiptRows(input: ReceiptInput, copy: ReceiptCopy, money: (minor: number) => string): ReceiptRow[] {
@@ -185,6 +222,7 @@ export function receiptRows(input: ReceiptInput, copy: ReceiptCopy, money: (mino
   gap();
 
   line({ t: `📅 ${input.when}` });
+  if (input.billNo && copy.billNo) line({ t: copy.billNo(plain(input.billNo)), kind: 'bill-no' });
   const who = [input.tokenNo ? copy.token(input.tokenNo) : null, input.stylist ? copy.stylist(plain(input.stylist)) : null].filter(Boolean);
   if (who.length > 0) line({ t: `${input.tokenNo ? '🎟 ' : ''}${who.join(' · ')}` });
   const pkgs = [...(input.pkg ? [input.pkg] : []), ...(input.pkgs ?? [])];
@@ -194,9 +232,7 @@ export function receiptRows(input: ReceiptInput, copy: ReceiptCopy, money: (mino
     gap();
     line({ t: copy.services, bold: true });
 
-    for (const g of grouped(input.singles.map((x) => ({ ...x, name: plain(x.name) })))) {
-      line({ t: `${g.name}${g.count > 1 ? ` × ${g.count}` : ''} — ${money(g.amountMinor)}` });
-    }
+    for (const g of grouped(input.singles.map((x) => ({ ...x, name: plain(x.name) })))) line(...itemRow(g, money, false));
 
     for (const pkg of pkgs) {
       const saved = Math.max(0, pkg.separateMinor - pkg.paidMinor);
@@ -210,14 +246,14 @@ export function receiptRows(input: ReceiptInput, copy: ReceiptCopy, money: (mino
   if (products.length > 0) {
     gap();
     line({ t: copy.products ?? copy.services, bold: true });
-    for (const g of grouped(products.map((x) => ({ ...x, name: plain(x.name) })))) {
-      line({ t: `${g.name}${g.count > 1 ? ` × ${g.count}` : ''} — ${money(g.amountMinor)}` });
-    }
+    for (const g of grouped(products.map((x) => ({ ...x, name: plain(x.name) })))) line(...itemRow(g, money, true));
   }
 
   gap();
   const adjust = input.adjustMinor ?? 0;
   if (adjust < 0 && copy.discount) line({ t: copy.discount(money(-adjust), input.discountPct ?? undefined) });
+  // Owner, 2026-12-01 — the discount is money the customer kept; it goes in "You saved" with a package's saving.
+  if (adjust < 0) saving += -adjust;
   if (adjust > 0 && copy.extra) line({ t: copy.extra(money(adjust)) });
   // Above the total, where every other thing that changed it sits.
   if (input.rewardPoints && input.rewardMinor && copy.rewardUsed) {
@@ -254,6 +290,11 @@ export function receiptRows(input: ReceiptInput, copy: ReceiptCopy, money: (mino
           : `${rw.expiringPoints} pts expire on ${rw.expiringOn}`,
       });
     }
+  }
+  const returnLine = input.returnLine ? plain(input.returnLine) : '';
+  if (returnLine) {
+    gap();
+    line({ t: `↩️ ${returnLine}`, kind: 'return-line' });
   }
   gap();
   line({ t: `${copy.seeYou} 🙏` });
@@ -395,6 +436,10 @@ export function confirmRows(input: ConfirmInput, copy: ConfirmCopy): ReceiptRow[
 export interface ReceiptCardItem {
   qty: number;
   name: string;
+  /** The size, printed in bold after the name; absent for a line with none. */
+  size?: string;
+  /** The price of one ("₹40"), when there is more than one and every one cost the same. */
+  each?: string;
   amount: string;
   details: string[];
   section?: string;
@@ -413,6 +458,8 @@ export interface ReceiptCardModel {
   thanks: string;
   when: string | null;
   tokenLabel: string | null;
+  /** "Bill SSH/2026-27/0042", as the receipt wrote it. Null on a bill with no number. */
+  billLabel: string | null;
   stylist: string | null;
   itemsHeading: string;
   isOrder: boolean;
@@ -440,6 +487,8 @@ export interface ReceiptCardModel {
   seeYou: string;
   reviewPrompt?: string | null;
   googleReviewUrl?: string | null;
+  /** The owner's return and exchange line, without its mark. Null while the owner has it off. */
+  returnLine: string | null;
 }
 
 /**
@@ -449,7 +498,8 @@ export interface ReceiptCardModel {
 export function parseReceiptCard(rows: ReceiptRow[]): ReceiptCardModel {
   const flat = rows.map((r) => ({
     text: r.map((s) => s.t).join(''),
-    bold: r.some((s) => s.bold),
+    // A bold SIZE inside an item row does not make the row a heading or a total.
+    bold: r.some((s) => s.bold && s.kind !== 'size'),
     italic: r.some((s) => s.italic),
     segs: r,
   }));
@@ -460,6 +510,8 @@ export function parseReceiptCard(rows: ReceiptRow[]): ReceiptCardModel {
   let thanks = '';
   let when: string | null = null;
   let tokenLabel: string | null = null;
+  let billLabel: string | null = null;
+  let returnLine: string | null = null;
   let stylist: string | null = null;
   let itemsHeading = 'Services';
   let currentItemSection = 'Services';
@@ -514,6 +566,15 @@ export function parseReceiptCard(rows: ReceiptRow[]): ReceiptCardModel {
       continue;
     }
 
+    // Rows that say what they are: read before any guess from their words.
+    if (row.segs.some((seg) => seg.kind === 'bill-no')) {
+      billLabel = t;
+      continue;
+    }
+    if (row.segs.some((seg) => seg.kind === 'return-line')) {
+      returnLine = t.replace(/^↩️\s*/u, '').trim();
+      continue;
+    }
     if (raw.startsWith('📅 ')) {
       when = raw.replace(/^📅\s*/, '').trim();
       continue;
@@ -572,26 +633,21 @@ export function parseReceiptCard(rows: ReceiptRow[]): ReceiptCardModel {
       }
       const dashIdx = t.lastIndexOf(' — ');
       if (dashIdx > -1) {
-        const left = t.slice(0, dashIdx).trim();
+        const sizeSeg = row.segs.find((seg) => seg.kind === 'size');
+        // With a size the name is the first piece and the size the second; the rest is "× 2 @ ₹40 — ₹80".
+        const rest = sizeSeg ? row.segs.slice(row.segs.indexOf(sizeSeg) + 1).map((seg) => seg.t).join('') : '';
+        const left = sizeSeg ? `${row.segs[0]!.t.trim()}${rest.slice(0, rest.lastIndexOf(' — '))}`.trim() : t.slice(0, dashIdx).trim();
         const amount = t.slice(dashIdx + 3).trim();
-        const qtyMatch = left.match(/^(.*?)\s*×\s*(\d+)$/);
-        if (qtyMatch) {
-          items.push({
-            qty: Number(qtyMatch[2]!),
-            name: qtyMatch[1]!.trim(),
-            amount,
-            details: [],
-            section: currentItemSection,
-          });
-        } else {
-          items.push({
-            qty: 1,
-            name: left,
-            amount,
-            details: [],
-            section: currentItemSection,
-          });
-        }
+        const qtyMatch = left.match(/^(.*?)\s*×\s*(\d+)(?:\s*@\s*(.+))?$/);
+        items.push({
+          qty: qtyMatch ? Number(qtyMatch[2]!) : 1,
+          name: qtyMatch ? qtyMatch[1]!.trim() : left,
+          ...(sizeSeg ? { size: sizeSeg.t.trim() } : {}),
+          ...(qtyMatch?.[3] ? { each: qtyMatch[3].trim() } : {}),
+          amount,
+          details: [],
+          section: currentItemSection,
+        });
         continue;
       }
     }
@@ -682,6 +738,7 @@ export function parseReceiptCard(rows: ReceiptRow[]): ReceiptCardModel {
     thanks,
     when,
     tokenLabel,
+    billLabel,
     stylist,
     itemsHeading,
     isOrder,
@@ -700,6 +757,7 @@ export function parseReceiptCard(rows: ReceiptRow[]): ReceiptCardModel {
     seeYou,
     reviewPrompt,
     googleReviewUrl,
+    returnLine,
   };
 }
 
@@ -738,7 +796,7 @@ export function formatStructuredWhatsappText(rows: ReceiptRow[]): string {
   const head = c.branchName ? `*${c.businessName} \u00b7 ${c.branchName}*` : `*${c.businessName}*`;
   out.push(head);
 
-  const subParts = [c.title, c.tokenLabel ? `*Token ${c.tokenLabel}*` : null].filter(Boolean);
+  const subParts = [c.title, c.billLabel ? `*${c.billLabel}*` : null, c.tokenLabel ? `*Token ${c.tokenLabel}*` : null].filter(Boolean);
   if (subParts.length > 0) out.push(`\u{1F9FE} ${subParts.join(' \u00b7 ')}`);
   const metaParts = [c.stylist, c.when].filter(Boolean);
   if (metaParts.length > 0) out.push(`\u{1F4C5} ${metaParts.join(' \u00b7 ')}`);
@@ -749,7 +807,7 @@ export function formatStructuredWhatsappText(rows: ReceiptRow[]): string {
     // The heading is the vertical's own word ("Your order", "Your dishes"), not a sentence written here.
     out.push(`*${c.itemsHeading}*`);
     for (const item of c.items) {
-      out.push(`${item.qty} \u00d7 ${item.name} \u2014 *${item.amount}*`);
+      out.push(`${item.qty} \u00d7 ${item.name}${item.size ? ` *${item.size}*` : ''} \u2014 *${item.amount}*`);
       for (const d of item.details) out.push(`  _${d}_`);
     }
   } else {
@@ -761,7 +819,8 @@ export function formatStructuredWhatsappText(rows: ReceiptRow[]): string {
         out.push(`*${sec}*`);
         lastSection = sec;
       }
-      const label = item.qty > 1 ? `${item.name} \u00d7 ${item.qty}` : item.name;
+      const named = `${item.name}${item.size ? ` *${item.size}*` : ''}`;
+      const label = item.qty > 1 ? `${named} \u00d7 ${item.qty}${item.each ? ` @ ${item.each}` : ''}` : named;
       out.push(`${label} \u2014 *${item.amount}*`);
       for (const d of item.details) out.push(`  _${d}_`);
     }
@@ -786,10 +845,12 @@ export function formatStructuredWhatsappText(rows: ReceiptRow[]): string {
   }
 
   const closing = [c.thanks, c.seeYou].filter(Boolean).join(' ');
-  if (closing) {
+  if (closing || c.returnLine) {
     out.push('');
     out.push(RULE);
-    out.push(`\u{1F64F} ${closing}`);
+    // The shop's own rule first, where a customer looking for "can I return this?" ends up.
+    if (c.returnLine) out.push(`\u21a9\ufe0f ${c.returnLine}`);
+    if (closing) out.push(`\u{1F64F} ${closing}`);
   }
 
   // Absent until the business has configured one (Settings > Profile).
