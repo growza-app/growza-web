@@ -3429,3 +3429,14 @@
     justify-self: start;
   }
 }
+
+/* Jira GRW-770 — "Brands" under the categories in the Categories filter: a quiet label, not a row to tick. */
+.sls-dd-sub {
+  margin: var(--sp-2) 0 var(--sp-1);
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-1);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
