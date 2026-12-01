@@ -92,6 +92,7 @@ import { servicePhotoUrl } from '../lib/service-photos';
 import { useDialog } from '../../shared/a11y/useDialog';
 import { useNoProvider } from '../lib/use-no-provider';
 import { SEARCH_DEBOUNCE_MS, SEARCH_MIN_CHARS } from '../lib/search-tuning';
+import { billGoesByNumber, billNumberOf, tokenOnBill } from '../lib/bill-number';
 import { SearchClear } from './SearchClear';
 
 /**
@@ -245,6 +246,8 @@ type Stage =
       rewards: VisitRewards | null;
       /** The WhatsApp bill, built once as the payment landed: the page refreshes after it, and the token goes with it. */
       bill: ReceiptRow[];
+      /** Owner, 2026-12-02 — a shop's bill number, asked for as the payment lands (billGoesByNumber). Null elsewhere. */
+      billNo?: string | null;
     };
 
 interface WalkInDone {
@@ -1612,8 +1615,10 @@ export function NewVisitSheet({
       }
     }
     router.refresh();
+    const billNo = billGoesByNumber(areas) ? await billNumberOf(visit.appointmentId, { issue: true }) : null;
     setStage(withBill({
       step: 'paid',
+      billNo,
       client,
       result: visit,
       // What the customer actually handed over. With points on the bill that is less than the lines come to.
@@ -1801,8 +1806,10 @@ export function NewVisitSheet({
           }),
         );
         router.refresh();
+        const billNo = billGoesByNumber(areas) ? await billNumberOf(result.appointmentId, { issue: true }) : null;
         setStage(withBill({
           step: 'paid',
+          billNo,
           client,
           result: {
             appointmentId: result.appointmentId,
@@ -1842,8 +1849,10 @@ export function NewVisitSheet({
           }),
         );
         router.refresh();
+        const billNo = billGoesByNumber(areas) ? await billNumberOf(result.appointmentId, { issue: true }) : null;
         setStage(withBill({
           step: 'paid',
+          billNo,
           client,
           result: {
             appointmentId: result.appointmentId,
@@ -1988,7 +1997,9 @@ export function NewVisitSheet({
         businessName: session?.businessName ?? null,
         branchName,
         when,
-        tokenNo: paid.result.tokenNo ?? null,
+        // Owner, 2026-12-02 — a shop's bill goes by its bill number (billGoesByNumber); a salon's queue by its token.
+        billNo: paid.billNo ?? null,
+        tokenNo: tokenOnBill(billGoesByNumber(areas), paid.billNo, paid.result.tokenNo ?? null),
         stylist,
         singles: (comboActive ? extras : picked).map(lineOf),
         pkg: comboActive
@@ -2029,6 +2040,7 @@ export function NewVisitSheet({
         thanks: nv.receiptThanks,
         services: nv.receiptServices,
         token: nv.token,
+        billNo: nv.receiptBillNo,
         stylist: (name) => nv.receiptStylist(providerNoun, name),
         packageName: nv.receiptPackage,
         separately: nv.receiptSeparately,
@@ -3641,8 +3653,9 @@ export function NewVisitSheet({
         mode={stage.mode}
         modeLabel={PAYMENT_MODES.some((m) => m.value === stage.mode) ? tcr(`pay.${stage.mode}`) : stage.mode}
         summary={[
-          // Jira GRW-403 — the token this payment closed, or the one it was given.
-          stage.result.tokenNo ? nv.token(stage.result.tokenNo) : null,
+          // Jira GRW-403 — the token this payment closed, or the one it was given. A shop's bill goes by its number
+          // instead (owner, 2026-12-02): the desk reads the same number its customer got.
+          stage.billNo ? nv.receiptBillNo(stage.billNo) : stage.result.tokenNo ? nv.token(stage.result.tokenNo) : null,
           PAYMENT_MODES.some((m) => m.value === stage.mode) ? tcr(`pay.${stage.mode}`) : stage.mode,
           everythingNamed,
           providers?.find((p) => p.id === stage.result.schedulableId)?.displayName ?? null,

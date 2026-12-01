@@ -177,3 +177,15 @@ describe('the 1-bit BMP the dialog and the Settings preview draw', () => {
     expect([...raw.slice(62, 66)]).toEqual([0x0f, 0xf0, 0, 0]);
   });
 });
+
+describe('a shop’s printed bill goes by its Bill No (owner, 2026-12-02)', () => {
+  const texts = (b: BillData) => billTicket(b, copy).lines.flatMap((l) => ('text' in l ? [l.text] : 'right' in l ? [l.right] : []));
+  it('prints no token line when the token is left off, and the bill number stays', () => {
+    const out = texts(bill({ number: 'SSH/2026-27/0042', tokenNo: null }));
+    expect(out.join('\n')).toContain('Bill No.: SSH/2026-27/0042');
+    expect(out.join('\n')).not.toMatch(/Token/);
+  });
+  it('a kitchen’s bill still prints its token', () => {
+    expect(texts(bill({ number: 'RST/0009', tokenNo: 12 })).join('\n')).toContain('Token #12');
+  });
+});
