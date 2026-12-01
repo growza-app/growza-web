@@ -844,7 +844,21 @@
       "takeaway": "Takeaway",
       "delivery": "Delivery"
     },
-    "dishRate": "Each dish's own rate"
+    "dishRate": "Each dish's own rate",
+    "returnLabel": "Return and exchange line",
+    "returnHint": "One line at the bottom of every bill, on WhatsApp and on paper. Off until you choose.",
+    "returnKinds": {
+      "off": "Off",
+      "exchange": "Exchange within some days",
+      "exchange_return": "Exchange or return within some days",
+      "none": "No exchange, no return",
+      "own": "My own words"
+    },
+    "returnDays": "How many days",
+    "returnDaysN": "{n, plural, one {# day} other {# days}}",
+    "returnOwn": "Your words",
+    "returnOwnCount": "{n} of {max} letters",
+    "returnPreview": "On the bill: {line}"
   },
   "settingsBranches": {
     "title": "Branches",
@@ -2444,7 +2458,7 @@
     "receiptDiscount": "Discount: −{amount}",
     "receiptDiscountPct": "Discount ({pct}%): −{amount}",
     "receiptExtra": "Added to the bill: {amount}",
-    "receiptSaved": "You saved {amount} with the package",
+    "receiptSaved": "You saved {amount}",
     "receiptPaidBy": "Paid by {mode}",
     "receiptSeeYou": "See you again soon!",
     "receiptReviewPrompt": "Leave us a Google review:",
@@ -2577,7 +2591,11 @@
     "timeMoved": "{asked} is taken. Nearest free is {got}.",
     "timeNoneAfter": "Nothing free after {asked} that day.",
     "visitGone": "This booking is not open any more. It may already be settled. Check Bookings before taking money again.",
-    "receiptProducts": "Products"
+    "receiptProducts": "Products",
+    "receiptBillNo": "Bill {no}",
+    "returnLineExchange": "Exchange within {days, plural, one {# day} other {# days}} with this bill",
+    "returnLineExchangeReturn": "Exchange or return within {days, plural, one {# day} other {# days}} with this bill",
+    "returnLineNone": "No exchange, no return"
   },
   "moveBooking": {
     "title": "Move this booking",

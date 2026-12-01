@@ -1992,6 +1992,14 @@ input.wi-search-input-plain {
   font-weight: 600;
   color: var(--text);
 }
+/* Owner, 2026-12-01 — a shop's line: the size in heavier type than the name, and the price of one in quiet type. */
+.wi-rc-size {
+  font-weight: 800;
+}
+.wi-rc-each {
+  font-weight: 400;
+  color: var(--muted);
+}
 
 .wi-rc-amt {
   font-weight: 600;
@@ -2154,6 +2162,14 @@ input.wi-search-input-plain {
   font-size: 0.75rem;
   font-weight: 600;
   color: var(--muted);
+}
+/* The shop's return rule: read before anything is brought back, so it is in the text colour, not muted. */
+.wi-rc-footer.wi-rc-return {
+  color: var(--text);
+}
+.wi-rc-return + .wi-rc-footer {
+  border-top: 0;
+  padding-top: 0;
 }
 
 /* "Sending to" over the number, and Change at the end of the number's line: at 344px the three on one line wrap. */

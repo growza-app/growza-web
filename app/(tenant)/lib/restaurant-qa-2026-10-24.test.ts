@@ -115,7 +115,9 @@ describe('a discounted bill reads as one (R4)', () => {
   it('the till sends the lines at their own price and the difference apart', () => {
     const pay = src('appointments/new/PayFlow.tsx');
     expect(pay).toContain('adjustMinor: totalMinor - listMinor,');
-    expect(pay).toContain("products: lines.map((l, i) => ({ name: l.name, amountMinor: baseAmounts[i]! })).filter((_, i) => lines[i]!.product),");
+    // Owner, 2026-12-01 — still each line at its own price; a sized line now hands its size over apart from its name.
+    expect(pay).toContain('.map((l, i) => ({ ...splitSized(l.name, Boolean(l.product?.variantId)), amountMinor: baseAmounts[i]! }))');
+    expect(pay).toContain('.filter((_, i) => lines[i]!.product),');
     for (const m of [en, hi]) {
       expect(m.newVisit.receiptDiscount).toContain('{amount}');
       expect(m.newVisit.receiptExtra).toContain('{amount}');

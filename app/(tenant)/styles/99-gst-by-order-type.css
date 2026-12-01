@@ -13,3 +13,9 @@
 .pf-reprint { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: var(--sp-2) 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--radius); background: var(--amber-soft); }
 .pf-reprint-words { flex: 1 1 12rem; margin: 0; font-size: var(--fs-3); font-weight: 600; color: var(--amber-ink); }
 .pf-reprint-btn { min-height: 44px; }
+
+/* Owner, 2026-12-01 — the return and exchange line: its days or words sit under the choice they belong to. */
+.gst-return-part { margin: var(--sp-1) 0 0 var(--sp-6); }
+.gst-return-part select,
+.gst-return-part input { width: 100%; min-width: 0; font-size: 16px; }
+.gst-return-preview { margin: var(--sp-2) 0 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-sm); background: var(--slate-soft); font-size: var(--fs-4); color: var(--text); overflow-wrap: anywhere; }

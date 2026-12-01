@@ -25,6 +25,7 @@ import {
 import { billTicket, kotTicket, type BillData, type Ticket } from '../lib/print/ticket';
 import { useSession } from './SessionProvider';
 import { useBranch } from './BranchProvider';
+import { useNewVisitCopy } from '../lib/use-copy';
 import { IconPrint } from './icons';
 import { MenuKebab } from '../products/MenuKebab';
 
@@ -73,6 +74,7 @@ export function useTicketPrinter() {
   const t = useTranslations('print');
   const tDoc = useTranslations('documents');
   const tPay = useTranslations('chrome.pay');
+  const nv = useNewVisitCopy();
   const locale = useLocale();
   const session = useSession();
   const timezone = session?.timezone ?? 'Asia/Kolkata';
@@ -273,6 +275,7 @@ export function useTicketPrinter() {
             discount: t('discount'),
             points: (n) => t('points', { n }),
             orderType: typeWords(false),
+            returnLine: nv.returnLine,
             tax: (name, rate, included) =>
               rate === null ? name : t(included ? 'taxAtIncluded' : 'taxAt', { tax: name, rate: String(rate) }),
           },
@@ -303,7 +306,7 @@ export function useTicketPrinter() {
         }
         return [{ ticket: billTicket({ ...data, logo, payQr, paidStamp }, copy), copies: reprint ? 1 : device.billCopies }];
     },
-    [locale, timezone, t, tDoc, tPay, typeWords, billCopy],
+    [locale, timezone, t, tDoc, tPay, typeWords, billCopy, nv],
   );
   const printBill = useCallback(
     (saleId: string, reprint = false, held?: { couponCode?: string; discountMinor?: number }) => run(() => billJobs(saleId, reprint, held)),

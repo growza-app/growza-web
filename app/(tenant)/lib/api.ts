@@ -4,6 +4,7 @@
 // it to the API. One origin means the app works identically over localhost, a
 // LAN IP, or an HTTPS tunnel, with no port juggling or mixed-content blocking
 // (the latter is what a PWA install over HTTPS requires).
+import type { ReturnLine } from './return-line';
 import type { AlertKind, DeviceSubscription } from './push-alerts';
 import { announceOrdersChanged, changesOrders } from './orders-changed';
 
@@ -1401,6 +1402,8 @@ export const api = {
       registeredAddress?: string;
       invoicePrefix?: string;
       invoiceFooter?: string;
+      /** Owner, 2026-12-01 — the return and exchange line; always the whole business's. */
+      returnLine?: ReturnLine;
       branchState?: string;
       branchStateCode?: string;
       branchGstin?: string;

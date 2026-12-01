@@ -14,6 +14,7 @@
 
 import type { PaymentModeSlice } from './home-types';
 import type { ReportRangeKey } from './report-types';
+import type { ReturnLine } from './return-line';
 
 /** One open branch as `/me` sends it. */
 export interface MeBranch {
@@ -21,6 +22,8 @@ export interface MeBranch {
   name: string;
   paymentQrUrl?: string | null;
   googleReviewUrl?: string | null;
+  /** Owner, 2026-12-01 — the business's return and exchange line for the foot of every bill; the same on every branch. */
+  returnLine?: ReturnLine | null;
   /** Jira GRW-671 — its phone (its own, else the business's) and a maps link to its pin. Absent on an older API. */
   phone?: string | null;
   mapsUrl?: string | null;
@@ -929,6 +932,8 @@ export interface SettingsSummary {
     registeredAddress: string;
     invoicePrefix: string;
     invoiceFooter: string;
+    /** Owner, 2026-12-01 — the return and exchange line at the foot of every bill; `{ kind: 'off' }` when never set. Absent from an older API. */
+    returnLine?: ReturnLine;
     pricesIncludeTax: boolean;
     /** Jira GRW-736 — a GST rate per order type, in basis points (500 = 5%); null = each dish's own rate. Absent from an older API. */
     orderTypeRates?: { dine_in: number | null; takeaway: number | null; delivery: number | null };
@@ -2447,6 +2452,8 @@ export interface DocumentTicket {
     phone: string | null;
     fssai: string | null;
     footer: string | null;
+    /** Owner, 2026-12-01 — the return and exchange line as the bill was issued with it; null when off or older. */
+    returnLine?: ReturnLine | null;
     /** Jira GRW-728 — the logo the bill was first issued with, as a data URI; null with none. Absent from an older API. */
     logo?: string | null;
   };
