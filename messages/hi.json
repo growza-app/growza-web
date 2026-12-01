@@ -5145,7 +5145,7 @@
       "units": "शेल्फ़ पर {units}",
       "sizesLabel": "{name} के साइज़",
       "toSellers": "सबसे ज़्यादा बिकने वाले",
-      "toOrder": "मँगाने की सूची",
+      "toOrder": "ख़रीदना है",
       "toChannels": "चैनल के हिसाब से बिक्री",
       "kpiUnitsLabel": "शेल्फ़ पर कुल सामान",
       "kpiUnitsSub": "{sizes} साइज़ में",
@@ -5206,10 +5206,10 @@
       "neverSold": "कभी नहीं बिका",
       "notSoldSince": "{when} से नहीं बिका",
       "toReport": "स्टॉक रिपोर्ट",
-      "toOrder": "मँगाने की सूची"
+      "toOrder": "ख़रीदना है"
     },
     "reorder": {
-      "title": "मँगाने की सूची",
+      "title": "ख़रीदना है",
       "howFarAhead": "डिलीवरी और स्टॉक के दिन",
       "categoryLabel": "श्रेणी",
       "allCategories": "सभी श्रेणियाँ",
@@ -5512,7 +5512,7 @@
     "pricesLink": "कीमतें बदलें",
     "toolsRetired": "हटाए गए सामान ({n})",
     "moreButton": "और",
-    "reorderLow": "कम स्टॉक मँगाएँ",
+    "reorderLow": "ख़रीदना है",
     "sizesList": {
       "title": "साइज़",
       "count": "{count} साइज़",
@@ -7531,7 +7531,7 @@
       "products": "सामान",
       "stock": "स्टॉक",
       "returns": "वापसी",
-      "reorder": "मंगाने की लिस्ट"
+      "reorder": "ख़रीदना है"
     },
     "rangeLabel": "तारीख",
     "from": "से",

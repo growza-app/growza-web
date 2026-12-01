@@ -580,7 +580,7 @@ export function homeCopy(lang: Lang, labels: Labels = {}) {
       customersTodayLabel: S('Came in today', 'आज आए'),
       newThisMonthLabel: S('New this month', 'इस महीने नए'),
       /** Owner, 2026-11-13 — the phone's Needs attention rows, one door each. */
-      reorderListLabel: S('Reorder list', 'मँगाने की सूची'),
+      reorderListLabel: S('To buy', 'ख़रीदना है'),
       colWhen: S('When', 'कब'),
       colCustomer: S(labels.customer ?? 'Customer', 'ग्राहक'),
       colChannel: S('Channel', 'चैनल'),
