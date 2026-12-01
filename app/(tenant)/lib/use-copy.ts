@@ -2,6 +2,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useMemo } from 'react';
 import { nounInSentence, pickNoun } from './nouns';
 import { useNouns } from './use-nouns';
+import { returnLineText, type ReturnLine } from './return-line';
 
 /**
   * Jira GRW-362 — the New booking flow's words, in the owner's language.
@@ -75,6 +76,11 @@ export function useNewVisitCopy() {
     receiptDiscount: (amount: string, pct?: number) => (pct ? t('receiptDiscountPct', { amount, pct }) : t('receiptDiscount', { amount })),
     receiptExtra: (amount: string) => t('receiptExtra', { amount }),
     receiptSaved: (amount: string) => t('receiptSaved', { amount }),
+    receiptBillNo: (no: string) => t('receiptBillNo', { no }),
+    /** Owner, 2026-12-01 — the business's return and exchange line, in the reader's language; null while it is off. */
+    returnLine: (rl: ReturnLine | null | undefined): string | null => returnLineText(rl, (key, days) =>
+        key === 'none' ? t('returnLineNone') : t(key === 'exchange' ? 'returnLineExchange' : 'returnLineExchangeReturn', { days }),
+      ),
     receiptPaidBy: (mode: string) => t('receiptPaidBy', { mode }),
     receiptSeeYou: t('receiptSeeYou'),
     receiptReviewPrompt: t('receiptReviewPrompt'),

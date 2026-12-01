@@ -1969,6 +1969,9 @@ export function NewVisitSheet({
     const activeBranchId = paysToken?.locationId ?? listBranch ?? all[0]?.id ?? null;
     const branchName = all.length > 1 ? (all.find((b) => b.id === activeBranchId)?.name ?? null) : null;
     const googleReviewUrl = all.find((b) => b.id === activeBranchId)?.googleReviewUrl ?? null;
+    // Owner, 2026-12-01 — the business's return and exchange line. No bill number here: this bill is built in the same
+    // moment as the payment, and the visit's number is given when its bill is printed or sent from the till.
+    const returnLine = nv.returnLine(all.find((b) => b.id === activeBranchId)?.returnLine);
     // The day, then the time as this screen's own clock writes it ("1:37 PM"; `formatTime`'s en-IN gives "1:37 pm").
     const day = new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', {
       timeZone: timezone,
@@ -2019,6 +2022,7 @@ export function NewVisitSheet({
             }
           : {}),
         googleReviewUrl,
+        returnLine,
       },
       {
         title: nv.receiptTitle,

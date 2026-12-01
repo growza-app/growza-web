@@ -30,6 +30,7 @@ import { formatDate } from '../lib/format';
 import { displayPhone } from '../lib/phone';
 import { nounInSentence, pickNoun } from '../lib/nouns';
 import { receiptRows, type ReceiptRow } from '../lib/receipt-text';
+import { billNumberOf } from '../lib/bill-number';
 import { useNewVisitCopy } from '../lib/use-copy';
 import { useRewardQuote } from '../lib/use-reward-quote';
 import { useBillOffers } from '../lib/use-bill-offers';
@@ -657,6 +658,9 @@ export function PosClient({
 
   // Owner, 10 Nov 2026 — only a kitchen has an order queue; a salon's or a shop's till is Sell and Return alone.
   const areas = useAreas();
+  // Owner, 2026-12-01 — a shop numbers its WhatsApp bill at payment: stock counted and no bookings. A kitchen and a
+  // salon only name a number a printed bill already has, so their returns and their invoice series stay as they were.
+  const countedShelf = areas.stock && !areas.bookings;
   const orderQueue = hasOrderQueue(areas);
   // Jira GRW-747 — at a business that counts no stock (a kitchen's) a name alone stays on the order, not in Guests.
   const guestOptional = !areas.stock;
@@ -1064,6 +1068,8 @@ export function PosClient({
         setTokenState(tk.id, 'completed');
         setPayingToken(null);
         setLastKot(null);
+        // Owner, 2026-12-01 — the bill's own number for the WhatsApp bill, asked before the till prints the same bill.
+        const billNo = await billNumberOf(tk.id, { issue: countedShelf });
         // Jira GRW-713 — the guest's bill, printed by itself where this till is set to.
         // A waiter prints no bill (owner decision 2026-11-16).
         if (!waiter) printer.autoBill(tk.id);
@@ -1089,6 +1095,7 @@ export function PosClient({
           branch.branches.find((b) => b.id === location)?.googleReviewUrl ??
           session?.branches?.find((b) => b.id === location)?.googleReviewUrl ??
           null;
+        const returnLine = branch.branches.find((b) => b.id === location)?.returnLine ?? session?.branches?.find((b) => b.id === location)?.returnLine ?? null;
         const bill = receiptRows(
           {
             businessName: session?.businessName ?? null,
@@ -1132,6 +1139,8 @@ export function PosClient({
               : {}),
             paidBy,
             googleReviewUrl,
+            billNo,
+            returnLine: nv.returnLine(returnLine),
           },
           {
             title: nv.receiptTitle,
@@ -1139,6 +1148,7 @@ export function PosClient({
             services: nv.receiptServices,
             products: pickNoun(locale, productsNoun, nv.receiptProducts),
             token: nv.token,
+            billNo: nv.receiptBillNo,
             stylist: (name) => nv.receiptStylist(providerNoun, name),
             packageName: nv.receiptPackage,
             separately: nv.receiptSeparately,

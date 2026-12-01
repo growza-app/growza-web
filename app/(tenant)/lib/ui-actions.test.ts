@@ -292,6 +292,9 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
     'POST /api/v1/products',
     'POST /api/v1/products/import',
     'POST /api/v1/products/import/parse',
+    // Jira GRW-770 — the column match kept for the business's next file, read and written inside the same import.
+    'POST /api/v1/products/import/column-map/find',
+    'PUT /api/v1/products/import/column-map',
     // Jira GRW-715 — a kitchen's whole menu from a file, on the same owner-only screen.
     'POST /api/v1/products/menu-import',
     'POST /api/v1/products/menu-import/parse',

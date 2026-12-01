@@ -6,6 +6,13 @@ import { useState } from 'react';
 import { api, ApiError, type SettingsSummary } from '../../lib/api';
 import { SettingsSaveBar } from '../SettingsSaveBar';
 import { useCloseAfterSave } from '../../lib/close-after-save';
+import { useAreas } from '../../components/SessionProvider';
+import { useNewVisitCopy } from '../../lib/use-copy';
+import { RETURN_DAYS_MAX, RETURN_DAYS_MIN, RETURN_TEXT_MAX, type ReturnLine, type ReturnLineKind } from '../../lib/return-line';
+
+/** The choices in the order an owner reads them: nothing, the two common rules, a firm no, their own words. */
+const RETURN_KINDS: ReturnLineKind[] = ['off', 'exchange', 'exchange_return', 'none', 'own'];
+const RETURN_DAYS = Array.from({ length: RETURN_DAYS_MAX - RETURN_DAYS_MIN + 1 }, (_, i) => RETURN_DAYS_MIN + i);
 
 /**
  * Jira GRW-582 — the details that turn a receipt into a tax invoice.
@@ -41,6 +48,21 @@ export function GstForm({ initial, branchName }: { initial: SettingsSummary; bra
   const [registeredAddress, setRegisteredAddress] = useState(initial.gst.registeredAddress);
   const [invoicePrefix, setInvoicePrefix] = useState(initial.gst.invoicePrefix);
   const [invoiceFooter, setInvoiceFooter] = useState(initial.gst.invoiceFooter);
+  /*
+   * Owner, 2026-12-01 — the one line about returns at the foot of every bill, WhatsApp and printed. Only where things
+   * are sold off a counted shelf (a shop, a salon's products): a kitchen's dishes are not brought back.
+   */
+  const sellsGoods = useAreas().stock;
+  const nv = useNewVisitCopy();
+  const [returnKind, setReturnKind] = useState<ReturnLineKind>(initial.gst.returnLine?.kind ?? 'off');
+  const [returnDays, setReturnDays] = useState<number>(initial.gst.returnLine?.days ?? 7);
+  const [returnText, setReturnText] = useState<string>(initial.gst.returnLine?.text ?? '');
+  const returnLine: ReturnLine =
+    returnKind === 'exchange' || returnKind === 'exchange_return'
+      ? { kind: returnKind, days: returnDays }
+      : returnKind === 'own'
+        ? { kind: 'own', text: returnText.trim() }
+        : { kind: returnKind };
   const [branchState, setBranchState] = useState(initial.gst.branchState);
   const [branchStateCode, setBranchStateCode] = useState(initial.gst.branchStateCode);
   const [branchGstin, setBranchGstin] = useState(initial.gst.branchGstin);
@@ -71,6 +93,7 @@ export function GstForm({ initial, branchName }: { initial: SettingsSummary; bra
         registeredAddress,
         invoicePrefix,
         invoiceFooter,
+        ...(sellsGoods ? { returnLine } : {}),
         branchState,
         branchStateCode,
         branchGstin,
@@ -87,6 +110,11 @@ export function GstForm({ initial, branchName }: { initial: SettingsSummary; bra
       setRegisteredAddress(fresh.gst.registeredAddress);
       setInvoicePrefix(fresh.gst.invoicePrefix);
       setInvoiceFooter(fresh.gst.invoiceFooter);
+      if (fresh.gst.returnLine) {
+        setReturnKind(fresh.gst.returnLine.kind);
+        if (fresh.gst.returnLine.days) setReturnDays(fresh.gst.returnLine.days);
+        setReturnText(fresh.gst.returnLine.text ?? '');
+      }
       setBranchState(fresh.gst.branchState);
       setBranchStateCode(fresh.gst.branchStateCode);
       setBranchGstin(fresh.gst.branchGstin);
@@ -246,6 +274,7 @@ export function GstForm({ initial, branchName }: { initial: SettingsSummary; bra
                 <span className="field-hint">{t('footerHint')}</span>
               </div>
 
+
               {/*
                 Not a choice. Prices include GST: the till charges the price that was typed and never adds tax on top,
                 so a switch for "tax is added at the till" promised something the till does not do, and an invoice
@@ -387,6 +416,92 @@ export function GstForm({ initial, branchName }: { initial: SettingsSummary; bra
               <span className="field-hint">{t('branchGstinHint')}</span>
               {fieldError('branchGstin')}
             </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/*
+        Owner, 2026-12-01 — its own card, outside the GST part: most shops are not registered, and a return rule is
+        no less theirs for it.
+      */}
+      {sellsGoods ? (
+        <div className="card">
+          <div className="card-head">{t('returnLabel')}</div>
+          <div className="card-body">
+            <fieldset className="gst-choice" aria-describedby="gst-return-hint">
+              <legend className="sr-only">{t('returnLabel')}</legend>
+              <span id="gst-return-hint" className="field-hint">
+                {t('returnHint')}
+              </span>
+              {RETURN_KINDS.map((kind) => (
+                <label key={kind} className="gst-radio">
+                  <input
+                    type="radio"
+                    name="gst-return"
+                    checked={returnKind === kind}
+                    disabled={busy}
+                    onChange={() => {
+                      setReturnKind(kind);
+                      touched();
+                    }}
+                  />
+                  <span>{t(`returnKinds.${kind}`)}</span>
+                </label>
+              ))}
+            {returnKind === 'exchange' || returnKind === 'exchange_return' ? (
+              <div className="field gst-return-part">
+                <label className="field-label" htmlFor="gst-return-days">
+                  {t('returnDays')}
+                </label>
+                <select
+                  id="gst-return-days"
+                  value={returnDays}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setReturnDays(Number(e.target.value));
+                    touched();
+                  }}
+                >
+                  {RETURN_DAYS.map((d) => (
+                    <option key={d} value={d}>
+                      {t('returnDaysN', { n: d })}
+                    </option>
+                  ))}
+                </select>
+                {fieldError('returnLine.days')}
+              </div>
+            ) : null}
+            {returnKind === 'own' ? (
+              <div className="field gst-return-part">
+                <label className="field-label" htmlFor="gst-return-text">
+                  {t('returnOwn')}
+                </label>
+                <input
+                  id="gst-return-text"
+                  type="text"
+                  maxLength={RETURN_TEXT_MAX}
+                  value={returnText}
+                  disabled={busy}
+                  aria-describedby="gst-return-count"
+                  onChange={(e) => {
+                    setReturnText(e.target.value);
+                    touched();
+                  }}
+                />
+                <span id="gst-return-count" className="field-hint">
+                  {t('returnOwnCount', { n: returnText.length, max: RETURN_TEXT_MAX })}
+                </span>
+                {fieldError('returnLine.text')}
+              </div>
+            ) : null}
+            {/* What the customer will read, in the words the bill will use. */}
+            {nv.returnLine(returnLine) ? (
+              <p className="gst-return-preview" aria-live="polite">
+                {t('returnPreview', { line: nv.returnLine(returnLine)! })}
+              </p>
+            ) : null}
+            {fieldError('returnLine')}
+          </fieldset>
           </div>
         </div>
       ) : null}

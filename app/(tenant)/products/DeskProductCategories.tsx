@@ -159,10 +159,13 @@ export function ProductCategoriesDropdown({
   onRename,
   onDelete,
   fixedMenu = false,
+  brands,
 }: {
   selected: readonly string[];
   categories: readonly ProductCategory[];
   noneCount: number;
+  /** Jira GRW-770 — the brands in use at the branch, ticked like a category (`brand:<name>` in `selected`). */
+  brands?: readonly { key: string; name: string; count: number }[];
   onToggle: (id: string) => void;
   onClear: () => void;
   onAdd?: (name: string) => Promise<void>;
@@ -282,6 +285,7 @@ export function ProductCategoriesDropdown({
   const q = query.trim().toLowerCase();
   const shownCats = q ? categories.filter((c) => c.name.toLowerCase().includes(q)) : categories;
   const showNone = (noneCount > 0 || selected.includes(NO_CATEGORY)) && (!q || t('none').toLowerCase().includes(q));
+  const shownBrands = (brands ?? []).filter((b) => !q || b.name.toLowerCase().includes(q) || selected.includes(b.key));
 
   return (
     <div className="sls-dd prd-cat-dd" ref={wrapRef}>
@@ -343,7 +347,7 @@ export function ProductCategoriesDropdown({
           </div>
 
           <div className="sls-dd-list">
-            {shownCats.length === 0 && !showNone ? (
+            {shownCats.length === 0 && !showNone && shownBrands.length === 0 ? (
               <div className="sls-dd-empty">{t('noMatch')}</div>
             ) : (
               <>
@@ -424,6 +428,20 @@ export function ProductCategoriesDropdown({
                     <span className="sls-check-main">{t('none')}</span>
                     <span className="sls-check-sub">({noneCount})</span>
                   </label>
+                ) : null}
+                {shownBrands.length > 0 ? (
+                  <>
+                    <div className="sls-dd-sub" role="presentation">
+                      {t('brands')}
+                    </div>
+                    {shownBrands.map((b) => (
+                      <label key={b.key} className="sls-check-row">
+                        <input type="checkbox" checked={selected.includes(b.key)} onChange={() => onToggle(b.key)} />
+                        <span className="sls-check-main">{b.name}</span>
+                        <span className="sls-check-sub">({b.count})</span>
+                      </label>
+                    ))}
+                  </>
                 ) : null}
               </>
             )}

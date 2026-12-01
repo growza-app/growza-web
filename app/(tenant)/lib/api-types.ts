@@ -14,6 +14,7 @@
 
 import type { PaymentModeSlice } from './home-types';
 import type { ReportRangeKey } from './report-types';
+import type { ReturnLine } from './return-line';
 
 /** One open branch as `/me` sends it. */
 export interface MeBranch {
@@ -21,6 +22,8 @@ export interface MeBranch {
   name: string;
   paymentQrUrl?: string | null;
   googleReviewUrl?: string | null;
+  /** Owner, 2026-12-01 — the business's return and exchange line for the foot of every bill; the same on every branch. */
+  returnLine?: ReturnLine | null;
   /** Jira GRW-671 — its phone (its own, else the business's) and a maps link to its pin. Absent on an older API. */
   phone?: string | null;
   mapsUrl?: string | null;
@@ -306,6 +309,8 @@ export interface Product {
   /** Jira GRW-574 (0120) — optional GST rate in basis points (0..2800; 0 is 0%, null is not set) and HSN code. */
   gstRateBp: number | null;
   hsn: string | null;
+  /** Jira GRW-770 (0223) — who makes it ("Yonex"). Null until said; absent on an API a deploy behind. */
+  brand?: string | null;
   /** Jira GRW-595 — the options this product is sold in, in the owner's order ("Size", "Colour"). Empty for a product with no sizes. Absent on an API a deploy behind. */
   optionAxes?: SizeAxis[];
   /** How many sizes it has. For a product with sizes, `stock` is their total. */
@@ -400,6 +405,27 @@ export interface ProductImportItem {
   barcode?: string;
   gstRateBp?: number;
   hsn?: string;
+  /** Jira GRW-770 — who makes it. */
+  brand?: string;
+  /** Jira GRW-770 — a NEW product with sizes: its options' names ("Size", "Colour"). */
+  axes?: string[];
+  /** Jira GRW-770 — the product's sizes from the file, a row each. A product with sizes sends no codes or count of its own. */
+  sizes?: ProductImportSize[];
+}
+
+/** Jira GRW-770 — one row of the file that is a size of a product. */
+export interface ProductImportSize {
+  row: number;
+  option1: string;
+  option2?: string;
+  priceMinor?: number;
+  costMinor?: number;
+  sku?: string;
+  barcode?: string;
+  /** The file's count: a NEW size opens with it; a size already on the shelf is left alone. */
+  stock?: number;
+  /** Units that arrived, when the owner chose to add the file's counts. */
+  addStock?: number;
 }
 
 /** Jira GRW-715 — one dish read from a menu file: its portions (sizes) and extras ride with it. */
@@ -438,6 +464,20 @@ export interface MenuImportResult {
   sizesCreated: number;
 }
 
+/**
+ * QA 2026-12-01 bug 1 — one live size at a branch with its codes, retired ones too: what the import's review checks a
+ * file's barcodes and SKUs against (`GET /products/import/sizes`).
+ */
+export interface ShelfSize {
+  id: string;
+  productId: string;
+  option1: string;
+  option2: string | null;
+  active: boolean;
+  sku: string | null;
+  barcode: string | null;
+}
+
 export interface ProductImportResult {
   created: number;
   updated: number;
@@ -447,6 +487,13 @@ export interface ProductImportResult {
   categoriesCreated: number;
   /** The categories the file made, so the owner sees what appeared on their shelf. */
   categoryNames: string[];
+  /** Jira GRW-770 — sizes made and corrected. Absent on an API a deploy behind. */
+  sizesCreated?: number;
+  sizesUpdated?: number;
+  /** Jira GRW-770 — every product the import made or changed: what "Make barcodes" on the Done screen acts on. */
+  productIds?: string[];
+  /** Code review 2026-12-01 #4 — of those, the ones a row of the file left without a barcode: the ones to code. */
+  uncodedIds?: string[];
 }
 
 /** 0117 — a shelf of the shelf: the owner's own grouping at one branch, with how many live products it holds. */
@@ -481,6 +528,8 @@ export interface ProductInput {
   /** 0120 — null clears it; 0 is 0% GST (kept apart from null). */
   gstRateBp?: number | null;
   hsn?: string | null;
+  /** Jira GRW-770 — null or blank clears it. */
+  brand?: string | null;
 }
 
 /** 0116 · 0122 — why a product's count changed. */
@@ -883,6 +932,8 @@ export interface SettingsSummary {
     registeredAddress: string;
     invoicePrefix: string;
     invoiceFooter: string;
+    /** Owner, 2026-12-01 — the return and exchange line at the foot of every bill; `{ kind: 'off' }` when never set. Absent from an older API. */
+    returnLine?: ReturnLine;
     pricesIncludeTax: boolean;
     /** Jira GRW-736 — a GST rate per order type, in basis points (500 = 5%); null = each dish's own rate. Absent from an older API. */
     orderTypeRates?: { dine_in: number | null; takeaway: number | null; delivery: number | null };
@@ -2401,6 +2452,8 @@ export interface DocumentTicket {
     phone: string | null;
     fssai: string | null;
     footer: string | null;
+    /** Owner, 2026-12-01 — the return and exchange line as the bill was issued with it; null when off or older. */
+    returnLine?: ReturnLine | null;
     /** Jira GRW-728 — the logo the bill was first issued with, as a data URI; null with none. Absent from an older API. */
     logo?: string | null;
   };

@@ -258,6 +258,8 @@ export interface BillData {
   /** "Paid by UPI"; null on a bill printed before payment. */
   paidBy: string | null;
   footer?: string | null;
+  /** Owner, 2026-12-01 — the shop's return and exchange line, above the owner's note. */
+  returnLine?: string | null;
   reprint?: boolean;
   /**
    * Jira GRW-729 — the QR the guest scans to pay, already this roll's dots, and the words under it ("Scan to pay
@@ -339,6 +341,7 @@ export function billTicket(bill: BillData, copy: BillCopy): Ticket {
     lines.push({ kind: 'text', text: bill.payQr.caption, align: 'center', bold: true });
   }
   lines.push({ kind: 'rule' });
+  if (bill.returnLine) lines.push({ kind: 'text', text: bill.returnLine, align: 'center', bold: true });
   if (bill.footer) lines.push({ kind: 'text', text: bill.footer, align: 'center' });
   lines.push({ kind: 'text', text: copy.thanks, align: 'center' });
   return { lines, cut: true };

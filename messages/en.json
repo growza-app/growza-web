@@ -844,7 +844,21 @@
       "takeaway": "Takeaway",
       "delivery": "Delivery"
     },
-    "dishRate": "Each dish's own rate"
+    "dishRate": "Each dish's own rate",
+    "returnLabel": "Return and exchange line",
+    "returnHint": "One line at the bottom of every bill, on WhatsApp and on paper. Off until you choose.",
+    "returnKinds": {
+      "off": "Off",
+      "exchange": "Exchange within some days",
+      "exchange_return": "Exchange or return within some days",
+      "none": "No exchange, no return",
+      "own": "My own words"
+    },
+    "returnDays": "How many days",
+    "returnDaysN": "{n, plural, one {# day} other {# days}}",
+    "returnOwn": "Your words",
+    "returnOwnCount": "{n} of {max} letters",
+    "returnPreview": "On the bill: {line}"
   },
   "settingsBranches": {
     "title": "Branches",
@@ -2444,7 +2458,7 @@
     "receiptDiscount": "Discount: −{amount}",
     "receiptDiscountPct": "Discount ({pct}%): −{amount}",
     "receiptExtra": "Added to the bill: {amount}",
-    "receiptSaved": "You saved {amount} with the package",
+    "receiptSaved": "You saved {amount}",
     "receiptPaidBy": "Paid by {mode}",
     "receiptSeeYou": "See you again soon!",
     "receiptReviewPrompt": "Leave us a Google review:",
@@ -2577,7 +2591,11 @@
     "timeMoved": "{asked} is taken. Nearest free is {got}.",
     "timeNoneAfter": "Nothing free after {asked} that day.",
     "visitGone": "This booking is not open any more. It may already be settled. Check Bookings before taking money again.",
-    "receiptProducts": "Products"
+    "receiptProducts": "Products",
+    "receiptBillNo": "Bill {no}",
+    "returnLineExchange": "Exchange within {days, plural, one {# day} other {# days}} with this bill",
+    "returnLineExchangeReturn": "Exchange or return within {days, plural, one {# day} other {# days}} with this bill",
+    "returnLineNone": "No exchange, no return"
   },
   "moveBooking": {
     "title": "Move this booking",
@@ -4609,7 +4627,9 @@
       "generateBarcode": "Generate",
       "generateBarcodeAria": "Generate a barcode for this product",
       "scanBarcode": "Scan",
-      "scanReplaced": "Scanned {code}. It replaces {old} when you save."
+      "scanReplaced": "Scanned {code}. It replaces {old} when you save.",
+      "brand": "Brand",
+      "brandPlaceholder": "Yonex, Nivia, Adidas"
     },
     "searchPlaceholder": "Name, SKU, barcode",
     "noMatch": "Nothing on the shelf is called \"{q}\".",
@@ -4732,7 +4752,8 @@
       "deleteWithProductsAsk": "Delete {name} and all {n} items inside it, or keep the items with no category?",
       "deleteWithProducts": "Delete {name} & {n} items",
       "keepProductsUnassigned": "Delete category only (keep {n} items)",
-      "failed": "That did not save. Try again."
+      "failed": "That did not save. Try again.",
+      "brands": "Brands"
     },
     "bulkTable": {
       "open": "Edit / Delete",
@@ -4806,7 +4827,7 @@
       "title": "Import your products",
       "titleUncounted": "Import your menu",
       "pickBody": "Upload the list you already have — an Excel file (.xlsx) or a CSV. You'll check every row before anything is saved.",
-      "pickColumns": "One row per product. It needs a name and a sell price; barcode, stock, GST %, HSN, bought-for price, SKU and category are read if you have them. A product with sizes: one row per size, with a Size column.",
+      "pickColumns": "One row per product. It needs a name and a sell price; brand, barcode, stock, GST %, HSN, bought-for price, SKU and category are read if you have them. A product with sizes: one row per size, its name on every row, with a Size column (and a Colour column if it has one).",
       "pickColumnsUncounted": "One row per dish. It needs a dish name and a price; category, GST % and bought-for cost are read if you have them.",
       "sample": "Get a sample file",
       "reading": "Reading…",
@@ -4814,8 +4835,8 @@
       "cancel": "Cancel",
       "readFailed": "Could not read that file.",
       "mapTitle": "Match your columns",
-      "mapBody": "We read <b>{count}</b> rows. Check what each column of your file becomes.",
-      "mapDone": "We read <b>{count}</b> rows and matched your columns.",
+      "mapBody": "{count, plural, one {Your file has <b>#</b> row.} other {Your file has <b>#</b> rows.}} Check what each column of your file becomes.",
+      "mapDone": "{count, plural, one {Your file has <b>#</b> row, and its columns are matched.} other {Your file has <b>#</b> rows, and its columns are matched.}}",
       "column": "Column {n}",
       "notUsed": "Not used: {names}",
       "change": "Change",
@@ -4826,8 +4847,8 @@
       "missingPrice": "Choose which column holds the sell price.",
       "sampleEmpty": "(empty)",
       "back": "Back",
-      "check": "Check {count} rows",
-      "reviewTitle": "Review {count, plural, one {# product} other {# products}}",
+      "check": "Check {count, plural, one {# row} other {# rows}}",
+      "reviewTitle": "Review {count, plural, one {# row} other {# rows}}",
       "reviewTitleUncounted": "Review {count, plural, one {# dish} other {# dishes}}",
       "summary": "{create, plural, =0 {No new products} one {# new product} other {# new products}} · {update, plural, =0 {none already on your shelf} one {# already on your shelf, will be updated} other {# already on your shelf, will be updated}}",
       "summaryUncounted": "{create, plural, =0 {No new dishes} one {# new dish} other {# new dishes}} · {update, plural, =0 {none already on your menu} one {# already on your menu, will be updated} other {# already on your menu, will be updated}}",
@@ -4869,7 +4890,9 @@
         "cost": "Bought for (₹)",
         "lowStock": "Low-stock alert at",
         "addStock": "Add to stock",
-        "size": "Size"
+        "size": "Size",
+        "brand": "Brand",
+        "colour": "Colour"
       },
       "problems": {
         "needsName": "Needs a name",
@@ -4892,7 +4915,11 @@
         "stockTooLarge": "Adding this would take the stock past 1,000,000",
         "needsSize": "This product has sizes — say which size",
         "notSized": "This product has no sizes — leave Size empty",
-        "sizeNewProduct": "Add a new product and its sizes on the Stock screen first"
+        "sizeNewProduct": "Sizes are not switched on for your business — leave Size and Colour empty",
+        "mixedSizes": "This product has sizes — say which size on every row",
+        "needsBoth": "Say the size and the colour",
+        "differs": "Different from this product's first row — make them the same, or leave this one empty",
+        "sizeRetired": "This size is switched off — switch it on in Sizes, or skip this row"
       },
       "skipped": {
         "negativePrice": "Not imported — the sell price is negative",
@@ -4901,7 +4928,9 @@
         "negativeLowStock": "Not imported — the low-stock alert is negative",
         "negativeGst": "Not imported — the GST % is negative",
         "repeat": "Not imported — this product is already in the file above",
-        "owner": "Not imported — you skipped it"
+        "owner": "Not imported — you skipped it",
+        "problem": "Not imported — {problem}",
+        "withProduct": "Not imported — another size of this product has a problem"
       },
       "newCategories": "{count, plural, one {# new category will be made: {names}} other {# new categories will be made: {names}}}",
       "tooManyCategories": "This would make {count} new categories — more than {max}. Go back and check which column is the Category.",
@@ -4916,7 +4945,7 @@
       "notImportedTitle": "{count, plural, one {# row was not imported} other {# rows were not imported}}",
       "notImportedRow": "Row {row} · {name}",
       "notImportedMore": "…and {count} more",
-      "mappingTitle": "How we read your columns",
+      "mappingTitle": "How your columns were read",
       "mappingRow": "{column} → {field}",
       "mappingCheck": "Something read wrong? Fix the file and import it again with the columns changed — products already on your shelf are updated, not copied.",
       "close": "Done",
@@ -4926,7 +4955,21 @@
       "leaveGo": "Leave",
       "footer": "Have your products in a spreadsheet? Load them in one go.",
       "footerUncounted": "Have your menu in a spreadsheet? Load it in one go.",
-      "sizeShort": "Size {size}"
+      "sizeShort": "Size {size}",
+      "summarySizes": "{count, plural, one {# size} other {# sizes}} in those products",
+      "remember": "Remember these columns for next time",
+      "remembered": "Matched the way you did it last time.",
+      "skipProblems": "Skip {count, plural, one {# row} other {# rows}} with problems",
+      "downloadProblems": "Download the rows not imported",
+      "csvError": "Problem",
+      "makeBarcodes": "Make {count, plural, one {# barcode} other {# barcodes}}, then print labels",
+      "makingBarcodes": "Making barcodes…",
+      "makeBarcodesFailed": "The barcodes could not be made. Try again.",
+      "doneSizes": "{count, plural, one {# size added} other {# sizes added}}",
+      "csvRow": "Row",
+      "showAllFields": "Show all fields",
+      "rememberFailed": "Your column match was not saved. Next time, check the columns again.",
+      "notImportedFix": "Fix these rows in your file, then import the file again."
     },
     "sizes": {
       "title": "Sizes",
@@ -5120,7 +5163,7 @@
       "units": "{units} on the shelf",
       "sizesLabel": "Sizes of {name}",
       "toSellers": "Top sellers",
-      "toOrder": "Reorder list",
+      "toOrder": "To buy",
       "toChannels": "Sales by channel",
       "kpiUnitsLabel": "Units on the shelf",
       "kpiUnitsSub": "Across {sizes} sizes",
@@ -5181,10 +5224,10 @@
       "neverSold": "never sold",
       "notSoldSince": "not sold since {when}",
       "toReport": "Stock report",
-      "toOrder": "Reorder list"
+      "toOrder": "To buy"
     },
     "reorder": {
-      "title": "Reorder list",
+      "title": "To buy",
       "howFarAhead": "Delivery & stock days",
       "categoryLabel": "Category",
       "allCategories": "All categories",
@@ -5407,18 +5450,9 @@
       "title": "Print labels",
       "subtitle": "Barcode labels for the shelf: name, size, price and barcode.",
       "search": "Search products",
-      "size": "Label size",
-      "presets": {
-        "a4_65": "A4 sheet · 65 labels (38 × 21 mm)",
-        "a4_24": "A4 sheet · 24 labels (64 × 34 mm)",
-        "roll_50x25": "Label printer · 50 × 25 mm",
-        "roll_38x25": "Label printer · 38 × 25 mm"
-      },
       "showPrice": "Show the price",
-      "make": "Make barcodes ({n, number})",
-      "making": "Making…",
+      "making": "Making barcodes…",
       "made": "{n, plural, one {# barcode made} other {# barcodes made}}.",
-      "noneToMake": "Every product here has a barcode.",
       "print": "Print {n, plural, one {# label} other {# labels}}",
       "howMany": "Labels",
       "noCode": "No barcode",
@@ -5430,7 +5464,57 @@
       "note": "Codes made here start with 29 and work in your shop only. Flipkart and Amazon need a GS1 barcode.",
       "fillOne": "1 of each",
       "fillStock": "As many as in stock",
-      "howManyHint": "Type how many labels for each product, or tap 1 of each."
+      "howManyHint": "Tap + on a product to choose how many.",
+      "show": "Show",
+      "filters": {
+        "missing": "No barcode",
+        "chosen": "Chosen",
+        "all": "All"
+      },
+      "noneChosen": "Nothing chosen yet. Tap + on a product.",
+      "noMatch": "No product matches.",
+      "listLabel": "Products and how many labels",
+      "colProduct": "Product",
+      "countOf": "Labels for {name}",
+      "less": "One label fewer for {name}",
+      "more": "One label more for {name}",
+      "labelsN": "{n, plural, one {# label} other {# labels}}",
+      "productsN": "{n, plural, one {# product} other {# products}}",
+      "next": "Next",
+      "backToProducts": "Products",
+      "yourLabel": "Your label",
+      "codeComing": "The barcode is made when you print",
+      "paper": "Paper",
+      "papers": {
+        "a4_65": {
+          "name": "Small stickers on A4",
+          "detail": "65 on a sheet · 38 × 21 mm"
+        },
+        "a4_24": {
+          "name": "Big stickers on A4",
+          "detail": "24 on a sheet · 64 × 34 mm"
+        },
+        "a4_cut": {
+          "name": "A4 paper or uncut sticker sheet",
+          "detail": "24 on a sheet · 64 × 33 mm · cut with scissors along the dashed lines"
+        },
+        "roll_50x25": {
+          "name": "Label printer, wide roll",
+          "detail": "One at a time · 50 × 25 mm"
+        },
+        "roll_38x25": {
+          "name": "Label printer, narrow roll",
+          "detail": "One at a time · 38 × 25 mm"
+        }
+      },
+      "willMake": "{n, plural, one {# product gets its barcode first. It is saved, then printed.} other {# products get their barcodes first. They are saved, then printed.}}",
+      "sheetsN": "{n, plural, one {# sheet} other {# sheets}}",
+      "rollN": "{n, plural, one {# on the roll} other {# on the roll}}",
+      "startAt": "Start at sticker",
+      "startLess": "Start one sticker earlier",
+      "startMore": "Start one sticker later",
+      "startHint": "Using a sheet that is partly used? Skip the stickers already gone.",
+      "startSkipped": "{n, plural, one {Sticker 1 is left empty: it is already used.} =2 {Stickers 1 and 2 are left empty: they are already used.} other {Stickers 1 to # are left empty: they are already used.}}"
     },
     "prices": {
       "title": "Change prices",
@@ -5487,7 +5571,7 @@
     "pricesLink": "Change prices",
     "toolsRetired": "Retired products ({n})",
     "moreButton": "More",
-    "reorderLow": "Reorder low stock",
+    "reorderLow": "To buy",
     "sizesList": {
       "title": "Sizes",
       "count": "{count, plural, one {1 size} other {# sizes}}",
@@ -7506,7 +7590,7 @@
       "products": "Products",
       "stock": "Stock",
       "returns": "Returns",
-      "reorder": "Reorder list"
+      "reorder": "To buy"
     },
     "rangeLabel": "Dates",
     "from": "From",

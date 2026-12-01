@@ -26,7 +26,8 @@ describe('the reorder list is a door on the Stock screen', () => {
     expect(list).toMatch(/\{sortBox\}\s*\{reorderLink\}\s*<\/div>/);
     expect((list.match(/\{reorderLink\}/g) ?? []).length).toBe(1);
     expect(list).toContain("...(counted && isStock && canStockTake ? [{ label: t('reorderLow'), onSelect: go('/stock/order') }] : []),");
-    expect(en.products.reorderLow).toBe('Reorder low stock');
+    // Owner, 2026-12-01 — one plain name for the list everywhere: "To buy", the word the kitchen's Inventory already uses.
+    expect(en.products.reorderLow).toBe('To buy');
     expect(hi.products.reorderLow.length).toBeGreaterThan(0);
   });
 

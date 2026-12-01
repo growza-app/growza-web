@@ -28,7 +28,7 @@ describe('a product’s own ⋮', () => {
   it('makes that one product’s codes and says how many, or that it already had them', () => {
     expect(list).toContain('const made = await api.makeBarcodes(branchId, p.id);');
     expect(list).toContain("n > 0 ? t('rowMenu.made', { n, name: p.name }) : t('rowMenu.none', { name: p.name })");
-    expect(apiSrc).toContain("post<MadeBarcodes>('/api/v1/products/barcodes', { locationId: location, ...(productId ? { productId } : {}) })");
+    expect(apiSrc).toContain("post<MadeBarcodes>('/api/v1/products/barcodes', { locationId: location, ...(productId ? { productId } : {}), ...(productIds ? { productIds } : {}) })");
   });
 
   it('sits in the row’s corner, clear of the figures, on the phone and as a column on the laptop', () => {
@@ -47,7 +47,8 @@ describe('Print labels opened on one product', () => {
     expect(labels).toContain("rest.delete('location');");
     expect(labels).toContain('const branch = adopting ? fromStock : branchContext.multi ? branchContext.choice');
     expect(labels).toContain("const mine = items.filter((i) => i.key === only || i.key.startsWith(`${only}|`));");
-    expect(labels).toContain('setCounts(Object.fromEntries(mine.filter((i) => asEan13(i.code)).map((i) => [i.key, 1])));');
+    // Owner, 2026-12-01 — a product with no code is printable now (Print makes the code first), so it is set too.
+    expect(labels).toContain('setCounts(Object.fromEntries(mine.filter(printableItem).map((i) => [i.key, 1])));');
     expect(labels).toContain('preset_.current = true;');
   });
 });
