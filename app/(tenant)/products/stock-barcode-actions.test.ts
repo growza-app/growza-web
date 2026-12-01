@@ -47,7 +47,8 @@ describe('Print labels opened on one product', () => {
     expect(labels).toContain("rest.delete('location');");
     expect(labels).toContain('const branch = adopting ? fromStock : branchContext.multi ? branchContext.choice');
     expect(labels).toContain("const mine = items.filter((i) => i.key === only || i.key.startsWith(`${only}|`));");
-    expect(labels).toContain('setCounts(Object.fromEntries(mine.filter((i) => asEan13(i.code)).map((i) => [i.key, 1])));');
+    // Owner, 2026-12-01 — a product with no code is printable now (Print makes the code first), so it is set too.
+    expect(labels).toContain('setCounts(Object.fromEntries(mine.filter(printableItem).map((i) => [i.key, 1])));');
     expect(labels).toContain('preset_.current = true;');
   });
 });
