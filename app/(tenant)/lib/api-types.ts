@@ -461,6 +461,20 @@ export interface MenuImportResult {
   sizesCreated: number;
 }
 
+/**
+ * QA 2026-12-01 bug 1 — one live size at a branch with its codes, retired ones too: what the import's review checks a
+ * file's barcodes and SKUs against (`GET /products/import/sizes`).
+ */
+export interface ShelfSize {
+  id: string;
+  productId: string;
+  option1: string;
+  option2: string | null;
+  active: boolean;
+  sku: string | null;
+  barcode: string | null;
+}
+
 export interface ProductImportResult {
   created: number;
   updated: number;
@@ -475,6 +489,8 @@ export interface ProductImportResult {
   sizesUpdated?: number;
   /** Jira GRW-770 — every product the import made or changed: what "Make barcodes" on the Done screen acts on. */
   productIds?: string[];
+  /** Code review 2026-12-01 #4 — of those, the ones a row of the file left without a barcode: the ones to code. */
+  uncodedIds?: string[];
 }
 
 /** 0117 — a shelf of the shelf: the owner's own grouping at one branch, with how many live products it holds. */

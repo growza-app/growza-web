@@ -247,7 +247,11 @@ describe('the columns step, in both languages', () => {
 
   it('confirms in one line a file it understood, in the owner\'s own column names', () => {
     const html = view('en', ['Product name', 'MRP', 'Qty']);
-    expect(html).toContain('matched your columns');
+    expect(html).toContain('its columns are matched');
+    // QA 2026-12-01 D4 — one row is a row, and the screen does not say "we".
+    expect(html).toContain('<strong>1</strong> row,');
+    expect(html).toContain('Check 1 row<');
+    expect(html).not.toMatch(/\bwe\b/i);
     expect(html).toContain('Product name');
     expect(html).toContain('Stock');
   });
@@ -326,7 +330,10 @@ describe('a negative number is never imported, and the owner is told', () => {
 
   it('writes a negative amount as -₹100, not ₹-100', () => {
     expect(rupeeText('-100')).toBe('-₹100');
-    expect(rupeeText('1250.50')).toBe('₹1250.50');
+    // QA 2026-12-01 D6 — grouped as every other screen writes money.
+    expect(rupeeText('1250.50')).toBe('₹1,250.50');
+    expect(rupeeText('125000')).toBe('₹1,25,000');
+    expect(rupeeText('abc')).toBe('₹abc');
   });
 
   it('puts a negative row back as a problem to fix if the owner includes it, rather than importing it', () => {

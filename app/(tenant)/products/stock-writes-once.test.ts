@@ -78,7 +78,8 @@ describe('a delivery file for products with sizes', () => {
   it('one row per size: the product goes once, each size with what arrived for it (Jira GRW-770)', () => {
     const drafts = buildDrafts(body, map, [shirt]);
     expect(drafts.map((d) => d.skip)).toEqual([false, false, false]);
-    expect(reviewProblems(drafts, [shirt], true)).toEqual([null, null, null]);
+    // Sizes on: with them off the API refuses every size row, so the review does too (code review 2026-12-01 #6).
+    expect(reviewProblems(drafts, [shirt], { addStock: true, sizesOn: true })).toEqual([null, null, null]);
     expect(toItems(drafts, true)).toEqual([
       {
         mode: 'update',

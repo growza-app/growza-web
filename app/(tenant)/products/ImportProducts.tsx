@@ -1,10 +1,10 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../lib/api';
 import { useDialog } from '../../shared/a11y/useDialog';
-import type { Product, ProductCategory, ProductImportResult } from '../lib/api-types';
+import type { Product, ProductCategory, ProductImportResult, ShelfSize } from '../lib/api-types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useAreas, useSizesOn } from '../components/SessionProvider';
 import { ImportProductDone } from './ImportProductDone';
@@ -51,6 +51,22 @@ export function ImportProducts({
   // Jira GRW-770 — "Remember for next time", on by default; `remembered` when this file's columns were matched from it.
   const [remember, setRemember] = useState(true);
   const [remembered, setRemembered] = useState(false);
+  // QA 2026-12-01 bug 2 — the match was refused with nothing said; now the owner is told it was not kept.
+  const [rememberFailed, setRememberFailed] = useState(false);
+  // QA 2026-12-01 bug 1 — the branch's sizes with their codes, so the review sees a barcode a size already holds.
+  // Read once as the dialog opens; a failure leaves the review as it was, and the API still refuses the clash.
+  const [sizes, setSizes] = useState<ShelfSize[]>([]);
+  useEffect(() => {
+    if (!counted) return;
+    let live = true;
+    api.importSizes(branchId).then(
+      (list) => live && setSizes(list),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [branchId, counted]);
   const fileRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   // Closing mid-review would throw away every fix the owner has made, so it asks first. Once the file is in, or
@@ -134,18 +150,21 @@ export function ImportProducts({
             onBack={() => setStep('pick')}
             onNext={() => {
               // Kept for the business's next file; a failure here costs nothing but the convenience.
-              if (remember) void api.saveImportColumnMap(headers, toRemembered(headers, map)).catch(() => undefined);
+              setRememberFailed(false);
+              if (remember) void api.saveImportColumnMap(headers, toRemembered(headers, map)).catch(() => setRememberFailed(true));
               setDrafts(buildDrafts(rows, map, shelf));
               setStep('review');
             }}
           />
         )}
 
+        {step === 'review' && rememberFailed && <p className="import-unused">{t('rememberFailed')}</p>}
         {step === 'review' && (
           <ImportProductReview
             drafts={drafts}
             setDrafts={setDrafts}
             shelf={shelf}
+            sizes={sizes}
             categories={categories.map((c) => c.name)}
             branchId={branchId}
             addStock={addStock}

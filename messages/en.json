@@ -4817,8 +4817,8 @@
       "cancel": "Cancel",
       "readFailed": "Could not read that file.",
       "mapTitle": "Match your columns",
-      "mapBody": "We read <b>{count}</b> rows. Check what each column of your file becomes.",
-      "mapDone": "We read <b>{count}</b> rows and matched your columns.",
+      "mapBody": "{count, plural, one {Your file has <b>#</b> row.} other {Your file has <b>#</b> rows.}} Check what each column of your file becomes.",
+      "mapDone": "{count, plural, one {Your file has <b>#</b> row, and its columns are matched.} other {Your file has <b>#</b> rows, and its columns are matched.}}",
       "column": "Column {n}",
       "notUsed": "Not used: {names}",
       "change": "Change",
@@ -4829,7 +4829,7 @@
       "missingPrice": "Choose which column holds the sell price.",
       "sampleEmpty": "(empty)",
       "back": "Back",
-      "check": "Check {count} rows",
+      "check": "Check {count, plural, one {# row} other {# rows}}",
       "reviewTitle": "Review {count, plural, one {# row} other {# rows}}",
       "reviewTitleUncounted": "Review {count, plural, one {# dish} other {# dishes}}",
       "summary": "{create, plural, =0 {No new products} one {# new product} other {# new products}} · {update, plural, =0 {none already on your shelf} one {# already on your shelf, will be updated} other {# already on your shelf, will be updated}}",
@@ -4900,7 +4900,8 @@
         "sizeNewProduct": "Sizes are not switched on for your business — leave Size and Colour empty",
         "mixedSizes": "This product has sizes — say which size on every row",
         "needsBoth": "Say the size and the colour",
-        "differs": "Different from this product's first row — make them the same, or leave this one empty"
+        "differs": "Different from this product's first row — make them the same, or leave this one empty",
+        "sizeRetired": "This size is switched off — switch it on in Sizes, or skip this row"
       },
       "skipped": {
         "negativePrice": "Not imported — the sell price is negative",
@@ -4910,7 +4911,8 @@
         "negativeGst": "Not imported — the GST % is negative",
         "repeat": "Not imported — this product is already in the file above",
         "owner": "Not imported — you skipped it",
-        "problem": "Not imported — {problem}"
+        "problem": "Not imported — {problem}",
+        "withProduct": "Not imported — another size of this product has a problem"
       },
       "newCategories": "{count, plural, one {# new category will be made: {names}} other {# new categories will be made: {names}}}",
       "tooManyCategories": "This would make {count} new categories — more than {max}. Go back and check which column is the Category.",
@@ -4925,7 +4927,7 @@
       "notImportedTitle": "{count, plural, one {# row was not imported} other {# rows were not imported}}",
       "notImportedRow": "Row {row} · {name}",
       "notImportedMore": "…and {count} more",
-      "mappingTitle": "How we read your columns",
+      "mappingTitle": "How your columns were read",
       "mappingRow": "{column} → {field}",
       "mappingCheck": "Something read wrong? Fix the file and import it again with the columns changed — products already on your shelf are updated, not copied.",
       "close": "Done",
@@ -4946,7 +4948,10 @@
       "makingBarcodes": "Making barcodes…",
       "makeBarcodesFailed": "The barcodes could not be made. Try again.",
       "doneSizes": "{count, plural, one {# size added} other {# sizes added}}",
-      "csvRow": "Row"
+      "csvRow": "Row",
+      "showAllFields": "Show all fields",
+      "rememberFailed": "Your column match was not saved. Next time, check the columns again.",
+      "notImportedFix": "Fix these rows in your file, then import the file again."
     },
     "sizes": {
       "title": "Sizes",

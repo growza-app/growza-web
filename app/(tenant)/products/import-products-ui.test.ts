@@ -113,7 +113,7 @@ describe('the report after the import', () => {
 
   it('shows how each column was read, and which were not used, so a wrong guess is caught now', () => {
     const html = done('en');
-    expect(html).toContain('How we read your columns');
+    expect(html).toContain('How your columns were read');
     expect(html).toMatch(/MRP<\/span><span[^>]*>Sell price \(₹\)/);
     expect(html).toContain('Not used: Notes');
   });
@@ -130,7 +130,7 @@ describe('the report after the import', () => {
 
   it('has the same report in Hindi', () => {
     const html = done('hi');
-    expect(html).toContain('हमने आपके कॉलम ऐसे पढ़े');
+    expect(html).toContain('आपके कॉलम ऐसे पढ़े गए');
     expect(html).toContain('पंक्ति 3 · Minus stock');
   });
 });

@@ -140,8 +140,9 @@ export function LabelsClient() {
     if ((!only && !fromImport) || preset_.current || !products) return;
     preset_.current = true;
     if (fromImport) {
-      const ids = new Set(takeImportedIds());
-      const mine = items.filter((i) => ids.has(i.key.split('|')[0]!));
+      // The labels the import's barcodes were just made for: each by its own key (a product, or one of its sizes).
+      const keys = new Set(takeImportedIds());
+      const mine = items.filter((i) => keys.has(i.key));
       setCounts(Object.fromEntries(mine.filter((i) => asEan13(i.code)).map((i) => [i.key, 1])));
       return;
     }

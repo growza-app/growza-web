@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import type { Product } from '../lib/api-types';
+import type { Product, ShelfSize } from '../lib/api-types';
 import {
   buildDrafts,
   countDrafts,
+  differingCell,
   fromRemembered,
   needingBarcode,
   notImportedCsv,
+  problemField,
   reviewProblems,
   SAMPLE_SIZED_CSV,
   skipProblemRows,
+  stockNotApplied,
   suggest,
   toItems,
   toRemembered,
@@ -115,9 +118,17 @@ describe('a new product with sizes and colours (AC-01, AC-02)', () => {
     ]);
   });
 
-  it('a Size cell like "8 / White" with no Colour column is the size and the colour', () => {
-    const d = buildDrafts([['Shoe', '8 / White', '999']], suggest(['Name', 'Size', 'Price']), []);
+  it('a Size cell like "8 / White" with no Colour column is the size and the colour of a product sold in both', () => {
+    const shoe = product({ id: 'shoe', name: 'Shoe', optionAxes: [{ name: 'Size', values: ['8'] }, { name: 'Colour', values: ['White'] }], variantCount: 1 });
+    const d = buildDrafts([['Shoe', '8 / White', '999']], suggest(['Name', 'Size', 'Price']), [shoe]);
     expect([d[0]!.size, d[0]!.colour]).toEqual(['8', 'White']);
+  });
+
+  it('code review 2026-12-01 #3 — "S/M" and "32/34" are ONE size of a new product, or of a product with one option', () => {
+    const shirt = product({ id: 'shirt', name: 'Shirt', optionAxes: [{ name: 'Size', values: ['S/M', 'L/XL'] }], variantCount: 2 });
+    const d = buildDrafts([['Shirt', 'S/M', '500'], ['Jeans', '32/34', '1499']], suggest(['Name', 'Size', 'Price']), [shirt]);
+    expect(d.map((r) => [r.size, r.colour])).toEqual([['S/M', ''], ['32/34', '']]);
+    expect(toItems(d, false, names)[1]).toMatchObject({ axes: ['Size'], sizes: [{ option1: '32/34' }] });
   });
 });
 
@@ -210,5 +221,91 @@ describe('a product already on the shelf with sizes (AC-03)', () => {
     const d = buildDrafts([['Tee', '', 'S', '', '1', '']], m, [tee]);
     d[0]!.colour = 'Red';
     expect(toItems(d, false, names)[0]!.sizes).toEqual([{ row: 1, option1: 'Red', option2: 'S', stock: 1 }]);
+  });
+});
+
+describe('code review 2026-12-01 — the review checks a size row against the product it belongs to (#6, #9)', () => {
+  const m = suggest(['Product name', 'Size', 'Colour', 'Price', 'Stock']);
+  const shoe = product({ id: 'shoe', name: 'Court Shoe', optionAxes: [{ name: 'Size', values: ['7', '8'] }, { name: 'Colour', values: ['White'] }], variantCount: 2 });
+  const jersey = product({ id: 'jersey', name: 'Team Jersey', optionAxes: [{ name: 'Size', values: ['S', 'M'] }], variantCount: 2 });
+
+  it('a product sold in size and colour needs both, even when no other row of the file gives a colour', () => {
+    const d = buildDrafts([['Court Shoe', '9', '', '', '2']], m, [shoe]);
+    expect(reviewProblems(d, [shoe], on)).toEqual(['needsBoth']);
+  });
+
+  it('a one-option product given a colour must still fit 40 letters as one value', () => {
+    const d = buildDrafts([['Team Jersey', 'Extra Large Long Sleeve', 'Midnight Navy Blue Heather', '', '1']], m, [jersey]);
+    expect(reviewProblems(d, [jersey], on)).toEqual(['tooLong']);
+  });
+
+  it('with sizes switched off, a size row of a product that has sizes is refused like any other', () => {
+    const d = buildDrafts([['Team Jersey', 'M', '', '', '1']], m, [jersey]);
+    expect(reviewProblems(d, [jersey], { sizesOn: false })).toEqual(['sizeNewProduct']);
+  });
+
+  it('a NEW size opens with the file\'s count, so it is not counted as stock "not used"', () => {
+    const d = buildDrafts([['Team Jersey', 'M', '', '', '2'], ['Team Jersey', 'XL', '', '', '5']], m, [jersey]);
+    expect(stockNotApplied(d, false)).toBe(1);
+  });
+});
+
+describe('QA 2026-12-01 — what the review missed, and what Skip left half made', () => {
+  const m = suggest(['Product name', 'Brand', 'Size', 'Colour', 'Barcode', 'Price', 'Stock']);
+  const shoe = product({ id: 'shoe', name: 'Court Shoe', optionAxes: [{ name: 'Size', values: ['6', '7'] }], variantCount: 2 });
+  const size = (over: Partial<ShelfSize>): ShelfSize => ({ id: 'v7', productId: 'shoe', option1: '7', option2: null, active: true, sku: null, barcode: null, ...over });
+
+  it('bug 1 — a barcode another product\'s SIZE holds is flagged in the review, so the row can be fixed or skipped', () => {
+    const d = buildDrafts([['Jersey', 'Nivia', 'S', '', '8909876543210', '649', '2'], ['Jersey', 'Nivia', 'M', '', '', '649', '2']], m, [shoe]);
+    const sizes = [size({ barcode: '8909876543210' })];
+    expect(reviewProblems(d, [shoe], { sizesOn: true, sizes })).toEqual(['barcodeTaken', null]);
+    // A plain product carrying it is refused the same way.
+    const plain = buildDrafts([['Grip', '', '', '', '8909876543210', '99', '']], m, [shoe]);
+    expect(reviewProblems(plain, [shoe], { sizesOn: true, sizes })).toEqual(['barcodeTaken']);
+  });
+
+  it('bug 1 — the size that holds the code may repeat it, and a retired size holds none', () => {
+    const own = buildDrafts([['Court Shoe', '', '7', '', '8909876543210', '', '']], m, [shoe]);
+    expect(reviewProblems(own, [shoe], { sizesOn: true, sizes: [size({ barcode: '8909876543210' })] })).toEqual([null]);
+    const freed = buildDrafts([['Grip', '', '', '', '8909876543210', '99', '']], m, [shoe]);
+    expect(reviewProblems(freed, [shoe], { sizesOn: true, sizes: [size({ barcode: '8909876543210', active: false })] })).toEqual([null]);
+  });
+
+  it('L1 — a delivery for a size the owner switched off is stopped, and only when counts are added', () => {
+    const d = buildDrafts([['Court Shoe', '', '6', '', '', '', '9']], m, [shoe]);
+    const sizes = [size({ id: 'v6', option1: '6', active: false })];
+    expect(reviewProblems(d, [shoe], { sizesOn: true, addStock: true, sizes })).toEqual(['sizeRetired']);
+    expect(reviewProblems(d, [shoe], { sizesOn: true, addStock: false, sizes })).toEqual([null]);
+    expect(problemField('sizeRetired')).toBe('stock');
+  });
+
+  it('L2 — Skip rows with problems sets a NEW product aside whole, not one size of it', () => {
+    const d = buildDrafts([['Jersey', 'Nivia', 'S', '', '', '649', '2'], ['Jersey', 'Puma', 'M', '', '', '649', '2'], ['Grip', '', '', '', '', '99', '']], m, []);
+    const problems = reviewProblems(d, [], on);
+    expect(problems).toEqual([null, 'differs', null]);
+    const after = skipProblemRows(d, problems);
+    expect(after.map((r) => [r.skip, r.skipReason])).toEqual([
+      [true, 'withProduct'],
+      [true, 'problem'],
+      [false, null],
+    ]);
+    // A product already on the shelf keeps the good sizes: adding one size of it is a whole change on its own.
+    const shelf = buildDrafts([['Court Shoe', '', '6', '', '', '', '1'], ['Court Shoe', '', '7', '', '', '-1', '1']], m, [shoe]);
+    expect(skipProblemRows(shelf, reviewProblems(shelf, [shoe], on)).map((r) => r.skip)).toEqual([false, true]);
+  });
+
+  it('L2 — a size row that only repeats another keeps its product: dropping it loses nothing', () => {
+    // The file's own repeat is set aside as it is read; one the owner makes by editing a row is "twice".
+    const d = buildDrafts([['Jersey', 'Nivia', 'S', '', '', '649', '2'], ['Jersey', 'Nivia', 'M', '', '', '649', '2']], m, []);
+    d[1] = { ...d[1]!, size: 'S' };
+    const problems = reviewProblems(d, [], on);
+    expect(problems).toEqual([null, 'twice']);
+    expect(skipProblemRows(d, problems).map((r) => r.skip)).toEqual([false, true]);
+  });
+
+  it('D3 — a "different from the first row" problem names the cell that differs', () => {
+    const d = buildDrafts([['Jersey', 'Nivia', 'S', '', '', '649', '2'], ['Jersey', 'Puma', 'M', '', '', '649', '2']], m, []);
+    expect(differingCell(d, 1)).toBe('brand');
+    expect(differingCell(d, 0)).toBeNull();
   });
 });

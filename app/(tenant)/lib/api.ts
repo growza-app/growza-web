@@ -190,6 +190,7 @@ import type {
   Product,
   ProductImportItem,
   ProductImportResult,
+  ShelfSize,
   MenuDish,
   MenuImportResult,
   MenuReview,
@@ -903,6 +904,7 @@ export const api = {
     return { ok: true as const, deleted };
   },
   /** Jira GRW-770 — the column match the business remembers for a file with these columns, or null. */
+  importSizes: (location: string) => get<ShelfSize[]>(`/api/v1/products/import/sizes?location=${encodeURIComponent(location)}`),
   findImportColumnMap: (headers: string[]) => post<{ map: Record<string, string> | null }>('/api/v1/products/import/column-map/find', { headers }),
   saveImportColumnMap: (headers: string[], map: Record<string, string>) => put<void>('/api/v1/products/import/column-map', { headers, map }),
   parseProductSheet: (file: File) => uploadFile<{ headers: string[]; rows: string[][] }>('/api/v1/products/import/parse', 'file', file),

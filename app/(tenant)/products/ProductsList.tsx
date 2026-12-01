@@ -1562,7 +1562,8 @@ export function ProductsList({
         branchId={branchId}
         initialProducts={rows}
         categories={liveCategories}
-        initialCategories={selectedCategories}
+        // Code review 2026-12-01 #10 — a count takes categories only: its own picker has no brands to un-tick.
+        initialCategories={selectedCategories.filter((c) => !c.startsWith(BRAND_PREFIX))}
         initialSearch={search}
         onSaved={stockTakeSaved}
         onCancel={() => setStockTakeOpen(false)}

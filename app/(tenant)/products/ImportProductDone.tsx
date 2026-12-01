@@ -43,14 +43,16 @@ export function ImportProductDone({
   const [makeFailed, setMakeFailed] = useState(false);
   // FR-11 — codes for what THIS file made and has none, then their labels. Only when the API said which products those
   // were (an API a deploy behind does not) and there is at least one to make.
-  const toCode = result.productIds && result.productIds.length > 0 && branchId ? needingBarcode(drafts) : 0;
+  const toCode = (result.uncodedIds ?? result.productIds ?? []).length > 0 && branchId ? needingBarcode(drafts) : 0;
   const makeAndPrint = async () => {
     if (!branchId || !result.productIds) return;
     setMaking(true);
     setMakeFailed(false);
     try {
-      await api.makeBarcodes(branchId, undefined, result.productIds);
-      leaveImportedIds(result.productIds);
+      // Code review 2026-12-01 #4 — code only the products a row of the file left without one, and choose for printing
+      // exactly the codes just made: a price-only correction of a thousand products is not a thousand labels.
+      const made = await api.makeBarcodes(branchId, undefined, result.uncodedIds ?? result.productIds);
+      leaveImportedIds(made.codes.map((c) => (c.variantId ? `${c.productId}|${c.variantId}` : c.productId)));
       router.push(`/stock/labels?location=${encodeURIComponent(branchId)}&from=import`);
     } catch {
       setMakeFailed(true);
@@ -114,6 +116,8 @@ export function ImportProductDone({
       {skipped.length > 0 && (
         <section aria-label={t('notImportedTitle', { count: skipped.length })}>
           <h4 className="field-label">{t('notImportedTitle', { count: skipped.length })}</h4>
+          {/* QA 2026-12-01 D2 — each reason says what is wrong; this line says where to fix it: the file, not this screen. */}
+          <p className="import-unused">{t('notImportedFix')}</p>
           <ul className="import-matched">
             {skipped.slice(0, LISTED).map((r) => (
               <li key={r.row}>
@@ -148,9 +152,9 @@ export function ImportProductDone({
           {t('makeBarcodesFailed')}
         </div>
       )}
-      <div className="modal-actions">
+      <div className="modal-actions import-done-actions">
         {toCode > 0 && (
-          <button type="button" className="btn btn-ghost" disabled={making} onClick={() => void makeAndPrint()}>
+          <button type="button" className="btn btn-ghost import-done-make" disabled={making} onClick={() => void makeAndPrint()}>
             {making ? t('makingBarcodes') : t('makeBarcodes', { count: toCode })}
           </button>
         )}

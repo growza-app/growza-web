@@ -1,4 +1,4 @@
-import type { Product, ProductImportItem, ProductImportSize } from '../lib/api-types';
+import type { Product, ProductImportItem, ProductImportSize, ShelfSize } from '../lib/api-types';
 
 /**
  * Owner, 2026-10-18 — a shelf loaded from a spreadsheet.
@@ -105,7 +105,7 @@ export const matchedAll = (map: ColumnMap): boolean => missingRequired(map).leng
 /* ------------------------------------------------------------------ drafts */
 
 /** Why a row is not going onto the shelf — a key of `products.import.skipped`, said in the owner's language after the import too. */
-export type SkipReason = 'negativePrice' | 'negativeStock' | 'negativeCost' | 'negativeLowStock' | 'negativeGst' | 'repeat' | 'owner' | 'problem';
+export type SkipReason = 'negativePrice' | 'negativeStock' | 'negativeCost' | 'negativeLowStock' | 'negativeGst' | 'repeat' | 'owner' | 'problem' | 'withProduct';
 
 /** One row of the file on its way onto the shelf. Every cell is the text the owner can see and fix. */
 export interface ProductDraft {
@@ -161,7 +161,14 @@ export const plainPercent = (raw: string): string => plainNumber(raw.replace(/%/
 export const plainCode = (raw: string): string => raw.trim().replace(/^(\d+)\.0+$/, '$1');
 
 /** A rupee amount for a line of text: -₹100, not ₹-100. */
-export const rupeeText = (amount: string): string => (amount.startsWith('-') ? `-₹${amount.slice(1)}` : `₹${amount}`);
+export function rupeeText(amount: string): string {
+  const negative = amount.startsWith('-');
+  const bare = negative ? amount.slice(1) : amount;
+  // QA 2026-12-01 D6 — "₹1,999", as every other screen writes it; text that is not a number is shown as typed.
+  const m = /^(\d+)(\.\d+)?$/.exec(bare);
+  const shown = m ? `${Number(m[1]).toLocaleString('en-IN')}${m[2] ?? ''}` : bare;
+  return `${negative ? '-' : ''}₹${shown}`;
+}
 
 const isNegative = (s: string) => /^-\s*\d/.test(s.trim());
 
@@ -224,14 +231,8 @@ export function buildDrafts(rows: string[][], map: ColumnMap, shelf: readonly Pr
   const at = (r: string[], key: Field) => (map[key] >= 0 ? (r[map[key]] ?? '').trim() : '');
   const seen = new Set<string>();
   return rows.map((r, index) => {
-    // A Size cell like "8 / White" with no Colour column is the size and the colour, the way a delivery file writes it.
-    let size = at(r, 'size');
-    let colour = at(r, 'colour');
-    if (!colour && /\//.test(size)) {
-      const [first, ...rest] = size.split('/');
-      size = first!.trim();
-      colour = rest.join('/').trim();
-    }
+    const size = at(r, 'size');
+    const colour = at(r, 'colour');
     const draft: ProductDraft = {
       row: index + 1,
       name: at(r, 'name'),
@@ -252,6 +253,14 @@ export function buildDrafts(rows: string[][], map: ColumnMap, shelf: readonly Pr
       skipReason: null,
     };
     draft.existing = matchExisting(draft, shelf);
+    // A Size cell like "8 / White" with no colour is the size and the colour, the way a delivery file writes it — but
+    // only for a product already sold in two options. Code review 2026-12-01 #3: "S/M" is one size of a shirt and
+    // "32/34" one size of jeans, and splitting them made a second option nobody asked for.
+    if (!draft.colour && draft.size.includes('/') && (draft.existing?.optionAxes?.length ?? 0) === 2) {
+      const [first, ...rest] = draft.size.split('/');
+      draft.size = first!.trim();
+      draft.colour = rest.join('/').trim();
+    }
     const negative = negativeReason(draft);
     if (negative) {
       draft.skip = true;
@@ -297,7 +306,8 @@ export type ProductProblem =
   | 'negative'
   | 'twice'
   | 'barcodeTaken'
-  | 'skuTaken';
+  | 'skuTaken'
+  | 'sizeRetired';
 
 const isNumber = (s: string) => /^\d+(\.\d+)?$/.test(s);
 const isWhole = (s: string) => /^\d+$/.test(s);
@@ -315,10 +325,68 @@ const MAX_COUNT = 1_000_000;
 export interface ReviewOptions {
   addStock?: boolean;
   sizesOn?: boolean;
+  /** QA 2026-12-01 bug 1 — the branch's sizes with their codes, retired ones too; absent while they load or on an older API. */
+  sizes?: readonly ShelfSize[];
 }
 
 const opts = (o: boolean | ReviewOptions | undefined): Required<ReviewOptions> =>
-  typeof o === 'boolean' ? { addStock: o, sizesOn: false } : { addStock: o?.addStock ?? false, sizesOn: o?.sizesOn ?? false };
+  typeof o === 'boolean' ? { addStock: o, sizesOn: false, sizes: [] } : { addStock: o?.addStock ?? false, sizesOn: o?.sizesOn ?? false, sizes: o?.sizes ?? [] };
+
+/** QA 2026-12-01 D3 — the cell a problem is about, so it is said under that field; null for one that is about the whole row. */
+export function problemField(p: ProductProblem): Field | null {
+  switch (p) {
+    case 'needsName':
+    case 'twice':
+      return 'name';
+    case 'needsPrice':
+    case 'priceNotNumber':
+      return 'price';
+    case 'stockNotWhole':
+    case 'stockTooLarge':
+    case 'sizeRetired':
+      return 'stock';
+    case 'costNotNumber':
+      return 'cost';
+    case 'lowNotWhole':
+      return 'lowStock';
+    case 'gstNotNumber':
+    case 'gstRange':
+      return 'gst';
+    case 'hsnDigits':
+      return 'hsn';
+    case 'barcodeSpaces':
+    case 'barcodeScientific':
+    case 'barcodeTaken':
+      return 'barcode';
+    case 'skuTaken':
+      return 'sku';
+    case 'needsSize':
+    case 'notSized':
+    case 'sizeNewProduct':
+    case 'mixedSizes':
+    case 'needsBoth':
+      return 'size';
+    default:
+      return null;
+  }
+}
+
+/**
+ * The size of a product already on the shelf that a row names, as the API reads it: two options in the product's own
+ * order, or one value ("8 / White" when a one-option product is given a colour too).
+ */
+export function existingSizeOptions(d: ProductDraft): { option1: string; option2: string | null } {
+  const axes = d.existing?.optionAxes ?? [];
+  const s = d.size.trim();
+  const c = d.colour.trim();
+  if (axes.length === 2) {
+    const colourFirst = looksLikeColour(axes[0]!.name);
+    return { option1: colourFirst ? c : s, option2: colourFirst ? s : c };
+  }
+  return { option1: s && c ? `${s} / ${c}` : s || c, option2: null };
+}
+
+const optionsKey = (productId: string, o1: string, o2: string | null) => `${productId}|${sizeKey(o1)}|${(o2 ?? '').trim().toLowerCase()}`;
 
 /** What is wrong with one row on its own, or null. `addStock`: the owner chose to add the file's counts to the shelf's. */
 export function rowProblem(d: ProductDraft, options: boolean | ReviewOptions = false, priceOptional = false): ProductProblem | null {
@@ -326,9 +394,15 @@ export function rowProblem(d: ProductDraft, options: boolean | ReviewOptions = f
   if (!d.existing && !d.name.trim()) return 'needsName';
   // Jira GRW-770 — a row that is one size of a product: a new product with sizes, or one already on the shelf.
   if (isSizeRow(d)) {
-    if (!sizesOn) return d.existing ? (isSized(d.existing) ? null : 'notSized') : 'sizeNewProduct';
+    // Code review 2026-12-01 #6 — with sizes off the API refuses every size row, a product already sized included.
+    if (!sizesOn) return d.existing && !isSized(d.existing) ? 'notSized' : 'sizeNewProduct';
     if (d.existing && !isSized(d.existing)) return 'notSized';
     if (d.size.trim().length > 40 || d.colour.trim().length > 40) return 'tooLong';
+    // Checked against the product's own options, as the API checks them: two options need both, and a one-option
+    // product given a colour takes "8 / White" as one value, which must still fit.
+    const options = d.existing?.optionAxes?.length ?? 0;
+    if (options === 2 && (!d.size.trim() || !d.colour.trim())) return 'needsBoth';
+    if (options === 1 && d.size.trim() && d.colour.trim() && `${d.size.trim()} / ${d.colour.trim()}`.length > 40) return 'tooLong';
   } else if (addStock && isSized(d.existing) && Number(d.stock) > 0) return 'needsSize';
   if (d.name.trim().length > 120 || d.category.trim().length > 60 || d.sku.trim().length > 40 || d.barcode.trim().length > 64 || d.brand.trim().length > 60) return 'tooLong';
   if ([d.price, d.stock, d.cost, d.lowStock, d.gst].some(isNegative)) return 'negative';
@@ -352,6 +426,28 @@ export function rowProblem(d: ProductDraft, options: boolean | ReviewOptions = f
 
 /** The product-level cells a product's later rows must not contradict (FR-03): said once, on the first row that says it. */
 const PRODUCT_CELLS = ['brand', 'category', 'gst', 'hsn', 'lowStock'] as const;
+
+/**
+ * QA 2026-12-01 D3 — for a "different from this product's first row" problem: which cell differs, so it is said under
+ * that field. The same reading as `reviewProblems`: the first row of the product that says a cell says it for all.
+ */
+export function differingCell(drafts: readonly ProductDraft[], index: number): Field | null {
+  const target = drafts[index];
+  if (!target) return null;
+  const key = productKey(target);
+  const said: Partial<Record<(typeof PRODUCT_CELLS)[number], string>> = {};
+  for (let j = 0; j <= index; j++) {
+    const d = drafts[j]!;
+    if (d.skip || (!d.existing && !d.name.trim()) || productKey(d) !== key) continue;
+    for (const cell of PRODUCT_CELLS) {
+      const v = d[cell].trim().toLowerCase();
+      if (!v) continue;
+      if (said[cell] === undefined) said[cell] = v;
+      else if (j === index && said[cell] !== v) return cell;
+    }
+  }
+  return null;
+}
 
 /**
  * Jira GRW-770 — the rows going in, grouped by the product they belong to, in the order the file first names each.
@@ -382,6 +478,7 @@ export function groupRows(drafts: readonly ProductDraft[]): { key: string; index
  * product's, which is the first row's.
  */
 export function reviewProblems(drafts: readonly ProductDraft[], shelf: readonly Product[], options: boolean | ReviewOptions = false): (ProductProblem | null)[] {
+  const { addStock, sizes: shelfSizes } = opts(options);
   const ownerOf = { barcode: new Map<string, string>(), sku: new Map<string, string>() };
   const held = new Map<string, { barcode: string | null; sku: string | null }>();
   for (const p of shelf) {
@@ -390,6 +487,21 @@ export function reviewProblems(drafts: readonly ProductDraft[], shelf: readonly 
     if (p.barcode) ownerOf.barcode.set(p.barcode.toLowerCase(), p.id);
     if (p.sku) ownerOf.sku.set(p.sku.toLowerCase(), p.id);
   }
+  // QA 2026-12-01 bug 1 — a size holds its codes like a product does, as the API counts them; a retired size holds none.
+  const sizeByOptions = new Map<string, ShelfSize>();
+  for (const v of shelfSizes) {
+    sizeByOptions.set(optionsKey(v.productId, v.option1, v.option2), v);
+    if (!v.active) continue;
+    held.set(`v:${v.id}`, { barcode: v.barcode?.toLowerCase() ?? null, sku: v.sku?.toLowerCase() ?? null });
+    if (v.barcode) ownerOf.barcode.set(v.barcode.toLowerCase(), `v:${v.id}`);
+    if (v.sku) ownerOf.sku.set(v.sku.toLowerCase(), `v:${v.id}`);
+  }
+  /** The size on the shelf a row names, for a product already there; undefined for a new size or a plain row. */
+  const shelfSize = (d: ProductDraft): ShelfSize | undefined => {
+    if (!d.existing || !isSizeRow(d)) return undefined;
+    const o = existingSizeOptions(d);
+    return sizeByOptions.get(optionsKey(d.existing.id, o.option1, o.option2));
+  };
   const out: (ProductProblem | null)[] = drafts.map(() => null);
   const first = new Map<number, boolean>();
   for (const g of groupRows(drafts)) {
@@ -431,19 +543,23 @@ export function reviewProblems(drafts: readonly ProductDraft[], shelf: readonly 
     const key = draftKey(d);
     if (seenProduct.has(key)) return 'twice';
     seenProduct.add(key);
-    // A retired product holds no code, so correcting one neither clashes nor claims.
+    const onShelf = shelfSize(d);
+    // QA 2026-12-01 L1 — units for a size the owner switched off would go to a count nobody can sell or see.
+    if (onShelf && !onShelf.active && addStock && Number(d.stock) > 0) return 'sizeRetired';
+    // A retired product, or a retired size, holds no code, so correcting one neither clashes nor claims.
     if (!isSizeRow(d) && d.existing && !held.has(d.existing.id)) return null;
-    // A size holds its own codes: its row is the holder, never the product.
-    const self = isSizeRow(d) ? `row-${index}` : (d.existing?.id ?? `row-${index}`);
+    if (onShelf && !onShelf.active) return null;
+    // A size holds its own codes: its row is the holder, never the product — the size on the shelf when it is one.
+    const self = onShelf ? `v:${onShelf.id}` : isSizeRow(d) ? `row-${index}` : (d.existing?.id ?? `row-${index}`);
     for (const code of ['barcode', 'sku'] as const) {
       const value = d[code].trim().toLowerCase();
       if (!value) continue;
       const holder = ownerOf[code].get(value);
       if (holder && holder !== self) return code === 'barcode' ? 'barcodeTaken' : 'skuTaken';
-      const old = !isSizeRow(d) && d.existing ? held.get(d.existing.id)?.[code] : null;
+      const old = held.get(self)?.[code];
       if (old && old !== value) ownerOf[code].delete(old);
       ownerOf[code].set(value, self);
-      if (!isSizeRow(d) && d.existing) held.get(d.existing.id)![code] = value;
+      if (held.has(self)) held.get(self)![code] = value;
     }
     return null;
   });
@@ -516,14 +632,10 @@ export function toItems(drafts: readonly ProductDraft[], addStock = false, names
     }
 
     // A product already on the shelf: its sizes are matched by their values, in the order of the product's options.
-    const axes = head.existing.optionAxes ?? [];
-    const colourFirst = axes.length === 2 && looksLikeColour(axes[0]!.name);
     const item: ProductImportItem = { mode: 'update', row: head.row, existingId: head.existing.id, ...common };
     item.sizes = sizeRows.map((d) => {
-      const s = d.size.trim();
-      const c = d.colour.trim();
-      const size: ProductImportSize =
-        axes.length === 2 ? { row: d.row, option1: colourFirst ? c : s, option2: colourFirst ? s : c } : { row: d.row, option1: s && c ? `${s} / ${c}` : s || c };
+      const o = existingSizeOptions(d);
+      const size: ProductImportSize = o.option2 === null ? { row: d.row, option1: o.option1 } : { row: d.row, option1: o.option1, option2: o.option2 };
       if (d.price.trim()) size.priceMinor = minor(d.price.trim());
       if (d.cost.trim()) size.costMinor = minor(d.cost.trim());
       if (d.sku.trim()) size.sku = d.sku.trim();
@@ -600,7 +712,17 @@ export function newCategoryNames(drafts: readonly ProductDraft[], existing: read
 }
 
 /** Rows that match a product already on the shelf and carry a stock number. */
-const stockOnShelfRows = (drafts: readonly ProductDraft[]) => drafts.filter((d) => !d.skip && d.existing && d.stock.trim() !== '');
+/**
+ * Whether a size row names a size the product already has, by its values. Code review 2026-12-01 #9 — a NEW size of a
+ * product on the shelf opens with the file's count whichever choice the owner makes, so it is not "not used".
+ */
+function sizeOnShelf(d: ProductDraft): boolean {
+  const values = new Set((d.existing?.optionAxes ?? []).flatMap((a) => a.values.map((v) => v.trim().toLowerCase())));
+  return [d.size, d.colour].map((v) => v.trim().toLowerCase()).filter(Boolean).every((v) => values.has(v));
+}
+
+const stockOnShelfRows = (drafts: readonly ProductDraft[]) =>
+  drafts.filter((d) => !d.skip && d.existing && d.stock.trim() !== '' && (!isSizeRow(d) || sizeOnShelf(d)));
 
 /** Those rows when the owner left the counts alone: the number is not used, and the owner is told. */
 export const stockNotApplied = (drafts: readonly ProductDraft[], addStock = false): number => (addStock ? 0 : stockOnShelfRows(drafts).length);
@@ -623,7 +745,19 @@ export function notImported(drafts: readonly ProductDraft[]): { row: number; nam
 
 /** Jira GRW-770 (FR-08) — every row with a problem set aside in one go, each keeping its problem to be said after. */
 export function skipProblemRows(drafts: readonly ProductDraft[], problems: readonly (ProductProblem | null)[]): ProductDraft[] {
-  return drafts.map((d, i) => (problems[i] && !d.skip ? { ...d, skip: true, skipReason: 'problem' as const, skipProblem: problems[i]! } : d));
+  // QA 2026-12-01 L2 — a NEW product with sizes goes in whole or not at all: skipping one size of it made a product
+  // that looked complete on Stock with a size missing. Its other rows are set aside with it, and say why. A row that
+  // only repeats a size is the exception: dropping it loses nothing.
+  const broken = new Set<string>();
+  drafts.forEach((d, i) => {
+    if (problems[i] && problems[i] !== 'twice' && !d.skip && !d.existing && isSizeRow(d) && d.name.trim()) broken.add(productKey(d));
+  });
+  return drafts.map((d, i) => {
+    if (d.skip) return d;
+    if (problems[i]) return { ...d, skip: true, skipReason: 'problem' as const, skipProblem: problems[i]! };
+    if (!d.existing && d.name.trim() && broken.has(productKey(d))) return { ...d, skip: true, skipReason: 'withProduct' as const };
+    return d;
+  });
 }
 
 /** A cell of a CSV line: quoted when it holds a comma, a quote or a line break. A leading = + - @ that a spreadsheet would run as a formula is neutralised; a negative number stays a number. */
