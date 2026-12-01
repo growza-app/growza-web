@@ -421,6 +421,7 @@
 }
 
 .rv-edit .rv-field-name,
+.rv-edit .rv-field-wide,
 .rv-edit .rv-skip {
   grid-column: 1 / -1;
 }
@@ -439,3 +440,56 @@
   min-height: 44px;
 }
 
+
+/* Jira GRW-770 — "Remember these columns for next time": a whole-row tap target, the box at the start. */
+.import-remember {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 44px;
+  margin-top: var(--sp-2);
+  font-size: var(--fs-3);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.import-remember input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--accent);
+}
+
+/* Jira GRW-770 — "Make 12 barcodes, then print labels" is longer than the footer at 344px: it wraps instead of being cut.
+   `.modal-actions.` and `.btn.` because `.btn` is `nowrap` and loads later at the same weight. */
+/* QA 2026-12-01 D1 — it shrinks to fit but never grows: at 1440px it had stretched to 588px beside a 70px Done. */
+.modal-actions.import-done-actions .btn.import-done-make {
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding-block: var(--sp-2);
+  white-space: normal;
+  text-align: center;
+}
+
+/*
+ * QA 2026-12-01 D5 — rows showed in a band under the buttons while the list scrolled: the dialog's own 22px bottom
+ * padding sat below the sticky footer. The footer now ends at the dialog's edge and carries that space itself.
+ */
+.modal.import-modal {
+  padding-bottom: 0;
+}
+
+.modal.import-modal .modal-actions {
+  padding-bottom: var(--sp-5);
+}
+
+/* QA 2026-12-01 D3 — a problem is said under the field it is about, and the field is marked. */
+.rv-edit .field input[aria-invalid='true'] {
+  border-color: var(--amber);
+}
+
+.rv-edit .rv-more {
+  grid-column: 1 / -1;
+  min-height: 44px;
+}

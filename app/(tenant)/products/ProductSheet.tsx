@@ -117,6 +117,8 @@ export function ProductSheet({
   /** Jira GRW-574 (0120) — optional GST rate (basis points; 0 is 0%, '' is not set) and HSN code, open by default so tax fields are never hidden. */
   const [gstRateBp, setGstRateBp] = useState<string>(product?.gstRateBp != null ? String(product.gstRateBp) : '');
   const [hsn, setHsn] = useState(product?.hsn ?? '');
+  // Jira GRW-770 — who makes it, kept apart from the name so the shelf can be filtered and found by it.
+  const [brand, setBrand] = useState(product?.brand ?? '');
   const [taxOpen, setTaxOpen] = useState(true);
   /**
    * A kitchen's GST comes from Settings › GST once it has a rate for every order type: the dish's own rate is never read
@@ -211,6 +213,7 @@ export function ProductSheet({
       (barcode.trim() || null) !== (target.barcode ?? null) ||
       (gstRateBp === '' ? null : Number(gstRateBp)) !== (target.gstRateBp ?? null) ||
       (hsn.trim() || null) !== (target.hsn ?? null) ||
+      (brand.trim() || null) !== (target.brand ?? null) ||
       photo !== null
     : true;
   const canSave = valid && dirty;
@@ -241,6 +244,7 @@ export function ProductSheet({
         barcode: barcode.trim() || null,
         gstRateBp: gstRateBp === '' ? null : Number(gstRateBp),
         hsn: hsn.trim() || null,
+        ...(counted ? { brand: brand.trim() || null } : {}),
       };
       let saved = target
         ? await api.updateProduct(target.id, body)
@@ -269,6 +273,7 @@ export function ProductSheet({
       setBarcode(saved.barcode ?? '');
       setGstRateBp(saved.gstRateBp != null ? String(saved.gstRateBp) : '');
       setHsn(saved.hsn ?? '');
+      setBrand(saved.brand ?? '');
       setPending(null);
       setJustSaved(true);
       onSaved(saved);
@@ -490,6 +495,14 @@ export function ProductSheet({
                         </option>
                       ))}
                     </select>
+                  </div>
+                ) : null}
+                {counted ? (
+                  <div className="prd-field">
+                    <label className="prd-field-label" htmlFor="prd-brand">
+                      {t('brand')}
+                    </label>
+                    <input id="prd-brand" className="prd-input" type="text" value={brand} placeholder={t('brandPlaceholder')} maxLength={60} autoComplete="off" onChange={(e) => setBrand(e.target.value)} />
                   </div>
                 ) : null}
               </div>

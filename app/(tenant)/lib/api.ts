@@ -190,6 +190,7 @@ import type {
   Product,
   ProductImportItem,
   ProductImportResult,
+  ShelfSize,
   MenuDish,
   MenuImportResult,
   MenuReview,
@@ -879,8 +880,9 @@ export const api = {
   productsAll: (location: string) => get<Product[]>(`/api/v1/products/all?location=${encodeURIComponent(location)}`),
   /** Owner, 2026-11-29 — a code for every product and size at the branch that has none (EAN-13, in-store prefix 29). */
   /** Stock redesign 2026-11-30 — with `productId`, only that product's codes (its row's Generate barcode). */
-  makeBarcodes: (location: string, productId?: string) =>
-    post<MadeBarcodes>('/api/v1/products/barcodes', { locationId: location, ...(productId ? { productId } : {}) }),
+  /** Jira GRW-770 — with `productIds`, only those products (the import's Done screen). */
+  makeBarcodes: (location: string, productId?: string, productIds?: string[]) =>
+    post<MadeBarcodes>('/api/v1/products/barcodes', { locationId: location, ...(productId ? { productId } : {}), ...(productIds ? { productIds } : {}) }),
   /** Owner, 2026-11-29 — many prices at once: all or none, refused (409, `code: 'stale'`) when a price changed since the list was read. */
   changePrices: (location: string, changes: Array<{ productId: string; variantId: string | null; fromMinor: number | null; toMinor: number }>) =>
     post<{ batchId: string; changed: number }>('/api/v1/products/prices', { locationId: location, changes }),
@@ -901,6 +903,10 @@ export const api = {
     }
     return { ok: true as const, deleted };
   },
+  /** Jira GRW-770 — the column match the business remembers for a file with these columns, or null. */
+  importSizes: (location: string) => get<ShelfSize[]>(`/api/v1/products/import/sizes?location=${encodeURIComponent(location)}`),
+  findImportColumnMap: (headers: string[]) => post<{ map: Record<string, string> | null }>('/api/v1/products/import/column-map/find', { headers }),
+  saveImportColumnMap: (headers: string[], map: Record<string, string>) => put<void>('/api/v1/products/import/column-map', { headers, map }),
   parseProductSheet: (file: File) => uploadFile<{ headers: string[]; rows: string[][] }>('/api/v1/products/import/parse', 'file', file),
   /** Jira GRW-715 — read a menu file (Growza's own, or Petpooja's export). Writes nothing: the review comes back. */
   parseMenuFile: (location: string, file: File) =>

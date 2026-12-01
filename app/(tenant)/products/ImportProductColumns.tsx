@@ -19,6 +19,10 @@ export function ImportProductColumns({
   rows,
   map,
   onMap,
+  sizesOn = false,
+  remember = false,
+  onRemember,
+  remembered = false,
   onBack,
   onNext,
 }: {
@@ -26,6 +30,13 @@ export function ImportProductColumns({
   rows: string[][];
   map: ColumnMap;
   onMap: (next: ColumnMap) => void;
+  /** Jira GRW-770 — a Colour column is offered only where products can have sizes. */
+  sizesOn?: boolean;
+  /** Jira GRW-770 — keep this match for the business's next file with the same columns. */
+  remember?: boolean;
+  onRemember?: (on: boolean) => void;
+  /** The match came from the one kept last time. */
+  remembered?: boolean;
   onBack: () => void;
   onNext: () => void;
 }) {
@@ -35,14 +46,15 @@ export function ImportProductColumns({
   const missing = missingRequired(map);
   const label = (f: Field) => (!counted && f === 'name' ? t('fields.nameUncounted') : t(`fields.${f}`));
   const availableFields = counted
-    ? FIELDS
-    : FIELDS.filter((f) => f.key !== 'stock' && f.key !== 'lowStock' && f.key !== 'barcode' && f.key !== 'sku' && f.key !== 'hsn');
+    ? FIELDS.filter((f) => sizesOn || f.key !== 'colour')
+    : FIELDS.filter((f) => f.key !== 'stock' && f.key !== 'lowStock' && f.key !== 'barcode' && f.key !== 'sku' && f.key !== 'hsn' && f.key !== 'brand' && f.key !== 'colour');
   const headerOf = (i: number) => headers[i] || t('column', { n: i + 1 });
   const unused = headers.map((_, i) => i).filter((i) => fieldAt(map, i) === null);
 
   return (
     <>
       <p className="confirm-body">{t.rich(changing ? 'mapBody' : 'mapDone', { count: rows.length, b: (chunks) => <strong>{chunks}</strong> })}</p>
+      {remembered && !changing && <p className="import-unused">{t('remembered')}</p>}
 
       {!changing ? (
         <>
@@ -98,6 +110,13 @@ export function ImportProductColumns({
             })}
           </ul>
         </>
+      )}
+
+      {onRemember && (
+        <label className="import-remember">
+          <input type="checkbox" checked={remember} onChange={(e) => onRemember(e.target.checked)} />
+          <span>{t('remember')}</span>
+        </label>
       )}
 
       <div className="modal-actions">
