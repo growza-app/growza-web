@@ -421,6 +421,7 @@
 }
 
 .rv-edit .rv-field-name,
+.rv-edit .rv-field-wide,
 .rv-edit .rv-skip {
   grid-column: 1 / -1;
 }

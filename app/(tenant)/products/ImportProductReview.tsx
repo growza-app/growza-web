@@ -229,6 +229,19 @@ export function ImportProductReview({
         <ul className="rv-rows">
           {visible.map(({ draft: d, index: i, problem }) => {
             const open = !d.skip && (editing === i || problem !== null);
+            const all = (
+              counted
+                ? EDITABLE
+                : EDITABLE.filter((f) => f.key !== 'stock' && f.key !== 'lowStock' && f.key !== 'barcode' && f.key !== 'sku' && f.key !== 'hsn')
+            )
+              // Retail hardening 2026-11-28 — the size cell only where a size can go: a row that has one, or a product with sizes.
+              .filter((f) => (f.key !== 'size' && f.key !== 'colour') || (counted && (d.size.trim() !== '' || d.colour.trim() !== '' || isSized(d.existing) || (sizesOn && !d.existing))))
+              .filter((f) => f.key !== 'brand' || counted);
+            // QA 2026-12-01 D3 — the problem is said under its field, and that field comes first. A row opened
+            // BY its problem shows only the fields it is about until the owner asks for the rest.
+            const bad = problem ? (problem === 'differs' ? differingCell(rows, i) : problemField(problem)) : null;
+            // The problem is said once: under its field when the row is open and that field is drawn, else on the summary.
+            const saidUnderField = open && !!bad && all.some((f) => f.field === bad);
             const meta = [
               d.size.trim() || d.colour.trim() ? t('sizeShort', { size: [d.size.trim(), d.colour.trim()].filter(Boolean).join(' / ') }) : null,
               d.price.trim() ? rupeeText(d.price) : d.existing ? formatMoney(d.existing.priceMinor, d.existing.currency) : t('noPrice'),
@@ -257,7 +270,7 @@ export function ImportProductReview({
                           {d.skipReason === 'problem' && d.skipProblem ? t('skipped.problem', { problem: problemText(d.skipProblem) }) : t(`skipped.${d.skipReason}`, { problem: '' })}
                         </span>
                       ) : problem ? (
-                        <span className="import-issue rv-flag">{problemText(problem)}</span>
+                        saidUnderField ? null : <span className="import-issue rv-flag">{problemText(problem)}</span>
                       ) : d.existing ? (
                         <span className="chip chip-reminder rv-flag">{t(d.existing.active ? 'haveIt' : 'retiredHaveIt', { price: formatMoney(d.existing.priceMinor, d.existing.currency) })}</span>
                       ) : null}
@@ -278,17 +291,6 @@ export function ImportProductReview({
                 {open && (
                   <div className="rv-edit">
                     {(() => {
-                      const all = (
-                        counted
-                          ? EDITABLE
-                          : EDITABLE.filter((f) => f.key !== 'stock' && f.key !== 'lowStock' && f.key !== 'barcode' && f.key !== 'sku' && f.key !== 'hsn')
-                      )
-                        // Retail hardening 2026-11-28 — the size cell only where a size can go: a row that has one, or a product with sizes.
-                        .filter((f) => (f.key !== 'size' && f.key !== 'colour') || (counted && (d.size.trim() !== '' || d.colour.trim() !== '' || isSized(d.existing) || (sizesOn && !d.existing))))
-                        .filter((f) => f.key !== 'brand' || counted);
-                      // QA 2026-12-01 D3 — the problem is said under its field, and that field comes first. A row opened
-                      // BY its problem shows only the fields it is about until the owner asks for the rest.
-                      const bad = problem ? (problem === 'differs' ? differingCell(rows, i) : problemField(problem)) : null;
                       const about = (f: (typeof EDITABLE)[number]) => f.field === bad || (bad === 'size' && f.field === 'colour' && problem === 'needsBoth');
                       const ordered = bad ? [...all.filter(about), ...all.filter((f) => !about(f))] : all;
                       const compact = !!bad && editing !== i && !allFields.has(i) && ordered.some(about) && ordered.length > ordered.filter(about).length;
@@ -307,7 +309,7 @@ export function ImportProductReview({
                                   : t(`fields.${f.field}`);
                             const isBad = !!problem && about(f) && f.field === bad;
                             return (
-                              <label key={f.key} className={`field ${f.key === 'name' ? 'rv-field-name' : ''}`}>
+                              <label key={f.key} className={`field ${f.key === 'name' ? 'rv-field-name' : ''} ${compact || isBad ? 'rv-field-wide' : ''}`}>
                                 <span className="field-label">{fieldLabel}</span>
                                 <input
                                   type="text"

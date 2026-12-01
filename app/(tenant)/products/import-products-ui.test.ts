@@ -151,3 +151,17 @@ describe('closing and refreshing', () => {
     expect(body.match(/router\.refresh\(\)/g)).toHaveLength(1); // only as the fallback when the re-read fails
   });
 });
+
+describe('QA 2026-12-01 — an open problem row on a phone', () => {
+  const review = readFileSync(new URL('./ImportProductReview.tsx', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../styles/47-price-list-import.css', import.meta.url), 'utf8');
+
+  it('the problem field takes the whole row, so the value and its error are not squeezed into half', () => {
+    expect(review).toMatch(/compact \|\| isBad \? 'rv-field-wide'/);
+    expect(css).toMatch(/\.rv-edit \.rv-field-wide,[\s\S]*?grid-column: 1 \/ -1/);
+  });
+
+  it('the problem is said once — under its field when that field is open, not on the summary too', () => {
+    expect(review).toMatch(/saidUnderField \? null : <span className="import-issue rv-flag">/);
+  });
+});
