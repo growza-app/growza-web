@@ -23,7 +23,8 @@ import {
   type StationRoute,
 } from '../lib/print/printer';
 import { billTicket, kotTicket, type BillData, type Ticket } from '../lib/print/ticket';
-import { useSession } from './SessionProvider';
+import { useAreas, useSession } from './SessionProvider';
+import { billGoesByNumber, tokenOnBill } from '../lib/bill-number';
 import { useBranch } from './BranchProvider';
 import { useNewVisitCopy } from '../lib/use-copy';
 import { IconPrint } from './icons';
@@ -78,6 +79,8 @@ export function useTicketPrinter() {
   const locale = useLocale();
   const session = useSession();
   const timezone = session?.timezone ?? 'Asia/Kolkata';
+  // Owner, 2026-12-02 — a shop's printed bill goes by its "Bill No", with no token under it (billGoesByNumber).
+  const byNumber = billGoesByNumber(useAreas());
   const [settings, setSettingsState] = useState<PrinterSettings>(DEFAULT_PRINTER);
   const [status, setStatus] = useState<PrintStatus>({ state: 'idle' });
 
@@ -304,9 +307,10 @@ export function useTicketPrinter() {
           }
           if (bitmap) payQr = { bitmap, caption: t('scanToPay', { amount: formatMoney(doc.payQr.amountMinor, 'INR', locale) }) };
         }
-        return [{ ticket: billTicket({ ...data, logo, payQr, paidStamp }, copy), copies: reprint ? 1 : device.billCopies }];
+        const tokenNo = tokenOnBill(byNumber, data.number, data.tokenNo);
+        return [{ ticket: billTicket({ ...data, tokenNo, logo, payQr, paidStamp }, copy), copies: reprint ? 1 : device.billCopies }];
     },
-    [locale, timezone, t, tDoc, tPay, typeWords, billCopy, nv],
+    [locale, timezone, t, tDoc, tPay, typeWords, billCopy, nv, byNumber],
   );
   const printBill = useCallback(
     (saleId: string, reprint = false, held?: { couponCode?: string; discountMinor?: number }) => run(() => billJobs(saleId, reprint, held)),

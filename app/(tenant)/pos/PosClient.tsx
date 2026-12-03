@@ -30,7 +30,7 @@ import { formatDate } from '../lib/format';
 import { displayPhone } from '../lib/phone';
 import { nounInSentence, pickNoun } from '../lib/nouns';
 import { receiptRows, type ReceiptRow } from '../lib/receipt-text';
-import { billNumberOf } from '../lib/bill-number';
+import { billGoesByNumber, billNumberOf, tokenOnBill } from '../lib/bill-number';
 import { useNewVisitCopy } from '../lib/use-copy';
 import { useRewardQuote } from '../lib/use-reward-quote';
 import { useBillOffers } from '../lib/use-bill-offers';
@@ -660,7 +660,7 @@ export function PosClient({
   const areas = useAreas();
   // Owner, 2026-12-01 — a shop numbers its WhatsApp bill at payment: stock counted and no bookings. A kitchen and a
   // salon only name a number a printed bill already has, so their returns and their invoice series stay as they were.
-  const countedShelf = areas.stock && !areas.bookings;
+  const countedShelf = billGoesByNumber(areas);
   const orderQueue = hasOrderQueue(areas);
   // Jira GRW-747 — at a business that counts no stock (a kitchen's) a name alone stays on the order, not in Guests.
   const guestOptional = !areas.stock;
@@ -1101,7 +1101,8 @@ export function PosClient({
             businessName: session?.businessName ?? null,
             branchName,
             when,
-            tokenNo: tk.tokenNo,
+            // Owner, 2026-12-02 — a shop's bill goes by its bill number (billGoesByNumber); a kitchen's by its token.
+            tokenNo: tokenOnBill(countedShelf, billNo, tk.tokenNo),
             stylist: null,
             singles: [],
             products: tk.items.flatMap((item) => {
@@ -1174,7 +1175,8 @@ export function PosClient({
           mode: chosen,
           modeLabel: paidBy,
           summary: [
-            tk.offlineToken ?? nv.token(tk.tokenNo),
+            // Owner, 2026-12-02 — the desk reads the same number the shop's customer got: the bill's, where it has one.
+            tk.offlineToken ?? (countedShelf && billNo ? nv.receiptBillNo(billNo) : nv.token(tk.tokenNo)),
             paidBy,
             tk.items.map((i) => i.name).join(' + '),
             (settled.rewards?.earnedPoints ?? 0) > 0

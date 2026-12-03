@@ -1,6 +1,24 @@
 import { api } from './api';
 
 /**
+ * Owner, 2026-12-02 — a shop's bill goes by its bill number, never a token. A token is the number a kitchen or a
+ * salon's queue calls a customer by; nobody at a shop counter waits to be called, and a return or an exchange is asked
+ * for by the bill. So a shop (stock counted, no bookings) leaves the token off its WhatsApp bill, its picture and its
+ * printed bill. A restaurant and a salon keep it exactly as it was: there the token is what the counter shouts.
+ */
+export function billGoesByNumber(areas: { stock: boolean; bookings: boolean }): boolean {
+  return areas.stock && !areas.bookings;
+}
+
+/**
+ * The token a bill carries: none on a shop's bill that has its own number; otherwise the token as it always was. With
+ * no number to give (bill details not filled in, the network) a shop's bill keeps its token — a bill always has one.
+ */
+export function tokenOnBill<T>(byNumber: boolean, billNo: string | null | undefined, tokenNo: T): T | null {
+  return byNumber && billNo ? null : tokenNo;
+}
+
+/**
  * Owner, 2026-12-01 — "one sale, one number everywhere". The WhatsApp bill carries the bill's own number: the customer
  * document's (Jira GRW-582), the one Print bill shows.
  *
