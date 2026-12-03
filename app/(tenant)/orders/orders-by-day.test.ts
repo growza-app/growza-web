@@ -45,7 +45,9 @@ describe('grouping by day', () => {
 describe('the phone list', () => {
   it('shows the token where there is one, and the code only where there is not', () => {
     // Jira GRW-716 — an order taken offline shows its till's token ("A12") in the same chip.
-    expect(client).toContain('{r.offlineToken ? (\n                              <span className="ord-token">{r.offlineToken}</span>');
+    expect(client).toContain(' r.offlineToken ? (\n                              <span className="ord-token">{r.offlineToken}</span>');
+    // Owner, 2026-12-02 — a shop's order goes by its bill number in the same chip, where it has one.
+    expect(client).toContain('{shopBills && r.billNo ? (\n                              <span className="ord-token is-bill">{r.billNo}</span>');
     expect(client).toContain('<span className="ord-token">{formatTokenNo(r.tokenNo)}</span>');
     expect(client).toContain("{r.tokenNo ? null : <span className=\"ord-code\">{t('list.orderCode', { code: r.code.toUpperCase() })}</span>}");
   });

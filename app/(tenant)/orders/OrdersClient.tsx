@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
+import { billGoesByNumber } from '../lib/bill-number';
 import { api, formatMoney } from '../lib/api';
 import type { OrderListRow, OrdersPage } from '../lib/api-types';
 import { CHANNEL_CHIPS, EMPTY_QUERY, KNOWN_STATES, ORDERS_PAGE_SIZE, STATE_CHIPS, TYPE_CHIPS, isFiltered, readQuery, toSearch, type OrdersQuery } from '../lib/orders-filter';
@@ -194,6 +195,9 @@ export function OrdersClient({
   const howOf = (r: OrderListRow) =>
     kitchen && r.orderType && r.orderType !== 'delivery' ? [typeWord(r.orderType), r.tableName].filter(Boolean).join(' · ') : channelWord(r.channel);
   const tokenOf = (r: OrderListRow) => r.offlineToken ?? (r.tokenNo ? formatTokenNo(r.tokenNo) : null);
+  // Owner, 2026-12-02 — a shop's order goes by its bill's number, the one on the customer's bill (billGoesByNumber).
+  const shopBills = billGoesByNumber(areas);
+  const numberOf = (r: OrderListRow) => (shopBills && r.billNo ? r.billNo : tokenOf(r));
   const open = (r: OrderListRow) => window.location.assign(`/orders/${r.id}`);
 
   const rows = page?.rows ?? [];
@@ -362,7 +366,9 @@ export function OrdersClient({
                         <div className="ord-card-body">
                         <div className="ord-card-top">
                           <span className="ord-who">
-                            {r.offlineToken ? (
+                            {shopBills && r.billNo ? (
+                              <span className="ord-token is-bill">{r.billNo}</span>
+                            ) : r.offlineToken ? (
                               <span className="ord-token">{r.offlineToken}</span>
                             ) : r.tokenNo ? (
                               <span className="ord-token">{formatTokenNo(r.tokenNo)}</span>
@@ -434,7 +440,7 @@ export function OrdersClient({
                         {tileOf(r)}
                         <div className="ord-order-text">
                           <a className="ord-row-link" href={`/orders/${r.id}`} onClick={(e) => e.stopPropagation()}>
-                            {tokenOf(r) ? <span className="ord-token">{tokenOf(r)}</span> : null}
+                            {numberOf(r) ? <span className={`ord-token${shopBills && r.billNo ? ' is-bill' : ''}`}>{numberOf(r)}</span> : null}
                             <span className="ord-order-name">{whoOf(r)}</span>
                           </a>
                           <span className="ord-order-sub">

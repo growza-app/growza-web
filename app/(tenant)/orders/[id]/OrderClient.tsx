@@ -4,6 +4,7 @@ import { formatTokenNo } from '../../pos/pos-helpers';
 import { useCallback, useRef, useState } from 'react';
 import AppLink from '../../../shared/AppLink';
 import { useLocale, useTranslations } from 'next-intl';
+import { billGoesByNumber } from '../../lib/bill-number';
 import { api, ApiError, formatMoney } from '../../lib/api';
 import type { OrderDetail, ReturnSaleProductsResponse } from '../../lib/api-types';
 import { PageHeader } from '../../components/PageHeader';
@@ -66,6 +67,8 @@ export function OrderClient({
   // A kitchen keeps no count, so the API answers `restocked: false` for every return for want of a shelf: saying so
   // on the order would read as a write-off of a dish nobody wrote off.
   const counted = useAreas().stock;
+  // Owner, 2026-12-02 — a shop's order is named by its bill's number, the one on the customer's bill (billGoesByNumber).
+  const shopBills = billGoesByNumber(useAreas());
   // Jira GRW-713 — this device's printer: reprint the kitchen's tickets, print the bill on the roll.
   const printer = useTicketPrinter();
   // A business with several branches: which one a counter order was rung up at. Each counts its tokens from 1.
@@ -264,6 +267,7 @@ export function OrderClient({
           locationId: order.locationId,
           clientName: order.client?.name ?? order.buyer?.name ?? '',
           clientPhone: null,
+          billNo: order.billNo ?? null,
           // Jira GRW-724 — the service charge is not a dish to bring back: it is refunded in proportion with the dishes that are.
           products: order.lines.filter((l) => l.kind !== 'service_charge').map((l) => ({
             id: l.id,
@@ -292,7 +296,9 @@ export function OrderClient({
           the two are no longer both said as "Order #…": the title says "Token 5", the line below "Order #7D9906BA". */}
       <PageHeader
         title={
-          order.offlineToken
+          shopBills && order.billNo
+            ? t('list.billTitle', { no: order.billNo })
+            : order.offlineToken
             ? t('list.orderCode', { code: order.offlineToken })
             : order.tokenNo && counted
               ? t('list.tokenTitle', { n: formatTokenNo(order.tokenNo).slice(1) })

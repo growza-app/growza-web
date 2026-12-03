@@ -261,6 +261,12 @@ a.ord-card:focus-visible,
   font-variant-numeric: tabular-nums;
   vertical-align: 0.0625rem;
 }
+/* Owner, 2026-12-02 — a shop's order is named by its bill number ("SSH/2026-27/0042"), longer than a token: it may break
+   rather than push the card wider than a 344px screen. */
+.ord-token.is-bill {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
 .ord-card.is-void .ord-who,
 .ord-card.is-void .ord-amount {
   color: var(--muted);
