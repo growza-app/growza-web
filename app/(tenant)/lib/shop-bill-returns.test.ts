@@ -22,6 +22,10 @@ describe('a shop’s return finds the bill by the number on it', () => {
     expect(sheet).toContain('productBills.filter((b) => b.billNo?.toLowerCase().endsWith(typedNo))');
     expect(sheet).toContain('byEnd.length === 1 ? byEnd[0]! : null');
   });
+  it('the open bill is named by its number too, not its code', () => {
+    expect(sheet).toContain("shopBills && b.billNo ? t('billNo', { no: b.billNo }) : t('billPrefix', { ref: formatBillRef(b.key) })");
+    expect(sheet).not.toContain("t('billPrefix', { ref: formatBillRef(selectedBill.key) })");
+  });
   it('at a shop, a typed number never matches a bill by its hidden token', () => {
     expect(sheet).toContain("if (!shopBills && typeof b.tokenNo === 'number' && /^\\d+$/.test(q) && b.tokenNo === Number(q)) return true;");
   });

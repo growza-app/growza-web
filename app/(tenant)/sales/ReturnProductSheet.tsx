@@ -150,6 +150,9 @@ export function ReturnProductSheet({
   const counted = useAreas().stock;
   // Owner, 2026-12-02 — a shop's bills go by their own number, not a token (billGoesByNumber).
   const shopBills = billGoesByNumber(useAreas());
+  // 344px check 2026-12-03 — the bill that is open is named the same way as in the list: a shop's by its own number.
+  const billName = (b: { key: string; billNo?: string | null }) =>
+    shopBills && b.billNo ? t('billNo', { no: b.billNo }) : t('billPrefix', { ref: formatBillRef(b.key) });
   const [refundMode, setRefundMode] = useState<RefundMode>(() => defaultRefundMode(defaultBill?.paymentModes));
   const [reason, setReason] = useState('');
   // Jira GRW-635 — why it came back, from the small set. Optional at the counter, where the shopkeeper is standing in front of the customer.
@@ -602,7 +605,7 @@ export function ReturnProductSheet({
                       <div className="sls-ret-selected-meta">
                         <strong>{selectedBill.clientName}</strong>
                         <span>
-                          {t('billPrefix', { ref: formatBillRef(selectedBill.key) })} · {formatBillWhen(selectedBill)}
+                          {billName(selectedBill)} · {formatBillWhen(selectedBill)}
                         </span>
                       </div>
                       <div className="sls-ret-bulk-btns">
@@ -826,7 +829,7 @@ export function ReturnProductSheet({
                   <span className="sls-avatar sls-ret-review-avatar">{initials(selectedBill.clientName)}</span>
                   <div className="sls-ret-review-bill-meta">
                     <strong>{selectedBill.clientName}</strong>
-                    <span>{t('billPrefix', { ref: formatBillRef(selectedBill.key) })}</span>
+                    <span>{billName(selectedBill)}</span>
                     <span>{formatBillWhen(selectedBill)}</span>
                   </div>
                 </div>

@@ -6100,7 +6100,7 @@
     "list": {
       "searchPlaceholder": "Token, name or order number",
       "searchLabel": "Search orders by token, name or order number",
-      "searchPlaceholderShop": "Bill number, name or order number",
+      "searchPlaceholderShop": "Bill number or name",
       "searchLabelShop": "Search orders by bill number, name or order number",
       "filtersLabel": "Filter orders",
       "channelGroup": "Where from",
