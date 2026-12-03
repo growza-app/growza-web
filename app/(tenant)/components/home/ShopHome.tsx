@@ -48,6 +48,7 @@ import { Avatar, Card, CardError, DarkStatCard, HomeHeader, PageHead, PayGaugeCa
 import { CheckInCard } from './CheckInCard';
 import { PaymentBar, PaymentLine } from './MoneyHero';
 import { orderNumber } from '../../lib/order-number';
+import { billGoesByNumber } from '../../lib/bill-number';
 import { useDialog } from '../../../shared/a11y/useDialog';
 
 type ShopPeriod = 'last_7_days' | 'this_month' | 'last_3_months';
@@ -93,6 +94,8 @@ export function ShopHome({
   const t = homeCopy(lang, labels);
   const s = t.shop;
   const areas = useAreas();
+  // Owner, 2026-12-02 — a shop names a sale by its bill number, as the Orders list does (orderNumber's byBill).
+  const byBill = billGoesByNumber(areas);
   const branchContext = useBranch();
   const branch = branchContext.ready && branchContext.multi ? branchContext.choice : null;
   // The takings follow the role's Reports page for a role holder (the API sends them on the same rule), the fixed role otherwise.
@@ -1465,7 +1468,7 @@ export function ShopHome({
                                   )}
                                 </span>
                                 <div className="rst-order-main">
-                                  <strong className="rst-order-num">{orderNumber(o)}</strong>
+                                  <strong className="rst-order-num">{orderNumber(o, { byBill })}</strong>
                                   <span className="rst-order-sub">{subLabel}</span>
                                 </div>
                                 <span className={`rst-status-pill ${statusClass}`}>{statusLabel}</span>
@@ -2088,7 +2091,7 @@ export function ShopHome({
                                   <Avatar name={customerName} id={o.id} size={28} />
                                   <div className="hm-v3-person-meta">
                                     <strong>{customerName}</strong>
-                                    <span>{orderNumber(o)}</span>
+                                    <span>{orderNumber(o, { byBill })}</span>
                                   </div>
                                 </div>
                               </td>
@@ -2583,7 +2586,7 @@ export function ShopHome({
                               <span className="shp-recent-main">
                                 <span className="shp-recent-name">{customerName}</span>
                                 <span className="shp-recent-meta">
-                                  <span className="shp-recent-code">{orderNumber(o)}</span> · {placeWord(o)} · {formatShortDate(o.soldAt)} · {allCameBack(o) ? s.itemsAllBackShort(o.itemsSold) : s.itemCountShort(o.items)}
+                                  <span className="shp-recent-code">{orderNumber(o, { byBill })}</span> · {placeWord(o)} · {formatShortDate(o.soldAt)} · {allCameBack(o) ? s.itemsAllBackShort(o.itemsSold) : s.itemCountShort(o.items)}
                                 </span>
                               </span>
                             </span>

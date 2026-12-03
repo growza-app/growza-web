@@ -47,3 +47,21 @@ export async function billNumberOf(visitKey: string, opts: { issue: boolean }): 
     return null;
   }
 }
+
+/**
+ * Review 2026-12-03 — the Paid screen waits for the number (the sheet stays on "Saving", so nothing can be paid twice),
+ * but never long: on a slow line the desk saw no confirmation for several seconds after the money was recorded. After
+ * `ms` the bill goes without a number, as it did before 2026-12-02 (`tokenOnBill` then keeps the token). An issue still
+ * in flight finishes on the server, so the number is there for the printed bill and for a return.
+ */
+export async function billNumberWithin(visitKey: string, opts: { issue: boolean }, ms = 4000): Promise<string | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  try {
+    return await Promise.race([billNumberOf(visitKey, opts), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

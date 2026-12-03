@@ -6100,6 +6100,8 @@
     "list": {
       "searchPlaceholder": "टोकन, नाम या ऑर्डर नंबर",
       "searchLabel": "टोकन, नाम या ऑर्डर नंबर से ऑर्डर खोजें",
+      "searchPlaceholderShop": "बिल नंबर या नाम",
+      "searchLabelShop": "बिल नंबर, नाम या ऑर्डर नंबर से ऑर्डर खोजें",
       "filtersLabel": "ऑर्डर छाँटें",
       "channelGroup": "कहाँ से",
       "stateGroup": "स्थिति",

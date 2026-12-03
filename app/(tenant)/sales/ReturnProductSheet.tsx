@@ -150,6 +150,9 @@ export function ReturnProductSheet({
   const counted = useAreas().stock;
   // Owner, 2026-12-02 — a shop's bills go by their own number, not a token (billGoesByNumber).
   const shopBills = billGoesByNumber(useAreas());
+  // 344px check 2026-12-03 — the bill that is open is named the same way as in the list: a shop's by its own number.
+  const billName = (b: { key: string; billNo?: string | null }) =>
+    shopBills && b.billNo ? t('billNo', { no: b.billNo }) : t('billPrefix', { ref: formatBillRef(b.key) });
   const [refundMode, setRefundMode] = useState<RefundMode>(() => defaultRefundMode(defaultBill?.paymentModes));
   const [reason, setReason] = useState('');
   // Jira GRW-635 — why it came back, from the small set. Optional at the counter, where the shopkeeper is standing in front of the customer.
@@ -187,7 +190,9 @@ export function ReturnProductSheet({
         // Jira GRW-745 FR-08 — the desk knows a bill by its table ("T4") or its token ("#08", "8").
         if (b.tableName && b.tableName.toLowerCase().includes(q)) return true;
         // A token is typed as a number ("8", "#08"); "T1" is a table, not token 1.
-        if (typeof b.tokenNo === 'number' && /^\d+$/.test(q) && b.tokenNo === Number(q)) return true;
+        // Not at a shop (review 2026-12-03): its bills show no token, so "42" matching token 42 listed a bill under some
+        // other bill number — the wrong one to refund.
+        if (!shopBills && typeof b.tokenNo === 'number' && /^\d+$/.test(q) && b.tokenNo === Number(q)) return true;
         if (b.clientPhone && b.clientPhone.toLowerCase().includes(q)) return true;
         if (digits.length >= 2 && (b.clientPhone ?? '').replace(/\D/g, '').includes(digits)) return true;
         return b.products.some(
@@ -271,7 +276,14 @@ export function ReturnProductSheet({
     // Owner, 2026-12-02 — the bill number off the customer's bill, typed whole and Enter: that bill, at once.
     const typedNo = code.trim().toLowerCase();
     const byNumber = typedNo ? productBills.filter((b) => b.billNo?.toLowerCase() === typedNo) : [];
-    const byRef = byNumber.length === 1 ? byNumber[0]! : findBillByRef(productBills, code);
+    // Review 2026-12-03 — a customer often reads out only the end of it ("0042"): three digits or more that end exactly
+    // one bill's number open that bill too. Two bills ending the same way are left in the list for the desk to choose.
+    const byEnd =
+      byNumber.length === 0 && /^\d{3,}$/.test(typedNo)
+        ? productBills.filter((b) => b.billNo?.toLowerCase().endsWith(typedNo))
+        : [];
+    const one = byNumber.length === 1 ? byNumber[0]! : byEnd.length === 1 ? byEnd[0]! : null;
+    const byRef = one ?? findBillByRef(productBills, code);
     if (byRef) {
       selectBill(byRef);
       return true;
@@ -593,7 +605,7 @@ export function ReturnProductSheet({
                       <div className="sls-ret-selected-meta">
                         <strong>{selectedBill.clientName}</strong>
                         <span>
-                          {t('billPrefix', { ref: formatBillRef(selectedBill.key) })} · {formatBillWhen(selectedBill)}
+                          {billName(selectedBill)} · {formatBillWhen(selectedBill)}
                         </span>
                       </div>
                       <div className="sls-ret-bulk-btns">
@@ -817,7 +829,7 @@ export function ReturnProductSheet({
                   <span className="sls-avatar sls-ret-review-avatar">{initials(selectedBill.clientName)}</span>
                   <div className="sls-ret-review-bill-meta">
                     <strong>{selectedBill.clientName}</strong>
-                    <span>{t('billPrefix', { ref: formatBillRef(selectedBill.key) })}</span>
+                    <span>{billName(selectedBill)}</span>
                     <span>{formatBillWhen(selectedBill)}</span>
                   </div>
                 </div>
