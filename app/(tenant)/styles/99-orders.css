@@ -265,7 +265,10 @@ a.ord-card:focus-visible,
    rather than push the card wider than a 344px screen. */
 .ord-token.is-bill {
   max-width: 100%;
-  overflow-wrap: anywhere;
+  /* Review 2026-12-03 — it breaks only at the <wbr> after a "/" (BillNo), so a two-line number is a rounded box, not a
+     pill squeezed into a blob, and the running number "0042" is never split. */
+  border-radius: var(--radius-sm);
+  overflow-wrap: normal;
 }
 .ord-card.is-void .ord-who,
 .ord-card.is-void .ord-amount {

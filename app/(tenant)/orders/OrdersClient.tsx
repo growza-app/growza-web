@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { billGoesByNumber } from '../lib/bill-number';
 import { api, formatMoney } from '../lib/api';
@@ -38,6 +38,28 @@ import { orderTile } from './order-tile';
  *
  * A row opens the order's own screen (Jira GRW-615): the whole card on a phone, the date and code in the table.
  */
+/**
+ * Review 2026-12-03 — a shop's bill number ("SSH/2026-27/0042") is long for a 344px card. It may break only after a
+ * "/", never inside the running number, so "0042" is always read whole.
+ */
+function BillNo({ no }: { no: string }) {
+  const parts = no.split('/');
+  return (
+    <>
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {part}
+          {i < parts.length - 1 ? (
+            <>
+              /<wbr />
+            </>
+          ) : null}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
 export function OrdersClient({
   initialQuery,
   initial,
@@ -232,8 +254,8 @@ export function OrdersClient({
           <input
             type="search"
             className="search-input search-input-bare"
-            placeholder={t('list.searchPlaceholder')}
-            aria-label={t('list.searchLabel')}
+            placeholder={t(shopBills ? 'list.searchPlaceholderShop' : 'list.searchPlaceholder')}
+            aria-label={t(shopBills ? 'list.searchLabelShop' : 'list.searchLabel')}
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
             autoComplete="off"
@@ -367,7 +389,7 @@ export function OrdersClient({
                         <div className="ord-card-top">
                           <span className="ord-who">
                             {shopBills && r.billNo ? (
-                              <span className="ord-token is-bill">{r.billNo}</span>
+                              <span className="ord-token is-bill"><BillNo no={r.billNo} /></span>
                             ) : r.offlineToken ? (
                               <span className="ord-token">{r.offlineToken}</span>
                             ) : r.tokenNo ? (
@@ -440,7 +462,9 @@ export function OrdersClient({
                         {tileOf(r)}
                         <div className="ord-order-text">
                           <a className="ord-row-link" href={`/orders/${r.id}`} onClick={(e) => e.stopPropagation()}>
-                            {numberOf(r) ? <span className={`ord-token${shopBills && r.billNo ? ' is-bill' : ''}`}>{numberOf(r)}</span> : null}
+                            {shopBills && r.billNo ? (
+                              <span className="ord-token is-bill"><BillNo no={r.billNo} /></span>
+                            ) : numberOf(r) ? <span className="ord-token">{numberOf(r)}</span> : null}
                             <span className="ord-order-name">{whoOf(r)}</span>
                           </a>
                           <span className="ord-order-sub">

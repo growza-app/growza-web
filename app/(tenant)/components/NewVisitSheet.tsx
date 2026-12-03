@@ -92,7 +92,7 @@ import { servicePhotoUrl } from '../lib/service-photos';
 import { useDialog } from '../../shared/a11y/useDialog';
 import { useNoProvider } from '../lib/use-no-provider';
 import { SEARCH_DEBOUNCE_MS, SEARCH_MIN_CHARS } from '../lib/search-tuning';
-import { billGoesByNumber, billNumberOf, tokenOnBill } from '../lib/bill-number';
+import { billGoesByNumber, billNumberWithin, tokenOnBill } from '../lib/bill-number';
 import { SearchClear } from './SearchClear';
 
 /**
@@ -1615,7 +1615,7 @@ export function NewVisitSheet({
       }
     }
     router.refresh();
-    const billNo = billGoesByNumber(areas) ? await billNumberOf(visit.appointmentId, { issue: true }) : null;
+    const billNo = billGoesByNumber(areas) ? await billNumberWithin(visit.appointmentId, { issue: true }) : null;
     setStage(withBill({
       step: 'paid',
       billNo,
@@ -1806,7 +1806,7 @@ export function NewVisitSheet({
           }),
         );
         router.refresh();
-        const billNo = billGoesByNumber(areas) ? await billNumberOf(result.appointmentId, { issue: true }) : null;
+        const billNo = billGoesByNumber(areas) ? await billNumberWithin(result.appointmentId, { issue: true }) : null;
         setStage(withBill({
           step: 'paid',
           billNo,
@@ -1849,7 +1849,7 @@ export function NewVisitSheet({
           }),
         );
         router.refresh();
-        const billNo = billGoesByNumber(areas) ? await billNumberOf(result.appointmentId, { issue: true }) : null;
+        const billNo = billGoesByNumber(areas) ? await billNumberWithin(result.appointmentId, { issue: true }) : null;
         setStage(withBill({
           step: 'paid',
           billNo,
