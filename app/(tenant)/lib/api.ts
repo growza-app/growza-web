@@ -208,7 +208,7 @@ import type {
   MovementKind,
   ManualMovementKind,
   VisitRewards, AddonGroup, AddonGroupInput, KitchenCard, KitchenStockList, StockMaterial, MaterialUnit, DishRecipe, MaterialImportRow, MaterialImportReview,
-  StockSupplier, RememberedPack, PurchaseSummary, PurchaseDetail, PurchaseInput, WasteReason, MaterialMovement, StockCount, FinishedCount,
+  StockSupplier, SupplierPage, RememberedPack, PurchaseSummary, PurchaseDetail, PurchaseInput, WasteReason, MaterialMovement, StockCount, FinishedCount,
   BuyList, PriceTrend, DishCost, FoodCostReportPage, StockLossReportPage, RecipeCostDish, MadeBarcodes, PriceBatch } from './api-types';
 import type { DaySummary, HomeOverview, HomePeriod, QueueEntry, ShopDaySummary, TokenBoard } from './home-types';
 import type { BranchSettings } from './branch-types';
@@ -771,7 +771,16 @@ export const api = {
   /** Jira GRW-738 — suppliers (last used first) and the pack each item last came in from them. Owner and manager only. */
   suppliers: (location: string, withArchived = false) =>
     get<{ suppliers: StockSupplier[]; packs: RememberedPack[] }>(`/api/v1/stock/suppliers?location=${encodeURIComponent(location)}${withArchived ? '&archived=1' : ''}`),
-  saveSupplier: (id: string | null, body: { locationId?: string; name?: string; phone?: string | null; gstin?: string | null; notes?: string | null; archived?: boolean }) =>
+  /** Jira GRW-775 FR-02 — one page of the branch's suppliers, searched by name or phone on the server (20 a page). */
+  searchSuppliers: (location: string, opts: { q?: string; page?: number; archived?: boolean } = {}) =>
+    get<SupplierPage>(
+      `/api/v1/stock/suppliers?location=${encodeURIComponent(location)}&page=${opts.page ?? 1}&q=${encodeURIComponent(opts.q ?? '')}${opts.archived ? '&archived=1' : ''}`,
+    ),
+  /** Jira GRW-775 NFR-09 — `idempotencyKey` (a new supplier): one per open form, so a double tap or a resend adds one. */
+  saveSupplier: (
+    id: string | null,
+    body: { locationId?: string; name?: string; phone?: string | null; gstin?: string | null; notes?: string | null; archived?: boolean; idempotencyKey?: string },
+  ) =>
     id ? patch<{ supplier: StockSupplier }>(`/api/v1/stock/suppliers/${encodeURIComponent(id)}`, body) : post<{ supplier: StockSupplier }>('/api/v1/stock/suppliers', body),
   /** Jira GRW-741 FR-04 — `supplier`: only that supplier's stock ins (Inventory › Suppliers). */
   purchases: (location: string, offset = 0, supplier?: string) =>

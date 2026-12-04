@@ -11,7 +11,7 @@ import { PageHeader } from '../components/PageHeader';
 import { WriteOnly } from '../components/WriteOnly';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Pagination, PAGE_SIZE } from '../components/Pagination';
-import { useAreas, useBusinessWritable, useRecipesOn, useSession, useWritable } from '../components/SessionProvider';
+import { useAreas, useBusinessWritable, useMayOpen, useRecipesOn, useSession, useWritable } from '../components/SessionProvider';
 import { canSee, type MemberRole } from '../lib/nav-policy';
 import { IconAlert, IconCart, IconCheck, IconChevronDown, IconEdit, IconFilter, IconGrid, IconLayers, IconPackage, IconPlus, IconMenu, IconPos, IconSearch, IconSort, IconTag, IconTrendUp, IconUpload, IconWhatsApp, IconXCircle } from '../components/icons';
 import { MenuTable, sectionKey } from './MenuTable';
@@ -251,6 +251,8 @@ export function ProductsList({
   const router = useRouter();
   const session = useSession();
   const writable = useWritable();
+  // Jira GRW-775 — Stock › Suppliers, in the shelf's menu, for whoever may open it (a shop's owner and manager).
+  const suppliersLink = useMayOpen()('/stock/suppliers');
   // Jira GRW-76 — the till is not this screen's page: it opens for a role that holds Orders and Stock Change, and a business that may write.
   const areas = useAreas();
   // Is there a count behind this catalogue at all? False for a kitchen, whose dishes are cooked when they are ordered.
@@ -651,6 +653,7 @@ export function ProductsList({
               { label: t('stockReport.open'), onSelect: go('/stock/report') },
             ]
           : []),
+        ...(isStock && suppliersLink ? [{ label: t('suppliersLink'), onSelect: go('/stock/suppliers') }] : []),
         ...(canStockTake && writable
           ? [
               { label: t('bulkTable.open'), onSelect: () => setBulkEditOpen(true) },

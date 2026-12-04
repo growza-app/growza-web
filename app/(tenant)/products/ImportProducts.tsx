@@ -6,7 +6,7 @@ import { api, ApiError } from '../lib/api';
 import { useDialog } from '../../shared/a11y/useDialog';
 import type { Product, ProductCategory, ProductImportResult, ShelfSize } from '../lib/api-types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { useAreas, useSizesOn } from '../components/SessionProvider';
+import { useAreas, useMayOpen, useSizesOn } from '../components/SessionProvider';
 import { ImportProductDone } from './ImportProductDone';
 import { ImportProductColumns } from './ImportProductColumns';
 import { ImportProductReview } from './ImportProductReview';
@@ -37,6 +37,8 @@ export function ImportProducts({
   const t = useTranslations('products.import');
   const counted = useAreas().stock;
   const sizesOn = useSizesOn() && counted;
+  // Jira GRW-775 FR-04 — a Supplier column is read only where the person can open the supplier list it fills (Stock › Suppliers).
+  const suppliersOn = useMayOpen()('/stock/suppliers') && counted;
   const [step, setStep] = useState<'pick' | 'map' | 'review' | 'done'>('pick');
   const [result, setResult] = useState<ProductImportResult | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -88,7 +90,8 @@ export function ImportProducts({
       const kept = await api.findImportColumnMap(sheet.headers).then((r) => r.map, () => null);
       const fromKept = kept ? fromRemembered(sheet.headers, kept) : null;
       const usable = fromKept && matchedAll(fromKept);
-      setMap(usable ? fromKept : suggest(sheet.headers));
+      const matched = usable ? fromKept : suggest(sheet.headers);
+      setMap(suppliersOn ? matched : { ...matched, supplier: -1 });
       setRemembered(!!usable);
       setStep('map');
     } catch (err) {
@@ -144,6 +147,7 @@ export function ImportProducts({
             map={map}
             onMap={setMap}
             sizesOn={sizesOn}
+            suppliersOn={suppliersOn}
             remember={remember}
             onRemember={setRemember}
             remembered={remembered}

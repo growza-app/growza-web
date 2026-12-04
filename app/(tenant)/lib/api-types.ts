@@ -311,6 +311,11 @@ export interface Product {
   hsn: string | null;
   /** Jira GRW-770 (0223) — who makes it ("Yonex"). Null until said; absent on an API a deploy behind. */
   brand?: string | null;
+  /**
+   * Jira GRW-775 (0224) — who it usually comes from (a supplier of its branch). `archived`: no longer used, still named.
+   * Null until picked; absent on an API a deploy behind, and for a viewer who may not see what things cost.
+   */
+  usualSupplier?: { id: string; name: string; archived: boolean } | null;
   /** Jira GRW-595 — the options this product is sold in, in the owner's order ("Size", "Colour"). Empty for a product with no sizes. Absent on an API a deploy behind. */
   optionAxes?: SizeAxis[];
   /** How many sizes it has. For a product with sizes, `stock` is their total. */
@@ -407,6 +412,8 @@ export interface ProductImportItem {
   hsn?: string;
   /** Jira GRW-770 — who makes it. */
   brand?: string;
+  /** Jira GRW-775 — the Supplier column, by name: matched at the branch, or added to its supplier list. */
+  supplierName?: string;
   /** Jira GRW-770 — a NEW product with sizes: its options' names ("Size", "Colour"). */
   axes?: string[];
   /** Jira GRW-770 — the product's sizes from the file, a row each. A product with sizes sends no codes or count of its own. */
@@ -487,6 +494,8 @@ export interface ProductImportResult {
   categoriesCreated: number;
   /** The categories the file made, so the owner sees what appeared on their shelf. */
   categoryNames: string[];
+  /** Jira GRW-775 — the suppliers the file added to the branch's list. Absent when it added none. */
+  suppliersCreated?: string[];
   /** Jira GRW-770 — sizes made and corrected. Absent on an API a deploy behind. */
   sizesCreated?: number;
   sizesUpdated?: number;
@@ -530,6 +539,8 @@ export interface ProductInput {
   hsn?: string | null;
   /** Jira GRW-770 — null or blank clears it. */
   brand?: string | null;
+  /** Jira GRW-775 — an open supplier of the product's branch; null clears it. */
+  usualSupplierId?: string | null;
 }
 
 /** 0116 · 0122 — why a product's count changed. */
@@ -2593,6 +2604,13 @@ export interface DishRecipe {
   locationId: string;
   priceMinor: number;
   sizes: Array<{ variantId: string | null; label: string | null; priceMinor: number; lines: RecipeLineDto[]; needsFixing: boolean }>;
+}
+
+/** Jira GRW-775 — one page of a branch's suppliers, searched on the server. */
+export interface SupplierPage {
+  suppliers: StockSupplier[];
+  total: number;
+  page: number;
 }
 
 /** Jira GRW-738 — who a branch buys from, and the pack an item last came in from them. */

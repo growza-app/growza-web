@@ -63,7 +63,7 @@ export function ImportProductDone({
   /** FR-08 — the rows that did not go in, as a file to fix and upload again. Made here; nothing is fetched. */
   const downloadNotImported = () => {
     const fieldNames = Object.fromEntries(
-      (['name', 'brand', 'size', 'colour', 'price', 'stock', 'barcode', 'sku', 'category', 'gst', 'hsn', 'cost', 'lowStock'] as Field[]).map((f) => [f, t(`fields.${f}`)]),
+      (['name', 'brand', 'size', 'colour', 'price', 'stock', 'barcode', 'sku', 'category', 'supplier', 'gst', 'hsn', 'cost', 'lowStock'] as Field[]).map((f) => [f, t(`fields.${f}`)]),
     ) as Record<Field, string>;
     const csv = notImportedCsv(drafts, {
       columns: { row: t('csvRow'), problem: t('csvError'), ...fieldNames },
@@ -111,6 +111,10 @@ export function ImportProductDone({
         )}
       </ul>
       {result.categoryNames.length > 0 && <p className="confirm-body">{t('doneCategories', { names: result.categoryNames.join(', ') })}</p>}
+      {/* Jira GRW-775 FR-04 — the suppliers the file added to this branch's list, named, so nothing appears unannounced. */}
+      {result.suppliersCreated && result.suppliersCreated.length > 0 ? (
+        <p className="confirm-body">{t('doneSuppliers', { count: result.suppliersCreated.length, names: result.suppliersCreated.join(', ') })}</p>
+      ) : null}
       {stockUnused > 0 && <p className="confirm-body">{t('stockNotApplied', { count: stockUnused })}</p>}
 
       {skipped.length > 0 && (

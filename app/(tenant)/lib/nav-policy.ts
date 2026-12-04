@@ -132,7 +132,8 @@ const OWNER_ONLY_HREF: readonly string[] = ['/settings/billing', '/settings/bran
  * offered at all (Jira GRW-76). The till and a new booking take an order or a visit; there is no read-only version of either.
  */
 // Jira GRW-741 — Inventory › Suppliers: who the kitchen buys from and what they charged is the menu's to CHANGE (the API refuses even the read at See).
-const NEEDS_CHANGE_TO_OPEN: readonly string[] = ['/products/sell', '/orders/new', '/pos', '/appointments/new', '/try-whatsapp', '/inventory/suppliers'];
+// Jira GRW-775 — and a shop's Stock › Suppliers, for the same reason (the API's grid asks Change on Stock for the read).
+const NEEDS_CHANGE_TO_OPEN: readonly string[] = ['/products/sell', '/orders/new', '/pos', '/appointments/new', '/try-whatsapp', '/inventory/suppliers', '/stock/suppliers'];
 
 /** The page a destination belongs to, or undefined when it is open to every member. */
 export function pageOfHref(href: string): keyof PageGrid | undefined {

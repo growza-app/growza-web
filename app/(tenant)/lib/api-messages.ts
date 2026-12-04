@@ -641,6 +641,11 @@ export const API_MESSAGES_HI: Record<string, string> = {
   'Only the owner can give the whole bill free. Give a smaller discount, or ask the owner.':
     'पूरा बिल मुफ़्त सिर्फ़ मालिक कर सकते हैं। कम छूट दें, या मालिक से कहें।',
   'Type why the whole bill is free, in 3 to 200 letters.': 'पूरा बिल मुफ़्त क्यों है, 3 से 200 अक्षरों में लिखें।',
+  // ---- Jira GRW-775 — a shop's supplier list and a product's usual supplier.
+  'Only the owner or a manager can change suppliers.': 'सप्लायर सिर्फ़ मालिक या मैनेजर बदल सकते हैं।',
+  "Write the supplier's name (up to 60 letters)": 'सप्लायर का नाम लिखें (60 अक्षर तक)',
+  'Choose a page': 'एक पेज चुनें',
+  'Search for up to 60 letters': '60 अक्षरों तक खोजें',
 };
 
 /**
@@ -665,6 +670,8 @@ function localiseStockMessage(message: string): string | null {
  */
 const TABLE_MESSAGES: Array<[RegExp, (m: RegExpExecArray) => string]> = [
   // Retail hardening 2026-11-28 — one size of a product on two rows of a delivery file.
+  // Jira GRW-775 FR-04 — a Supplier column that would make too many new suppliers.
+  [/^That file would add (\d+) new suppliers — check which column is the Supplier\.$/s, (m) => `इस फ़ाइल से ${m[1]} नए सप्लायर बन जाएँगे — देखें कि सप्लायर वाला कॉलम कौन-सा है।`],
   [/^"(.+)" size (.+) is in the file twice$/s, (m) => `"${m[1]}" का साइज़ ${m[2]} फ़ाइल में दो बार है`],
   // Jira GRW-734 — a dish with sizes takes an area's % change.
   [/^(.+) has sizes\. It takes the area’s % change, not one price\.$/s, (m) => `${m[1]} के साइज़ हैं। इस पर एरिया का % बदलाव लगता है, एक कीमत नहीं।`],

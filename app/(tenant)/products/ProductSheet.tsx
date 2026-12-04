@@ -10,7 +10,8 @@ import type { Product, ProductCategory } from '../lib/api-types';
 import { useDialog } from '../../shared/a11y/useDialog';
 import { autoFocusField } from '../../shared/a11y/soft-keyboard';
 import { IconCheck, IconChevronRight, IconTrash } from '../components/icons';
-import { useAddonsOn, useAreas, useRecipesOn, useSizesOn } from '../components/SessionProvider';
+import { useAddonsOn, useAreas, useMayOpen, useRecipesOn, useSizesOn } from '../components/SessionProvider';
+import { UsualSupplierField, type UsualSupplier } from './UsualSupplierField';
 import { GstInPrice, TaxFields } from '../components/TaxFields';
 import { ProductPhoto } from '../components/ProductPhoto';
 import { codeHolder } from '../lib/product-match';
@@ -79,6 +80,11 @@ export function ProductSheet({
   const counted = useAreas().stock;
   // Jira GRW-737 — a kitchen's dish has a Recipe tab: what it takes out of the kitchen's stock, size by size.
   const recipesOn = recipesAllowed && !counted;
+  /**
+   * Jira GRW-775 FR-03 — "Usually from": where the person may open the supplier list it picks from (a shop's Stock › Suppliers) and
+   * is sent what things cost (the API leaves a product's supplier out for anyone it sends no cost to). Nothing changes elsewhere (NFR-05).
+   */
+  const suppliersOn = useMayOpen()('/stock/suppliers') && counted && seesCost;
   // Review 2026-11-13 — the WhatsApp share (Jira GRW-671) lives on the sheet's head, bound once; null when retired or none left.
   const shareItem = product && counted ? productShareItem(product, { counted }) : null;
   const sizeCount = product?.variantCount ?? 0;
@@ -119,6 +125,7 @@ export function ProductSheet({
   const [hsn, setHsn] = useState(product?.hsn ?? '');
   // Jira GRW-770 — who makes it, kept apart from the name so the shelf can be filtered and found by it.
   const [brand, setBrand] = useState(product?.brand ?? '');
+  const [usual, setUsual] = useState<UsualSupplier | null>(product?.usualSupplier ?? null);
   const [taxOpen, setTaxOpen] = useState(true);
   /**
    * A kitchen's GST comes from Settings › GST once it has a rate for every order type: the dish's own rate is never read
@@ -214,6 +221,7 @@ export function ProductSheet({
       (gstRateBp === '' ? null : Number(gstRateBp)) !== (target.gstRateBp ?? null) ||
       (hsn.trim() || null) !== (target.hsn ?? null) ||
       (brand.trim() || null) !== (target.brand ?? null) ||
+      (suppliersOn && (usual?.id ?? null) !== (target.usualSupplier?.id ?? null)) ||
       photo !== null
     : true;
   const canSave = valid && dirty;
@@ -245,6 +253,7 @@ export function ProductSheet({
         gstRateBp: gstRateBp === '' ? null : Number(gstRateBp),
         hsn: hsn.trim() || null,
         ...(counted ? { brand: brand.trim() || null } : {}),
+        ...(suppliersOn ? { usualSupplierId: usual?.id ?? null } : {}),
       };
       let saved = target
         ? await api.updateProduct(target.id, body)
@@ -274,6 +283,7 @@ export function ProductSheet({
       setGstRateBp(saved.gstRateBp != null ? String(saved.gstRateBp) : '');
       setHsn(saved.hsn ?? '');
       setBrand(saved.brand ?? '');
+      setUsual(saved.usualSupplier ?? null);
       setPending(null);
       setJustSaved(true);
       onSaved(saved);
@@ -505,6 +515,7 @@ export function ProductSheet({
                     <input id="prd-brand" className="prd-input" type="text" value={brand} placeholder={t('brandPlaceholder')} maxLength={60} autoComplete="off" onChange={(e) => setBrand(e.target.value)} />
                   </div>
                 ) : null}
+                {suppliersOn ? <UsualSupplierField branchId={target?.locationId ?? branchId} value={usual} onChange={setUsual} disabled={busy} /> : null}
               </div>
             </div>
 

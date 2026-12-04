@@ -9,7 +9,7 @@ import type { Product, ProductImportItem, ProductImportSize, ShelfSize } from '.
  * the row, with the file still open.
  */
 
-export type Field = 'name' | 'brand' | 'size' | 'colour' | 'price' | 'stock' | 'barcode' | 'sku' | 'category' | 'gst' | 'hsn' | 'cost' | 'lowStock';
+export type Field = 'name' | 'brand' | 'size' | 'colour' | 'price' | 'stock' | 'barcode' | 'sku' | 'category' | 'supplier' | 'gst' | 'hsn' | 'cost' | 'lowStock';
 
 /** `field → column index` in the owner's file; -1 is "not in the file". */
 export type ColumnMap = Record<Field, number>;
@@ -31,6 +31,8 @@ export const FIELDS: { key: Field; required: boolean; hints: string[] }[] = [
   { key: 'barcode', required: false, hints: ['barcode', 'bar code', 'ean', 'upc', 'gtin', 'बारकोड'] },
   { key: 'sku', required: false, hints: ['sku', 'item code', 'product code', 'article code', 'article no'] },
   { key: 'category', required: false, hints: ['category', 'group', 'type', 'department', 'section', 'श्रेणी', 'कैटेगरी'] },
+  // Jira GRW-775 FR-04 — who the product usually comes from, by name. The headers billing software writes ("Party Name", "Vendor").
+  { key: 'supplier', required: false, hints: ['supplier', 'vendor', 'party', 'distributor', 'wholesaler', 'सप्लायर', 'विक्रेता'] },
   { key: 'gst', required: false, hints: ['gst', 'igst', 'tax rate', 'tax', 'vat', 'जीएसटी'] },
   { key: 'hsn', required: false, hints: ['hsn', 'sac'] },
   { key: 'cost', required: false, hints: ['cost price', 'cost', 'purchase', 'purch', 'purchase rate', 'buying', 'cp', 'लागत', 'खरीद'] },
@@ -42,7 +44,8 @@ export const FIELDS: { key: Field; required: boolean; hints: string[] }[] = [
  * Price" is the cost before it is the price, "Item Code" the SKU before "item" makes it the name, and "Low stock"
  * the alert line before "stock" makes it the count.
  */
-const CLAIM_ORDER: Field[] = ['barcode', 'hsn', 'sku', 'gst', 'lowStock', 'stock', 'cost', 'price', 'size', 'colour', 'brand', 'name', 'category'];
+// Jira GRW-775 — Supplier before Name: "Supplier name" and "Party name" are the supplier, not the product.
+const CLAIM_ORDER: Field[] = ['barcode', 'hsn', 'sku', 'gst', 'lowStock', 'stock', 'cost', 'price', 'size', 'colour', 'brand', 'supplier', 'name', 'category'];
 
 // Letters of any script, their vowel signs and digits: a Hindi header ("कीमत") is words too, not punctuation.
 const words = (header: string) => header.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
@@ -123,6 +126,8 @@ export interface ProductDraft {
   barcode: string;
   sku: string;
   category: string;
+  /** Jira GRW-775 — the supplier's name as the file writes it; '' for not said. */
+  supplier: string;
   /** A percent as typed: "18", "18%". */
   gst: string;
   hsn: string;
@@ -173,7 +178,7 @@ export function rupeeText(amount: string): string {
 const isNegative = (s: string) => /^-\s*\d/.test(s.trim());
 
 export function blankDraft(): ProductDraft {
-  return { row: 0, name: '', brand: '', size: '', colour: '', price: '', stock: '', barcode: '', sku: '', category: '', gst: '', hsn: '', cost: '', lowStock: '', existing: null, skip: false, skipReason: null };
+  return { row: 0, name: '', brand: '', size: '', colour: '', price: '', stock: '', barcode: '', sku: '', category: '', supplier: '', gst: '', hsn: '', cost: '', lowStock: '', existing: null, skip: false, skipReason: null };
 }
 
 /** The shelf's own lookup: a barcode first (the surest), then a SKU, then the name. Retired products are found by name only — their codes are free. */
@@ -244,6 +249,7 @@ export function buildDrafts(rows: string[][], map: ColumnMap, shelf: readonly Pr
       barcode: plainCode(at(r, 'barcode')),
       sku: plainCode(at(r, 'sku')),
       category: at(r, 'category'),
+      supplier: at(r, 'supplier'),
       gst: plainPercent(at(r, 'gst')),
       hsn: plainCode(at(r, 'hsn')),
       cost: plainNumber(at(r, 'cost')),
@@ -404,7 +410,7 @@ export function rowProblem(d: ProductDraft, options: boolean | ReviewOptions = f
     if (options === 2 && (!d.size.trim() || !d.colour.trim())) return 'needsBoth';
     if (options === 1 && d.size.trim() && d.colour.trim() && `${d.size.trim()} / ${d.colour.trim()}`.length > 40) return 'tooLong';
   } else if (addStock && isSized(d.existing) && Number(d.stock) > 0) return 'needsSize';
-  if (d.name.trim().length > 120 || d.category.trim().length > 60 || d.sku.trim().length > 40 || d.barcode.trim().length > 64 || d.brand.trim().length > 60) return 'tooLong';
+  if (d.name.trim().length > 120 || d.category.trim().length > 60 || d.sku.trim().length > 40 || d.barcode.trim().length > 64 || d.brand.trim().length > 60 || d.supplier.trim().length > 60) return 'tooLong';
   if ([d.price, d.stock, d.cost, d.lowStock, d.gst].some(isNegative)) return 'negative';
   if (d.price.trim() === '') {
     if (!d.existing && !priceOptional) return 'needsPrice';
@@ -425,7 +431,7 @@ export function rowProblem(d: ProductDraft, options: boolean | ReviewOptions = f
 }
 
 /** The product-level cells a product's later rows must not contradict (FR-03): said once, on the first row that says it. */
-const PRODUCT_CELLS = ['brand', 'category', 'gst', 'hsn', 'lowStock'] as const;
+const PRODUCT_CELLS = ['brand', 'category', 'supplier', 'gst', 'hsn', 'lowStock'] as const;
 
 /**
  * QA 2026-12-01 D3 — for a "different from this product's first row" problem: which cell differs, so it is said under
@@ -601,12 +607,14 @@ export function toItems(drafts: readonly ProductDraft[], addStock = false, names
     const hasColour = sizeRows.some((d) => d.colour.trim());
     const brand = firstSaid(rows, 'brand');
     const category = firstSaid(rows, 'category');
+    const supplier = firstSaid(rows, 'supplier');
     const gst = firstSaid(rows, 'gst');
     const hsn = firstSaid(rows, 'hsn');
     const low = firstSaid(rows, 'lowStock');
     const common: Partial<ProductImportItem> = {};
     if (brand) common.brand = brand;
     if (category) common.categoryName = category;
+    if (supplier) common.supplierName = supplier;
     if (gst) common.gstRateBp = Math.round(Number(gst) * 100);
     if (hsn) common.hsn = hsn;
     if (low) common.lowStockAt = Number(low);
@@ -657,6 +665,7 @@ function plainItem(d: ProductDraft, addStock: boolean): ProductImportItem {
   if (d.lowStock.trim()) item.lowStockAt = Number(d.lowStock);
   if (d.category.trim()) item.categoryName = d.category.trim();
   if (d.brand.trim()) item.brand = d.brand.trim();
+  if (d.supplier.trim()) item.supplierName = d.supplier.trim();
   if (d.sku.trim()) item.sku = d.sku.trim();
   if (d.barcode.trim()) item.barcode = d.barcode.trim();
   if (d.gst.trim()) item.gstRateBp = Math.round(Number(d.gst) * 100);
@@ -772,7 +781,7 @@ function csvCell(value: string): string {
  * language.
  */
 export function notImportedCsv(drafts: readonly ProductDraft[], labels: { columns: Record<'row' | Field | 'problem', string>; reason: (d: ProductDraft) => string }): string {
-  const cols: Array<'row' | Field> = ['row', 'name', 'brand', 'category', 'size', 'colour', 'barcode', 'sku', 'price', 'cost', 'stock', 'gst', 'hsn', 'lowStock'];
+  const cols: Array<'row' | Field> = ['row', 'name', 'brand', 'category', 'supplier', 'size', 'colour', 'barcode', 'sku', 'price', 'cost', 'stock', 'gst', 'hsn', 'lowStock'];
   const head = [...cols.map((c) => labels.columns[c]), labels.columns.problem].map(csvCell).join(',');
   const lines = drafts
     .filter((d) => d.skip && d.skipReason)

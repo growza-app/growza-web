@@ -4892,7 +4892,8 @@
         "addStock": "Add to stock",
         "size": "Size",
         "brand": "Brand",
-        "colour": "Colour"
+        "colour": "Colour",
+        "supplier": "Supplier"
       },
       "problems": {
         "needsName": "Needs a name",
@@ -4969,7 +4970,8 @@
       "csvRow": "Row",
       "showAllFields": "Show all fields",
       "rememberFailed": "Your column match was not saved. Next time, check the columns again.",
-      "notImportedFix": "Fix these rows in your file, then import the file again."
+      "notImportedFix": "Fix these rows in your file, then import the file again.",
+      "doneSuppliers": "{count, plural, one {New supplier: {names}} other {New suppliers: {names}}}"
     },
     "sizes": {
       "title": "Sizes",
@@ -5593,7 +5595,8 @@
       "print": "Print label",
       "made": "{n, plural, one {1 barcode} other {# barcodes}} made for {name}.",
       "none": "{name} already has its barcodes."
-    }
+    },
+    "suppliersLink": "Suppliers"
   },
   "kitchen": {
     "title": "Kitchen",
@@ -7727,6 +7730,61 @@
       "busy": "Another app is using the camera. Close it and try again.",
       "failed": "The camera did not start. Try again.",
       "insecure": "The camera needs a secure (https) address. Here, use a USB or Bluetooth barcode scanner: it types the code for you."
+    }
+  },
+  "buying": {
+    "suppliers": {
+      "title": "Suppliers",
+      "subtitle": "The people you buy from, at this branch.",
+      "back": "Stock",
+      "add": "Add supplier",
+      "edit": "Edit supplier",
+      "empty": "No suppliers yet. Add the people you buy from.",
+      "emptyHint": "Then each product can say who it usually comes from.",
+      "noMatch": "No supplier matches \"{q}\".",
+      "search": "Search by name or phone",
+      "noun": "suppliers",
+      "loading": "Loading suppliers",
+      "loadFailed": "Couldn't load your suppliers.",
+      "retry": "Try again",
+      "chooseBranch": "Choose a branch to see its suppliers.",
+      "name": "Name",
+      "namePh": "Sharma Traders",
+      "phone": "Phone",
+      "gstin": "GST number",
+      "gstinHint": "Optional. 15 letters and digits.",
+      "notes": "Notes",
+      "nameNeeded": "Write the supplier's name (up to 60 letters)",
+      "badPhone": "Phone must be 10 digits",
+      "badGstin": "GST number has 15 letters and digits",
+      "nameTaken": "{name} is already in your list",
+      "archive": "Stop using this supplier",
+      "archiveHint": "It leaves the list. Products that name it still show it.",
+      "archiveButton": "Stop using",
+      "restore": "Use again",
+      "restoreHint": "It comes back on the list.",
+      "archived": "No longer used",
+      "showArchived": "Show ones you stopped using",
+      "hideArchived": "Hide ones you stopped using",
+      "close": "Close",
+      "save": "Save",
+      "saving": "Saving…",
+      "saveFailed": "Couldn't save. Try again."
+    },
+    "usual": {
+      "label": "Supplier",
+      "from": "Usually from {name}",
+      "noLongerUsed": "(no longer used)",
+      "none": "Not said",
+      "pick": "Pick",
+      "change": "Change",
+      "clear": "Clear",
+      "done": "Done",
+      "search": "Search your suppliers",
+      "empty": "No suppliers yet. Add them in Stock › Suppliers.",
+      "noMatch": "No supplier matches.",
+      "loadFailed": "Couldn't load your suppliers.",
+      "retry": "Try again"
     }
   }
 }

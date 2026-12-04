@@ -14,10 +14,11 @@ import type { MemberRole } from '@growza-app/shared';
  * every route under every vertical, one row per vertical file — lives in the API repo's
  * test/integration/vertical-matrix.integration.test.ts.
  */
-const SHOP: Areas = { bookings: false, services: false, shop: true, stock: true };
+/** Jira GRW-775 — a shop that counts its shelf buys for it (`me.capabilities.buying`): Stock › Suppliers and the buying screens after it. */
+const SHOP: Areas = { bookings: false, services: false, shop: true, stock: true, buying: true };
 /** The shop's app with no count behind it (`catalog.stock_counted` off): the restaurant — the one vertical that seats guests (Jira GRW-718). */
 /** Jira GRW-737 — and keeps kitchen stock (`catalog.recipes`): raw materials and recipes. */
-const KITCHEN: Areas = { ...SHOP, stock: false, tables: true, recipes: true };
+const KITCHEN: Areas = { ...SHOP, stock: false, buying: false, tables: true, recipes: true };
 type Shape = 'diary' | 'shop' | 'kitchen';
 const SHAPES: Array<{ name: string; shape: Shape; areas: Areas }> = [
   { name: 'diary (salon, clinic, spa, garage, dental)', shape: 'diary', areas: DIARY_AREAS },
@@ -127,6 +128,8 @@ const SCREENS: Readonly<Record<string, Who>> = {
   // Owner, 2026-11-29 — barcode labels are a counted shelf's; changing many prices at once is every catalogue's.
   '/stock/labels': 'counted',
   '/stock/prices': 'shop',
+  // Jira GRW-775 — a shop's suppliers: where the shelf is counted (a kitchen's are at /inventory/suppliers).
+  '/stock/suppliers': 'counted',
   '/try-whatsapp': 'both',
 };
 
@@ -212,6 +215,8 @@ describe('FR-01 … FR-03 — each kind of business is offered exactly the scree
     expect(differ.sort()).toEqual([
       '/inventory', '/inventory/buy', '/inventory/recipes', '/inventory/reports', '/inventory/suppliers',
       '/kitchen', '/reports/food-cost', '/settings/kitchen-stations', '/settings/tables', '/settings/tables/[branchId]', '/stock/kitchen', '/stock/labels', '/stock/order', '/stock/report',
+      // Jira GRW-775 — a shop's suppliers: a kitchen keeps its own at /inventory/suppliers (the same list).
+      '/stock/suppliers',
     ]);
     // …and the menu itself is NOT one of them: that is where a restaurant's dishes live.
     expect(areaAllows('/stock', KITCHEN)).toBe(true);
