@@ -52,6 +52,13 @@ describe('the phone list', () => {
     expect(client).toContain("{r.tokenNo ? null : <span className=\"ord-code\">{t('list.orderCode', { code: r.code.toUpperCase() })}</span>}");
   });
 
+  it('puts a shop’s bill number on a line of its own on the phone card, so the name is not broken (QA 2026-12-04, D1)', () => {
+    expect(css).toMatch(/^\.ord-card \.ord-token\.is-bill \{\n  display: block;\n  width: fit-content;/m);
+    // A token stays inline: the rule is for the bill number only, and only on the card, not the laptop's table.
+    expect(css).not.toMatch(/^\.ord-card \.ord-token \{[^}]*display: block/m);
+    expect(css).not.toMatch(/\.ord-row-link \.ord-token\.is-bill \{[^}]*display: block/);
+  });
+
   it('greys a cancelled or returned order and crosses its amount through', () => {
     expect(client).toContain("r.status === 'cancelled' || r.status === 'returned'");
     expect(css).toMatch(/\.ord-card\.is-void \.ord-amount \{[^}]*text-decoration: line-through;/);
