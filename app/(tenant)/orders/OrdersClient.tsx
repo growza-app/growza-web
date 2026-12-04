@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
+import { billGoesByNumber } from '../lib/bill-number';
 import { api, formatMoney } from '../lib/api';
 import type { OrderListRow, OrdersPage } from '../lib/api-types';
 import { CHANNEL_CHIPS, EMPTY_QUERY, KNOWN_STATES, ORDERS_PAGE_SIZE, STATE_CHIPS, TYPE_CHIPS, isFiltered, readQuery, toSearch, type OrdersQuery } from '../lib/orders-filter';
@@ -37,6 +38,28 @@ import { orderTile } from './order-tile';
  *
  * A row opens the order's own screen (Jira GRW-615): the whole card on a phone, the date and code in the table.
  */
+/**
+ * Review 2026-12-03 — a shop's bill number ("SSH/2026-27/0042") is long for a 344px card. It may break only after a
+ * "/", never inside the running number, so "0042" is always read whole.
+ */
+function BillNo({ no }: { no: string }) {
+  const parts = no.split('/');
+  return (
+    <>
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {part}
+          {i < parts.length - 1 ? (
+            <>
+              /<wbr />
+            </>
+          ) : null}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
 export function OrdersClient({
   initialQuery,
   initial,
@@ -194,6 +217,9 @@ export function OrdersClient({
   const howOf = (r: OrderListRow) =>
     kitchen && r.orderType && r.orderType !== 'delivery' ? [typeWord(r.orderType), r.tableName].filter(Boolean).join(' · ') : channelWord(r.channel);
   const tokenOf = (r: OrderListRow) => r.offlineToken ?? (r.tokenNo ? formatTokenNo(r.tokenNo) : null);
+  // Owner, 2026-12-02 — a shop's order goes by its bill's number, the one on the customer's bill (billGoesByNumber).
+  const shopBills = billGoesByNumber(areas);
+  const numberOf = (r: OrderListRow) => (shopBills && r.billNo ? r.billNo : tokenOf(r));
   const open = (r: OrderListRow) => window.location.assign(`/orders/${r.id}`);
 
   const rows = page?.rows ?? [];
@@ -228,8 +254,8 @@ export function OrdersClient({
           <input
             type="search"
             className="search-input search-input-bare"
-            placeholder={t('list.searchPlaceholder')}
-            aria-label={t('list.searchLabel')}
+            placeholder={t(shopBills ? 'list.searchPlaceholderShop' : 'list.searchPlaceholder')}
+            aria-label={t(shopBills ? 'list.searchLabelShop' : 'list.searchLabel')}
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
             autoComplete="off"
@@ -362,7 +388,9 @@ export function OrdersClient({
                         <div className="ord-card-body">
                         <div className="ord-card-top">
                           <span className="ord-who">
-                            {r.offlineToken ? (
+                            {shopBills && r.billNo ? (
+                              <span className="ord-token is-bill"><BillNo no={r.billNo} /></span>
+                            ) : r.offlineToken ? (
                               <span className="ord-token">{r.offlineToken}</span>
                             ) : r.tokenNo ? (
                               <span className="ord-token">{formatTokenNo(r.tokenNo)}</span>
@@ -434,7 +462,9 @@ export function OrdersClient({
                         {tileOf(r)}
                         <div className="ord-order-text">
                           <a className="ord-row-link" href={`/orders/${r.id}`} onClick={(e) => e.stopPropagation()}>
-                            {tokenOf(r) ? <span className="ord-token">{tokenOf(r)}</span> : null}
+                            {shopBills && r.billNo ? (
+                              <span className="ord-token is-bill"><BillNo no={r.billNo} /></span>
+                            ) : numberOf(r) ? <span className="ord-token">{numberOf(r)}</span> : null}
                             <span className="ord-order-name">{whoOf(r)}</span>
                           </a>
                           <span className="ord-order-sub">

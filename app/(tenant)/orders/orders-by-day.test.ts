@@ -45,9 +45,18 @@ describe('grouping by day', () => {
 describe('the phone list', () => {
   it('shows the token where there is one, and the code only where there is not', () => {
     // Jira GRW-716 — an order taken offline shows its till's token ("A12") in the same chip.
-    expect(client).toContain('{r.offlineToken ? (\n                              <span className="ord-token">{r.offlineToken}</span>');
+    expect(client).toContain(' r.offlineToken ? (\n                              <span className="ord-token">{r.offlineToken}</span>');
+    // Owner, 2026-12-02 — a shop's order goes by its bill number in the same chip, where it has one.
+    expect(client).toContain('{shopBills && r.billNo ? (\n                              <span className="ord-token is-bill"><BillNo no={r.billNo} /></span>');
     expect(client).toContain('<span className="ord-token">{formatTokenNo(r.tokenNo)}</span>');
     expect(client).toContain("{r.tokenNo ? null : <span className=\"ord-code\">{t('list.orderCode', { code: r.code.toUpperCase() })}</span>}");
+  });
+
+  it('puts a shop’s bill number on a line of its own on the phone card, so the name is not broken (QA 2026-12-04, D1)', () => {
+    expect(css).toMatch(/^\.ord-card \.ord-token\.is-bill \{\n  display: block;\n  width: fit-content;/m);
+    // A token stays inline: the rule is for the bill number only, and only on the card, not the laptop's table.
+    expect(css).not.toMatch(/^\.ord-card \.ord-token \{[^}]*display: block/m);
+    expect(css).not.toMatch(/\.ord-row-link \.ord-token\.is-bill \{[^}]*display: block/);
   });
 
   it('greys a cancelled or returned order and crosses its amount through', () => {

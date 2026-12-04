@@ -6059,7 +6059,8 @@
       "sizeRemovedNote": "One of these sizes has been removed from the shelf since the sale. The unit was counted on that size’s own record.",
       "dineIn": "Dine-in",
       "takeaway": "Takeaway",
-      "tokenNo": "Token #{n}"
+      "tokenNo": "Token #{n}",
+      "billNo": "Bill {no}"
     }
   },
   "orders": {
@@ -6099,6 +6100,8 @@
     "list": {
       "searchPlaceholder": "Token, name or order number",
       "searchLabel": "Search orders by token, name or order number",
+      "searchPlaceholderShop": "Bill number or name",
+      "searchLabelShop": "Search orders by bill number, name or order number",
       "filtersLabel": "Filter orders",
       "channelGroup": "Where from",
       "stateGroup": "State",
@@ -6151,7 +6154,8 @@
         "body": "Anything they order will show up here."
       },
       "today": "Today",
-      "yesterday": "Yesterday"
+      "yesterday": "Yesterday",
+      "billTitle": "Bill {no}"
     },
     "detail": {
       "paidOn": "Paid on {channel}",

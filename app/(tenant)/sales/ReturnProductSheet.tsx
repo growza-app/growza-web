@@ -1,6 +1,7 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
+import { billGoesByNumber } from '../lib/bill-number';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { api, ApiError, formatMoney, formatTime, type ReturnReason, type ReturnSaleProductsResponse, type VisitProductLine } from '../lib/api';
 import { issuedDocKind, type IssuedDocKind } from '../lib/issued-document';
@@ -61,6 +62,8 @@ export interface ReturnableSaleBill {
   /** Jira GRW-745 FR-08 — where it was eaten: a table's bill names its table, a takeaway its token. */
   tableName?: string | null;
   tokenNo?: number | null;
+  /** Owner, 2026-12-02 — the bill's own number ("SSH/2026-27/0042"): what a shop's customer brings back. */
+  billNo?: string | null;
   products: VisitProductLine[];
   totalMinor: number;
   /** How the bill was paid, for the refund's default. */
@@ -145,6 +148,11 @@ export function ReturnProductSheet({
   // A kitchen (`catalog.stock_counted` off) has no shelf: "Put it back" and "Damaged" are the same thing there, so
   // the choice is not offered and the API ignores it. The refund, the reason and the record are unchanged.
   const counted = useAreas().stock;
+  // Owner, 2026-12-02 — a shop's bills go by their own number, not a token (billGoesByNumber).
+  const shopBills = billGoesByNumber(useAreas());
+  // 344px check 2026-12-03 — the bill that is open is named the same way as in the list: a shop's by its own number.
+  const billName = (b: { key: string; billNo?: string | null }) =>
+    shopBills && b.billNo ? t('billNo', { no: b.billNo }) : t('billPrefix', { ref: formatBillRef(b.key) });
   const [refundMode, setRefundMode] = useState<RefundMode>(() => defaultRefundMode(defaultBill?.paymentModes));
   const [reason, setReason] = useState('');
   // Jira GRW-635 — why it came back, from the small set. Optional at the counter, where the shopkeeper is standing in front of the customer.
@@ -177,10 +185,14 @@ export function ReturnProductSheet({
       .filter((b) => {
         const ref = formatBillRef(b.key).toLowerCase();
         if (ref.includes(q) || b.clientName.toLowerCase().includes(q) || b.key.toLowerCase().includes(q)) return true;
+        // Owner, 2026-12-02 — the number printed on the customer's bill, typed whole ("SSH/2026-27/0042") or in part ("0042").
+        if (b.billNo && b.billNo.toLowerCase().includes(q)) return true;
         // Jira GRW-745 FR-08 — the desk knows a bill by its table ("T4") or its token ("#08", "8").
         if (b.tableName && b.tableName.toLowerCase().includes(q)) return true;
         // A token is typed as a number ("8", "#08"); "T1" is a table, not token 1.
-        if (typeof b.tokenNo === 'number' && /^\d+$/.test(q) && b.tokenNo === Number(q)) return true;
+        // Not at a shop (review 2026-12-03): its bills show no token, so "42" matching token 42 listed a bill under some
+        // other bill number — the wrong one to refund.
+        if (!shopBills && typeof b.tokenNo === 'number' && /^\d+$/.test(q) && b.tokenNo === Number(q)) return true;
         if (b.clientPhone && b.clientPhone.toLowerCase().includes(q)) return true;
         if (digits.length >= 2 && (b.clientPhone ?? '').replace(/\D/g, '').includes(digits)) return true;
         return b.products.some(
@@ -261,7 +273,17 @@ export function ReturnProductSheet({
       selectBill(exactEligible[0]!, code);
       return true;
     }
-    const byRef = findBillByRef(productBills, code);
+    // Owner, 2026-12-02 — the bill number off the customer's bill, typed whole and Enter: that bill, at once.
+    const typedNo = code.trim().toLowerCase();
+    const byNumber = typedNo ? productBills.filter((b) => b.billNo?.toLowerCase() === typedNo) : [];
+    // Review 2026-12-03 — a customer often reads out only the end of it ("0042"): three digits or more that end exactly
+    // one bill's number open that bill too. Two bills ending the same way are left in the list for the desk to choose.
+    const byEnd =
+      byNumber.length === 0 && /^\d{3,}$/.test(typedNo)
+        ? productBills.filter((b) => b.billNo?.toLowerCase().endsWith(typedNo))
+        : [];
+    const one = byNumber.length === 1 ? byNumber[0]! : byEnd.length === 1 ? byEnd[0]! : null;
+    const byRef = one ?? findBillByRef(productBills, code);
     if (byRef) {
       selectBill(byRef);
       return true;
@@ -534,7 +556,10 @@ export function ReturnProductSheet({
                         </span>
                         <div className="sls-ret-bill-body">
                           {/* Jira GRW-745 FR-08 — a table's bill and a takeaway no longer look alike: named by table or token first. */}
-                          {b.tableName || typeof b.tokenNo === 'number' ? (
+                          {/* Owner, 2026-12-02 — a shop's bill is named by its own number, the one on the customer's bill. */}
+                          {shopBills && b.billNo ? (
+                            <span className="sls-ret-bill-place is-token">{t('billNo', { no: b.billNo })}</span>
+                          ) : b.tableName || typeof b.tokenNo === 'number' ? (
                             <span className={`sls-ret-bill-place ${b.tableName ? 'is-table' : 'is-token'}`}>
                               {b.tableName ? `${t('dineIn')} · ${b.tableName}` : `${t('takeaway')} · ${t('tokenNo', { n: String(b.tokenNo).padStart(2, '0') })}`}
                             </span>
@@ -580,7 +605,7 @@ export function ReturnProductSheet({
                       <div className="sls-ret-selected-meta">
                         <strong>{selectedBill.clientName}</strong>
                         <span>
-                          {t('billPrefix', { ref: formatBillRef(selectedBill.key) })} · {formatBillWhen(selectedBill)}
+                          {billName(selectedBill)} · {formatBillWhen(selectedBill)}
                         </span>
                       </div>
                       <div className="sls-ret-bulk-btns">
@@ -804,7 +829,7 @@ export function ReturnProductSheet({
                   <span className="sls-avatar sls-ret-review-avatar">{initials(selectedBill.clientName)}</span>
                   <div className="sls-ret-review-bill-meta">
                     <strong>{selectedBill.clientName}</strong>
-                    <span>{t('billPrefix', { ref: formatBillRef(selectedBill.key) })}</span>
+                    <span>{billName(selectedBill)}</span>
                     <span>{formatBillWhen(selectedBill)}</span>
                   </div>
                 </div>

@@ -169,6 +169,8 @@ export interface SaleRow {
   /** Jira GRW-745 — the table a dine-in bill was eaten at ("T4 · Main Hall"), and a takeaway's token; null where neither. */
   tableName?: string | null;
   tokenNo?: number | null;
+  /** Owner, 2026-12-02 — the bill's own number, where one was issued (a shop's is, at payment). */
+  billNo?: string | null;
   serviceNames: string[];
   offerTitle: string | null;
   products: NonNullable<BookingGroup['products']>;
@@ -240,6 +242,7 @@ export function buildSaleRows(appointments: readonly Appointment[], timezone: st
       clientPhone: g.customerPhone ?? null,
       tableName: g.appointments.find((a) => a.tableName)?.tableName ?? null,
       tokenNo: g.appointments.find((a) => typeof a.tokenNo === 'number')?.tokenNo ?? null,
+      billNo: g.appointments.find((a) => a.billNo)?.billNo ?? null,
       serviceNames,
       offerTitle: offerTitles.length > 0 ? offerTitles.join(' + ') : g.offerTitle,
       products,

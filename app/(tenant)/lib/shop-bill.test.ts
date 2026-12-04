@@ -161,7 +161,34 @@ describe('a kitchen keeps its returns as they were', () => {
   it('issues a number only where stock is counted; elsewhere it names one only a printed bill already has', () => {
     expect(src).toMatch(/if \(existing\.issued\?\.number\) return existing\.issued\.number;\s*\/\/[\s\S]*?if \(!opts\.issue\) return null;/);
     for (const file of ['../appointments/new/PayFlow.tsx', '../pos/PosClient.tsx']) {
-      expect(readFileSync(new URL(file, import.meta.url), 'utf8'), file).toContain('const countedShelf = areas.stock && !areas.bookings;');
+      expect(readFileSync(new URL(file, import.meta.url), 'utf8'), file).toContain('const countedShelf = billGoesByNumber(areas);');
     }
+  });
+});
+
+describe('a shop’s bill goes by its bill number, never a token (owner, 2026-12-02)', () => {
+  const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+  it('only a shop — stock counted, no bookings — drops the token', async () => {
+    const { billGoesByNumber } = await import('./bill-number');
+    expect(billGoesByNumber({ stock: true, bookings: false })).toBe(true); // a shop
+    expect(billGoesByNumber({ stock: false, bookings: false })).toBe(false); // a restaurant
+    expect(billGoesByNumber({ stock: true, bookings: true })).toBe(false); // a salon that sells products
+    expect(billGoesByNumber({ stock: false, bookings: true })).toBe(false); // a salon
+  });
+  it('the WhatsApp bill and its picture carry no token when none is given', () => {
+    const out = formatStructuredWhatsappText(receiptRows(shop, copy, money));
+    expect(out).toContain('*Bill SSH/2026-27/0042*');
+    expect(out).not.toMatch(/Token/);
+    expect(parseReceiptCard(receiptRows(shop, copy, money)).tokenLabel).toBeNull();
+    // A kitchen's bill still carries its token, beside the same words.
+    const kitchen = formatStructuredWhatsappText(receiptRows({ ...shop, tokenNo: 12, billNo: null }, copy, money));
+    expect(kitchen).toMatch(/Token #12/);
+  });
+  it('drops the token only from a shop’s bill that has its own number', async () => {
+    const { tokenOnBill } = await import('./bill-number');
+    expect(tokenOnBill(true, 'SSH/2026-27/0042', 12)).toBeNull(); // a shop, numbered
+    expect(tokenOnBill(true, null, 12)).toBe(12); // a shop whose number could not be had: the token stays
+    expect(tokenOnBill(false, 'RST/2026-27/0009', 12)).toBe(12); // a kitchen's printed bill keeps its token
+    expect(tokenOnBill(false, null, 12)).toBe(12);
   });
 });

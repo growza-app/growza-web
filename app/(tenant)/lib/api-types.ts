@@ -803,6 +803,9 @@ export interface Appointment {
    * Absent from an older API, and null for a visit that never had one; then the screens number it as before.
    */
   tokenNo?: number | null;
+  /** Owner, 2026-12-02 — the bill's own number ("SSH/2026-27/0042"), the issued customer document's; null when none. A shop's
+   * customer brings this to a return, so a shop's screens name and find the bill by it. Absent from an older API. */
+  billNo?: string | null;
   /** Jira GRW-716 — an order taken while the till was offline: "A12". Never numbered as a plain token (it would clash). */
   offlineToken?: string | null;
   providerId: string | null;
@@ -1591,6 +1594,9 @@ export interface OrderListRow {
   paymentPending?: boolean;
   /** Owner, 9 Nov 2026 — the order's stored token (API 0174); absent from an older API. */
   tokenNo?: number | null;
+  /** Owner, 2026-12-02 — the bill's own number ("SSH/2026-27/0042"), the issued customer document's; null when none. A shop's
+   * customer brings this to a return, so a shop's screens name and find the bill by it. Absent from an older API. */
+  billNo?: string | null;
   /** Jira GRW-716 — an order taken while the till was offline: its till's token ("A12"); `tokenNo` is then null. */
   offlineToken?: string | null;
   /** Jira GRW-716 BR-04 — sent more than a day after it was taken, or with a time that could not be believed. */
@@ -1647,6 +1653,9 @@ export interface OrderDetail {
   typeChangeable?: boolean;
   /** QA 10 Nov 2026 — the token the guest holds (API 0174); absent from an older API, null for an order without one. */
   tokenNo?: number | null;
+  /** Owner, 2026-12-02 — the bill's own number ("SSH/2026-27/0042"), the issued customer document's; null when none. A shop's
+   * customer brings this to a return, so a shop's screens name and find the bill by it. Absent from an older API. */
+  billNo?: string | null;
   /** Jira GRW-716 — an order taken while the till was offline: its till's token ("A12"); `tokenNo` is then null. */
   offlineToken?: string | null;
   /** Jira GRW-716 BR-04 — sent more than a day after it was taken, or with a time that could not be believed. */

@@ -10,7 +10,7 @@ import { fixVisitHref, nextCustomerHref } from '../../lib/pay-token';
 import type { AddonGroup, Appointment, Offer, PaymentMode, Product, ProductCategory, Provider, Service, TillSize } from '../../lib/api-types';
 import type { QueueEntry } from '../../lib/home-types';
 import { receiptRows, splitSized, type ReceiptRow } from '../../lib/receipt-text';
-import { billNumberOf } from '../../lib/bill-number';
+import { billGoesByNumber, billNumberOf, tokenOnBill } from '../../lib/bill-number';
 import { useFitToWindow } from '../../lib/use-fit-to-window';
 import { displayPhone } from '../../lib/phone';
 import { formatDate } from '../../lib/format';
@@ -283,7 +283,7 @@ export function PayFlow({
   const areas = useAreas();
   // Owner, 2026-12-01 — a shop numbers its WhatsApp bill at payment: stock counted and no bookings. A kitchen and a
   // salon only name a number a printed bill already has, so their returns and their invoice series stay as they were.
-  const countedShelf = areas.stock && !areas.bookings;
+  const countedShelf = billGoesByNumber(areas);
   const counted = areas.stock;
   /*
    * Owner, 2026-10-24 — where this order came from: the counter, or one of the business's delivery apps (Swiggy and
@@ -1504,7 +1504,8 @@ export function PayFlow({
           businessName: session?.businessName ?? null,
           branchName,
           when,
-          tokenNo,
+          // Owner, 2026-12-02 — a shop's bill goes by its bill number (billGoesByNumber); a kitchen's by its token.
+          tokenNo: tokenOnBill(countedShelf, billNo, tokenNo),
           stylist,
           // Each line at its own price; a whole-bill figure is the one Discount (or Added) row below them.
           singles: lines.map((l, i) => ({ name: l.name, amountMinor: baseAmounts[i]! })).filter((_, i) => !lines[i]!.pkg && !lines[i]!.product),
@@ -1615,7 +1616,8 @@ export function PayFlow({
         /* Jira GRW-648 — and what it earned them, because "that earned her 38 points" is the sentence the
            desk says out loud, and the one reason a client cares that any of this exists. */
         summary: [
-          offlineToken ?? (tokenNo !== null ? nv.token(tokenNo) : null),
+          // Owner, 2026-12-02 — the desk reads the same number the shop's customer got: the bill's, where it has one.
+          offlineToken ?? (countedShelf && billNo ? nv.receiptBillNo(billNo) : tokenNo !== null ? nv.token(tokenNo) : null),
           offlineToken ? t('offline.keptShort') : null,
           paidBy,
           names,
