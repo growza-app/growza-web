@@ -192,7 +192,8 @@ export const isInventoryRoute = (href: string): boolean => RECIPE_ROUTES.some((r
  * in, what it ordered and what it owes). Only where the API says the business buys for a counted shelf (`buying`); a kitchen's suppliers
  * stay at `/inventory/suppliers`.
  */
-const BUYING_ROUTES = ['/stock/suppliers'] as const;
+// Jira GRW-776 — and what came in (Stock › Deliveries).
+const BUYING_ROUTES = ['/stock/suppliers', '/stock/deliveries'] as const;
 
 /** Jira GRW-72 — Settings screens that exist only for a shop. (Not `SHOP_ROUTES`: the role rules read that list as "the shop's own work".) */
 // Jira GRW-735 — Coupons and offers: for bills of products and dishes, which a shop (and a kitchen) rings up.

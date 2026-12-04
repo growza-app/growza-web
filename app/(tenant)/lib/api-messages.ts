@@ -646,6 +646,21 @@ export const API_MESSAGES_HI: Record<string, string> = {
   "Write the supplier's name (up to 60 letters)": 'सप्लायर का नाम लिखें (60 अक्षर तक)',
   'Choose a page': 'एक पेज चुनें',
   'Search for up to 60 letters': '60 अक्षरों तक खोजें',
+  // ---- Jira GRW-776 — a shop's deliveries (Stock came in).
+  'Write how many came (1 or more)': 'कितने आए, लिखें (1 या ज़्यादा)',
+  'The price can be ₹0 to ₹10,00,000 a piece': 'एक पीस की कीमत ₹0 से ₹10,00,000 तक हो सकती है',
+  'Write the GST like 806.40': 'GST ऐसे लिखें: 806.40',
+  'That line is not on this delivery any more. Open it again.': 'यह लाइन अब इस माल में नहीं है। इसे फिर से खोलें।',
+  'Pick one of your products': 'अपना कोई सामान चुनें',
+  'Pick a size': 'एक साइज़ चुनें',
+  'Up to 200 items in one delivery': 'एक बार के माल में 200 चीज़ों तक',
+  'Search for up to 40 letters': '40 अक्षरों तक खोजें',
+  'That delivery is not on your list.': 'यह माल आपकी सूची में नहीं है।',
+  'One of those products is not on this shelf.': 'इनमें से एक सामान इस दुकान में नहीं है।',
+  "The date can't be after today": 'तारीख़ आज के बाद की नहीं हो सकती',
+  'You entered this bill before.': 'यह बिल आप पहले डाल चुके हैं।',
+  'Only the owner or a manager can record a delivery.': 'माल आने की एंट्री सिर्फ़ मालिक या मैनेजर कर सकते हैं।',
+  'This business does not keep a stock count.': 'यह बिज़नेस स्टॉक की गिनती नहीं रखता।',
 };
 
 /**
@@ -671,6 +686,11 @@ function localiseStockMessage(message: string): string | null {
 const TABLE_MESSAGES: Array<[RegExp, (m: RegExpExecArray) => string]> = [
   // Retail hardening 2026-11-28 — one size of a product on two rows of a delivery file.
   // Jira GRW-775 FR-04 — a Supplier column that would make too many new suppliers.
+  // Jira GRW-776 — a delivery line refused by name, and a delivery whose stock was already sold.
+  [/^(.+) is not on sale\. Put it back on sale first, then add it\.$/s, (m) => `${m[1]} बिक्री पर नहीं है। पहले उसे फिर से बिक्री पर लगाएँ, फिर जोड़ें।`],
+  [/^Pick a size of (.+)\.$/s, (m) => `${m[1]} का साइज़ चुनें।`],
+  [/^(.+) is no longer sold in that size\. Take that line off\.$/s, (m) => `${m[1]} अब उस साइज़ में नहीं बिकता। वह लाइन हटा दें।`],
+  [/^(\d+) of these are already sold — change the count instead$/s, (m) => `इनमें से ${m[1]} पहले ही बिक चुके हैं — इसके बजाय गिनती बदलें`],
   [/^That file would add (\d+) new suppliers — check which column is the Supplier\.$/s, (m) => `इस फ़ाइल से ${m[1]} नए सप्लायर बन जाएँगे — देखें कि सप्लायर वाला कॉलम कौन-सा है।`],
   [/^"(.+)" size (.+) is in the file twice$/s, (m) => `"${m[1]}" का साइज़ ${m[2]} फ़ाइल में दो बार है`],
   // Jira GRW-734 — a dish with sizes takes an area's % change.

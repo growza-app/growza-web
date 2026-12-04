@@ -2606,6 +2606,69 @@ export interface DishRecipe {
   sizes: Array<{ variantId: string | null; label: string | null; priceMinor: number; lines: RecipeLineDto[]; needsFixing: boolean }>;
 }
 
+/** Jira GRW-776 — one line of a shop's delivery: a product (and its size) that came in, how many, and the price a piece before GST. */
+export interface DeliveryLine {
+  id: string;
+  productId: string;
+  variantId: string | null;
+  name: string;
+  /** "30 / White"; null for a product with no sizes. */
+  sizeLabel: string | null;
+  qty: number;
+  /** Paise a piece, before GST. Absent for a viewer who may not see what things cost. */
+  priceMinor?: number | null;
+  totalMinor?: number | null;
+  /** The count on the shelf now (the size's, or the product's). */
+  stock: number;
+}
+
+/** Jira GRW-776 — a delivery in the list: who from, the bill, the day, and what it came to. Money is absent for a viewer who may not see it. */
+export interface DeliverySummary {
+  id: string;
+  locationId: string;
+  supplierId: string | null;
+  supplierName: string | null;
+  boughtOn: string;
+  billNo: string | null;
+  gstMinor?: number | null;
+  /** The lines before GST. */
+  goodsMinor?: number;
+  /** The bill: the lines plus GST. */
+  totalMinor?: number;
+  lineCount: number;
+  units: number;
+  hasPhoto: boolean;
+  createdAt: string;
+  createdBy: string | null;
+}
+
+/** Jira GRW-776 — a delivery opened: its lines and its bill's photo. */
+export interface DeliveryDetail extends DeliverySummary {
+  photoUrl: string | null;
+  lines: DeliveryLine[];
+}
+
+/** Jira GRW-776 — one page of a branch's deliveries, newest first. */
+export interface DeliveryPage {
+  deliveries: DeliverySummary[];
+  total: number;
+  page: number;
+}
+
+/** Jira GRW-776 — what a save sends. A line kept from before carries its `id`; a line left off is taken off. */
+export interface DeliveryInput {
+  locationId?: string;
+  supplierId: string | null;
+  boughtOn: string;
+  billNo: string | null;
+  gstMinor: number | null;
+  lines: Array<{ id?: string; productId: string; variantId: string | null; qty: number; priceMinor: number }>;
+  /** "Save anyway" after the same bill was warned about. */
+  anyway?: boolean;
+  /** One per opened form: a double tap, or a resend, saves once. */
+  idempotencyKey?: string;
+}
+
 /** Jira GRW-775 — one page of a branch's suppliers, searched on the server. */
 export interface SupplierPage {
   suppliers: StockSupplier[];

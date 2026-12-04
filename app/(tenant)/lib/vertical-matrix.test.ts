@@ -130,6 +130,9 @@ const SCREENS: Readonly<Record<string, Who>> = {
   '/stock/prices': 'shop',
   // Jira GRW-775 — a shop's suppliers: where the shelf is counted (a kitchen's are at /inventory/suppliers).
   '/stock/suppliers': 'counted',
+  // Jira GRW-776 — a shop's deliveries (a kitchen's stock in is Inventory › Buy).
+  '/stock/deliveries': 'counted',
+  '/stock/deliveries/[id]': 'counted',
   '/try-whatsapp': 'both',
 };
 
@@ -214,7 +217,10 @@ describe('FR-01 … FR-03 — each kind of business is offered exactly the scree
     // Jira GRW-741 — and Inventory, its own section now.
     expect(differ.sort()).toEqual([
       '/inventory', '/inventory/buy', '/inventory/recipes', '/inventory/reports', '/inventory/suppliers',
-      '/kitchen', '/reports/food-cost', '/settings/kitchen-stations', '/settings/tables', '/settings/tables/[branchId]', '/stock/kitchen', '/stock/labels', '/stock/order', '/stock/report',
+      '/kitchen', '/reports/food-cost', '/settings/kitchen-stations', '/settings/tables', '/settings/tables/[branchId]',
+      // Jira GRW-776 — a shop's deliveries: a kitchen records stock in at /inventory.
+      '/stock/deliveries', '/stock/deliveries/[id]',
+      '/stock/kitchen', '/stock/labels', '/stock/order', '/stock/report',
       // Jira GRW-775 — a shop's suppliers: a kitchen keeps its own at /inventory/suppliers (the same list).
       '/stock/suppliers',
     ]);

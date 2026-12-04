@@ -147,6 +147,8 @@
 /* Owner, 2026-11-29 — Stock › Print labels and Change prices. */
 @import './styles/99-labels-prices.css';
 @import './styles/99-suppliers.css';
+/* Jira GRW-776 — Stock › Deliveries and the Stock came in sheet. */
+@import './styles/99-deliveries.css';
 @import './styles/99-channels.css';
 @import './styles/99-counter-report.css';
 /* Jira GRW-758 — the restaurant's Reports tabs. */

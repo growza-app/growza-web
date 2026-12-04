@@ -208,7 +208,7 @@ import type {
   MovementKind,
   ManualMovementKind,
   VisitRewards, AddonGroup, AddonGroupInput, KitchenCard, KitchenStockList, StockMaterial, MaterialUnit, DishRecipe, MaterialImportRow, MaterialImportReview,
-  StockSupplier, SupplierPage, RememberedPack, PurchaseSummary, PurchaseDetail, PurchaseInput, WasteReason, MaterialMovement, StockCount, FinishedCount,
+  StockSupplier, SupplierPage, DeliveryPage, DeliveryDetail, DeliveryInput, RememberedPack, PurchaseSummary, PurchaseDetail, PurchaseInput, WasteReason, MaterialMovement, StockCount, FinishedCount,
   BuyList, PriceTrend, DishCost, FoodCostReportPage, StockLossReportPage, RecipeCostDish, MadeBarcodes, PriceBatch } from './api-types';
 import type { DaySummary, HomeOverview, HomePeriod, QueueEntry, ShopDaySummary, TokenBoard } from './home-types';
 import type { BranchSettings } from './branch-types';
@@ -795,6 +795,22 @@ export const api = {
     id ? patch<{ purchase: PurchaseDetail }>(`/api/v1/stock/purchases/${encodeURIComponent(id)}`, body) : post<{ purchase: PurchaseDetail }>('/api/v1/stock/purchases', body),
   deletePurchase: (id: string) => del<{ deleted: true }>(`/api/v1/stock/purchases/${encodeURIComponent(id)}`),
   uploadPurchasePhoto: (id: string, file: File) => uploadFile<{ purchase: PurchaseDetail }>(`/api/v1/stock/purchases/${encodeURIComponent(id)}/photo`, 'photo', file),
+  /** Jira GRW-776 — a shop's deliveries at one branch, newest first: 20 a page, searched on the server by supplier or bill number. */
+  deliveries: (location: string, opts: { q?: string; page?: number } = {}) =>
+    get<DeliveryPage>(`/api/v1/buying/deliveries?location=${encodeURIComponent(location)}&page=${opts.page ?? 1}&q=${encodeURIComponent(opts.q ?? '')}`),
+  delivery: (id: string) => get<{ delivery: DeliveryDetail }>(`/api/v1/buying/deliveries/${encodeURIComponent(id)}`),
+  /** Jira GRW-776 — save a new delivery (`id` null) or correct one. Refused 409 `duplicate_bill` (send `anyway`) or `already_sold`. */
+  saveDelivery: (id: string | null, body: DeliveryInput) =>
+    id
+      ? patch<{ delivery: DeliveryDetail }>(`/api/v1/buying/deliveries/${encodeURIComponent(id)}`, body)
+      : post<{ delivery: DeliveryDetail }>('/api/v1/buying/deliveries', body),
+  deleteDelivery: (id: string) => del<{ deleted: true }>(`/api/v1/buying/deliveries/${encodeURIComponent(id)}`),
+  uploadDeliveryPhoto: (id: string, file: File) => uploadFile<{ delivery: DeliveryDetail }>(`/api/v1/buying/deliveries/${encodeURIComponent(id)}/photo`, 'photo', file),
+  /** Jira GRW-776 FR-04 — what this branch last paid this supplier for each size of one product. Empty when never bought. */
+  lastDeliveryPrices: (location: string, supplier: string, product: string) =>
+    get<{ prices: Array<{ variantId: string | null; priceMinor: number; boughtOn: string }> }>(
+      `/api/v1/buying/last-prices?location=${encodeURIComponent(location)}&supplier=${encodeURIComponent(supplier)}&product=${encodeURIComponent(product)}`,
+    ),
   recordWastage: (body: { materialId: string; qty: number; reason: WasteReason; note?: string | null }) =>
     post<{ wasted: { materialId: string; name: string; stockBefore: number; stock: number; belowZero: boolean } }>('/api/v1/stock/wastage', body),
   /** QA 2026-11-19 — how much of ONE item there is now, typed on the item (the owner or a manager). */

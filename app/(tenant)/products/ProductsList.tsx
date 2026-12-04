@@ -253,6 +253,8 @@ export function ProductsList({
   const writable = useWritable();
   // Jira GRW-775 — Stock › Suppliers, in the shelf's menu, for whoever may open it (a shop's owner and manager).
   const suppliersLink = useMayOpen()('/stock/suppliers');
+  // Jira GRW-776 — and Stock came in / Deliveries, for the same people.
+  const deliveriesLink = useMayOpen()('/stock/deliveries');
   // Jira GRW-76 — the till is not this screen's page: it opens for a role that holds Orders and Stock Change, and a business that may write.
   const areas = useAreas();
   // Is there a count behind this catalogue at all? False for a kitchen, whose dishes are cooked when they are ordered.
@@ -651,6 +653,12 @@ export function ProductsList({
               { label: t('labelsLink'), onSelect: go(`/stock/labels?location=${encodeURIComponent(branchId)}`) },
               { label: t('pricesLink'), onSelect: go('/stock/prices') },
               { label: t('stockReport.open'), onSelect: go('/stock/report') },
+            ]
+          : []),
+        ...(isStock && deliveriesLink
+          ? [
+              { label: t('stockCameInLink'), onSelect: go('/stock/deliveries?new=1') },
+              { label: t('deliveriesLink'), onSelect: go('/stock/deliveries') },
             ]
           : []),
         ...(isStock && suppliersLink ? [{ label: t('suppliersLink'), onSelect: go('/stock/suppliers') }] : []),
