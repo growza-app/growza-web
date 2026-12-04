@@ -2654,6 +2654,9 @@ export interface DeliverySummary {
   hasPhoto: boolean;
   createdAt: string;
   createdBy: string | null;
+  /** Jira GRW-779 — the order it was received against ("From Order 3"); absent from an older API. */
+  orderId?: string | null;
+  orderNumber?: number | null;
 }
 
 /** Jira GRW-776 — a delivery opened: its lines and its bill's photo. */
@@ -2708,6 +2711,8 @@ export interface SupplierOrderSummary {
   changedAt: string;
   /** Sent, then changed: "Send again so the supplier sees the change". */
   changedSinceSent: boolean;
+  /** Jira GRW-779 — pieces still to come: each line's ordered less what came of it, never below 0. "Part came — 8 still to come". */
+  stillToCome: number;
 }
 export interface SupplierOrderLine {
   id: string;
@@ -2720,6 +2725,23 @@ export interface SupplierOrderLine {
   priceMinor?: number | null;
   /** False: off sale or the size no longer sold — "No longer sold", can be taken off. */
   stillSold: boolean;
+  /** Jira GRW-779 — pieces of it that came on the order's deliveries (more than `qty` = extra, "+2"). Absent from an older API. */
+  came?: number;
+}
+/** Jira GRW-779 — what came on an order that was never asked for: "Not on the order". */
+export interface SupplierOrderExtra {
+  productId: string;
+  variantId: string | null;
+  name: string;
+  sizeLabel: string | null;
+  came: number;
+}
+/** Jira GRW-779 — a delivery made from the order. */
+export interface SupplierOrderDelivery {
+  id: string;
+  boughtOn: string;
+  billNo: string | null;
+  units: number;
 }
 export interface SupplierOrderDetail extends SupplierOrderSummary {
   note: string | null;
@@ -2727,6 +2749,15 @@ export interface SupplierOrderDetail extends SupplierOrderSummary {
   cancelledAt: string | null;
   hasDelivery: boolean;
   lines: SupplierOrderLine[];
+  /** Jira GRW-779 — absent from an older API. */
+  extras?: SupplierOrderExtra[];
+  deliveries?: SupplierOrderDelivery[];
+  /** "Close — the rest won't come": when. Null = not closed by hand. */
+  closedAt?: string | null;
+  /** Opened again once already (BR-01): it cannot be opened again. */
+  reopenedAt?: string | null;
+  /** How many times what came changed: a delivery sends the count it saw (`orderSeen`). */
+  receipts?: number;
 }
 export interface SupplierOrderPage {
   orders: SupplierOrderSummary[];
@@ -2759,6 +2790,10 @@ export interface DeliveryInput {
   anyway?: boolean;
   /** One per opened form: a double tap, or a resend, saves once. */
   idempotencyKey?: string;
+  /** Jira GRW-779 — received against this order (a new delivery only). Lines at 0 = "didn't come". */
+  orderId?: string;
+  /** Jira GRW-779 — the order's `receipts` the lines were filled from: another phone received it since = 409 `order_moved` + `order`. */
+  orderSeen?: number;
 }
 
 /** Jira GRW-775 — one page of a branch's suppliers, searched on the server. */

@@ -16,6 +16,10 @@ import { newRequestKey } from '../../lib/request-key';
 import { sizeLabel } from '../../lib/till-sizes';
 import { waLink } from '../../inventory/buy-list';
 import { orderQty, orderText, printPages } from './order-text';
+import { DeliverySheet } from '../deliveries/DeliverySheet';
+import { stillOf } from '../deliveries/delivery-draft';
+import { billDay } from '../deliveries/ShopDeliveries';
+import { doneSummary } from './receipt-words';
 import { OrderState } from './ShopOrders';
 import { autoFocusField } from '../../../shared/a11y/soft-keyboard';
 
@@ -58,9 +62,15 @@ const sameDraft = (a: DraftLine[], b: DraftLine[]) =>
  * manual `wa.me` link to the supplier's phone (the kitchen's own `waLink`); nothing is sent by Growza. After any of the three the
  * page asks "Did you send it?", and only "I sent it" marks the order Sent (Error Handling: WhatsApp Web, or no WhatsApp at all).
  * A supplier with no phone gets Copy text and Print only (BR-02). A sent order that is changed says "Send again" (BR-04).
+ *
+ * Jira GRW-779 — and receiving against it: "Stock came in" opens the delivery sheet filled with what is still to come; each line
+ * reads "Ordered 20 · came 12 · 8 still to come" (an extra "+2"), items that came but were not asked for are listed "Not on the
+ * order", and the deliveries made from it link to their own pages. After a save with something short the page asks "Wait for the
+ * rest" or "Close — the rest won't come"; a Done order reads what came and what did not, and the owner may open it again once.
  */
 export function OrderView({ id }: { id: string }) {
   const t = useTranslations('buying.orders');
+  const tr = useTranslations('buying.receive');
   const locale = useLocale();
   const session = useSession();
   const writable = useWritable();
@@ -79,6 +89,12 @@ export function OrderView({ id }: { id: string }) {
   const [products, setProducts] = useState<Product[] | null>(null);
   const [picked, setPicked] = useState<Product | null>(null);
   const requestKey = useRef<string | null>(null);
+  // Jira GRW-779 — receiving.
+  const [receiving, setReceiving] = useState(false);
+  const [askRest, setAskRest] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [confirmReopen, setConfirmReopen] = useState(false);
+  const actionKey = useRef<string | null>(null);
 
   const adopt = useCallback((o: SupplierOrderDetail) => {
     setOrder(o);
@@ -113,10 +129,14 @@ export function OrderView({ id }: { id: string }) {
     };
   }, [finding, products, order]);
 
+  const isOwner = session?.role === 'owner';
   const seesPrice = useMemo(() => !order || order.lines.length === 0 || order.lines.some((l) => 'priceMinor' in l), [order]);
   const original = useMemo(() => (order ? draftOf(order) : []), [order]);
   const dirty = order !== null && (!sameDraft(lines, original) || note.trim() !== (order.note ?? ''));
   const editable = writable && order !== null && (order.state === 'draft' || order.state === 'sent');
+  // Jira GRW-779 — stock comes in against a draft, a sent or a part-came order; the sheet needs the prices (D9: hidden from a role
+  // that is not sent the cost).
+  const receivable = writable && seesPrice && order !== null && (order.state === 'draft' || order.state === 'sent' || order.state === 'part');
 
   const back = (
     <AppLink className="ks-quiet-link inv-back" href="/stock/orders">
@@ -241,6 +261,37 @@ export function OrderView({ id }: { id: string }) {
     }
   };
 
+  /** Close (the rest won't come) or open again: one request id per confirmed tap, kept for a retry after a dropped answer. */
+  const settle = async (what: 'close' | 'reopen') => {
+    actionKey.current ??= newRequestKey();
+    setBusy(true);
+    setError(null);
+    try {
+      const next = (what === 'close' ? await api.closeSupplierOrder(order.id, actionKey.current) : await api.reopenSupplierOrder(order.id, actionKey.current)).order;
+      adopt(next);
+      actionKey.current = null;
+      setAskRest(false);
+      setNotice(what === 'close' ? tr('closed') : null);
+    } catch (err) {
+      if (err instanceof ApiError && err.status < 500) actionKey.current = null;
+      setError(err instanceof ApiError && err.status < 500 ? err.message : tr('actionFailed'));
+    } finally {
+      setConfirmClose(false);
+      setConfirmReopen(false);
+      setBusy(false);
+    }
+  };
+
+  const received = async (next: SupplierOrderDetail | null | undefined) => {
+    setReceiving(false);
+    const now = next ?? (await api.supplierOrder(order.id).then((r) => r.order).catch(() => null));
+    if (!now) return void load();
+    adopt(now);
+    // Done: the status line says it ("Everything came…" or what came and what did not).
+    if (now.state === 'part') setAskRest(true);
+    setNotice(null);
+  };
+
   const copy = async () => {
     const ok = await copyToClipboard(text);
     setNotice(ok ? t('copied') : t('copyFailed'));
@@ -271,13 +322,26 @@ export function OrderView({ id }: { id: string }) {
         </p>
       </section>
 
+      {/* Jira GRW-779 — where the order stands: "Part came — 8 still to come", "Nothing has come yet", or what came of a Done one. */}
+      {order.state === 'part' ? (
+        <p className="sor-notice rcv-status" role="status">
+          {tr('partCame', { n: order.stillToCome })}
+        </p>
+      ) : order.state === 'sent' && !order.hasDelivery ? (
+        <p className="ks-hint rcv-status">{tr('nothingYet')}</p>
+      ) : order.state === 'done' ? (
+        <p className="sor-notice rcv-status" role="status">
+          {doneSummary(order, tr) || tr('doneAll', { n: order.number })}
+        </p>
+      ) : null}
+
       {order.changedSinceSent ? (
         <p className="sor-notice" data-tone="warn" role="status">
           {t('sendAgain')}
         </p>
       ) : null}
       {order.supplierArchived ? <p className="sor-notice" data-tone="warn">{t('supplierGone', { supplier: order.supplierName })}</p> : null}
-      {!editable && order.state !== 'draft' && order.state !== 'sent' ? <p className="sor-notice">{t('closed')}</p> : null}
+      {!editable && order.state === 'cancelled' ? <p className="sor-notice">{t('closed')}</p> : null}
 
       <ul className="ks-list" aria-label={t('lines')}>
         {lines.map((l) => (
@@ -288,6 +352,7 @@ export function OrderView({ id }: { id: string }) {
                 {l.sizeLabel ? <span className="ks-meta">{l.sizeLabel}</span> : null}
               </span>
               {l.stillSold ? null : <span className="sor-gone">{t('noLongerSold')}</span>}
+              {l.id ? <ReceiptLine order={order} lineId={l.id} /> : null}
             </span>
             {editable ? (
               <span className={`sor-line-fields${seesPrice ? '' : ' is-qty-only'}`}>
@@ -326,6 +391,78 @@ export function OrderView({ id }: { id: string }) {
           </li>
         ))}
       </ul>
+
+      {order.extras && order.extras.length > 0 ? (
+        <section className="rcv-extras" aria-label={tr('notOnOrder')}>
+          <h3 className="ks-meta rcv-subhead">{tr('notOnOrder')}</h3>
+          <ul className="ks-list">
+            {order.extras.map((e) => (
+              <li key={`${e.productId}|${e.variantId ?? ''}`} className="ks-row sor-line">
+                <span className="ks-name">
+                  {e.name}
+                  {e.sizeLabel ? <span className="ks-meta">{e.sizeLabel}</span> : null}
+                </span>
+                <span className="ks-meta">{tr('extraCame', { n: e.came })}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {order.deliveries && order.deliveries.length > 0 ? (
+        <section className="rcv-deliveries" aria-label={tr('deliveries')}>
+          <h3 className="ks-meta rcv-subhead">{tr('deliveries')}</h3>
+          <ul className="ks-list">
+            {order.deliveries.map((d) => {
+              const date = billDay(d.boughtOn, locale);
+              return (
+                <li key={d.id}>
+                  <AppLink className="ks-row ks-row-btn rcv-delivery" href={`/stock/deliveries/${d.id}`} aria-label={tr('openDelivery', { date })}>
+                    <span className="ks-name">{tr('deliveryRow', { date, pieces: d.units })}</span>
+                    {d.billNo ? <span className="ks-meta">{tr('deliveryBill', { bill: d.billNo })}</span> : null}
+                  </AppLink>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
+
+      {/* Jira GRW-779 — after a delivery with something short: wait for the rest, or close the order. */}
+      {askRest && order.state === 'part' ? (
+        <div className="sor-ask" role="group" aria-label={tr('askTitle', { n: order.stillToCome })}>
+          <p>{tr('askTitle', { n: order.stillToCome })}</p>
+          <div className="sor-send">
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => setAskRest(false)}>
+              {tr('wait')}
+            </button>
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setConfirmClose(true)}>
+              {tr('close')}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {(receivable || (writable && order.state === 'done' && isOwner && !order.reopenedAt)) && !dirty ? (
+        <div className="sor-send rcv-actions">
+          {receivable ? (
+            <button type="button" className="btn btn-primary sor-send-main" disabled={busy} onClick={() => setReceiving(true)}>
+              {tr('stockCameIn')}
+            </button>
+          ) : null}
+          {writable && order.state === 'part' && !askRest ? (
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setConfirmClose(true)}>
+              {tr('close')}
+            </button>
+          ) : null}
+          {writable && order.state === 'done' && isOwner && !order.reopenedAt ? (
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setConfirmReopen(true)}>
+              {tr('reopen')}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {order.state === 'done' && order.reopenedAt ? <p className="ks-hint">{tr('reopenedOnce')}</p> : null}
 
       {editable ? (
         <div className="sor-find">
@@ -442,6 +579,38 @@ export function OrderView({ id }: { id: string }) {
         </>
       ) : null}
 
+      {confirmClose ? (
+        <ConfirmDialog
+          title={tr('closeTitle', { n: order.number })}
+          body={tr('closeBody', { n: order.stillToCome })}
+          confirmLabel={tr('closeYes')}
+          cancelLabel={tr('closeKeep')}
+          busy={busy}
+          onConfirm={() => void settle('close')}
+          onCancel={() => setConfirmClose(false)}
+        />
+      ) : null}
+      {confirmReopen ? (
+        <ConfirmDialog
+          title={tr('reopenTitle', { n: order.number })}
+          body={tr('reopenBody')}
+          confirmLabel={tr('reopenYes')}
+          cancelLabel={tr('reopenKeep')}
+          busy={busy}
+          onConfirm={() => void settle('reopen')}
+          onCancel={() => setConfirmReopen(false)}
+        />
+      ) : null}
+      {receiving ? (
+        <DeliverySheet
+          branchId={order.locationId}
+          delivery={null}
+          order={order}
+          onClose={() => setReceiving(false)}
+          onSaved={(_saved, outcome) => void received(outcome.order)}
+        />
+      ) : null}
+
       {confirmCancel ? (
         <ConfirmDialog
           tone="danger"
@@ -495,5 +664,21 @@ export function OrderView({ id }: { id: string }) {
         ))}
       </div>
     </div>
+  );
+}
+
+/** Jira GRW-779 — what came of one line: "Ordered 20 · came 12 · 8 still to come", an extra "+2", or what did not come of a Done order. */
+function ReceiptLine({ order, lineId }: { order: SupplierOrderDetail; lineId: string }) {
+  const tr = useTranslations('buying.receive');
+  const l = order.lines.find((x) => x.id === lineId);
+  if (!l || typeof l.came !== 'number' || (!order.hasDelivery && order.state !== 'done')) return null;
+  const still = stillOf(l);
+  const extra = Math.max(0, l.came - l.qty);
+  return (
+    <span className="rcv-line">
+      <span className="ks-meta">{still === 0 ? tr('lineAllCame', { ordered: l.qty }) : tr('lineCame', { ordered: l.qty, came: l.came, still })}</span>
+      {extra > 0 ? <span className="rcv-pill" data-tone="extra">{tr('extra', { n: extra })}</span> : null}
+      {order.state === 'done' && still > 0 ? <span className="rcv-pill" data-tone="short">{tr('didntCome', { n: still })}</span> : null}
+    </span>
   );
 }

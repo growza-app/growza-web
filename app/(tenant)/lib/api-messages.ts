@@ -670,6 +670,17 @@ export const API_MESSAGES_HI: Record<string, string> = {
   'Some of this already came — close it instead': 'इसमें से कुछ माल आ चुका है — इसके बजाय इसे बंद करें',
   'Only the owner or a manager can order from suppliers.': 'सप्लायर से ऑर्डर सिर्फ़ मालिक या मैनेजर कर सकते हैं।',
   'Choose what to show': 'क्या दिखाना है, चुनें',
+  // Jira GRW-779 — receiving against an order.
+  'This order was cancelled': 'यह ऑर्डर रद्द हो चुका है',
+  'This order is done. Open it again to add what came.': 'यह ऑर्डर पूरा हो चुका है। आया माल जोड़ने के लिए इसे फिर से खोलें।',
+  'Keep the order’s supplier.': 'ऑर्डर वाला सप्लायर ही रखें।',
+  'Some of this order came in on another phone. Check what is still to come, then save again.': 'इस ऑर्डर का कुछ माल दूसरे फ़ोन पर दर्ज हो चुका है। जो आना बाकी है उसे जाँचें, फिर से सेव करें।',
+  'Nothing came? Close the order or go back': 'कुछ नहीं आया? ऑर्डर बंद करें या वापस जाएं',
+  'Nothing has come on this order yet — cancel it instead': 'इस ऑर्डर पर अभी कुछ नहीं आया — इसके बजाय इसे रद्द करें',
+  'This order is still open.': 'यह ऑर्डर अभी खुला है।',
+  'This order was opened again once already. Make a new order for the rest.': 'यह ऑर्डर एक बार फिर से खोला जा चुका है। बाकी के लिए नया ऑर्डर बनाएं।',
+  'Only the owner can open a done order again.': 'पूरा हुआ ऑर्डर सिर्फ़ मालिक फिर से खोल सकते हैं।',
+  'Open the order again.': 'ऑर्डर फिर से खोलें।',
 };
 
 /**
@@ -703,6 +714,8 @@ const TABLE_MESSAGES: Array<[RegExp, (m: RegExpExecArray) => string]> = [
   [/^That file would add (\d+) new suppliers — check which column is the Supplier\.$/s, (m) => `इस फ़ाइल से ${m[1]} नए सप्लायर बन जाएँगे — देखें कि सप्लायर वाला कॉलम कौन-सा है।`],
   // Jira GRW-778 — one product on two lines of an order.
   [/^(.+) is on the order twice\.$/s, (m) => `${m[1]} ऑर्डर में दो बार है।`],
+  // Jira GRW-779 — a delivery against an order comes from the order's supplier.
+  [/^This order is to (.+)\. Keep that supplier\.$/s, (m) => `यह ऑर्डर ${m[1]} को है। वही सप्लायर रखें।`],
   [/^"(.+)" size (.+) is in the file twice$/s, (m) => `"${m[1]}" का साइज़ ${m[2]} फ़ाइल में दो बार है`],
   // Jira GRW-734 — a dish with sizes takes an area's % change.
   [/^(.+) has sizes\. It takes the area’s % change, not one price\.$/s, (m) => `${m[1]} के साइज़ हैं। इस पर एरिया का % बदलाव लगता है, एक कीमत नहीं।`],

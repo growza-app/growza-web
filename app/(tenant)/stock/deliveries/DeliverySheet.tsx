@@ -7,12 +7,12 @@ import { ScanBarcodeButton } from '../../components/ScanBarcode';
 import { useSession } from '../../components/SessionProvider';
 import { IconTrash } from '../../components/icons';
 import { api, ApiError, formatMoney } from '../../lib/api';
-import type { DeliveryDetail, DeliveryInput, Product, StockSupplier } from '../../lib/api-types';
+import type { DeliveryDetail, DeliveryInput, Product, StockSupplier, SupplierOrderDetail } from '../../lib/api-types';
 import { useBarcodeScan } from '../../lib/barcode-scan';
 import { formatDate } from '../../lib/format';
 import { businessToday, parseRupees } from '../../lib/kitchen-units';
 import { isStockRepeat, newRequestKey } from '../../lib/request-key';
-import { addOne, findCode, groupOf, groupsOf, readDraft, withLastPrices, type DraftProblem, type GroupDraft, type SizeDraft } from './delivery-draft';
+import { addOne, allCame, findCode, groupOf, groupsFromOrder, groupsOf, isAllCame, readDraft, stillOf, withLastPrices, type DraftProblem, type GroupDraft, type SizeDraft } from './delivery-draft';
 
 /**
  * Jira GRW-776 — "Stock came in": who from (or the market), the bill number, the day, the GST, the bill's photo, and the
@@ -21,28 +21,42 @@ import { addOne, findCode, groupOf, groupsOf, readDraft, withLastPrices, type Dr
  * the save, so a failed upload never costs the delivery. Opened on a saved delivery, the same sheet corrects it.
  *
  * A scanner adds a piece without a field being focused (UX-09); the camera's Scan button does the same on a phone.
+ *
+ * Jira GRW-779 — opened from an order (`order`), the same sheet receives against it: the supplier is the order's, each product on
+ * the order comes filled with what is still to come and the price expected ("All came" puts that back after a change), a size
+ * left at 0 did not come, and items not on the order can be added (BR-02: the shelf is the truth). Another phone receiving the
+ * same order meanwhile is answered with the order as it is now, and the sheet fills itself again from it.
  */
 export function DeliverySheet({
   branchId,
   delivery,
+  order = null,
   onClose,
   onSaved,
 }: {
   branchId: string;
   /** A saved delivery to correct; null for a new one. */
   delivery: DeliveryDetail | null;
+  /** Jira GRW-779 — a new delivery received against this order. */
+  order?: SupplierOrderDetail | null;
   onClose: () => void;
-  /** Saved. `photoFailed`: the delivery is in, its photo is not. `repeat`: an earlier tap already saved it. */
-  onSaved: (saved: DeliveryDetail | null, outcome: { photoFailed: boolean; repeat: boolean }) => void;
+  /**
+   * Saved. `photoFailed`: the delivery is in, its photo is not. `repeat`: an earlier tap already saved it. `order`: the order it was
+   * received against, as it stands after the save (Jira GRW-779).
+   */
+  onSaved: (saved: DeliveryDetail | null, outcome: { photoFailed: boolean; repeat: boolean; order?: SupplierOrderDetail | null }) => void;
 }) {
   const t = useTranslations('buying.deliveries');
+  const tr = useTranslations('buying.receive');
+  // Jira GRW-779 — the order as last read: replaced when another phone received it first.
+  const [against, setAgainst] = useState<SupplierOrderDetail | null>(order);
   const locale = useLocale();
   const timezone = useSession()?.timezone;
   const today = businessToday(timezone);
   const [products, setProducts] = useState<Product[] | null>(null);
   const [suppliers, setSuppliers] = useState<StockSupplier[] | null>(null);
   const [failed, setFailed] = useState(false);
-  const [supplierId, setSupplierId] = useState(delivery?.supplierId ?? '');
+  const [supplierId, setSupplierId] = useState(delivery?.supplierId ?? order?.supplierId ?? '');
   const [boughtOn, setBoughtOn] = useState(delivery?.boughtOn ?? today);
   const [billNo, setBillNo] = useState(delivery?.billNo ?? '');
   const [gst, setGst] = useState(typeof delivery?.gstMinor === 'number' && delivery.gstMinor > 0 ? String(delivery.gstMinor / 100) : '');
@@ -70,6 +84,7 @@ export function DeliverySheet({
         setProducts(p);
         setSuppliers(s.suppliers);
         if (delivery) setGroups(groupsOf(delivery, p));
+        else if (order) setGroups(groupsFromOrder(order, p));
       } catch {
         if (live) setFailed(true);
       }
@@ -77,6 +92,7 @@ export function DeliverySheet({
     return () => {
       live = false;
     };
+    // The order is read once, when the sheet opens; a fresher one (another phone) is put in by `save`.
   }, [branchId, delivery]);
 
   /** FR-04 — this supplier's last price, into every price nobody typed. Asked once per product picked (and again when the supplier changes). */
@@ -155,13 +171,15 @@ export function DeliverySheet({
     if (busy) return;
     setFieldError(null);
     setLineError(null);
-    if (groups.length === 0) return setLineError({ key: null, text: t('needLine') });
+    if (groups.length === 0) return setLineError({ key: null, text: against ? tr('nothingCame') : t('needLine') });
     if (draft.problems.size > 0) {
       setShown(new Map(draft.problems));
       focusGroup([...draft.problems.keys()][0]!);
       return;
     }
     if (draft.tooMany) return setLineError({ key: null, text: t('tooMany') });
+    // Validations — every line at 0 on an order.
+    if (against && draft.lines.length === 0) return setLineError({ key: null, text: tr('nothingCame') });
     if (gstMinor === null && gst.trim() !== '') return setFieldError({ field: 'gstMinor', text: t('badGst') });
     if (!boughtOn || boughtOn > today) return setFieldError({ field: 'boughtOn', text: t('futureDate') });
     const body: DeliveryInput = {
@@ -172,11 +190,13 @@ export function DeliverySheet({
       gstMinor,
       lines: draft.lines,
       ...(anyway ? { anyway: true } : {}),
+      ...(against ? { orderId: against.id, orderSeen: against.receipts ?? 0 } : {}),
       idempotencyKey: requestId,
     };
     setBusy(true);
     try {
-      const saved = (await api.saveDelivery(delivery?.id ?? null, body)).delivery;
+      const answer = await api.saveDelivery(delivery?.id ?? null, body);
+      const saved = answer.delivery;
       let photoFailed = false;
       if (photo) {
         try {
@@ -186,10 +206,16 @@ export function DeliverySheet({
           photoFailed = true;
         }
       }
-      onSaved(saved, { photoFailed, repeat: false });
+      onSaved(saved, { photoFailed, repeat: false, order: answer.order ?? null });
     } catch (err) {
       if (isStockRepeat(err)) return onSaved(null, { photoFailed: false, repeat: true });
-      if (err instanceof ApiError && err.code === 'duplicate_bill') {
+      const fresh = err instanceof ApiError && err.code === 'order_moved' ? (err.body as { order?: SupplierOrderDetail } | undefined)?.order : undefined;
+      if (fresh && products) {
+        // Error Handling — another phone received this order first: fill again from what is still to come now, keep what was added.
+        setAgainst(fresh);
+        setGroups((gs) => [...groupsFromOrder(fresh, products), ...gs.filter((g) => !g.fromOrder)]);
+        setLineError({ key: null, text: tr('moved') });
+      } else if (err instanceof ApiError && err.code === 'duplicate_bill') {
         setDupAt((err.body as { enteredAt?: string } | undefined)?.enteredAt ?? '');
       } else if (err instanceof ApiError && err.status < 500) {
         const named = groupNamed((err.body as { name?: string } | undefined)?.name);
@@ -204,7 +230,7 @@ export function DeliverySheet({
     }
   };
 
-  const title = delivery ? t('editTitle') : t('newTitle');
+  const title = delivery ? t('editTitle') : against ? tr('sheetTitle', { n: against.number }) : t('newTitle');
   const ready = products !== null && suppliers !== null;
   const problemText = (p: DraftProblem) => t(p);
   const fieldErr = (field: string) =>
@@ -237,35 +263,50 @@ export function DeliverySheet({
             </ul>
           ) : (
             <>
-              <div className="prd-field">
-                <label className="prd-field-label" htmlFor="dlv-supplier">
-                  {t('supplier')}
-                </label>
-                <select
-                  id="dlv-supplier"
-                  className="prd-input ks-field"
-                  value={supplierId}
-                  aria-invalid={fieldError?.field === 'supplierId' || undefined}
-                  onChange={(e) => {
-                    setSupplierId(e.target.value);
-                    setDupAt(null);
-                    void fillLastPrices(groups, e.target.value);
-                  }}
-                >
-                  <option value="">{t('market')}</option>
-                  {suppliers!.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                  {/* A supplier stopped since this delivery still shows on it. */}
-                  {delivery?.supplierId && !suppliers!.some((s) => s.id === delivery.supplierId) ? (
-                    <option value={delivery.supplierId}>{delivery.supplierName ?? ''}</option>
-                  ) : null}
-                </select>
-                {suppliers!.length === 0 ? <span className="ks-hint">{t('supplierHint')}</span> : null}
-                {fieldErr('supplierId')}
-              </div>
+              {against ? (
+                <div className="dlv-order-head">
+                  <p className="ks-meta">{tr('from', { supplier: against.supplierName })}</p>
+                  {/* "All came" — one tap puts every size back to what is still to come. */}
+                  <button type="button" className="btn btn-ghost dlv-all-came" aria-pressed={isAllCame(groups)} onClick={() => setGroups((gs) => allCame(gs))}>
+                    {tr('allCame')}
+                  </button>
+                  <span className="ks-hint">{tr('allCameHint')}</span>
+                </div>
+              ) : delivery?.orderId ? (
+                // A delivery received against an order stays from the order's supplier.
+                <p className="ks-meta">{tr('from', { supplier: delivery.supplierName ?? '' })}</p>
+              ) : null}
+              {against || delivery?.orderId ? null : (
+                <div className="prd-field">
+                  <label className="prd-field-label" htmlFor="dlv-supplier">
+                    {t('supplier')}
+                  </label>
+                  <select
+                    id="dlv-supplier"
+                    className="prd-input ks-field"
+                    value={supplierId}
+                    aria-invalid={fieldError?.field === 'supplierId' || undefined}
+                    onChange={(e) => {
+                      setSupplierId(e.target.value);
+                      setDupAt(null);
+                      void fillLastPrices(groups, e.target.value);
+                    }}
+                  >
+                    <option value="">{t('market')}</option>
+                    {suppliers!.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                    {/* A supplier stopped since this delivery still shows on it. */}
+                    {delivery?.supplierId && !suppliers!.some((s) => s.id === delivery.supplierId) ? (
+                      <option value={delivery.supplierId}>{delivery.supplierName ?? ''}</option>
+                    ) : null}
+                  </select>
+                  {suppliers!.length === 0 ? <span className="ks-hint">{t('supplierHint')}</span> : null}
+                  {fieldErr('supplierId')}
+                </div>
+              )}
               <div className="ks-two">
                 <div className="prd-field">
                   <label className="prd-field-label" htmlFor="dlv-bill">
@@ -382,6 +423,9 @@ export function DeliverySheet({
                                 <span className="dlv-size">
                                   {s.label ? <strong>{s.label}</strong> : null}
                                   <span className="ks-meta">{s.stock === null ? t('notOnSale') : t('stockNow', { n: s.stock })}</span>
+                                  {s.ordered !== undefined ? (
+                                    <span className="ks-meta dlv-still">{tr('rowStill', { ordered: s.ordered, still: stillOf({ qty: s.ordered, came: s.came }) })}</span>
+                                  ) : null}
                                 </span>
                                 <label className="ks-in-field dlv-qty">
                                   <span>{t('qty')}</span>

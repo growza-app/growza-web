@@ -327,7 +327,14 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
   '/stock/suppliers': ['POST /api/v1/stock/suppliers', 'PATCH /api/v1/stock/suppliers/:id'],
   // Jira GRW-776 — a shop's deliveries (Stock came in): the list and a delivery's own page, closed whole by `guardScreen`.
   // Jira GRW-778 — a shop's orders to its suppliers: the list and an order's own page, closed whole by `guardScreen`.
-  '/stock/orders': ['PATCH /api/v1/buying/orders/:id', 'POST /api/v1/buying/orders/:id/sent', 'POST /api/v1/buying/orders/:id/cancel'],
+  // Jira GRW-779 — and receiving against one: close it short, or (the owner, once) open a done one again.
+  '/stock/orders': [
+    'PATCH /api/v1/buying/orders/:id',
+    'POST /api/v1/buying/orders/:id/sent',
+    'POST /api/v1/buying/orders/:id/cancel',
+    'POST /api/v1/buying/orders/:id/close',
+    'POST /api/v1/buying/orders/:id/reopen',
+  ],
   '/stock/deliveries': [
     'POST /api/v1/buying/deliveries',
     'PATCH /api/v1/buying/deliveries/:id',

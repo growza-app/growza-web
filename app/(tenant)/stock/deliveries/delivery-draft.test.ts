@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { DeliveryDetail, Product } from '../../lib/api-types';
-import { addOne, findCode, groupOf, groupsOf, parseQty, readDraft, withLastPrices } from './delivery-draft';
+import type { DeliveryDetail, Product, SupplierOrderDetail } from '../../lib/api-types';
+import { addOne, allCame, findCode, groupOf, groupsFromOrder, groupsOf, isAllCame, parseQty, readDraft, stillOf, withLastPrices } from './delivery-draft';
 
 /** Jira GRW-776 — the "Stock came in" form's rules, without a browser. */
 const shirt = {
@@ -104,5 +104,67 @@ describe('Jira GRW-776 — the Stock came in form', () => {
     // Clearing a saved size's count takes its line off; the kept one still carries its id.
     const cleared = { ...g!, sizes: g!.sizes.map((s) => (s.lineId === 'l2' ? { ...s, qty: '' } : s)) };
     expect(readDraft([cleared]).lines).toEqual([{ id: 'l1', productId: 'p-shirt', variantId: 'v-32', qty: 6, priceMinor: 42_000 }]);
+  });
+});
+
+describe('Jira GRW-779 — Stock came in against an order', () => {
+  const order = {
+    id: 'o-1',
+    number: 1,
+    receipts: 1,
+    lines: [
+      { id: 'l-30', productId: 'p-shirt', variantId: 'v-30', name: 'Nike Dri-FIT shirt', sizeLabel: '30', qty: 20, priceMinor: 43_000, stillSold: true, came: 12 },
+      { id: 'l-grip', productId: 'p-grip', variantId: null, name: 'Yonex grip', sizeLabel: null, qty: 10, priceMinor: null, stillSold: true, came: 10 },
+      { id: 'l-gone', productId: 'p-gone', variantId: null, name: 'Old cap', sizeLabel: null, qty: 4, priceMinor: 9_000, stillSold: false, came: 0 },
+    ],
+  } as unknown as SupplierOrderDetail;
+
+  it('FR-01 — filled with what is still to come and the expected price; a size not asked for and one that has all come stay blank', () => {
+    const groups = groupsFromOrder(order, [shirt, grip]);
+    expect(groups.map((g) => [g.name, g.fromOrder])).toEqual([
+      ['Nike Dri-FIT shirt', true],
+      ['Yonex grip', true],
+      ['Old cap', true],
+    ]);
+    expect(groups[0]!.sizes.map((s) => [s.variantId, s.qty, s.price, s.ordered, s.came])).toEqual([
+      ['v-30', '8', '430', 20, 12],
+      ['v-32', '', '400', undefined, undefined],
+    ]);
+    // All 10 grips came: blank, priced at the cost (none) — nothing to fill.
+    expect(groups[1]!.sizes.map((s) => [s.qty, s.ordered, s.came])).toEqual([['', 10, 10]]);
+    // A product no longer in the list keeps the order's name, and no shelf count.
+    expect(groups[2]!.sizes).toEqual([{ variantId: null, label: null, qty: '4', price: '90', priceTouched: true, stock: null, ordered: 4, came: 0 }]);
+    expect(isAllCame(groups)).toBe(true);
+  });
+
+  it('a size left at 0 did not come: left off, never "Write how many came"; every size at 0 reads as nothing to send', () => {
+    const groups = groupsFromOrder(order, [shirt, grip]).map((g) => ({ ...g, sizes: g.sizes.map((s) => ({ ...s, qty: s.qty === '' ? '' : '0' })) }));
+    const read = readDraft(groups);
+    expect(read.problems.size).toBe(0);
+    expect(read.lines).toEqual([]);
+    expect(isAllCame(groups)).toBe(false);
+  });
+
+  it('"All came" puts every ordered size back to what is still to come, and keeps an item added that is not on the order', () => {
+    const groups = groupsFromOrder(order, [shirt, grip]);
+    const changed = [{ ...groups[0]!, sizes: groups[0]!.sizes.map((s) => ({ ...s, qty: s.variantId === 'v-30' ? '5' : '1' })) }, groups[1]!, groups[2]!, { ...groupOf(grip), key: 'extra' }];
+    const back = allCame(changed);
+    expect(back[0]!.sizes.map((s) => s.qty)).toEqual(['8', '']);
+    expect(back[3]).toBe(changed[3]);
+    expect(readDraft(back).lines).toEqual([
+      { productId: 'p-shirt', variantId: 'v-30', qty: 8, priceMinor: 43_000 },
+      { productId: 'p-gone', variantId: null, qty: 4, priceMinor: 9_000 },
+    ]);
+  });
+
+  it('a minus is still refused on an order', () => {
+    const groups = groupsFromOrder(order, [shirt, grip]);
+    groups[0] = { ...groups[0]!, sizes: groups[0]!.sizes.map((s) => (s.variantId === 'v-30' ? { ...s, qty: '-2' } : s)) };
+    expect(readDraft(groups).problems.get(groups[0]!.key)).toBe('badQty');
+  });
+
+  it('still to come never goes below 0 (an extra piece of one line pays for no other)', () => {
+    expect(stillOf({ qty: 10, came: 12 })).toBe(0);
+    expect(stillOf({ qty: 10 })).toBe(10);
   });
 });

@@ -19,6 +19,7 @@ import { costMove } from '../../products/cost-line';
  */
 export function DeliveryView({ id, photoFailed = false }: { id: string; photoFailed?: boolean }) {
   const t = useTranslations('buying.deliveries');
+  const tRcv = useTranslations('buying.receive');
   const locale = useLocale();
   const router = useRouter();
   const writable = useWritable();
@@ -111,6 +112,12 @@ export function DeliveryView({ id, photoFailed = false }: { id: string; photoFai
         <p className="ks-meta">
           {[delivery.billNo ? t('bill', { bill: delivery.billNo }) : t('noBill'), billDay(delivery.boughtOn, locale)].join(' · ')}
         </p>
+        {/* Jira GRW-779 — received against an order: back to it. */}
+        {delivery.orderId && typeof delivery.orderNumber === 'number' ? (
+          <AppLink className="ks-quiet-link" href={`/stock/orders/${delivery.orderId}`} aria-label={tRcv('orderLink', { n: delivery.orderNumber })}>
+            {tRcv('fromOrder', { n: delivery.orderNumber })}
+          </AppLink>
+        ) : null}
       </section>
 
       <ul className="ks-list dlv-lines" aria-label={t('goods')}>

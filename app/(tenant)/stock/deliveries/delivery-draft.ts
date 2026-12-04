@@ -1,4 +1,4 @@
-import type { DeliveryDetail, DeliveryInput, Product } from '../../lib/api-types';
+import type { DeliveryDetail, DeliveryInput, Product, SupplierOrderDetail } from '../../lib/api-types';
 import { parseRupees, rupeesText } from '../../lib/kitchen-units';
 import { sizeLabel } from '../../lib/till-sizes';
 
@@ -25,6 +25,9 @@ export interface SizeDraft {
   priceTouched: boolean;
   /** The count on the shelf now; null when the size is no longer sold. */
   stock: number | null;
+  /** Jira GRW-779 — on a delivery against an order: how many of this size were asked for, and how many came before. */
+  ordered?: number;
+  came?: number;
 }
 
 export interface GroupDraft {
@@ -32,6 +35,8 @@ export interface GroupDraft {
   productId: string;
   name: string;
   sizes: SizeDraft[];
+  /** Jira GRW-779 — a product on the order being received: every row may be left at 0 ("didn't come"). */
+  fromOrder?: boolean;
 }
 
 /** Why a product's rows cannot be sent; the sheet shows it under that product. */
@@ -88,6 +93,61 @@ export function groupsOf(d: DeliveryDetail, products: readonly Product[]): Group
   return groups;
 }
 
+/** Jira GRW-779 — pieces of an order line still to come: ordered less what came, never below 0. */
+export const stillOf = (l: { qty: number; came?: number }): number => Math.max(0, l.qty - (l.came ?? 0));
+
+/**
+ * Jira GRW-779 FR-01 — a delivery against an order, filled in: each product on the order with every size it is sold in, the sizes
+ * asked for filled with what is still to come ("All came") and the price expected (else the cost). A size that has all come is
+ * left blank; a product no longer in the list keeps the order's own name and size (the API refuses it, in its words, if it is sent).
+ */
+export function groupsFromOrder(order: SupplierOrderDetail, products: readonly Product[]): GroupDraft[] {
+  const byId = new Map(products.map((p) => [p.id, p] as const));
+  const groups: GroupDraft[] = [];
+  for (const line of order.lines) {
+    if (!line.productId) continue;
+    let g = groups.find((x) => x.productId === line.productId);
+    const p = byId.get(line.productId);
+    if (!g) {
+      g = { key: groupKey(), productId: line.productId, name: p?.name ?? line.name, sizes: p ? groupOf(p).sizes : [], fromOrder: true };
+      groups.push(g);
+    }
+    const still = stillOf(line);
+    const at = g.sizes.findIndex((x) => x.variantId === line.variantId);
+    const base: SizeDraft = at >= 0 ? g.sizes[at]! : { variantId: line.variantId, label: line.sizeLabel, qty: '', price: '', priceTouched: false, stock: null };
+    const expected = typeof line.priceMinor === 'number' ? rupeesText(line.priceMinor) : null;
+    const row: SizeDraft = {
+      ...base,
+      qty: still > 0 ? String(still) : '',
+      price: expected ?? base.price,
+      priceTouched: expected !== null,
+      ordered: line.qty,
+      came: line.came ?? 0,
+    };
+    if (at >= 0) g.sizes[at] = row;
+    else g.sizes.push(row);
+  }
+  return groups;
+}
+
+/**
+ * Jira GRW-779 — "All came": every size of the order back to what is still to come (anything typed over it put back); products
+ * added that are not on the order are kept as they are.
+ */
+export function allCame(groups: readonly GroupDraft[]): GroupDraft[] {
+  const filled = (s: SizeDraft): string => {
+    const still = s.ordered === undefined ? 0 : stillOf({ qty: s.ordered, came: s.came });
+    return still > 0 ? String(still) : '';
+  };
+  return groups.map((g) => (g.fromOrder ? { ...g, sizes: g.sizes.map((s) => ({ ...s, qty: filled(s) })) } : g));
+}
+
+/** Jira GRW-779 — the draft still reads as "All came": every ordered size at what is still to come, nothing else typed on them. */
+export function isAllCame(groups: readonly GroupDraft[]): boolean {
+  const filled = allCame(groups);
+  return groups.every((g, i) => g.sizes.every((s, j) => s.qty.trim() === filled[i]!.sizes[j]!.qty));
+}
+
 /** Fill the prices nobody typed with what this supplier charged last (FR-04). `prices` is the API's answer for one product. */
 export function withLastPrices(g: GroupDraft, prices: ReadonlyArray<{ variantId: string | null; priceMinor: number }>): GroupDraft {
   const last = new Map(prices.map((p) => [p.variantId, p.priceMinor] as const));
@@ -125,7 +185,8 @@ export function readDraft(groups: readonly GroupDraft[]): ReadDraft {
   for (const g of groups) {
     let filled = 0;
     for (const s of g.sizes) {
-      if (s.qty.trim() === '') continue;
+      // Jira GRW-779 — on an order, a size left at 0 did not come: it is left off like a blank one.
+      if (s.qty.trim() === '' || (g.fromOrder && /^0+$/.test(s.qty.trim()))) continue;
       filled++;
       const qty = parseQty(s.qty);
       if (qty === null) {
@@ -144,7 +205,8 @@ export function readDraft(groups: readonly GroupDraft[]): ReadDraft {
       goodsMinor += price * qty;
       lines.push({ ...(s.lineId ? { id: s.lineId } : {}), productId: g.productId, variantId: s.variantId, qty, priceMinor: price });
     }
-    if (filled === 0) problems.set(g.key, 'badQty');
+    // A product on the order with nothing come is fine; the sheet says "Nothing came?" when that is true of all of them.
+    if (filled === 0 && !g.fromOrder) problems.set(g.key, 'badQty');
   }
   return { lines, goodsMinor, problems, tooMany: lines.length > MAX_LINES };
 }

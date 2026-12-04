@@ -294,3 +294,51 @@
     text-align: right;
   }
 }
+
+/*
+ * Jira GRW-779 — receiving against an order: where it stands, what came of each line ("Ordered 20 · came 12 · 8 still to come",
+ * "+2 extra", "10 didn't come"), items not on the order, the deliveries made from it, and its Stock came in / Close / Open again row.
+ */
+.rcv-status {
+  margin: 0;
+}
+.rcv-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-2);
+  flex-basis: 100%;
+  min-width: 0;
+}
+.rcv-pill {
+  padding: 0 var(--sp-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.rcv-pill[data-tone='extra'] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.rcv-pill[data-tone='short'] {
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+}
+.rcv-subhead {
+  margin: 0 0 var(--sp-1);
+  font-weight: 600;
+}
+.rcv-delivery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-2);
+  min-height: 2.75rem;
+  text-decoration: none;
+  color: inherit;
+}
+.rcv-actions .btn {
+  min-height: 2.75rem;
+}

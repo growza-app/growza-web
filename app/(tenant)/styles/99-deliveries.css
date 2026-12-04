@@ -162,3 +162,30 @@
   font-size: var(--fs-2);
   color: var(--muted);
 }
+
+/* Jira GRW-779 — the sheet opened from an order: who from, "All came", and each size's "Ordered 20 · 8 still to come". */
+.dlv-order-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.dlv-order-head .ks-meta {
+  flex: 1 1 10rem;
+  margin: 0;
+  font-weight: 600;
+}
+.dlv-all-came {
+  min-height: 2.75rem;
+}
+.dlv-all-came[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.dlv-order-head .ks-hint {
+  flex-basis: 100%;
+}
+.dlv-still {
+  display: block;
+  color: var(--accent-ink);
+}

@@ -31,6 +31,7 @@ export function OrderState({ state }: { state: SupplierOrderState }) {
 export function ShopOrders({ made = 0 }: { made?: number }) {
   const t = useTranslations('buying.orders');
   const tTo = useTranslations('products.reorder');
+  const tRcv = useTranslations('buying.receive');
   const locale = useLocale();
   const session = useSession();
   const branchContext = useBranch();
@@ -159,6 +160,8 @@ export function ShopOrders({ made = 0 }: { made?: number }) {
             {list.orders.map((o) => {
               const meta = [
                 t('rowMeta', { items: o.lineCount, pieces: o.units }),
+                // Jira GRW-779 — "Part came — 8 still to come".
+                o.state === 'part' && typeof o.stillToCome === 'number' ? tRcv('partCame', { n: o.stillToCome }) : null,
                 o.sentAt ? t('sentAt', { when: formatDate(o.sentAt, session?.timezone ?? 'Asia/Kolkata', locale) }) : formatDate(o.createdAt, session?.timezone ?? 'Asia/Kolkata', locale),
                 showBranch ? o.branchName : null,
               ]

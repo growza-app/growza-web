@@ -802,8 +802,8 @@ export const api = {
   /** Jira GRW-776 — save a new delivery (`id` null) or correct one. Refused 409 `duplicate_bill` (send `anyway`) or `already_sold`. */
   saveDelivery: (id: string | null, body: DeliveryInput) =>
     id
-      ? patch<{ delivery: DeliveryDetail }>(`/api/v1/buying/deliveries/${encodeURIComponent(id)}`, body)
-      : post<{ delivery: DeliveryDetail }>('/api/v1/buying/deliveries', body),
+      ? patch<{ delivery: DeliveryDetail; order?: SupplierOrderDetail | null }>(`/api/v1/buying/deliveries/${encodeURIComponent(id)}`, body)
+      : post<{ delivery: DeliveryDetail; order?: SupplierOrderDetail | null }>('/api/v1/buying/deliveries', body),
   deleteDelivery: (id: string) => del<{ deleted: true }>(`/api/v1/buying/deliveries/${encodeURIComponent(id)}`),
   uploadDeliveryPhoto: (id: string, file: File) => uploadFile<{ delivery: DeliveryDetail }>(`/api/v1/buying/deliveries/${encodeURIComponent(id)}/photo`, 'photo', file),
   /** Jira GRW-777 — a product's cost line: the average and its last three deliveries. `history` null for a viewer sent no cost. */
@@ -826,6 +826,10 @@ export const api = {
   /** "I sent it" — after the wa.me link, the copied text or the print. */
   markSupplierOrderSent: (id: string) => post<{ order: SupplierOrderDetail }>(`/api/v1/buying/orders/${encodeURIComponent(id)}/sent`, {}),
   cancelSupplierOrder: (id: string) => post<{ order: SupplierOrderDetail }>(`/api/v1/buying/orders/${encodeURIComponent(id)}/cancel`, {}),
+  /** Jira GRW-779 — "Close — the rest won't come": Part came → Done, the short lines kept. */
+  closeSupplierOrder: (id: string, idempotencyKey: string) => post<{ order: SupplierOrderDetail }>(`/api/v1/buying/orders/${encodeURIComponent(id)}/close`, { idempotencyKey }),
+  /** Jira GRW-779 BR-01 — the owner opens a Done order again, once. */
+  reopenSupplierOrder: (id: string, idempotencyKey: string) => post<{ order: SupplierOrderDetail }>(`/api/v1/buying/orders/${encodeURIComponent(id)}/reopen`, { idempotencyKey }),
   recordWastage: (body: { materialId: string; qty: number; reason: WasteReason; note?: string | null }) =>
     post<{ wasted: { materialId: string; name: string; stockBefore: number; stock: number; belowZero: boolean } }>('/api/v1/stock/wastage', body),
   /** QA 2026-11-19 — how much of ONE item there is now, typed on the item (the owner or a manager). */
