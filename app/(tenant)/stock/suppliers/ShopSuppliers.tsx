@@ -7,7 +7,7 @@ import AppLink from '../../../shared/AppLink';
 import { useBranch } from '../../components/BranchProvider';
 import { Pagination } from '../../components/Pagination';
 import { SearchClear } from '../../components/SearchClear';
-import { useSession, useWritable } from '../../components/SessionProvider';
+import { useMayOpen, useSession, useWritable } from '../../components/SessionProvider';
 import { api, ApiError } from '../../lib/api';
 import type { StockSupplier } from '../../lib/api-types';
 import { formatPhone } from '../../lib/format';
@@ -15,8 +15,8 @@ import { isStockRepeat, newRequestKey } from '../../lib/request-key';
 
 /** The API's page size (`SUPPLIER_PAGE_SIZE`). */
 const PAGE_SIZE = 20;
-type Field = 'name' | 'phone' | 'gstin' | 'notes';
-const BLANK = { name: '', phone: '', gstin: '', notes: '' };
+type Field = 'name' | 'phone' | 'gstin' | 'notes' | 'paysIn';
+const BLANK = { name: '', phone: '', gstin: '', notes: '', paysIn: '' };
 
 /**
  * Jira GRW-775 (epic GRW-773) — Stock › Suppliers: who a shop's branch buys from. The SAME list the kitchen keeps
@@ -32,6 +32,7 @@ export function ShopSuppliers() {
   const branchContext = useBranch();
   const branch = branchContext.multi ? branchContext.choice : (session?.branches?.[0]?.id ?? null);
   const writable = useWritable();
+  const mayOpen = useMayOpen();
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
@@ -77,7 +78,7 @@ export function ShopSuppliers() {
     setError(null);
     // One request id per opened form: a second tap on Save, or a resend after a dropped answer, adds no second supplier.
     setRequestId(s === 'new' ? newRequestKey() : '');
-    setForm(s === 'new' ? BLANK : { name: s.name, phone: s.phone ?? '', gstin: s.gstin ?? '', notes: s.notes ?? '' });
+    setForm(s === 'new' ? BLANK : { name: s.name, phone: s.phone ?? '', gstin: s.gstin ?? '', notes: s.notes ?? '', paysIn: s.paysInDays == null ? '' : String(s.paysInDays) });
   };
 
   const save = async (patch?: { archived: boolean }) => {
@@ -85,10 +86,14 @@ export function ShopSuppliers() {
     const name = form.name.trim();
     const phone = form.phone.replace(/\D/g, '');
     const gstin = form.gstin.replace(/\s/g, '').toUpperCase();
+    // Jira GRW-780 — days to pay: blank = paid on delivery; a whole number 0–365.
+    const paysIn = form.paysIn.trim();
+    const paysInDays = paysIn === '' ? null : /^\d{1,3}$/.test(paysIn) && Number(paysIn) <= 365 ? Number(paysIn) : undefined;
     if (!patch) {
       if (!name || name.length > 60) return setError({ text: t('nameNeeded'), field: 'name' });
       if (phone && phone.length !== 10) return setError({ text: t('badPhone'), field: 'phone' });
       if (gstin && !/^[0-9A-Z]{15}$/.test(gstin)) return setError({ text: t('badGstin'), field: 'gstin' });
+      if (paysInDays === undefined) return setError({ text: t('badPaysIn'), field: 'paysInDays' });
     }
     setBusy(true);
     setError(null);
@@ -101,6 +106,7 @@ export function ShopSuppliers() {
           phone: phone || null,
           gstin: gstin || null,
           notes: form.notes.trim() || null,
+          paysInDays: paysInDays ?? null,
         },
       );
       setEditing(null);
@@ -119,7 +125,7 @@ export function ShopSuppliers() {
 
   if (!branch) return <p className="srp-hint">{t('chooseBranch')}</p>;
 
-  const field = (key: Field, props: { label: string; hint?: string; inputMode?: 'tel' | 'text'; max: number; ph?: string }) => (
+  const field = (key: Field, props: { label: string; hint?: string; inputMode?: 'tel' | 'text' | 'numeric'; max: number; ph?: string }) => (
     <div className="prd-field">
       <label className="prd-field-label" htmlFor={`sup-${key}`}>
         {props.label}
@@ -132,7 +138,7 @@ export function ShopSuppliers() {
         inputMode={props.inputMode}
         placeholder={props.ph}
         autoCapitalize={key === 'gstin' ? 'characters' : undefined}
-        aria-invalid={error?.field === key || undefined}
+        aria-invalid={error?.field === (key === 'paysIn' ? 'paysInDays' : key) || undefined}
         onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
       />
       {props.hint ? <span className="ks-hint">{props.hint}</span> : null}
@@ -143,9 +149,16 @@ export function ShopSuppliers() {
 
   return (
     <div className="ks-body sup-page">
-      <AppLink className="ks-quiet-link inv-back" href="/stock">
-        ← {t('back')}
-      </AppLink>
+      <div className="pay-backrow">
+        <AppLink className="ks-quiet-link inv-back" href="/stock">
+          ← {t('back')}
+        </AppLink>
+        {mayOpen('/stock/to-pay') ? (
+          <AppLink className="ks-quiet-link" href="/stock/to-pay">
+            {t('owe')} →
+          </AppLink>
+        ) : null}
+      </div>
       <div className="sup-tools">
         <label className="search-wrap sup-search">
           <input
@@ -240,7 +253,13 @@ export function ShopSuppliers() {
               {field('name', { label: t('name'), max: 60, ph: t('namePh') })}
               {field('phone', { label: t('phone'), max: 14, inputMode: 'tel', ph: '98765 43210' })}
               {field('gstin', { label: t('gstin'), max: 15, hint: t('gstinHint') })}
+              {field('paysIn', { label: t('paysIn'), max: 3, inputMode: 'numeric', ph: '0', hint: t('paysInHint') })}
               {field('notes', { label: t('notes'), max: 200 })}
+              {editing !== 'new' && mayOpen(`/stock/suppliers/${editing.id}`) ? (
+                <AppLink className="ks-quiet-link pay-account-link" href={`/stock/suppliers/${editing.id}`}>
+                  {t('account')} →
+                </AppLink>
+              ) : null}
               {error ? (
                 <div role="alert" className="sheet-foot sheet-foot-error">
                   {error.text}

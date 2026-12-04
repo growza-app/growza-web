@@ -151,6 +151,7 @@
 @import './styles/99-deliveries.css';
 /* Jira GRW-778 — To buy becomes an order: Stock › Orders and an order's page. */
 @import './styles/99-supplier-orders.css';
+@import './styles/99-supplier-payments.css';
 @import './styles/99-channels.css';
 @import './styles/99-counter-report.css';
 /* Jira GRW-758 — the restaurant's Reports tabs. */

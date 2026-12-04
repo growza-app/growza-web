@@ -194,7 +194,7 @@ export const isInventoryRoute = (href: string): boolean => RECIPE_ROUTES.some((r
  */
 // Jira GRW-776 — and what came in (Stock › Deliveries).
 // Jira GRW-778 — and what it ordered (Stock › Orders).
-const BUYING_ROUTES = ['/stock/suppliers', '/stock/deliveries', '/stock/orders'] as const;
+const BUYING_ROUTES = ['/stock/suppliers', '/stock/deliveries', '/stock/orders', '/stock/to-pay'] as const;
 
 /** Jira GRW-72 — Settings screens that exist only for a shop. (Not `SHOP_ROUTES`: the role rules read that list as "the shop's own work".) */
 // Jira GRW-735 — Coupons and offers: for bills of products and dishes, which a shop (and a kitchen) rings up.

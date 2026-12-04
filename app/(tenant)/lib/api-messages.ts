@@ -681,6 +681,19 @@ export const API_MESSAGES_HI: Record<string, string> = {
   'This order was opened again once already. Make a new order for the rest.': 'यह ऑर्डर एक बार फिर से खोला जा चुका है। बाकी के लिए नया ऑर्डर बनाएं।',
   'Only the owner can open a done order again.': 'पूरा हुआ ऑर्डर सिर्फ़ मालिक फिर से खोल सकते हैं।',
   'Open the order again.': 'ऑर्डर फिर से खोलें।',
+  // Jira GRW-780 — What I owe.
+  'Only the owner can undo a payment.': 'भुगतान सिर्फ़ मालिक वापस ले सकते हैं।',
+  'Only the owner or a manager can pay suppliers.': 'सप्लायर को पैसे सिर्फ़ मालिक या मैनेजर दे सकते हैं।',
+  'Pick a due date within a year of the delivery': 'माल आने के एक साल के अंदर की तारीख चुनें',
+  'That payment is not on this supplier’s list. Open the page again.': 'यह भुगतान इस सप्लायर की सूची में नहीं है। पेज फिर से खोलें।',
+  'The due date can’t be before the delivery date': 'देने की तारीख माल आने की तारीख से पहले नहीं हो सकती',
+  'This payment was recorded on another day. Say why you are undoing it.': 'यह भुगतान दूसरे दिन लिखा गया था। वापस लेने की वजह लिखें।',
+  'Pays in 0 to 365 days': '0 से 365 दिन लिखें',
+  'Choose cash, UPI, bank or cheque': 'नकद, UPI, बैंक या चेक चुनें',
+  'Choose Paid in full, Part paid or Not paid': 'पूरे दिए, कुछ दिए या नहीं दिए — चुनें',
+  'Write how much you paid, like 2000': 'कितने दिए, लिखें — जैसे 2000',
+  'Pick a due date': 'देने की तारीख चुनें',
+  'Keep the reason to 200 characters': 'वजह 200 अक्षरों तक रखें',
 };
 
 /**

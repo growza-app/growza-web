@@ -7,11 +7,12 @@ import { ScanBarcodeButton } from '../../components/ScanBarcode';
 import { useSession } from '../../components/SessionProvider';
 import { IconTrash } from '../../components/icons';
 import { api, ApiError, formatMoney } from '../../lib/api';
-import type { DeliveryDetail, DeliveryInput, Product, StockSupplier, SupplierOrderDetail } from '../../lib/api-types';
+import type { DeliveryDetail, DeliveryInput, Product, StockSupplier, SupplierOrderDetail, SupplierPayMode } from '../../lib/api-types';
 import { useBarcodeScan } from '../../lib/barcode-scan';
 import { formatDate } from '../../lib/format';
 import { businessToday, parseRupees } from '../../lib/kitchen-units';
 import { isStockRepeat, newRequestKey } from '../../lib/request-key';
+import { defaultDue, defaultPaid, refusedWords } from '../to-pay/pay-words';
 import { addOne, allCame, findCode, groupOf, groupsFromOrder, groupsOf, isAllCame, readDraft, stillOf, withLastPrices, type DraftProblem, type GroupDraft, type SizeDraft } from './delivery-draft';
 
 /**
@@ -70,6 +71,11 @@ export function DeliverySheet({
   const [lineError, setLineError] = useState<{ key: string | null; text: string } | null>(null);
   const [fieldError, setFieldError] = useState<{ field: string; text: string } | null>(null);
   const [requestId] = useState(newRequestKey);
+  // Jira GRW-780 — "Paid now?" (a new delivery from a supplier) and the bill's due date. Null = not touched: follows the supplier.
+  const [paidChoice, setPaidChoice] = useState<'full' | 'part' | 'none' | null>(null);
+  const [paidAmount, setPaidAmount] = useState('');
+  const [payMode, setPayMode] = useState<SupplierPayMode>('cash');
+  const [dueTouched, setDueTouched] = useState<string | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const supplierRef = useRef(supplierId);
   supplierRef.current = supplierId;
@@ -153,6 +159,21 @@ export function DeliverySheet({
   const draft = useMemo(() => readDraft(groups), [groups]);
   const gstMinor = gst.trim() === '' ? null : parseRupees(gst);
   const totalMinor = draft.goodsMinor + (gstMinor ?? 0);
+  const supplier = suppliers?.find((s) => s.id === supplierId) ?? null;
+  const paidNow = paidChoice ?? defaultPaid(supplier?.paysInDays);
+  // Paying is for whoever may see what it costs (the API drops it for anyone else): their products come without `costMinor`.
+  const seesCost = products !== null && products.some((p) => 'costMinor' in p);
+  const paidMinor = paidAmount.trim() === '' ? null : parseRupees(paidAmount);
+  /** The due date shown: what the owner picked, else the supplier's days after the delivery date (a correction keeps its own). */
+  const dueShown =
+    dueTouched ??
+    (delivery?.dueOn && delivery.supplierId === supplierId
+      ? delivery.dueOn < boughtOn
+        ? boughtOn
+        : delivery.dueOn
+      : boughtOn
+        ? defaultDue(boughtOn, supplier?.paysInDays)
+        : '');
 
   const matches = useMemo(() => {
     const q = find.trim().toLowerCase();
@@ -182,6 +203,9 @@ export function DeliverySheet({
     if (against && draft.lines.length === 0) return setLineError({ key: null, text: tr('nothingCame') });
     if (gstMinor === null && gst.trim() !== '') return setFieldError({ field: 'gstMinor', text: t('badGst') });
     if (!boughtOn || boughtOn > today) return setFieldError({ field: 'boughtOn', text: t('futureDate') });
+    if (supplierId && dueTouched !== null && (!dueTouched || dueTouched < boughtOn)) return setFieldError({ field: 'dueOn', text: t('dueBeforeBill') });
+    const paying = !delivery && supplierId !== '' && seesCost;
+    if (paying && paidNow === 'part' && (paidMinor === null || paidMinor <= 0)) return setFieldError({ field: 'paidMinor', text: t('badPaid') });
     const body: DeliveryInput = {
       ...(delivery ? {} : { locationId: branchId }),
       supplierId: supplierId || null,
@@ -191,6 +215,8 @@ export function DeliverySheet({
       lines: draft.lines,
       ...(anyway ? { anyway: true } : {}),
       ...(against ? { orderId: against.id, orderSeen: against.receipts ?? 0 } : {}),
+      ...(supplierId && dueTouched !== null ? { dueOn: dueTouched } : {}),
+      ...(paying ? { paid: paidNow, payMode, ...(paidNow === 'part' ? { paidMinor: paidMinor! } : {}) } : {}),
       idempotencyKey: requestId,
     };
     setBusy(true);
@@ -215,6 +241,14 @@ export function DeliverySheet({
         setAgainst(fresh);
         setGroups((gs) => [...groupsFromOrder(fresh, products), ...gs.filter((g) => !g.fromOrder)]);
         setLineError({ key: null, text: tr('moved') });
+      } else if (err instanceof ApiError && (err.code === 'over_owed' || err.code === 'nothing_owed')) {
+        // Jira GRW-780 BR-01 — more than is owed (after a credit): say what is owed, under "Paid now?".
+        const body = err.body as { owedMinor?: number; name?: string } | undefined;
+        const r = refusedWords(err.code, body?.owedMinor);
+        const name = body?.name ?? supplier?.name ?? '';
+        setFieldError({ field: 'paidMinor', text: r ? t(r.key, { name, amount: formatMoney(r.amountMinor, 'INR', locale) }) : err.message });
+      } else if (err instanceof ApiError && err.code === 'paid_supplier') {
+        setFieldError({ field: 'supplierId', text: t('paidSupplier', { name: (err.body as { name?: string } | undefined)?.name ?? delivery?.supplierName ?? '' }) });
       } else if (err instanceof ApiError && err.code === 'duplicate_bill') {
         setDupAt((err.body as { enteredAt?: string } | undefined)?.enteredAt ?? '');
       } else if (err instanceof ApiError && err.status < 500) {
@@ -488,6 +522,68 @@ export function DeliverySheet({
                 <span className="ks-hint">{t('gstHint')}</span>
                 {fieldErr('gstMinor')}
               </div>
+
+              {supplierId ? (
+                <div className="prd-field">
+                  <label className="prd-field-label" htmlFor="dlv-due">
+                    {t('dueOn')}
+                  </label>
+                  <input
+                    id="dlv-due"
+                    type="date"
+                    className="prd-input ks-field"
+                    value={dueShown}
+                    min={boughtOn}
+                    aria-invalid={fieldError?.field === 'dueOn' || undefined}
+                    onChange={(e) => setDueTouched(e.target.value)}
+                  />
+                  <span className="ks-hint">{t('dueHint')}</span>
+                  {fieldErr('dueOn')}
+                </div>
+              ) : null}
+
+              {!delivery && supplierId && seesCost ? (
+                <div className="prd-field" role="group" aria-label={t('paidNow')}>
+                  <span className="prd-field-label">{t('paidNow')}</span>
+                  <div className="pay-modes">
+                    {(['full', 'part', 'none'] as const).map((k) => (
+                      <button key={k} type="button" className="btn btn-ghost pay-mode" aria-pressed={paidNow === k} onClick={() => setPaidChoice(k)}>
+                        {t(k === 'full' ? 'paidFull' : k === 'part' ? 'paidPart' : 'paidNone')}
+                      </button>
+                    ))}
+                  </div>
+                  {paidNow === 'part' ? (
+                    <>
+                      <label className="prd-field-label" htmlFor="dlv-paid">
+                        {t('paidAmount')}
+                      </label>
+                      <input
+                        id="dlv-paid"
+                        className="prd-input ks-field"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        maxLength={12}
+                        value={paidAmount}
+                        aria-invalid={fieldError?.field === 'paidMinor' || undefined}
+                        onChange={(e) => setPaidAmount(e.target.value)}
+                      />
+                    </>
+                  ) : null}
+                  {paidNow !== 'none' ? (
+                    <>
+                      <span className="prd-field-label">{t('payMode')}</span>
+                      <div className="pay-modes">
+                        {(['cash', 'upi', 'bank', 'cheque'] as const).map((m) => (
+                          <button key={m} type="button" className="btn btn-ghost pay-mode" aria-pressed={payMode === m} onClick={() => setPayMode(m)}>
+                            {t(`modes.${m}`)}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  ) : null}
+                  {fieldErr('paidMinor')}
+                </div>
+              ) : null}
 
               <div className="prd-field">
                 <span className="prd-field-label">{t('photo')}</span>

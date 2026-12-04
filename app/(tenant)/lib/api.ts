@@ -208,7 +208,7 @@ import type {
   MovementKind,
   ManualMovementKind,
   VisitRewards, AddonGroup, AddonGroupInput, KitchenCard, KitchenStockList, StockMaterial, MaterialUnit, DishRecipe, MaterialImportRow, MaterialImportReview,
-  StockSupplier, SupplierPage, SupplierOrderPage, SupplierOrderDetail, SupplierOrderEdit, SupplierOrderState, DeliveryPage, DeliveryDetail, DeliveryInput, CostHistory, RememberedPack, PurchaseSummary, PurchaseDetail, PurchaseInput, WasteReason, MaterialMovement, StockCount, FinishedCount,
+  StockSupplier, SupplierPage, SupplierAccount, ToPayPage, ClearedBill, SupplierPaymentRow, SupplierPayMode, SupplierOrderPage, SupplierOrderDetail, SupplierOrderEdit, SupplierOrderState, DeliveryPage, DeliveryDetail, DeliveryInput, CostHistory, RememberedPack, PurchaseSummary, PurchaseDetail, PurchaseInput, WasteReason, MaterialMovement, StockCount, FinishedCount,
   BuyList, PriceTrend, DishCost, FoodCostReportPage, StockLossReportPage, RecipeCostDish, MadeBarcodes, PriceBatch } from './api-types';
 import type { DaySummary, HomeOverview, HomePeriod, QueueEntry, ShopDaySummary, TokenBoard } from './home-types';
 import type { BranchSettings } from './branch-types';
@@ -779,7 +779,7 @@ export const api = {
   /** Jira GRW-775 NFR-09 — `idempotencyKey` (a new supplier): one per open form, so a double tap or a resend adds one. */
   saveSupplier: (
     id: string | null,
-    body: { locationId?: string; name?: string; phone?: string | null; gstin?: string | null; notes?: string | null; archived?: boolean; idempotencyKey?: string },
+    body: { locationId?: string; name?: string; phone?: string | null; gstin?: string | null; notes?: string | null; paysInDays?: number | null; archived?: boolean; idempotencyKey?: string },
   ) =>
     id ? patch<{ supplier: StockSupplier }>(`/api/v1/stock/suppliers/${encodeURIComponent(id)}`, body) : post<{ supplier: StockSupplier }>('/api/v1/stock/suppliers', body),
   /** Jira GRW-741 FR-04 — `supplier`: only that supplier's stock ins (Inventory › Suppliers). */
@@ -803,7 +803,7 @@ export const api = {
   saveDelivery: (id: string | null, body: DeliveryInput) =>
     id
       ? patch<{ delivery: DeliveryDetail; order?: SupplierOrderDetail | null }>(`/api/v1/buying/deliveries/${encodeURIComponent(id)}`, body)
-      : post<{ delivery: DeliveryDetail; order?: SupplierOrderDetail | null }>('/api/v1/buying/deliveries', body),
+      : post<{ delivery: DeliveryDetail; order?: SupplierOrderDetail | null; payment?: SupplierPaymentRow | null }>('/api/v1/buying/deliveries', body),
   deleteDelivery: (id: string) => del<{ deleted: true }>(`/api/v1/buying/deliveries/${encodeURIComponent(id)}`),
   uploadDeliveryPhoto: (id: string, file: File) => uploadFile<{ delivery: DeliveryDetail }>(`/api/v1/buying/deliveries/${encodeURIComponent(id)}/photo`, 'photo', file),
   /** Jira GRW-777 — a product's cost line: the average and its last three deliveries. `history` null for a viewer sent no cost. */
@@ -828,6 +828,18 @@ export const api = {
   cancelSupplierOrder: (id: string) => post<{ order: SupplierOrderDetail }>(`/api/v1/buying/orders/${encodeURIComponent(id)}/cancel`, {}),
   /** Jira GRW-779 — "Close — the rest won't come": Part came → Done, the short lines kept. */
   closeSupplierOrder: (id: string, idempotencyKey: string) => post<{ order: SupplierOrderDetail }>(`/api/v1/buying/orders/${encodeURIComponent(id)}/close`, { idempotencyKey }),
+  /** Jira GRW-780 — To pay: the branch's suppliers that are owed anything, most owed first (every branch's for the owner when `location` is empty). */
+  toPay: (location: string, opts: { q?: string; page?: number } = {}) =>
+    get<ToPayPage>(`/api/v1/buying/to-pay?location=${encodeURIComponent(location)}&page=${opts.page ?? 1}&q=${encodeURIComponent(opts.q ?? '')}`),
+  /** Jira GRW-780 — a supplier's page: You owe, its bills and its payments (20 a page each). */
+  supplierAccount: (id: string, opts: { billsPage?: number; paymentsPage?: number } = {}) =>
+    get<{ account: SupplierAccount }>(`/api/v1/buying/suppliers/${encodeURIComponent(id)}/account?billsPage=${opts.billsPage ?? 1}&paymentsPage=${opts.paymentsPage ?? 1}`),
+  /** Jira GRW-780 — pay a supplier: applied oldest-due first. 400 `over_owed` carries `owedMinor` and `name`. One request id per opened sheet. */
+  paySupplier: (id: string, body: { amountMinor: number; mode: SupplierPayMode; paidOn: string; note?: string | null; idempotencyKey: string }) =>
+    post<{ payment: SupplierPaymentRow; cleared: ClearedBill[]; balanceMinor: number }>(`/api/v1/buying/suppliers/${encodeURIComponent(id)}/payments`, body),
+  /** Jira GRW-780 FR-06 — the owner undoes a payment; one recorded on an earlier day needs a `reason` (400 `reason_needed`). */
+  undoSupplierPayment: (id: string, paymentId: string, reason: string | null) =>
+    delWith<{ undone: true; balanceMinor: number }>(`/api/v1/buying/suppliers/${encodeURIComponent(id)}/payments/${encodeURIComponent(paymentId)}`, { reason }),
   /** Jira GRW-779 BR-01 — the owner opens a Done order again, once. */
   reopenSupplierOrder: (id: string, idempotencyKey: string) => post<{ order: SupplierOrderDetail }>(`/api/v1/buying/orders/${encodeURIComponent(id)}/reopen`, { idempotencyKey }),
   recordWastage: (body: { materialId: string; qty: number; reason: WasteReason; note?: string | null }) =>

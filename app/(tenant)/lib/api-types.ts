@@ -2416,6 +2416,8 @@ export interface PaymentsReportPage {
   /** Jira GRW-724 — of the money in, what was service charge. Absent from an older API. */
   serviceChargeMinor?: number;
   pending: { count: number; valueMinor: number; rows: Array<{ id: string; soldAtISO: string; tokenNo: number | null; valueMinor: number }> };
+  /** Jira GRW-780 FR-05 — money OUT: paid to suppliers on the period's days, by how. Never part of the money in. Absent from an older API. */
+  paidToSuppliers?: { totalMinor: number; modes: Array<{ mode: SupplierPayMode; amountMinor: number }>; byDay: Array<{ dateISO: string; amountMinor: number }> };
 }
 
 /** Jira GRW-713 — one KOT: what the kitchen was told, as it was told. `createdAt` is an ISO instant. */
@@ -2657,11 +2659,15 @@ export interface DeliverySummary {
   /** Jira GRW-779 — the order it was received against ("From Order 3"); absent from an older API. */
   orderId?: string | null;
   orderNumber?: number | null;
+  /** Jira GRW-780 — when the bill is due; null with no supplier (the market). Absent from an older API. */
+  dueOn?: string | null;
 }
 
 /** Jira GRW-776 — a delivery opened: its lines and its bill's photo. */
 export interface DeliveryDetail extends DeliverySummary {
   photoUrl: string | null;
+  /** Jira GRW-780 — paid with this delivery ("Paid now?"). Absent for a viewer sent no money, and from an older API. */
+  paidWithMinor?: number;
   lines: DeliveryLine[];
 }
 
@@ -2794,6 +2800,71 @@ export interface DeliveryInput {
   orderId?: string;
   /** Jira GRW-779 — the order's `receipts` the lines were filled from: another phone received it since = 409 `order_moved` + `order`. */
   orderSeen?: number;
+  /** Jira GRW-780 — when the bill is due (null = the supplier's "pays in N days" after the date). */
+  dueOn?: string | null;
+  /** Jira GRW-780 — "Paid now?" on a new delivery from a supplier; `paidMinor` with Part paid. */
+  paid?: 'full' | 'part' | 'none';
+  paidMinor?: number;
+  payMode?: SupplierPayMode;
+}
+
+/** Jira GRW-780 — how a supplier was paid. */
+export type SupplierPayMode = 'cash' | 'upi' | 'bank' | 'cheque';
+
+/** Jira GRW-780 — one of a supplier's bills on its page: Paid · Part paid · Due, and overdue after its due date. */
+export interface SupplierBill {
+  id: string;
+  boughtOn: string;
+  dueOn: string;
+  billNo: string | null;
+  totalMinor: number;
+  owedMinor: number;
+  state: 'paid' | 'part' | 'due';
+  overdue: boolean;
+  orderNumber: number | null;
+}
+
+/** Jira GRW-780 — a payment out to a supplier. `today`: recorded today, so the owner may undo it with no reason. */
+export interface SupplierPaymentRow {
+  id: string;
+  amountMinor: number;
+  mode: SupplierPayMode;
+  paidOn: string;
+  note: string | null;
+  createdAt: string;
+  createdBy: string | null;
+  purchaseId: string | null;
+  purchaseBillNo: string | null;
+  today: boolean;
+}
+
+/** Jira GRW-780 — a supplier's page: You owe (or credit, below 0), its bills and its payments, a page of each. */
+export interface SupplierAccount {
+  supplier: { id: string; locationId: string; name: string; phone: string | null; archived: boolean; paysInDays: number | null };
+  balanceMinor: number;
+  overdueMinor: number;
+  bills: SupplierBill[];
+  billCount: number;
+  payments: SupplierPaymentRow[];
+  paymentCount: number;
+}
+
+/** Jira GRW-780 — To pay: suppliers owed anything, most owed first. */
+export interface ToPayPage {
+  suppliers: Array<{ supplierId: string; name: string; phone: string | null; locationId: string; archived: boolean; owedMinor: number; overdueMinor: number; nextDueOn: string | null; openBills: number }>;
+  total: number;
+  owedMinor: number;
+  overdueMinor: number;
+  page: number;
+}
+
+/** Jira GRW-780 FR-02 — a bill a payment reached, and what it still owes after. */
+export interface ClearedBill {
+  id: string;
+  billNo: string | null;
+  boughtOn: string;
+  appliedMinor: number;
+  owedMinor: number;
 }
 
 /** Jira GRW-775 — one page of a branch's suppliers, searched on the server. */
@@ -2813,6 +2884,8 @@ export interface StockSupplier {
   notes: string | null;
   archived: boolean;
   lastUsedAt: string | null;
+  /** Jira GRW-780 — "Pays in N days"; null = on delivery. Absent from an older API. */
+  paysInDays?: number | null;
 }
 export interface RememberedPack {
   supplierId: string | null;

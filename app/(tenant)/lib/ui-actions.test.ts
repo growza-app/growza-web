@@ -324,7 +324,13 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
   '/stock/labels': ['POST /api/v1/products/barcodes'],
   '/stock/prices': ['POST /api/v1/products/prices', 'POST /api/v1/products/prices/undo'],
   // Jira GRW-775 — a shop's suppliers: the kitchen's routes, on a page of their own under Stock, closed whole by `guardScreen`.
-  '/stock/suppliers': ['POST /api/v1/stock/suppliers', 'PATCH /api/v1/stock/suppliers/:id'],
+  // Jira GRW-780 — and a supplier's own page under it: Pay, and the owner's Undo.
+  '/stock/suppliers': [
+    'POST /api/v1/stock/suppliers',
+    'PATCH /api/v1/stock/suppliers/:id',
+    'POST /api/v1/buying/suppliers/:id/payments',
+    'DELETE /api/v1/buying/suppliers/:id/payments/:paymentId',
+  ],
   // Jira GRW-776 — a shop's deliveries (Stock came in): the list and a delivery's own page, closed whole by `guardScreen`.
   // Jira GRW-778 — a shop's orders to its suppliers: the list and an order's own page, closed whole by `guardScreen`.
   // Jira GRW-779 — and receiving against one: close it short, or (the owner, once) open a done one again.
@@ -581,6 +587,8 @@ describe('4 — a screen a limited role is not offered is closed at the page', (
     '/stock/deliveries': /await guardScreen\('\/stock\/deliveries'\);/,
     // Jira GRW-778 — the list and an order's own page guard under the list's address.
     '/stock/orders': /await guardScreen\('\/stock\/orders'\);/,
+    // Jira GRW-780 — What I owe guards under its own address; a supplier's page under the suppliers list's.
+    '/stock/to-pay': /await guardScreen\('\/stock\/to-pay'\);/,
     // Jira GRW-737 — the kitchen's raw materials guard under their own address (a restaurant's, and the cook's too).
     // Jira GRW-741 — that address only sends you on to Inventory, whose screen is the one that guards.
     // Jira GRW-744 — it keeps `?show=to-buy` (Stock's To buy filter) as well as the branch.

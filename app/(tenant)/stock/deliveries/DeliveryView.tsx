@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import AppLink from '../../../shared/AppLink';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { useWritable } from '../../components/SessionProvider';
+import { useMayOpen, useWritable } from '../../components/SessionProvider';
 import { api, ApiError, formatMoney } from '../../lib/api';
 import type { DeliveryDetail } from '../../lib/api-types';
 import { DeliverySheet } from './DeliverySheet';
@@ -20,6 +20,8 @@ import { costMove } from '../../products/cost-line';
 export function DeliveryView({ id, photoFailed = false }: { id: string; photoFailed?: boolean }) {
   const t = useTranslations('buying.deliveries');
   const tRcv = useTranslations('buying.receive');
+  const tSup = useTranslations('buying.suppliers');
+  const mayOpen = useMayOpen();
   const locale = useLocale();
   const router = useRouter();
   const writable = useWritable();
@@ -112,6 +114,16 @@ export function DeliveryView({ id, photoFailed = false }: { id: string; photoFai
         <p className="ks-meta">
           {[delivery.billNo ? t('bill', { bill: delivery.billNo }) : t('noBill'), billDay(delivery.boughtOn, locale)].join(' · ')}
         </p>
+        {/* Jira GRW-780 — when the bill is due, and what was paid with it, with a way to the supplier's bills and payments. */}
+        {delivery.supplierId && delivery.dueOn ? <p className="ks-meta">{t('dueLine', { date: billDay(delivery.dueOn, locale) })}</p> : null}
+        {typeof delivery.paidWithMinor === 'number' && delivery.paidWithMinor > 0 ? (
+          <p className="ks-meta">{t('paidWith', { amount: money(delivery.paidWithMinor)! })}</p>
+        ) : null}
+        {delivery.supplierId && mayOpen(`/stock/suppliers/${delivery.supplierId}`) ? (
+          <AppLink className="ks-quiet-link" href={`/stock/suppliers/${delivery.supplierId}`}>
+            {tSup('account')} →
+          </AppLink>
+        ) : null}
         {/* Jira GRW-779 — received against an order: back to it. */}
         {delivery.orderId && typeof delivery.orderNumber === 'number' ? (
           <AppLink className="ks-quiet-link" href={`/stock/orders/${delivery.orderId}`} aria-label={tRcv('orderLink', { n: delivery.orderNumber })}>

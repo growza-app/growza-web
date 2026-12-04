@@ -157,6 +157,9 @@ export const KNOWN_ACTIONS = [
   'channel.queue_retried',
   // GRW-637 — a refund recorded against an online order's returned line.
   'payment.refund_recorded',
+  // Jira GRW-780 — money paid out to a supplier, and a payment undone.
+  'payment.supplier_paid',
+  'payment.supplier_payment_undone',
 ] as const;
 
 interface AuditLogRow {

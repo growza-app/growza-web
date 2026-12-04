@@ -136,6 +136,9 @@ const SCREENS: Readonly<Record<string, Who>> = {
   // Jira GRW-778 — a shop's orders to its suppliers.
   '/stock/orders': 'counted',
   '/stock/orders/[id]': 'counted',
+  // Jira GRW-780 — What I owe, and a supplier's bills and payments.
+  '/stock/to-pay': 'counted',
+  '/stock/suppliers/[id]': 'counted',
   '/try-whatsapp': 'both',
 };
 
@@ -228,6 +231,8 @@ describe('FR-01 … FR-03 — each kind of business is offered exactly the scree
       '/stock/orders', '/stock/orders/[id]', '/stock/report',
       // Jira GRW-775 — a shop's suppliers: a kitchen keeps its own at /inventory/suppliers (the same list).
       '/stock/suppliers',
+      // Jira GRW-780 — What I owe and a supplier's page: a kitchen's purchases count as paid.
+      '/stock/suppliers/[id]', '/stock/to-pay',
     ]);
     // …and the menu itself is NOT one of them: that is where a restaurant's dishes live.
     expect(areaAllows('/stock', KITCHEN)).toBe(true);
