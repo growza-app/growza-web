@@ -314,7 +314,9 @@ export function OrderClient({
             <span className={`ord-state-chip ord-s-${order.known ? order.status : 'unknown'}`}>{stateWord(order.status)}</span>
             <span className="ord-d-meta">
               {when(order.soldAt)} · {channelWord(order.channel)}
-              {order.tokenNo || order.offlineToken ? ` · ${t('list.orderCode', { code })}` : ''}
+              {/* Develop QA 2026-12-04 (D2) — a shop's bill titled by its number says no "Order #…" as well: one bill, one
+                  number, and "#1802593D" read like the token a shop never shows. The code stays wherever a token is the title. */}
+              {(order.tokenNo || order.offlineToken) && !(shopBills && order.billNo) ? ` · ${t('list.orderCode', { code })}` : ''}
               {isCounter && severalBranches && order.branchName ? ` · ${order.branchName}` : ''}
               {order.externalRef ? ` · ${fromApp ? t('detail.appOrderRef', { ref: order.externalRef }) : order.externalRef}` : ''}
             </span>
