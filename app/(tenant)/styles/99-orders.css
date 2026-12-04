@@ -270,6 +270,14 @@ a.ord-card:focus-visible,
   border-radius: var(--radius-sm);
   overflow-wrap: normal;
 }
+/* Develop QA 2026-12-04 (D1) — on the phone card a shop's bill number is ~100px wide: beside the name it broke
+   "Sneha Kapoor" over two lines at 344px. It takes a line of its own above the name; the amount stays on the first
+   line, at the right. A token ("#01") is narrow and stays inline; the desktop table is unchanged. */
+.ord-card .ord-token.is-bill {
+  display: block;
+  width: fit-content;
+  margin-block-end: var(--sp-1);
+}
 .ord-card.is-void .ord-who,
 .ord-card.is-void .ord-amount {
   color: var(--muted);
