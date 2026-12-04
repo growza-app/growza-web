@@ -7860,7 +7860,23 @@
       "cancel": "Cancel",
       "notFound": "This delivery is not on your list.",
       "open": "Open the delivery from {supplier} on {date}",
-      "notOnSale": "Not on sale"
+      "notOnSale": "Not on sale",
+      "costMove": "Cost {move}"
+    },
+    "cost": {
+      "title": "Cost price",
+      "loading": "Loading past deliveries",
+      "loadFailed": "Couldn't load past deliveries",
+      "retry": "Try again",
+      "average": "Cost {cost} — average of what you paid",
+      "typed": "Cost you typed",
+      "typedHint": "The next delivery averages from it.",
+      "sized": "Each size keeps its own average of what you paid.",
+      "lastDeliveries": "Last deliveries",
+      "market": "Bought from the market",
+      "bought": "{qty} × {price}",
+      "pieces": "{qty, plural, one {# piece} other {# pieces}}",
+      "todayRule": "Profit uses today's cost, for past days too."
     }
   }
 }

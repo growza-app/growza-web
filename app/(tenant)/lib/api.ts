@@ -208,7 +208,7 @@ import type {
   MovementKind,
   ManualMovementKind,
   VisitRewards, AddonGroup, AddonGroupInput, KitchenCard, KitchenStockList, StockMaterial, MaterialUnit, DishRecipe, MaterialImportRow, MaterialImportReview,
-  StockSupplier, SupplierPage, DeliveryPage, DeliveryDetail, DeliveryInput, RememberedPack, PurchaseSummary, PurchaseDetail, PurchaseInput, WasteReason, MaterialMovement, StockCount, FinishedCount,
+  StockSupplier, SupplierPage, DeliveryPage, DeliveryDetail, DeliveryInput, CostHistory, RememberedPack, PurchaseSummary, PurchaseDetail, PurchaseInput, WasteReason, MaterialMovement, StockCount, FinishedCount,
   BuyList, PriceTrend, DishCost, FoodCostReportPage, StockLossReportPage, RecipeCostDish, MadeBarcodes, PriceBatch } from './api-types';
 import type { DaySummary, HomeOverview, HomePeriod, QueueEntry, ShopDaySummary, TokenBoard } from './home-types';
 import type { BranchSettings } from './branch-types';
@@ -806,6 +806,8 @@ export const api = {
       : post<{ delivery: DeliveryDetail }>('/api/v1/buying/deliveries', body),
   deleteDelivery: (id: string) => del<{ deleted: true }>(`/api/v1/buying/deliveries/${encodeURIComponent(id)}`),
   uploadDeliveryPhoto: (id: string, file: File) => uploadFile<{ delivery: DeliveryDetail }>(`/api/v1/buying/deliveries/${encodeURIComponent(id)}/photo`, 'photo', file),
+  /** Jira GRW-777 — a product's cost line: the average and its last three deliveries. `history` null for a viewer sent no cost. */
+  costHistory: (product: string) => get<{ history: CostHistory | null }>(`/api/v1/buying/cost-history?product=${encodeURIComponent(product)}`),
   /** Jira GRW-776 FR-04 — what this branch last paid this supplier for each size of one product. Empty when never bought. */
   lastDeliveryPrices: (location: string, supplier: string, product: string) =>
     get<{ prices: Array<{ variantId: string | null; priceMinor: number; boughtOn: string }> }>(

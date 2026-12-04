@@ -156,3 +156,9 @@
     scroll-behavior: auto;
   }
 }
+
+/* Jira GRW-777 — what a line did to the cost, under its total: "Cost ₹400 → ₹430". */
+.dlv-cost-move {
+  font-size: var(--fs-2);
+  color: var(--muted);
+}

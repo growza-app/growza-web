@@ -12,6 +12,7 @@ import { autoFocusField } from '../../shared/a11y/soft-keyboard';
 import { IconCheck, IconChevronRight, IconTrash } from '../components/icons';
 import { useAddonsOn, useAreas, useMayOpen, useRecipesOn, useSizesOn } from '../components/SessionProvider';
 import { UsualSupplierField, type UsualSupplier } from './UsualSupplierField';
+import { CostFromDeliveries } from './CostFromDeliveries';
 import { GstInPrice, TaxFields } from '../components/TaxFields';
 import { ProductPhoto } from '../components/ProductPhoto';
 import { codeHolder } from '../lib/product-match';
@@ -84,7 +85,15 @@ export function ProductSheet({
    * Jira GRW-775 FR-03 — "Usually from": where the person may open the supplier list it picks from (a shop's Stock › Suppliers) and
    * is sent what things cost (the API leaves a product's supplier out for anyone it sends no cost to). Nothing changes elsewhere (NFR-05).
    */
-  const suppliersOn = useMayOpen()('/stock/suppliers') && counted && seesCost;
+  const mayOpen = useMayOpen();
+  const suppliersOn = mayOpen('/stock/suppliers') && counted && seesCost;
+  /**
+   * Jira GRW-777 — the cost line under the cost box ("Cost ₹430 — average of what you paid", the last three deliveries): where the
+   * person may open Stock › Deliveries and is sent what things cost. Elsewhere the sheet is as it was (NFR-05).
+   */
+  const costLineOn = mayOpen('/stock/deliveries') && counted && seesCost;
+  /** The cost last saved, so the cost line reads again after the box above changes it. */
+  const [savedCost, setSavedCost] = useState(String(product?.costMinor ?? ''));
   // Review 2026-11-13 — the WhatsApp share (Jira GRW-671) lives on the sheet's head, bound once; null when retired or none left.
   const shareItem = product && counted ? productShareItem(product, { counted }) : null;
   const sizeCount = product?.variantCount ?? 0;
@@ -276,6 +285,7 @@ export function ProductSheet({
       setName(saved.name);
       setPrice(String(Number(saved.priceMinor) / 100));
       setCost(saved.costMinor != null ? String(Number(saved.costMinor) / 100) : '');
+      setSavedCost(String(saved.costMinor ?? ''));
       setLowAt(saved.lowStockAt > 0 ? String(saved.lowStockAt) : '');
       setCategoryId(saved.categoryId ?? '');
       setSku(saved.sku ?? '');
@@ -604,6 +614,7 @@ export function ProductSheet({
                   <AppLink href={`/products/${product.id}/sizes`}>{ts('ownCostOpen')}</AppLink>
                 </div>
               ) : null}
+              {costLineOn && product ? <CostFromDeliveries productId={product.id} stamp={savedCost} /> : null}
               <GstInPrice priceMinor={Math.round(rupees * 100)} rateBp={gstRateBp} />
 
               <div className={!product && counted ? 'prd-field-grid-2' : 'prd-field-stack'}>

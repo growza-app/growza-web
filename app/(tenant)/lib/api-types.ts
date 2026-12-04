@@ -2620,6 +2620,12 @@ export interface DeliveryLine {
   totalMinor?: number | null;
   /** The count on the shelf now (the size's, or the product's). */
   stock: number;
+  /**
+   * Jira GRW-777 — the cost just before this line came in, and the average just after ("₹400 → ₹430"). Null before = no cost then;
+   * both null on a line saved before the API's migration 0226. Absent for a viewer who may not see what things cost.
+   */
+  costBeforeMinor?: number | null;
+  costAfterMinor?: number | null;
 }
 
 /** Jira GRW-776 — a delivery in the list: who from, the bill, the day, and what it came to. Money is absent for a viewer who may not see it. */
@@ -2646,6 +2652,31 @@ export interface DeliverySummary {
 export interface DeliveryDetail extends DeliverySummary {
   photoUrl: string | null;
   lines: DeliveryLine[];
+}
+
+/** Jira GRW-777 — one of a product's last deliveries, as its sheet's cost line shows it. */
+export interface CostHistoryLine {
+  deliveryId: string;
+  boughtOn: string;
+  supplierName: string | null;
+  sizeLabel: string | null;
+  qty: number;
+  priceMinor: number | null;
+  costBeforeMinor: number | null;
+  costAfterMinor: number | null;
+}
+
+/**
+ * Jira GRW-777 — "Cost ₹430 — average of what you paid": the product's cost, whether it is still what the last delivery left
+ * (`averaged`; false = none yet or typed by hand since), and its last three deliveries, newest first. A product with sizes
+ * (`sized`) keeps an average per size, so its own cost is not the headline.
+ */
+export interface CostHistory {
+  productId: string;
+  sized: boolean;
+  costMinor: number | null;
+  averaged: boolean;
+  lines: CostHistoryLine[];
 }
 
 /** Jira GRW-776 — one page of a branch's deliveries, newest first. */

@@ -10,6 +10,7 @@ import { api, ApiError, formatMoney } from '../../lib/api';
 import type { DeliveryDetail } from '../../lib/api-types';
 import { DeliverySheet } from './DeliverySheet';
 import { billDay } from './ShopDeliveries';
+import { costMove } from '../../products/cost-line';
 
 /**
  * Jira GRW-776 — one delivery's own page: who from, the bill, the day, each line with its size, count and price, the GST and
@@ -125,6 +126,10 @@ export function DeliveryView({ id, photoFailed = false }: { id: string; photoFai
                 {typeof l.priceMinor === 'number' ? ` × ${money(l.priceMinor)}` : ''}
               </span>
               {typeof l.totalMinor === 'number' ? <strong>{money(l.totalMinor)}</strong> : null}
+              {/* Jira GRW-777 FR-03 — what this line did to the cost: "Cost ₹400 → ₹430". */}
+              {typeof l.costAfterMinor === 'number' ? (
+                <span className="dlv-cost-move">{t('costMove', { move: costMove({ costBeforeMinor: l.costBeforeMinor ?? null, costAfterMinor: l.costAfterMinor }, (m) => money(m)!)! })}</span>
+              ) : null}
             </span>
           </li>
         ))}
