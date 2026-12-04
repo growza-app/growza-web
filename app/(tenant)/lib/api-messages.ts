@@ -661,6 +661,15 @@ export const API_MESSAGES_HI: Record<string, string> = {
   'You entered this bill before.': 'यह बिल आप पहले डाल चुके हैं।',
   'Only the owner or a manager can record a delivery.': 'माल आने की एंट्री सिर्फ़ मालिक या मैनेजर कर सकते हैं।',
   'This business does not keep a stock count.': 'यह बिज़नेस स्टॉक की गिनती नहीं रखता।',
+  // Jira GRW-778 — a shop's orders to its suppliers.
+  'That order is not on your list.': 'यह ऑर्डर आपकी सूची में नहीं है।',
+  'Who do you buy this from? Pick a supplier for each item.': 'यह किससे ख़रीदते हैं? हर चीज़ के लिए सप्लायर चुनें।',
+  'That line is not on this order any more. Open it again.': 'यह लाइन अब इस ऑर्डर में नहीं है। इसे फिर से खोलें।',
+  'One item is on the list twice.': 'एक चीज़ सूची में दो बार है।',
+  'This order is closed. It cannot be changed or sent.': 'यह ऑर्डर बंद है। इसे बदला या भेजा नहीं जा सकता।',
+  'Some of this already came — close it instead': 'इसमें से कुछ माल आ चुका है — इसके बजाय इसे बंद करें',
+  'Only the owner or a manager can order from suppliers.': 'सप्लायर से ऑर्डर सिर्फ़ मालिक या मैनेजर कर सकते हैं।',
+  'Choose what to show': 'क्या दिखाना है, चुनें',
 };
 
 /**
@@ -692,6 +701,8 @@ const TABLE_MESSAGES: Array<[RegExp, (m: RegExpExecArray) => string]> = [
   [/^(.+) is no longer sold in that size\. Take that line off\.$/s, (m) => `${m[1]} अब उस साइज़ में नहीं बिकता। वह लाइन हटा दें।`],
   [/^(\d+) of these are already sold — change the count instead$/s, (m) => `इनमें से ${m[1]} पहले ही बिक चुके हैं — इसके बजाय गिनती बदलें`],
   [/^That file would add (\d+) new suppliers — check which column is the Supplier\.$/s, (m) => `इस फ़ाइल से ${m[1]} नए सप्लायर बन जाएँगे — देखें कि सप्लायर वाला कॉलम कौन-सा है।`],
+  // Jira GRW-778 — one product on two lines of an order.
+  [/^(.+) is on the order twice\.$/s, (m) => `${m[1]} ऑर्डर में दो बार है।`],
   [/^"(.+)" size (.+) is in the file twice$/s, (m) => `"${m[1]}" का साइज़ ${m[2]} फ़ाइल में दो बार है`],
   // Jira GRW-734 — a dish with sizes takes an area's % change.
   [/^(.+) has sizes\. It takes the area’s % change, not one price\.$/s, (m) => `${m[1]} के साइज़ हैं। इस पर एरिया का % बदलाव लगता है, एक कीमत नहीं।`],

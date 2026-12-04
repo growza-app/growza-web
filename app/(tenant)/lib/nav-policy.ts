@@ -134,7 +134,8 @@ const OWNER_ONLY_HREF: readonly string[] = ['/settings/billing', '/settings/bran
 // Jira GRW-741 — Inventory › Suppliers: who the kitchen buys from and what they charged is the menu's to CHANGE (the API refuses even the read at See).
 // Jira GRW-775 — and a shop's Stock › Suppliers, for the same reason (the API's grid asks Change on Stock for the read).
 // Jira GRW-776 — and its Deliveries: what was paid for what came in.
-const NEEDS_CHANGE_TO_OPEN: readonly string[] = ['/products/sell', '/orders/new', '/pos', '/appointments/new', '/try-whatsapp', '/inventory/suppliers', '/stock/suppliers', '/stock/deliveries'];
+// Jira GRW-778 — and its Orders to suppliers (the API's grid asks Change on Stock for the read).
+const NEEDS_CHANGE_TO_OPEN: readonly string[] = ['/products/sell', '/orders/new', '/pos', '/appointments/new', '/try-whatsapp', '/inventory/suppliers', '/stock/suppliers', '/stock/deliveries', '/stock/orders'];
 
 /** The page a destination belongs to, or undefined when it is open to every member. */
 export function pageOfHref(href: string): keyof PageGrid | undefined {

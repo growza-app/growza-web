@@ -208,7 +208,7 @@ import type {
   MovementKind,
   ManualMovementKind,
   VisitRewards, AddonGroup, AddonGroupInput, KitchenCard, KitchenStockList, StockMaterial, MaterialUnit, DishRecipe, MaterialImportRow, MaterialImportReview,
-  StockSupplier, SupplierPage, DeliveryPage, DeliveryDetail, DeliveryInput, CostHistory, RememberedPack, PurchaseSummary, PurchaseDetail, PurchaseInput, WasteReason, MaterialMovement, StockCount, FinishedCount,
+  StockSupplier, SupplierPage, SupplierOrderPage, SupplierOrderDetail, SupplierOrderEdit, SupplierOrderState, DeliveryPage, DeliveryDetail, DeliveryInput, CostHistory, RememberedPack, PurchaseSummary, PurchaseDetail, PurchaseInput, WasteReason, MaterialMovement, StockCount, FinishedCount,
   BuyList, PriceTrend, DishCost, FoodCostReportPage, StockLossReportPage, RecipeCostDish, MadeBarcodes, PriceBatch } from './api-types';
 import type { DaySummary, HomeOverview, HomePeriod, QueueEntry, ShopDaySummary, TokenBoard } from './home-types';
 import type { BranchSettings } from './branch-types';
@@ -813,6 +813,19 @@ export const api = {
     get<{ prices: Array<{ variantId: string | null; priceMinor: number; boughtOn: string }> }>(
       `/api/v1/buying/last-prices?location=${encodeURIComponent(location)}&supplier=${encodeURIComponent(supplier)}&product=${encodeURIComponent(product)}`,
     ),
+  /** Jira GRW-778 — a branch's orders to its suppliers (every branch's for the owner when `location` is empty), 20 a page. */
+  supplierOrders: (location: string, opts: { state?: SupplierOrderState | 'open' | ''; supplier?: string; page?: number } = {}) =>
+    get<SupplierOrderPage>(
+      `/api/v1/buying/orders?location=${encodeURIComponent(location)}&page=${opts.page ?? 1}&state=${encodeURIComponent(opts.state ?? '')}&supplier=${encodeURIComponent(opts.supplier ?? '')}`,
+    ),
+  supplierOrder: (id: string) => get<{ order: SupplierOrderDetail }>(`/api/v1/buying/orders/${encodeURIComponent(id)}`),
+  /** Jira GRW-778 FR-01 — Make orders from To buy: one draft per branch and supplier. 400 `supplier_needed` names the rows (`keys`). */
+  makeSupplierOrders: (body: { locationId?: string; lines: Array<{ keyId: string; qty: number; supplierId?: string | null }>; idempotencyKey: string }) =>
+    post<{ orders: SupplierOrderDetail[] }>('/api/v1/buying/orders', body),
+  saveSupplierOrder: (id: string, body: SupplierOrderEdit) => patch<{ order: SupplierOrderDetail }>(`/api/v1/buying/orders/${encodeURIComponent(id)}`, body),
+  /** "I sent it" — after the wa.me link, the copied text or the print. */
+  markSupplierOrderSent: (id: string) => post<{ order: SupplierOrderDetail }>(`/api/v1/buying/orders/${encodeURIComponent(id)}/sent`, {}),
+  cancelSupplierOrder: (id: string) => post<{ order: SupplierOrderDetail }>(`/api/v1/buying/orders/${encodeURIComponent(id)}/cancel`, {}),
   recordWastage: (body: { materialId: string; qty: number; reason: WasteReason; note?: string | null }) =>
     post<{ wasted: { materialId: string; name: string; stockBefore: number; stock: number; belowZero: boolean } }>('/api/v1/stock/wastage', body),
   /** QA 2026-11-19 — how much of ONE item there is now, typed on the item (the owner or a manager). */

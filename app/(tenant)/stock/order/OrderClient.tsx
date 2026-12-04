@@ -2,13 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
+import { useRouter } from 'next/navigation';
 import { api, ApiError } from '../../lib/api';
 import type { ProductCategory, ReorderPage, ReorderRow, ReorderRule } from '../../lib/api-types';
 import { intlLocale } from '../../lib/format';
 import AppLink from '../../../shared/AppLink';
 import { Pagination } from '../../components/Pagination';
 import { useBranch } from '../../components/BranchProvider';
-import { useSession, useWritable } from '../../components/SessionProvider';
+import { useAreas, useMayOpen, useSession, useWritable } from '../../components/SessionProvider';
+import { newRequestKey } from '../../lib/request-key';
+import { orderQty } from '../orders/order-text';
+import { MakeOrdersSheet } from './MakeOrdersSheet';
 
 const PAGE_SIZE = 20;
 /** A row's own state: what is typed, and whether it has reached the server. */
@@ -54,6 +58,16 @@ export function OrderClient() {
   const [justSaved, setJustSaved] = useState<Record<string, true>>({});
   const seq = useRef(0);
   const exportBusy = useRef(false);
+  // Jira GRW-778 — the rows ticked for Make orders (kept across pages, refreshed as each page is read), and the action's request id.
+  const router = useRouter();
+  const areas = useAreas();
+  const mayOpen = useMayOpen();
+  const canOrder = areas.buying === true && mayOpen('/stock/orders') && writable;
+  const [ticked, setTicked] = useState<Record<string, ReorderRow>>({});
+  const [making, setMaking] = useState(false);
+  const [makeError, setMakeError] = useState<string | null>(null);
+  const [asking, setAsking] = useState<ReorderRow[] | null>(null);
+  const makeKey = useRef<string | null>(null);
   // One save per row at a time: what is typed while one is in flight is queued and sent when it lands, from the row as it is THEN.
   const inFlight = useRef(new Set<string>());
   const queued = useRef(new Map<string, string>());
@@ -74,7 +88,13 @@ export function OrderClient() {
       const res = await api.reorder({ location: branch || undefined, categoryId: liveCategory || undefined, page: livePage, pageSize: PAGE_SIZE });
       if (mine !== seq.current) return;
       if (res.rows.length === 0 && res.totals.sizes > 0 && livePage > 1) setPage(Math.max(1, Math.ceil(res.totals.sizes / PAGE_SIZE)));
-      else setData(res);
+      else {
+        setData(res);
+        setTicked((cur) => {
+          const fresh = res.rows.filter((r) => r.id in cur);
+          return fresh.length === 0 ? cur : { ...cur, ...Object.fromEntries(fresh.map((r) => [r.id, r])) };
+        });
+      }
     } catch (e) {
       if (mine !== seq.current) return;
       if (e instanceof ApiError && e.field === 'categoryId') setCategoryId('');
@@ -222,6 +242,48 @@ export function OrderClient() {
     }
   };
 
+  /**
+   * Jira GRW-778 FR-01 — Make orders: each ticked row's number (what is typed, else what the row says), grouped by the API into one
+   * draft per supplier. Rows with no supplier are asked about first ("Who do you buy this from?", AC-02). The numbers still being
+   * saved are waited for, as the file's are.
+   */
+  const make = async (picks: Record<string, string> = {}) => {
+    if (making) return;
+    setMakeError(null);
+    await Promise.allSettled([...saves.current]);
+    const rows = Object.values(ticked);
+    const lines: Array<{ keyId: string; qty: number; supplierId?: string }> = [];
+    for (const r of rows) {
+      const typed = editsRef.current[r.id]?.text ?? (r.order === null ? '' : String(r.order));
+      const qty = orderQty(typed);
+      if (qty === null) return setMakeError(t('needQty', { name: nameOf(r) }));
+      lines.push({ keyId: r.id, qty, ...(picks[r.id] ? { supplierId: picks[r.id] } : {}) });
+    }
+    const unknown = rows.filter((r) => !r.supplierId && !picks[r.id]);
+    if (unknown.length > 0) return setAsking(unknown);
+    makeKey.current ??= newRequestKey();
+    setMaking(true);
+    try {
+      const { orders } = await api.makeSupplierOrders({ lines, idempotencyKey: makeKey.current });
+      makeKey.current = null;
+      setTicked({});
+      setAsking(null);
+      router.push(orders.length === 1 ? `/stock/orders/${orders[0]!.id}` : `/stock/orders?made=${orders.length}`);
+    } catch (e) {
+      const body = e instanceof ApiError ? (e.body as { error?: string; keys?: string[] } | undefined) : undefined;
+      if (e instanceof ApiError && e.status < 500) makeKey.current = null;
+      // A supplier archived since the list was read: ask for those rows again.
+      if (body?.error === 'supplier_needed' && body.keys) {
+        setAsking(rows.filter((r) => body.keys!.includes(r.id)));
+        return;
+      }
+      setMakeError(e instanceof ApiError && e.status < 500 ? e.message : t('makeFailed'));
+    } finally {
+      setMaking(false);
+    }
+  };
+  const tickedCount = Object.keys(ticked).length;
+
   const nameOf = (r: ReorderRow) => (r.sizeLabel ? t('sizeOf', { name: r.name, size: r.sizeLabel }) : r.name);
   const reason = (r: ReorderRow): string =>
     // Owner, 2026-11-28 — where last year has nothing to compare, the number is from the shop's last 30 days, and the row says so.
@@ -293,6 +355,22 @@ export function OrderClient() {
               const edit = edits[r.id];
               return (
                 <li key={r.id} className="srp-card ro-row">
+                  {canOrder ? (
+                    <label className="sor-tick">
+                      <input
+                        type="checkbox"
+                        aria-label={t('tick', { name: nameOf(r) })}
+                        checked={r.id in ticked}
+                        onChange={(e) =>
+                          setTicked((cur) => {
+                            if (e.target.checked) return { ...cur, [r.id]: r };
+                            const { [r.id]: _gone, ...rest } = cur;
+                            return rest;
+                          })
+                        }
+                      />
+                    </label>
+                  ) : null}
                   <div className="ro-main">
                     <h2 className="srp-name">
                       {nameOf(r)}
@@ -302,6 +380,8 @@ export function OrderClient() {
                       ) : null}
                     </h2>
                     <p className="srp-hint">{reason(r)}</p>
+                    {/* Jira GRW-778 AC-03 — already asked for on an open order; the suggestion is already lowered by it. */}
+                    {(r.onOrder ?? 0) > 0 ? <p className="sor-on-order">{t('onOrder', { n: count(r.onOrder ?? 0) })}</p> : null}
                     {r.soldOutLastYear ? <p className="srp-warn">{t('soldOut')}</p> : null}
                     {r.override !== null && r.suggested !== null && r.override !== r.suggested ? <p className="srp-hint">{t('suggestedWas', { n: count(r.suggested) })}</p> : null}
                     {edit?.status === 'failed' || edit?.status === 'invalid' ? (
@@ -353,6 +433,21 @@ export function OrderClient() {
             <p className="ro-total" role="status">
               {t('total', { units: count(data.totals.toOrder), sizes: data.totals.sizes })}
             </p>
+            {canOrder && tickedCount > 0 ? (
+              <div className="sor-make">
+                {makeError && !asking ? (
+                  <p className="srp-error" role="alert">
+                    {makeError}
+                  </p>
+                ) : null}
+                <button type="button" className="btn btn-primary" disabled={making} onClick={() => void make()}>
+                  {making ? t('making') : t('makeOrders', { n: tickedCount })}
+                </button>
+                <button type="button" className="btn btn-ghost" disabled={making} onClick={() => setTicked({})}>
+                  {t('clearTicks')}
+                </button>
+              </div>
+            ) : null}
             <button type="button" className="btn btn-primary srp-export" disabled={exporting} onClick={() => void exportFile()}>
               {exporting ? t('exporting') : t('export')}
             </button>
@@ -363,7 +458,24 @@ export function OrderClient() {
         <AppLink className="btn btn-ghost srp-export" href="/stock/sellers">
           {t('toSellers')}
         </AppLink>
+        {canOrder ? (
+          <AppLink className="btn btn-ghost srp-export" href="/stock/orders">
+            {t('ordersLink')}
+          </AppLink>
+        ) : null}
       </div>
+      {asking ? (
+        <MakeOrdersSheet
+          rows={asking}
+          busy={making}
+          error={makeError}
+          onMake={(picks) => void make(picks)}
+          onClose={() => {
+            setAsking(null);
+            setMakeError(null);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

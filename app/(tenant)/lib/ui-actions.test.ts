@@ -318,13 +318,16 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
     'DELETE /api/v1/product-categories/:id',
   ],
   // Jira GRW-633 — the reorder worklist: the owner's own numbers and each category's lead time, on a page of its own under Stock. Owner and manager only, closed whole by `guardScreen`.
-  '/stock/order': ['PUT /api/v1/reports/reorder/override', 'PUT /api/v1/reports/reorder/rules'],
+  // Jira GRW-778 — and Make orders: one draft per supplier from the ticked rows.
+  '/stock/order': ['PUT /api/v1/reports/reorder/override', 'PUT /api/v1/reports/reorder/rules', 'POST /api/v1/buying/orders'],
   // Owner, 2026-11-29 — barcodes made and prices changed many at a time, each on a page of its own under Stock, closed whole by `guardScreen`.
   '/stock/labels': ['POST /api/v1/products/barcodes'],
   '/stock/prices': ['POST /api/v1/products/prices', 'POST /api/v1/products/prices/undo'],
   // Jira GRW-775 — a shop's suppliers: the kitchen's routes, on a page of their own under Stock, closed whole by `guardScreen`.
   '/stock/suppliers': ['POST /api/v1/stock/suppliers', 'PATCH /api/v1/stock/suppliers/:id'],
   // Jira GRW-776 — a shop's deliveries (Stock came in): the list and a delivery's own page, closed whole by `guardScreen`.
+  // Jira GRW-778 — a shop's orders to its suppliers: the list and an order's own page, closed whole by `guardScreen`.
+  '/stock/orders': ['PATCH /api/v1/buying/orders/:id', 'POST /api/v1/buying/orders/:id/sent', 'POST /api/v1/buying/orders/:id/cancel'],
   '/stock/deliveries': [
     'POST /api/v1/buying/deliveries',
     'PATCH /api/v1/buying/deliveries/:id',
@@ -569,6 +572,8 @@ describe('4 — a screen a limited role is not offered is closed at the page', (
     '/stock/suppliers': /await guardScreen\('\/stock\/suppliers'\);/,
     // Jira GRW-776 — the list and a delivery's own page guard under the list's address.
     '/stock/deliveries': /await guardScreen\('\/stock\/deliveries'\);/,
+    // Jira GRW-778 — the list and an order's own page guard under the list's address.
+    '/stock/orders': /await guardScreen\('\/stock\/orders'\);/,
     // Jira GRW-737 — the kitchen's raw materials guard under their own address (a restaurant's, and the cook's too).
     // Jira GRW-741 — that address only sends you on to Inventory, whose screen is the one that guards.
     // Jira GRW-744 — it keeps `?show=to-buy` (Stock's To buy filter) as well as the branch.

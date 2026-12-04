@@ -2099,6 +2099,14 @@ export interface ReorderRow {
   override: number | null;
   order: number | null;
   soldOutLastYear: boolean;
+  /**
+   * Jira GRW-778 — pieces already on this branch's open orders (drafts too); the suggestion is already lowered by it. The branch the row
+   * is at, and who the product usually comes from (null = ask "Who do you buy this from?"). Absent from an older API.
+   */
+  onOrder?: number;
+  locationId?: string;
+  supplierId?: string | null;
+  supplierName?: string | null;
   /** The days this order has to cover: what the owner's number is kept against. */
   from: string;
   to: string;
@@ -2677,6 +2685,59 @@ export interface CostHistory {
   costMinor: number | null;
   averaged: boolean;
   lines: CostHistoryLine[];
+}
+
+/** Jira GRW-778 — an order to a supplier: draft → sent → (GRW-779: part → done) · cancelled. */
+export type SupplierOrderState = 'draft' | 'sent' | 'part' | 'done' | 'cancelled';
+export interface SupplierOrderSummary {
+  id: string;
+  locationId: string;
+  branchName: string;
+  /** "Order 3", per branch. */
+  number: number;
+  state: SupplierOrderState;
+  supplierId: string;
+  supplierName: string;
+  /** Ten digits, or null: Copy text and Print instead of Send. */
+  supplierPhone: string | null;
+  lineCount: number;
+  units: number;
+  createdAt: string;
+  createdBy: string | null;
+  sentAt: string | null;
+  changedAt: string;
+  /** Sent, then changed: "Send again so the supplier sees the change". */
+  changedSinceSent: boolean;
+}
+export interface SupplierOrderLine {
+  id: string;
+  productId: string | null;
+  variantId: string | null;
+  name: string;
+  sizeLabel: string | null;
+  qty: number;
+  /** The price expected a piece; absent for a viewer who may not see the cost. Never in the supplier's message. */
+  priceMinor?: number | null;
+  /** False: off sale or the size no longer sold — "No longer sold", can be taken off. */
+  stillSold: boolean;
+}
+export interface SupplierOrderDetail extends SupplierOrderSummary {
+  note: string | null;
+  supplierArchived: boolean;
+  cancelledAt: string | null;
+  hasDelivery: boolean;
+  lines: SupplierOrderLine[];
+}
+export interface SupplierOrderPage {
+  orders: SupplierOrderSummary[];
+  total: number;
+  page: number;
+}
+/** Jira GRW-778 — what an edit sends. A kept line carries its `id`; a line left off is taken off. */
+export interface SupplierOrderEdit {
+  note: string | null;
+  lines: Array<{ id?: string; productId: string; variantId: string | null; qty: number; priceMinor?: number | null }>;
+  idempotencyKey?: string;
 }
 
 /** Jira GRW-776 — one page of a branch's deliveries, newest first. */

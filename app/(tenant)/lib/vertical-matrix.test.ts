@@ -133,6 +133,9 @@ const SCREENS: Readonly<Record<string, Who>> = {
   // Jira GRW-776 — a shop's deliveries (a kitchen's stock in is Inventory › Buy).
   '/stock/deliveries': 'counted',
   '/stock/deliveries/[id]': 'counted',
+  // Jira GRW-778 — a shop's orders to its suppliers.
+  '/stock/orders': 'counted',
+  '/stock/orders/[id]': 'counted',
   '/try-whatsapp': 'both',
 };
 
@@ -220,7 +223,9 @@ describe('FR-01 … FR-03 — each kind of business is offered exactly the scree
       '/kitchen', '/reports/food-cost', '/settings/kitchen-stations', '/settings/tables', '/settings/tables/[branchId]',
       // Jira GRW-776 — a shop's deliveries: a kitchen records stock in at /inventory.
       '/stock/deliveries', '/stock/deliveries/[id]',
-      '/stock/kitchen', '/stock/labels', '/stock/order', '/stock/report',
+      '/stock/kitchen', '/stock/labels', '/stock/order',
+      // Jira GRW-778 — a shop's orders to its suppliers: a kitchen shares its buy list from Inventory.
+      '/stock/orders', '/stock/orders/[id]', '/stock/report',
       // Jira GRW-775 — a shop's suppliers: a kitchen keeps its own at /inventory/suppliers (the same list).
       '/stock/suppliers',
     ]);

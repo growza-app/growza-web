@@ -1,0 +1,296 @@
+/*
+ * Jira GRW-778 (epic GRW-773) — To buy becomes an order: the tick on each To buy row and its "Make orders" bar, the
+ * "Who do you buy this from?" sheet, Stock › Orders, and one order's page with its Send row and its printed page.
+ * The list rows, states and sheet are the deliveries' and the kitchen's (ks-*, dlv-*, sup-*, prd-*); this sheet lays
+ * out only what an order adds. Phone first (344px); 44px targets; tokens and rem only (16px on fields: iOS zoom).
+ */
+
+/* To buy — a tick on the left of each row, "On order: 10" under its reasoning. */
+.sor-tick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  margin: calc(-1 * var(--sp-2)) 0 0 calc(-1 * var(--sp-2));
+  cursor: pointer;
+}
+.sor-tick input {
+  width: 1.25rem;
+  height: 1.25rem;
+  accent-color: var(--accent);
+}
+.sor-on-order {
+  margin: 0;
+  font-size: var(--fs-3);
+  font-weight: 600;
+  color: var(--accent);
+}
+.sor-make {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.sor-make .btn {
+  min-height: 2.75rem;
+}
+.sor-make .btn-primary {
+  flex: 1 1 12rem;
+}
+
+/* The "Who do you buy this from?" sheet: one item a row, its supplier picker under it. */
+.sor-who-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sor-who-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.sor-who-row .prd-input {
+  min-height: 2.75rem;
+  font-size: 16px;
+}
+.sor-who-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* Stock › Orders — the filters, and the state on each row. */
+.sor-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.sor-filters .input {
+  flex: 1 1 9rem;
+  min-width: 0;
+  min-height: 2.75rem;
+  font-size: 16px;
+}
+.sor-state {
+  flex: none;
+  padding: 0.125rem var(--sp-2);
+  border-radius: 999px;
+  font-size: var(--fs-2);
+  font-weight: 600;
+  background: var(--page-bg);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.sor-state[data-state='draft'],
+.sor-state[data-state='part'] {
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+}
+.sor-state[data-state='sent'],
+.sor-state[data-state='done'] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.sor-state[data-state='cancelled'] {
+  text-decoration: line-through;
+}
+
+/* One order's page. */
+.sor-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.sor-head .dlv-who {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.sor-notice {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  font-size: var(--fs-3);
+}
+.sor-notice[data-tone='warn'] {
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+}
+/* A line: the name (and "No longer sold") on top, then how many, the price expected and the bin on one row at 344px. */
+.sor-line {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.sor-line-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sor-gone {
+  font-size: var(--fs-2);
+  font-weight: 600;
+  color: var(--danger);
+}
+.sor-line-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 5.5rem) minmax(0, 1fr) 2.75rem;
+  align-items: end;
+  gap: var(--sp-2);
+}
+.sor-line-fields.is-qty-only {
+  grid-template-columns: minmax(0, 1fr) 2.75rem;
+}
+.sor-line-fields .prd-input {
+  min-height: 2.75rem;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.sor-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--danger);
+}
+.sor-remove svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+.sor-find {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.sor-find .ks-search,
+.sor-note {
+  min-height: 2.75rem;
+  font-size: 16px;
+}
+.sor-results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sor-results button,
+.sor-sizes button {
+  width: 100%;
+  min-height: 2.75rem;
+  text-align: left;
+}
+.sor-sizes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.sor-sizes button {
+  width: auto;
+  min-width: 2.75rem;
+  text-align: center;
+}
+.sor-message {
+  width: 100%;
+  min-height: 6rem;
+  font-family: inherit;
+  font-size: 16px;
+  resize: vertical;
+}
+/* The Send row sits at the bottom, in reach of a thumb (UX-02); Send is the widest. */
+.sor-send {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.sor-send .btn {
+  flex: 1 1 8rem;
+  min-height: 2.75rem;
+}
+.sor-send .sor-send-main {
+  flex-basis: 100%;
+}
+.sor-ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+}
+.sor-ask p {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* FR-04 — the printed order: nothing of the screen, an A4 page of 40 lines at a time. Hidden on the screen. */
+.sor-print {
+  display: none;
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 15mm;
+  }
+  body * {
+    visibility: hidden;
+  }
+  .sor-print,
+  .sor-print * {
+    visibility: visible;
+  }
+  .sor-print {
+    display: block;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    color: black;
+    background: white;
+    font-size: 11pt;
+  }
+  .sor-print-page {
+    break-after: page;
+  }
+  .sor-print-page:last-child {
+    break-after: auto;
+  }
+  .sor-print h1 {
+    margin: 0 0 2mm;
+    font-size: 16pt;
+  }
+  .sor-print p {
+    margin: 0 0 1mm;
+  }
+  .sor-print table {
+    width: 100%;
+    margin-top: 4mm;
+    border-collapse: collapse;
+  }
+  .sor-print th,
+  .sor-print td {
+    padding: 1.5mm 2mm;
+    border-bottom: 0.2mm solid #999;
+    text-align: left;
+  }
+  .sor-print .sor-print-qty {
+    text-align: right;
+  }
+}
