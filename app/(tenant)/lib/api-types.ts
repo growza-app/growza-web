@@ -1742,6 +1742,11 @@ export interface OrderDetail {
     kind?: 'item' | 'service_charge' | 'tax';
     sku: string | null;
     barcode: string | null;
+    /**
+     * Jira GRW-784 — the batches this line took, in the order taken ("Batch B-221 × 6"), from the bill's own copy. Only for the
+     * owner and a manager, and only on a line of a product with "Has an expiry date"; absent otherwise (and from an older API).
+     */
+    batches?: Array<{ batchNo: string | null; expiresOn: string | null; qty: number; back: number }>;
     priceMinor?: string;
     paidMinor?: string;
     returnedMinor?: string;
