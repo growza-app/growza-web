@@ -172,6 +172,9 @@ const ACTION_LABELS: Record<string, string> = {
   // Jira GRW-781 — goods sent back to a supplier, and a send-back undone.
   'payment.supplier_goods_sent_back': 'Goods sent back to supplier',
   'payment.supplier_send_back_undone': 'Send-back undone',
+  // Jira GRW-782 — a product's expiry switch, and its stock split into dated batches.
+  'catalog.expiry_switched': 'Expiry date switched on or off',
+  'catalog.batches_split': 'Stock split into dated batches',
   'feature_flag.update': 'Feature flag updated',
   'feature_flag.override_set': 'Feature flag override set',
   'feature_flag.override_remove': 'Feature flag override removed',

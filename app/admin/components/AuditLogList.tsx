@@ -163,6 +163,9 @@ export const KNOWN_ACTIONS = [
   // Jira GRW-781 — goods sent back to a supplier, and a send-back undone.
   'payment.supplier_goods_sent_back',
   'payment.supplier_send_back_undone',
+  // Jira GRW-782 — a product's expiry switch, and its stock split into dated batches.
+  'catalog.expiry_switched',
+  'catalog.batches_split',
 ] as const;
 
 interface AuditLogRow {

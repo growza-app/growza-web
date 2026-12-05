@@ -692,6 +692,12 @@ export const API_MESSAGES_HI: Record<string, string> = {
   'This delivery has no supplier to send it back to. Mark it damaged instead.': 'इस डिलीवरी का कोई सप्लायर नहीं है जिसे वापस भेजें। इसे खराब में लिखें।',
   'Write a few words': 'कुछ शब्द लिखें',
   'Write how many go back (1 or more)': 'कितने वापस जाएंगे, लिखें (1 या ज़्यादा)',
+  // Jira GRW-782 — a product's expiry dates and batches.
+  'Only the owner or a manager can change expiry dates.': 'एक्सपायरी तारीख सिर्फ़ मालिक या मैनेजर बदल सकते हैं।',
+  'Switch on "Has an expiry date" first.': 'पहले "एक्सपायरी तारीख है" चालू करें।',
+  'That size is no longer on this product. Open it again.': 'यह साइज़ अब इस प्रोडक्ट में नहीं है। इसे फिर से खोलें।',
+  'That is not a real date': 'यह असली तारीख नहीं है',
+  'A batch number is 40 letters at most': 'बैच नंबर ज़्यादा से ज़्यादा 40 अक्षर का होता है',
   'Everything of this from this delivery already went back': 'इस डिलीवरी का यह सारा माल पहले ही वापस जा चुका है',
   'Up to 200 items at once': 'एक बार में 200 चीज़ों तक',
   // Jira GRW-780 — What I owe.

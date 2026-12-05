@@ -331,6 +331,35 @@ export interface Product {
    * order with its count, price and codes, so tapping a product never costs a request to learn its sizes.
    */
   sizes?: TillSize[];
+  /** Jira GRW-782 (0231) — "Has an expiry date": its stock is kept in dated batches. Absent on an API a deploy behind. */
+  hasExpiry?: boolean;
+}
+
+/** Jira GRW-782 — one dated batch on the shelf. `expiresOn` YYYY-MM-DD, null = "Date not known". */
+export interface StockBatch {
+  id: string;
+  batchNo: string | null;
+  expiresOn: string | null;
+  qty: number;
+}
+
+/** Jira GRW-782 — the batches of one size, or of the product itself when it has no sizes (`variantId` null). */
+export interface BatchGroup {
+  variantId: string | null;
+  label: string | null;
+  stock: number;
+  active: boolean;
+  batches: StockBatch[];
+}
+
+/** Jira GRW-782 — `GET /api/v1/products/:id/batches`: by date, "Date not known" last. */
+export interface ProductBatches {
+  productId: string;
+  name: string;
+  locationId: string;
+  hasExpiry: boolean;
+  stock: number;
+  groups: BatchGroup[];
 }
 
 /** Jira GRW-599 — one size as the till holds it. `priceMinor` null = the product's own price. */
@@ -541,6 +570,9 @@ export interface ProductInput {
   brand?: string | null;
   /** Jira GRW-775 — an open supplier of the product's branch; null clears it. */
   usualSupplierId?: string | null;
+  /** Jira GRW-782 — "Has an expiry date"; `forgetDates` confirms switching off a product whose batches have dates. */
+  hasExpiry?: boolean;
+  forgetDates?: boolean;
 }
 
 /** 0116 · 0122 — why a product's count changed. */

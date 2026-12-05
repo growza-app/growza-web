@@ -304,6 +304,8 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
     'DELETE /api/v1/products/:id/photo',
     'POST /api/v1/products/:id/movements',
     'POST /api/v1/products/:id/transfer',
+    // Jira GRW-782 — "Split by date" on the Stock tab.
+    'PUT /api/v1/products/:id/batches',
     'POST /api/v1/products/stock-take',
     // Jira GRW-602 — the numbers typed into a stock take are kept as the owner walks the shelf.
     'PUT /api/v1/products/stock-take/draft',

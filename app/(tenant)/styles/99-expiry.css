@@ -1,0 +1,174 @@
+/*
+ * Jira GRW-782 (epic GRW-774) — "Has an expiry date" on the product sheet's Stock tab: the switch row, the batches by date
+ * (per size), and the "Split by date" rows. The switch is the app's own `.switch`; buttons, fields and errors are the sheet's
+ * (btn, prd-input, sheet-foot-error). Phone first (344px); 44px targets; tokens and rem only (16px on fields: iOS zoom).
+ */
+
+.exp-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: var(--sp-3) 0;
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border);
+}
+
+.exp-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-height: 2.75rem;
+}
+.exp-switch-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.exp-title {
+  font-weight: 600;
+}
+.exp-state {
+  color: var(--muted);
+}
+
+.exp-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.exp-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.exp-size {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.exp-batches,
+.exp-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.exp-batch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 2.75rem;
+  border-bottom: 1px solid var(--border);
+}
+.exp-batch-date {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.exp-unknown {
+  color: var(--muted);
+}
+.exp-batch-qty {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.exp-split,
+.exp-add,
+.exp-actions .btn,
+.exp-failed .btn {
+  min-height: 2.75rem;
+  align-self: flex-start;
+}
+
+.exp-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+/* One row per batch: date and how many side by side on a phone, the batch number under them. */
+.exp-rows {
+  gap: var(--sp-2);
+}
+.exp-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5.5rem;
+  grid-template-areas:
+    'date qty'
+    'batch batch'
+    'remove remove';
+  gap: var(--sp-1) var(--sp-2);
+  padding-bottom: var(--sp-2);
+  border-bottom: 1px solid var(--border);
+}
+.exp-row.is-bad {
+  border-bottom-color: var(--danger);
+}
+.exp-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.exp-field-date {
+  grid-area: date;
+}
+.exp-field-qty {
+  grid-area: qty;
+}
+.exp-field-batch {
+  grid-area: batch;
+}
+.exp-remove {
+  grid-area: remove;
+  justify-self: start;
+  min-height: 2.75rem;
+}
+.exp-field .prd-input {
+  width: 100%;
+  min-height: 2.75rem;
+  font-size: 16px;
+  box-sizing: border-box;
+}
+
+.exp-sum {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.exp-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+.exp-failed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.exp-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.exp-skeleton span {
+  display: block;
+  height: 2.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--border);
+}
+
+/* Wider than a phone: the date, batch number and count on one line. */
+@media (min-width: 640px) {
+  .exp-row {
+    grid-template-columns: 11rem minmax(0, 1fr) 5.5rem auto;
+    grid-template-areas: 'date batch qty remove';
+    align-items: end;
+  }
+}

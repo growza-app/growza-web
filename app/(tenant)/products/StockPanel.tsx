@@ -1,7 +1,7 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, ApiError } from '../lib/api';
 import { isStockRepeat, newRequestKey } from '../lib/request-key';
 import type { ManualMovementKind, Product, StockMovement } from '../lib/api-types';
@@ -56,7 +56,16 @@ function IconTransferArrows() {
   );
 }
 
-export function StockPanel({ product, onChanged }: { product: Product; onChanged: (p: Product) => void }) {
+export function StockPanel({
+  product,
+  onChanged,
+  children,
+}: {
+  product: Product;
+  onChanged: (p: Product) => void;
+  /** Jira GRW-782 — what sits between the count and its history ("Has an expiry date"). */
+  children?: ReactNode;
+}) {
   const t = useTranslations('products.ledger');
   const tc = useTranslations('common');
   const locale = useLocale();
@@ -319,6 +328,8 @@ export function StockPanel({ product, onChanged }: { product: Product; onChanged
           ) : null}
         </div>
       ) : null}
+
+      {children}
 
       <h3 className="prd-ledger-h">{t('history')}</h3>
       {loadFailed ? (

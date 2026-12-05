@@ -154,6 +154,7 @@
 @import './styles/99-supplier-payments.css';
 /* Jira GRW-781 — goods go back to the supplier: the Send back sheet and the delivery page's Sent back list. */
 @import './styles/99-send-back.css';
+@import './styles/99-expiry.css';
 @import './styles/99-channels.css';
 @import './styles/99-counter-report.css';
 /* Jira GRW-758 — the restaurant's Reports tabs. */

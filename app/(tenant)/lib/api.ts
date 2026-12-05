@@ -196,6 +196,7 @@ import type {
   MenuImportResult,
   MenuReview,
   ProductCategory,
+  ProductBatches,
   ProductInput,
   ProductSales,
   ProductSizes,
@@ -960,6 +961,16 @@ export const api = {
   createProduct: (location: string, body: ProductInput) => post<Product>('/api/v1/products', { ...body, locationId: location }),
   updateProduct: (id: string, body: Partial<ProductInput>) => patch<Product>(`/api/v1/products/${id}`, body),
   deleteProduct: (id: string) => del<void>(`/api/v1/products/${id}`),
+  /** Jira GRW-782 — "Has an expiry date". Off is refused (409 `has_dates`) while a batch has a date, unless `forgetDates`. */
+  switchExpiry: (id: string, on: boolean, forgetDates = false) =>
+    patch<Product>(`/api/v1/products/${id}`, { hasExpiry: on, ...(forgetDates ? { forgetDates: true } : {}) }),
+  /** Jira GRW-782 — a product's batches by date, per size. */
+  productBatches: (id: string) => get<{ batches: ProductBatches }>(`/api/v1/products/${id}/batches`),
+  /** Jira GRW-782 — the split: must add up to `seenStock` (409 `stock_moved` when a sale landed since). Once per key. */
+  splitBatches: (
+    id: string,
+    body: { variantId: string | null; seenStock: number; batches: Array<{ expiresOn: string | null; batchNo: string | null; qty: number }>; idempotencyKey: string },
+  ) => put<{ batches: ProductBatches }>(`/api/v1/products/${id}/batches`, body),
   deleteProducts: async (location: string, productIds: string[]) => {
     let deleted = 0;
     for (let i = 0; i < productIds.length; i += 100) {

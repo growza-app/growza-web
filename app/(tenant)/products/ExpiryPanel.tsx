@@ -1,0 +1,331 @@
+'use client';
+
+import { useLocale, useTranslations } from 'next-intl';
+import { useEffect, useRef, useState } from 'react';
+import { api, ApiError } from '../lib/api';
+import { isStockRepeat, newRequestKey } from '../lib/request-key';
+import type { BatchGroup, Product, ProductBatches } from '../lib/api-types';
+import { useWritable } from '../components/SessionProvider';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { batchDate, checkSplit, rowsFrom, type SplitRow } from './expiry-words';
+
+/**
+ * Jira GRW-782 (epic GRW-774) — "Has an expiry date", under the product sheet's Stock tab.
+ *
+ * The switch (FR-01): on, the stock on the shelf becomes one "Date not known" batch (per size); off, refused while a batch has a
+ * date unless the owner says "Forget the dates" (one confirm). Under it, the batches by date, "Date not known" last (FR-05), per
+ * size for a product with sizes, and "Split by date" (FR-04): rows of date, batch number and how many, that must add up to the
+ * shelf. The server checks it all again; a sale that lands while the rows are open is told back ("The shelf now has 11 — check
+ * again"). Every refusal is said above Save, in plain words (UI States · Error).
+ *
+ * The switch and the split are drawn for whoever may change this screen (the API also asks for the owner or a manager); anyone else
+ * sees the dates. A product with the switch off draws the switch and nothing else (Empty).
+ */
+let rowSeq = 0;
+const newRowKey = () => `r${++rowSeq}`;
+const groupKey = (g: Pick<BatchGroup, 'variantId'>) => g.variantId ?? 'product';
+
+export function ExpiryPanel({ product, onChanged }: { product: Product; onChanged: (p: Product) => void }) {
+  const t = useTranslations('products.expiry');
+  const tc = useTranslations('common');
+  const locale = useLocale();
+  const writable = useWritable();
+  const on = product.hasExpiry === true;
+
+  const [data, setData] = useState<ProductBatches | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const [switchError, setSwitchError] = useState<string | null>(null);
+  /** How many dated batches switching off would forget, while the confirm is open. */
+  const [forgetAsk, setForgetAsk] = useState<number | null>(null);
+  /** The size (or the product) whose split is open, and its rows. */
+  const [editing, setEditing] = useState<string | null>(null);
+  const [rows, setRows] = useState<SplitRow[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [splitError, setSplitError] = useState<string | null>(null);
+  const [badRow, setBadRow] = useState<string | null>(null);
+  /** NFR-09 — one request id per opened split, kept across its retries. */
+  const requestKey = useRef<string | null>(null);
+
+  const load = () => {
+    setLoadFailed(false);
+    return api
+      .productBatches(product.id)
+      .then((res) => setData(res.batches))
+      .catch(() => setLoadFailed(true));
+  };
+  // Read again whenever the count moves (a delivery or a sale on the tiles above changes the batches too).
+  useEffect(() => {
+    if (!on) {
+      setData(null);
+      return;
+    }
+    void load();
+  }, [product.id, product.stock, on]);
+
+  const switchTo = async (next: boolean, forgetDates = false) => {
+    if (switching) return;
+    setSwitching(true);
+    setSwitchError(null);
+    try {
+      const updated = await api.switchExpiry(product.id, next, forgetDates);
+      setForgetAsk(null);
+      setEditing(null);
+      onChanged(updated);
+    } catch (err) {
+      const body = err instanceof ApiError ? (err.body as { error?: string; dated?: number } | undefined) : undefined;
+      if (body?.error === 'has_dates') setForgetAsk(body.dated ?? 1);
+      else setSwitchError(err instanceof ApiError && err.status < 500 ? err.message : tc('actionFailed'));
+    } finally {
+      setSwitching(false);
+    }
+  };
+
+  const openSplit = (g: BatchGroup) => {
+    setEditing(groupKey(g));
+    setRows(rowsFrom(g.batches, newRowKey));
+    setSplitError(null);
+    setBadRow(null);
+    requestKey.current = null;
+  };
+
+  const saveSplit = async (g: BatchGroup) => {
+    if (saving) return;
+    const check = checkSplit(rows, g.stock);
+    if (!check.ok) {
+      setBadRow(check.reason === 'sum' ? null : check.key);
+      setSplitError(
+        check.reason === 'sum'
+          ? t('addsUp', { sum: check.sum, onShelf: g.stock })
+          : check.reason === 'date'
+            ? t('badDate')
+            : check.reason === 'batchNo'
+              ? t('longBatch')
+              : t('badQty'),
+      );
+      return;
+    }
+    setSaving(true);
+    setSplitError(null);
+    setBadRow(null);
+    requestKey.current ??= newRequestKey();
+    try {
+      const res = await api.splitBatches(product.id, {
+        variantId: g.variantId,
+        seenStock: g.stock,
+        batches: check.lines,
+        idempotencyKey: requestKey.current,
+      });
+      requestKey.current = null;
+      setData(res.batches);
+      setEditing(null);
+    } catch (err) {
+      const body = err instanceof ApiError ? (err.body as { error?: string; onShelf?: number; sum?: number } | undefined) : undefined;
+      if (body?.error === 'stock_moved') {
+        // A sale landed while the rows were open: the new count, read again, and the next Save is a new request.
+        setSplitError(t('stockMoved', { n: body.onShelf ?? 0 }));
+        requestKey.current = null;
+        void load();
+      } else if (body?.error === 'not_add_up') {
+        setSplitError(t('addsUp', { sum: body.sum ?? 0, onShelf: body.onShelf ?? g.stock }));
+      } else {
+        setSplitError(err instanceof ApiError && err.status < 500 ? err.message : tc('actionFailed'));
+        if (isStockRepeat(err)) {
+          requestKey.current = null;
+          void load();
+        }
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const setRow = (key: string, patch: Partial<SplitRow>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  const sized = (data?.groups.length ?? 0) > 0 && data!.groups[0]!.variantId !== null;
+
+  return (
+    <section className="exp-panel" aria-labelledby="exp-title">
+      <div className="exp-switch-row">
+        <div className="exp-switch-copy">
+          <span id="exp-title" className="exp-title">
+            {t('title')}
+          </span>
+          <span id="exp-hint" className="field-hint">
+            {on ? t('hintOn') : t('hintOff')}
+          </span>
+        </div>
+        {writable ? (
+          <label className="switch">
+            <input
+              type="checkbox"
+              aria-labelledby="exp-title"
+              aria-describedby="exp-hint"
+              checked={on}
+              disabled={switching}
+              onChange={() => void switchTo(!on)}
+            />
+            <span className="switch-track">
+              <span className="switch-thumb" />
+            </span>
+          </label>
+        ) : (
+          <span className="exp-state">{on ? t('stateOn') : t('stateOff')}</span>
+        )}
+      </div>
+      {switchError ? (
+        <p className="sheet-foot sheet-foot-error" role="alert">
+          {switchError}
+        </p>
+      ) : null}
+
+      {on ? (
+        loadFailed ? (
+          <div className="sheet-foot sheet-foot-error exp-failed" role="alert">
+            <span>{t('loadFailed')}</span>
+            <button type="button" className="btn btn-ghost" onClick={() => void load()}>
+              {t('tryAgain')}
+            </button>
+          </div>
+        ) : !data ? (
+          <div className="exp-skeleton" aria-busy="true" aria-label={tc('loading')}>
+            <span />
+            <span />
+          </div>
+        ) : (
+          <div className="exp-groups">
+            {data.groups.map((g) => {
+              const key = groupKey(g);
+              const open = editing === key;
+              return (
+                <div className="exp-group" key={key}>
+                  {sized ? <h4 className="exp-size">{t('size', { size: g.label ?? '' })}</h4> : null}
+                  {g.batches.length === 0 ? (
+                    <p className="field-hint exp-empty">{t('noStock')}</p>
+                  ) : (
+                    <ul className="exp-batches">
+                      {g.batches.map((b) => (
+                        <li className="exp-batch" key={b.id}>
+                          <span className="exp-batch-date">
+                            <span className={b.expiresOn ? '' : 'exp-unknown'}>{b.expiresOn ? batchDate(b.expiresOn, locale) : t('noDate')}</span>
+                            {b.batchNo ? <span className="field-hint">{t('batch', { no: b.batchNo })}</span> : null}
+                          </span>
+                          <span className="exp-batch-qty">{t('qty', { n: b.qty })}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {writable && g.stock > 0 && !open ? (
+                    <button type="button" className="btn btn-ghost exp-split" onClick={() => openSplit(g)}>
+                      {t('split')}
+                    </button>
+                  ) : null}
+
+                  {open ? (
+                    <div className="exp-editor">
+                      <p className="field-hint">{t('splitIntro', { n: g.stock })}</p>
+                      <ul className="exp-rows">
+                        {rows.map((r, i) => (
+                          <li className={`exp-row ${badRow === r.key ? 'is-bad' : ''}`} key={r.key}>
+                            <label className="exp-field exp-field-date">
+                              <span className="field-hint">{t('expiresOn')}</span>
+                              <input
+                                type="date"
+                                className="prd-input"
+                                min="2000-01-01"
+                                max="2100-12-31"
+                                value={r.expiresOn}
+                                aria-invalid={badRow === r.key || undefined}
+                                onChange={(e) => setRow(r.key, { expiresOn: e.target.value })}
+                              />
+                            </label>
+                            <label className="exp-field exp-field-batch">
+                              <span className="field-hint">{t('batchNo')}</span>
+                              <input
+                                type="text"
+                                className="prd-input"
+                                maxLength={40}
+                                autoComplete="off"
+                                value={r.batchNo}
+                                onChange={(e) => setRow(r.key, { batchNo: e.target.value })}
+                              />
+                            </label>
+                            <label className="exp-field exp-field-qty">
+                              <span className="field-hint">{t('howMany')}</span>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                className="prd-input"
+                                value={r.qty}
+                                onChange={(e) => setRow(r.key, { qty: e.target.value.replace(/[^\d]/g, '') })}
+                              />
+                            </label>
+                            {rows.length > 1 ? (
+                              <button
+                                type="button"
+                                className="btn btn-ghost exp-remove"
+                                aria-label={t('removeRow', { n: i + 1 })}
+                                onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}
+                              >
+                                {t('remove')}
+                              </button>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                      <button
+                        type="button"
+                        className="btn btn-ghost exp-add"
+                        disabled={rows.length >= 100}
+                        onClick={() => setRows((rs) => [...rs, { key: newRowKey(), expiresOn: '', batchNo: '', qty: '' }])}
+                      >
+                        {t('addRow')}
+                      </button>
+                      <p className="field-hint exp-sum" aria-live="polite">
+                        {(() => {
+                          const c = checkSplit(rows, g.stock);
+                          const sum = c.ok ? c.sum : c.reason === 'sum' ? c.sum : null;
+                          return sum === null ? null : sum === g.stock ? t('addsUpOk', { n: sum }) : t('addsUp', { sum, onShelf: g.stock });
+                        })()}
+                      </p>
+                      {splitError ? (
+                        <p className="sheet-foot sheet-foot-error" role="alert">
+                          {splitError}
+                        </p>
+                      ) : null}
+                      <div className="exp-actions">
+                        <button type="button" className="btn btn-ghost" disabled={saving} onClick={() => setEditing(null)}>
+                          {tc('cancel')}
+                        </button>
+                        <button type="button" className="btn" disabled={saving} onClick={() => void saveSplit(g)}>
+                          {saving ? t('saving') : t('save')}
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : null}
+
+      {forgetAsk !== null ? (
+        <ConfirmDialog
+          title={t('forgetTitle')}
+          body={t('forgetBody', { n: forgetAsk })}
+          confirmLabel={t('forgetConfirm')}
+          cancelLabel={t('forgetCancel')}
+          tone="danger"
+          busy={switching}
+          error={switchError}
+          onConfirm={() => void switchTo(false, true)}
+          onCancel={() => {
+            setForgetAsk(null);
+            setSwitchError(null);
+          }}
+        />
+      ) : null}
+    </section>
+  );
+}

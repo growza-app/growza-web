@@ -19,6 +19,7 @@ import { codeHolder } from '../lib/product-match';
 import { useNouns } from '../lib/use-nouns';
 import { MoveSizesEntry } from './MoveSizesEntry';
 import { StockPanel } from './StockPanel';
+import { ExpiryPanel } from './ExpiryPanel';
 import { SalesPanel } from './SalesPanel';
 import { RecipePanel } from './RecipePanel';
 import { stockTone } from './ProductsList';
@@ -414,9 +415,13 @@ export function ProductSheet({
             </AppLink>
           ) : null}
           <MoveSizesEntry product={product} onChanged={onSaved} />
+          <ExpiryPanel product={product} onChanged={onSaved} />
         </div>
       ) : counted && part === 'stock' && product ? (
-        <StockPanel product={product} onChanged={onSaved} />
+        <StockPanel product={product} onChanged={onSaved}>
+          {/* Jira GRW-782 — "Has an expiry date", under the count it splits. */}
+          <ExpiryPanel product={product} onChanged={onSaved} />
+        </StockPanel>
       ) : part === 'recipe' && product ? (
         <RecipePanel product={product} />
       ) : part === 'sales' && product ? (
