@@ -2,7 +2,7 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import AppLink from '../../../shared/AppLink';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { useMayOpen, useSession, useWritable } from '../../components/SessionProvider';
@@ -25,7 +25,11 @@ import { batchDate } from '../../products/expiry-words';
  * what went back, when, why and by whom (FR-05), what it took off the bill, and offers the owner Undo the same day (BR-04). After a
  * send-back the owner may tell the supplier on WhatsApp with their own tap; Growza sends nothing.
  */
-export function DeliveryView({ id, photoFailed = false }: { id: string; photoFailed?: boolean }) {
+/**
+ * `sendBackLine` (Jira GRW-787) — opened from the Stock list's "Send back to supplier" on an expired batch: once the delivery is read,
+ * Send back opens on that line with the reason Expired, if the line is on this delivery and the person may send back (as the button).
+ */
+export function DeliveryView({ id, photoFailed = false, sendBackLine }: { id: string; photoFailed?: boolean; sendBackLine?: string }) {
   const t = useTranslations('buying.deliveries');
   const tBack = useTranslations('buying.sendBack');
   const isOwner = useSession()?.role === 'owner';
@@ -48,6 +52,8 @@ export function DeliveryView({ id, photoFailed = false }: { id: string; photoFai
   const [undoing, setUndoing] = useState<SendBack | null>(null);
   const [sent, setSent] = useState<SendBackDone | null>(null);
   const [backNote, setBackNote] = useState<string | null>(null);
+  const [startLine, setStartLine] = useState<string | null>(null);
+  const askedOnce = useRef(false);
 
   const load = useCallback(async () => {
     setState('loading');
@@ -61,6 +67,19 @@ export function DeliveryView({ id, photoFailed = false }: { id: string; photoFai
   useEffect(() => {
     void load();
   }, [load]);
+  // Jira GRW-787 — the Expired list's "Send back to supplier": open the sheet on that line, once, as the page's own button would.
+  useEffect(() => {
+    if (askedOnce.current || !sendBackLine || !delivery || !writable) return;
+    askedOnce.current = true;
+    if (typeof delivery.totalMinor !== 'number' || !Array.isArray(delivery.sendBacks)) return;
+    if (!delivery.lines.some((l) => l.id === sendBackLine)) return;
+    if (!delivery.supplierId) {
+      setBackNote(tBack('noSupplier'));
+      return;
+    }
+    setStartLine(sendBackLine);
+    setSending(true);
+  }, [sendBackLine, delivery, writable, tBack]);
 
   const addPhoto = async (file: File | undefined) => {
     if (!file || !delivery) return;
@@ -364,9 +383,14 @@ export function DeliveryView({ id, photoFailed = false }: { id: string; photoFai
       {sending ? (
         <SendBackSheet
           delivery={delivery}
-          onClose={() => setSending(false)}
+          start={startLine ? { lineId: startLine, reason: 'expired' } : undefined}
+          onClose={() => {
+            setSending(false);
+            setStartLine(null);
+          }}
           onDone={(done) => {
             setSending(false);
+            setStartLine(null);
             if (done) {
               setSent(done);
               setDelivery(done.delivery);

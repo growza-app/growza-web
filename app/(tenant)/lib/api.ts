@@ -198,6 +198,8 @@ import type {
   ProductCategory,
   ProductBatches,
   ExpiringList,
+  ThrownAway,
+  ThrownAwayReport,
   ExpiryFilter,
   ProductInput,
   ProductSales,
@@ -981,6 +983,20 @@ export const api = {
   },
   /** Jira GRW-786 (D5) — "Warn me before expiry" for the whole business, 1 to 365 days. The owner's. */
   setExpiryWarnDays: (days: number) => put<{ warnDays: number }>('/api/v1/stock/batches/warn-days', { days }),
+  /**
+   * Jira GRW-787 — throw away expired batches: the rows named (`qty` = part of one), or every expired one at `location`. Owner or
+   * manager; once per key. 201 = done, 200 with `units` 0 = nothing to do; 409 `not_expired` = "This isn't expired any more".
+   */
+  throwAwayBatches: (body: { batchIds?: string[]; allExpired?: true; qty?: number; location?: string; idempotencyKey: string }) =>
+    post<ThrownAway>('/api/v1/stock/batches/throw-away', body),
+  /** Jira GRW-787 (BR-03) — put a throw-away back, the same day; the owner's. */
+  undoThrowAway: (throwAwayId: string, idempotencyKey: string) => post<ThrownAway>('/api/v1/stock/batches/throw-away/undo', { throwAwayId, idempotencyKey }),
+  /** Jira GRW-787 (FR-04) — the Stock report's "Thrown away", by reason, for the chosen days (today when none). */
+  thrownAway: (q: { from: string; to: string; location?: string }) => {
+    const p = new URLSearchParams({ from: q.from, to: q.to });
+    if (q.location) p.set('location', q.location);
+    return get<ThrownAwayReport>(`/api/v1/reports/stock/thrown-away?${p.toString()}`);
+  },
   deleteProducts: async (location: string, productIds: string[]) => {
     let deleted = 0;
     for (let i = 0; i < productIds.length; i += 100) {

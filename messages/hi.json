@@ -5206,7 +5206,17 @@
       "colBranch": "शाखा",
       "colUnits": "शेल्फ़ पर",
       "colWorth": "लागत दाम पर",
-      "colSizes": "साइज़ का ब्यौरा"
+      "colSizes": "साइज़ का ब्यौरा",
+      "thrownTitle": "फेंका गया",
+      "thrownNone": "इन दिनों में कुछ नहीं फेंका गया।",
+      "thrownFailed": "फेंका गया सामान नहीं दिखा सके",
+      "thrownUnits": "{units} {count, plural, one {सामान} other {सामान}}",
+      "thrownUnpriced": "{count, plural, one {# सामान की} other {# सामान की}} लागत नहीं है, इसलिए रकम में नहीं",
+      "thrownReason": {
+        "expired": "एक्सपायर्ड",
+        "damaged": "खराब",
+        "returned": "खराब होकर लौटा"
+      }
     },
     "sellers": {
       "title": "सबसे ज़्यादा बिकने वाले",
@@ -5677,7 +5687,8 @@
       "warnHint": "खाली छोड़ें तो बिज़नेस की सेटिंग चलेगी: {n, plural, one {# दिन} other {# दिन}}।",
       "warnSave": "सेव करें",
       "warnSaved": "सेव हो गया",
-      "warnBad": "1 से 365 दिन चुनें"
+      "warnBad": "1 से 365 दिन चुनें",
+      "throwAway": "फेंक दें"
     },
     "expiring": {
       "atCost": "लागत {amount}",
@@ -5692,7 +5703,32 @@
       "windowSave": "सेव करें",
       "windowCancel": "रद्द करें",
       "windowBad": "1 से 365 दिन चुनें",
-      "ownWindow": "{n, plural, one {# दिन} other {# दिन}} पहले बताता है"
+      "ownWindow": "{n, plural, one {# दिन} other {# दिन}} पहले बताता है",
+      "throwAll": "सारे एक्सपायर्ड फेंक दें ({n, plural, one {# सामान} other {# सामान}})",
+      "throwOne": "फेंक दें",
+      "throwOneLabel": "{name} फेंक दें",
+      "sendBack": "सप्लायर को वापस भेजें",
+      "throwRepeat": "पहले ही हो गया — सूची अपडेट है।"
+    },
+    "throwAway": {
+      "confirmTitle": "फेंक दें?",
+      "confirmOne": "{name} — {n, plural, one {# सामान} other {# सामान}}, {date} को एक्सपायर हुआ। ये शेल्फ से हटेंगे और नुकसान में गिने जाएंगे।",
+      "confirmAll": "यहाँ का हर एक्सपायर्ड बैच — {n, plural, one {# सामान} other {# सामान}}। ये शेल्फ से हटेंगे और नुकसान में गिने जाएंगे।",
+      "confirmValue": "लागत पर नुकसान: {amount}",
+      "confirm": "फेंक दें",
+      "keep": "रखें",
+      "howMany": "कितने ({n} तक; खाली = सब)",
+      "badQty": "1 से {n} तक कोई संख्या लिखें",
+      "notExpired": "यह अब एक्सपायर्ड नहीं है",
+      "failed": "नहीं हो सका। फिर से कोशिश करें।",
+      "done": "{n, plural, one {# सामान} other {# सामान}} फेंका गया",
+      "doneValue": "{n, plural, one {# सामान} other {# सामान}} फेंका गया · {amount}",
+      "soldMeanwhile": "{n, plural, one {# अभी बिक गया} other {# अभी बिक गए}}",
+      "allSold": "फेंकने को कुछ नहीं — {n, plural, one {# अभी बिक गया} other {# अभी बिक गए}}",
+      "nothing": "फेंकने को कुछ नहीं — यहाँ शेल्फ पहले से खाली है",
+      "undo": "वापस करें",
+      "undoing": "वापस रख रहे हैं…",
+      "undone": "{n, plural, one {# सामान} other {# सामान}} वापस रखा गया"
     }
   },
   "kitchen": {

@@ -5,9 +5,11 @@ import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../lib/api';
 import { isStockRepeat, newRequestKey } from '../lib/request-key';
 import type { BatchGroup, Product, ProductBatches } from '../lib/api-types';
-import { useWritable } from '../components/SessionProvider';
+import { useSession, useWritable } from '../components/SessionProvider';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ageTone, batchAge, batchDate, checkSplit, daysBetween, parseWarnDays, rowsFrom, type SplitRow } from './expiry-words';
+import { mayThrowAway } from './throw-away-words';
+import { noteKey, ThrowAwayDialog, ThrowAwayNote, type ThrowAwayBatch, type ThrowAwayOutcome } from './ThrowAwayDialog';
 
 /**
  * Jira GRW-782 (epic GRW-774) — "Has an expiry date", under the product sheet's Stock tab.
@@ -20,6 +22,9 @@ import { ageTone, batchAge, batchDate, checkSplit, daysBetween, parseWarnDays, r
  *
  * The switch and the split are drawn for whoever may change this screen (the API also asks for the owner or a manager); anyone else
  * sees the dates. A product with the switch off draws the switch and nothing else (Empty).
+ *
+ * Jira GRW-787 — an expired batch has its own "Throw away" here (the owner or a manager): all of it or part, one confirm, then what it
+ * did under the batches with the owner's Undo the same day.
  */
 let rowSeq = 0;
 const newRowKey = () => `r${++rowSeq}`;
@@ -30,7 +35,12 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
   const tc = useTranslations('common');
   const locale = useLocale();
   const writable = useWritable();
+  const session = useSession();
   const on = product.hasExpiry === true;
+  const mayThrow = writable && mayThrowAway(session?.role);
+  const isOwner = !session?.role || session.role === 'owner';
+  const [throwing, setThrowing] = useState<ThrowAwayBatch | null>(null);
+  const [thrown, setThrown] = useState<ThrowAwayOutcome | null>(null);
 
   const [data, setData] = useState<ProductBatches | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -55,9 +65,25 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
     setLoadFailed(false);
     return api
       .productBatches(product.id)
-      .then((res) => setData(res.batches))
-      .catch(() => setLoadFailed(true));
+      .then((res) => {
+        setData(res.batches);
+        return res.batches;
+      })
+      .catch(() => {
+        setLoadFailed(true);
+        return null;
+      });
   };
+  /** After a throw-away (or its undo): the batches again, and the sheet's count from them, so the tiles above agree. */
+  const reloadAfterThrow = async () => {
+    const next = await load();
+    if (next && next.stock !== product.stock) onChanged({ ...product, stock: next.stock });
+  };
+  // The last throw-away's note is this product's alone.
+  useEffect(() => {
+    setThrown(null);
+    setThrowing(null);
+  }, [product.id]);
   // Read again whenever the count moves (a delivery or a sale on the tiles above changes the batches too).
   useEffect(() => {
     if (!on) {
@@ -251,6 +277,17 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
                               ) : null}
                             </span>
                             <span className="exp-batch-qty">{t('qty', { n: b.qty })}</span>
+                            {mayThrow && tone === 'expired' && b.expiresOn && b.qty > 0 ? (
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-danger tha-one exp-throw"
+                                onClick={() =>
+                                  setThrowing({ id: b.id, name: product.name, size: sized ? g.label : null, qty: b.qty, expiresOn: b.expiresOn! })
+                                }
+                              >
+                                {t('throwAway')}
+                              </button>
+                            ) : null}
                           </li>
                         );
                       })}
@@ -386,6 +423,19 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
             ) : null}
           </div>
         )
+      ) : null}
+
+      {thrown ? <ThrowAwayNote key={noteKey(thrown)} outcome={thrown} isOwner={isOwner} onChanged={() => void reloadAfterThrow()} /> : null}
+      {throwing ? (
+        <ThrowAwayDialog
+          batch={throwing}
+          onClose={() => setThrowing(null)}
+          onDone={(o) => {
+            setThrowing(null);
+            setThrown(o);
+            void reloadAfterThrow();
+          }}
+        />
       ) : null}
 
       {forgetAsk !== null ? (

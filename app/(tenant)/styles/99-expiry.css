@@ -416,3 +416,81 @@
 .prd-desk-card > .exs {
   padding: var(--sp-3);
 }
+
+/*
+ * Jira GRW-787 — Throw away (the owner or a manager, Expired only). On the list each expired batch keeps its row (it still opens the
+ * product) with its own actions under it, right-aligned, 44px; at 344px they wrap to full width rather than squeeze the name. "Throw
+ * away all expired" sits above the rows; what a throw-away did is said under the list, with the owner's Undo. Red only for the
+ * destructive control, never the row (UX-04 keeps red for "expired").
+ */
+.tha-bar {
+  display: flex;
+  justify-content: flex-end;
+}
+.tha-all,
+.tha-one,
+.tha-send,
+.tha-undo {
+  min-height: 2.75rem;
+}
+.tha-item {
+  border-bottom: 1px solid var(--border);
+}
+.tha-item > .exs-row {
+  border-bottom: 0;
+}
+.tha-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  padding-bottom: var(--sp-2);
+}
+.tha-actions .btn {
+  flex: 0 1 auto;
+}
+.tha-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--slate-soft);
+  font-size: 0.875rem;
+}
+.tha-note p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.tha-done {
+  font-weight: 600;
+}
+.tha-note .sheet-foot-error {
+  flex: 1 1 100%;
+}
+.tha-qty .prd-input {
+  width: 100%;
+  max-width: 10rem;
+  min-height: 2.75rem;
+  font-size: 16px;
+  box-sizing: border-box;
+}
+/* On the product sheet, the batch row grows a third column for its button. */
+.exp-batch:has(> .exp-throw) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+@media (max-width: 400px) {
+  .tha-actions .btn {
+    flex: 1 1 100%;
+  }
+  .exp-batch:has(> .exp-throw) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .exp-batch > .exp-throw {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+}

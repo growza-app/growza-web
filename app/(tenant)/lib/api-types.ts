@@ -400,6 +400,8 @@ export interface ExpiringBatch {
   daysLeft: number;
   warnDays: number;
   costMinor?: number | null;
+  /** Jira GRW-787 — Expired list only: the supplier's delivery that brought this batch, so it may go back instead (GRW-781). */
+  sendBack?: { deliveryId: string; lineId: string } | null;
 }
 
 export interface ExpiringList {
@@ -410,6 +412,44 @@ export interface ExpiringList {
   today: string;
   /** The business's "Warn me before expiry" (D5). */
   warnDays: number;
+  /** Jira GRW-787 — units on every page of the list ("Throw away all expired (12 items)"). Absent from an older API. */
+  units?: number;
+}
+
+/** Jira GRW-787 — one batch a throw-away emptied (or part-emptied), or an undo put back. */
+export interface ThrownBatch {
+  batchId: string;
+  productId: string;
+  variantId: string | null;
+  locationId: string;
+  name: string;
+  size: string | null;
+  batchNo: string | null;
+  expiresOn: string;
+  qty: number;
+  /** Absent for a viewer who is not sent the cost. */
+  unitCostMinor?: number | null;
+}
+
+/** Jira GRW-787 — what a throw-away did. `units` 0 = nothing to do (nothing was written). Value keys absent for a no-cost viewer. */
+export interface ThrownAway {
+  throwAways: Array<{ id: string; locationId: string }>;
+  units: number;
+  valueMinor?: number;
+  unpricedUnits?: number;
+  batches: ThrownBatch[];
+}
+
+export type ThrownAwayReason = 'expired' | 'damaged' | 'returned';
+
+/** Jira GRW-787 (FR-04) — the Stock report's "Thrown away" for the chosen days, by reason. */
+export interface ThrownAwayReport {
+  from: string;
+  to: string;
+  units: number;
+  valueMinor?: number;
+  unpricedUnits?: number;
+  reasons: Array<{ reason: ThrownAwayReason; units: number; valueMinor?: number; unpricedUnits?: number }>;
 }
 
 /** Jira GRW-786 — Home's expiry counts: batches going off soon and expired, and (to whoever sees cost) what they cost. */

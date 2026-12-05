@@ -5206,7 +5206,17 @@
       "colBranch": "Branch",
       "colUnits": "On the shelf",
       "colWorth": "At cost price",
-      "colSizes": "Size breakdown"
+      "colSizes": "Size breakdown",
+      "thrownTitle": "Thrown away",
+      "thrownNone": "Nothing thrown away in these days.",
+      "thrownFailed": "Couldn't load what was thrown away",
+      "thrownUnits": "{units} {count, plural, one {item} other {items}}",
+      "thrownUnpriced": "{count, plural, one {# item has} other {# items have}} no cost price, so not in the amount",
+      "thrownReason": {
+        "expired": "Expired",
+        "damaged": "Damaged",
+        "returned": "Came back damaged"
+      }
     },
     "sellers": {
       "title": "Top sellers",
@@ -5677,7 +5687,8 @@
       "warnHint": "Leave it blank to use the business setting: {n, plural, one {# day} other {# days}}.",
       "warnSave": "Save",
       "warnSaved": "Saved",
-      "warnBad": "Choose 1 to 365 days"
+      "warnBad": "Choose 1 to 365 days",
+      "throwAway": "Throw away"
     },
     "expiring": {
       "atCost": "{amount} at cost",
@@ -5692,7 +5703,32 @@
       "windowSave": "Save",
       "windowCancel": "Cancel",
       "windowBad": "Choose 1 to 365 days",
-      "ownWindow": "Warns {n, plural, one {# day} other {# days}} before"
+      "ownWindow": "Warns {n, plural, one {# day} other {# days}} before",
+      "throwAll": "Throw away all expired ({n, plural, one {# item} other {# items}})",
+      "throwOne": "Throw away",
+      "throwOneLabel": "Throw away {name}",
+      "sendBack": "Send back to supplier",
+      "throwRepeat": "Already done — the list is up to date."
+    },
+    "throwAway": {
+      "confirmTitle": "Throw away?",
+      "confirmOne": "{name} — {n, plural, one {# item} other {# items}}, expired {date}. They come off the shelf and count as a loss.",
+      "confirmAll": "Every expired batch here — {n, plural, one {# item} other {# items}}. They come off the shelf and count as a loss.",
+      "confirmValue": "Loss at cost: {amount}",
+      "confirm": "Throw away",
+      "keep": "Keep",
+      "howMany": "How many (up to {n}; blank = all)",
+      "badQty": "Write a number from 1 to {n}",
+      "notExpired": "This isn't expired any more",
+      "failed": "Couldn't do that. Try again.",
+      "done": "Thrown away {n, plural, one {# item} other {# items}}",
+      "doneValue": "Thrown away {n, plural, one {# item} other {# items}} · {amount}",
+      "soldMeanwhile": "{n, plural, one {# was sold just now} other {# were sold just now}}",
+      "allSold": "Nothing to throw away — {n, plural, one {# was sold just now} other {# were sold just now}}",
+      "nothing": "Nothing to throw away — the shelf is already empty here",
+      "undo": "Undo",
+      "undoing": "Putting back…",
+      "undone": "Put back {n, plural, one {# item} other {# items}}"
     }
   },
   "kitchen": {

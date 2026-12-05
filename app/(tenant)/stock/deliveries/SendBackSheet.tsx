@@ -3,6 +3,7 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { useDialog } from '../../../shared/a11y/useDialog';
+import { autoFocusField } from '../../../shared/a11y/soft-keyboard';
 import { api, ApiError, formatMoney } from '../../lib/api';
 import type { DeliveryDetail, SendBack, SendBackReason } from '../../lib/api-types';
 import { isStockRepeat, newRequestKey } from '../../lib/request-key';
@@ -28,16 +29,19 @@ export function SendBackSheet({
   delivery,
   onClose,
   onDone,
+  start,
 }: {
   delivery: DeliveryDetail;
   onClose: () => void;
+  /** Jira GRW-787 — opened from the Stock list's Expired row: that line first (focused), the reason Expired. */
+  start?: { lineId: string; reason: SendBackReason };
   /** Sent back; null = an earlier tap already sent it (the page reads the delivery again). */
   onDone: (done: SendBackDone | null) => void;
 }) {
   const t = useTranslations('buying.sendBack');
   const locale = useLocale();
   const [typed, setTyped] = useState<Record<string, string>>({});
-  const [reason, setReason] = useState<SendBackReason>('damaged');
+  const [reason, setReason] = useState<SendBackReason>(start?.reason ?? 'damaged');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ lineId: string | null; field: string | null; text: string } | null>(null);
@@ -132,6 +136,7 @@ export function SendBackSheet({
                       placeholder="0"
                       maxLength={7}
                       value={typed[l.id] ?? ''}
+                      autoFocus={start?.lineId === l.id ? autoFocusField() : undefined}
                       aria-invalid={Boolean(lineError) || undefined}
                       aria-describedby={lineError ? `${id}-err` : undefined}
                       onChange={(e) => setTyped((cur) => ({ ...cur, [l.id]: e.target.value }))}

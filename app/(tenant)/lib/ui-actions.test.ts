@@ -308,6 +308,9 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
     'PUT /api/v1/products/:id/batches',
     // Jira GRW-786 — "Warns 30 days before expiry · Change", over the shelf's Expired · This week · Soon list.
     'PUT /api/v1/stock/batches/warn-days',
+    // Jira GRW-787 — "Throw away" on the Expired list and on the product sheet's expired batches, and the owner's same-day Undo.
+    'POST /api/v1/stock/batches/throw-away',
+    'POST /api/v1/stock/batches/throw-away/undo',
     'POST /api/v1/products/stock-take',
     // Jira GRW-602 — the numbers typed into a stock take are kept as the owner walks the shelf.
     'PUT /api/v1/products/stock-take/draft',
