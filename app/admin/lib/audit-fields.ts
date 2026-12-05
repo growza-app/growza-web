@@ -169,6 +169,9 @@ const ACTION_LABELS: Record<string, string> = {
   // Jira GRW-780 — money paid out to a supplier, and a payment undone.
   'payment.supplier_paid': 'Supplier paid',
   'payment.supplier_payment_undone': 'Supplier payment undone',
+  // Jira GRW-781 — goods sent back to a supplier, and a send-back undone.
+  'payment.supplier_goods_sent_back': 'Goods sent back to supplier',
+  'payment.supplier_send_back_undone': 'Send-back undone',
   'feature_flag.update': 'Feature flag updated',
   'feature_flag.override_set': 'Feature flag override set',
   'feature_flag.override_remove': 'Feature flag override removed',

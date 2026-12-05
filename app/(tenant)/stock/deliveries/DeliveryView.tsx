@@ -5,10 +5,13 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import AppLink from '../../../shared/AppLink';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { useMayOpen, useWritable } from '../../components/SessionProvider';
+import { useMayOpen, useSession, useWritable } from '../../components/SessionProvider';
 import { api, ApiError, formatMoney } from '../../lib/api';
-import type { DeliveryDetail } from '../../lib/api-types';
+import type { DeliveryDetail, SendBack } from '../../lib/api-types';
+import { waLink } from '../../inventory/buy-list';
 import { DeliverySheet } from './DeliverySheet';
+import { SendBackSheet, type SendBackDone } from './SendBackSheet';
+import { sendBackText, sentLine } from './send-back-text';
 import { billDay } from './ShopDeliveries';
 import { costMove } from '../../products/cost-line';
 
@@ -16,9 +19,15 @@ import { costMove } from '../../products/cost-line';
  * Jira GRW-776 — one delivery's own page: who from, the bill, the day, each line with its size, count and price, the GST and
  * the total, and the bill's photo. Change opens the same sheet that made it; Delete takes what it added back off the count,
  * and is refused when some of it was sold since (AC-03) — the refusal is said here, in the API's words.
+ *
+ * Jira GRW-781 — Send back: damaged or wrong goods go back to the supplier (owner or manager, who see the money). The page lists
+ * what went back, when, why and by whom (FR-05), what it took off the bill, and offers the owner Undo the same day (BR-04). After a
+ * send-back the owner may tell the supplier on WhatsApp with their own tap; Growza sends nothing.
  */
 export function DeliveryView({ id, photoFailed = false }: { id: string; photoFailed?: boolean }) {
   const t = useTranslations('buying.deliveries');
+  const tBack = useTranslations('buying.sendBack');
+  const isOwner = useSession()?.role === 'owner';
   const tRcv = useTranslations('buying.receive');
   const tSup = useTranslations('buying.suppliers');
   const mayOpen = useMayOpen();
@@ -32,6 +41,11 @@ export function DeliveryView({ id, photoFailed = false }: { id: string; photoFai
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [photoNote, setPhotoNote] = useState<string | null>(photoFailed ? t('photoFailed') : null);
+  // Jira GRW-781 — the Send back sheet, the owner's Undo, and what the last send-back did.
+  const [sending, setSending] = useState(false);
+  const [undoing, setUndoing] = useState<SendBack | null>(null);
+  const [sent, setSent] = useState<SendBackDone | null>(null);
+  const [backNote, setBackNote] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setState('loading');
@@ -170,6 +184,19 @@ export function DeliveryView({ id, photoFailed = false }: { id: string; photoFai
             <dt>{t('total')}</dt>
             <dd>{money(delivery.totalMinor)}</dd>
           </div>
+          {/* Jira GRW-781 — what went back came off the bill. */}
+          {typeof delivery.sentBackMinor === 'number' && delivery.sentBackMinor > 0 ? (
+            <>
+              <div>
+                <dt>{tBack('offBill')}</dt>
+                <dd>−{money(delivery.sentBackMinor)}</dd>
+              </div>
+              <div className="dlv-total">
+                <dt>{tBack('billNow')}</dt>
+                <dd>{money(Math.max(0, delivery.totalMinor - delivery.sentBackMinor))}</dd>
+              </div>
+            </>
+          ) : null}
         </dl>
       ) : null}
 
@@ -209,6 +236,88 @@ export function DeliveryView({ id, photoFailed = false }: { id: string; photoFai
         ) : null}
       </div>
 
+      {/* Jira GRW-781 FR-05 — what went back to the supplier from this delivery. */}
+      {Array.isArray(delivery.sendBacks) ? (
+        <section className="sbk-section" aria-label={tBack('sectionTitle')}>
+          <h3 className="pay-section">{tBack('sectionTitle')}</h3>
+          {sent ? (
+            <div className="pay-notice sbk-notice" role="status">
+              <p>
+                {sent.balanceMinor < 0
+                  ? tBack('doneCredit', { name: sent.supplier.name, amount: money(-sent.balanceMinor)! })
+                  : tBack('done', { amount: money(sent.creditMinor)!, name: sent.supplier.name })}
+              </p>
+              {(() => {
+                const text = sendBackText(
+                  { billNo: delivery.billNo, lines: sent.sendBack.lines },
+                  {
+                    sentBack: tBack('msgSentBack'),
+                    bill: (bill) => t('bill', { bill }),
+                    size: (size) => tBack('msgSize', { size }),
+                    reason: sent.sendBack.reason === 'other' && sent.sendBack.note ? sent.sendBack.note : tBack(`msgReasons.${sent.sendBack.reason}`),
+                  },
+                );
+                return sent.supplier.phone ? (
+                  <a className="btn btn-primary sbk-wa" href={waLink(text, sent.supplier.phone)} target="_blank" rel="noreferrer">
+                    {tBack('tellOnWhatsApp', { name: sent.supplier.name })}
+                  </a>
+                ) : (
+                  <>
+                    <p className="sbk-message">{text}</p>
+                    <p className="ks-hint">{tBack('noPhone', { name: sent.supplier.name })}</p>
+                  </>
+                );
+              })()}
+            </div>
+          ) : null}
+          {backNote ? (
+            <p className="ks-hint" role="status">
+              {backNote}
+            </p>
+          ) : null}
+          {delivery.sendBacks.length === 0 ? (
+            <div className="ks-state ks-empty">
+              <span>{tBack('empty')}</span>
+            </div>
+          ) : (
+            <ul className="ks-list">
+              {delivery.sendBacks.map((b) => (
+                <li key={b.id} className="ks-row sbk-row">
+                  <span className="ks-name">
+                    {b.lines.map((l) => (
+                      <span key={l.lineId} className="sbk-row-line">
+                        {sentLine(l, { size: (size) => tBack('msgSize', { size }) })}
+                      </span>
+                    ))}
+                    <span className="ks-meta">
+                      {[
+                        b.reason === 'other' ? b.note : tBack(`reasons.${b.reason}`),
+                        b.reason !== 'other' && b.note ? b.note : null,
+                        new Date(b.createdAt).toLocaleString(locale, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }),
+                        b.createdBy ? tBack('by', { name: b.createdBy }) : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </span>
+                  <span className="sbk-row-end">
+                    {typeof b.creditMinor === 'number' ? <strong className="dlv-amount">−{money(b.creditMinor)}</strong> : null}
+                    {isOwner && writable && b.today ? (
+                      <button type="button" className="btn btn-ghost pay-undo" onClick={() => setUndoing(b)}>
+                        {tBack('undo')}
+                      </button>
+                    ) : null}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {typeof delivery.sendBackCount === 'number' && delivery.sendBackCount > delivery.sendBacks.length ? (
+            <p className="ks-hint">{tBack('more', { n: delivery.sendBackCount - delivery.sendBacks.length })}</p>
+          ) : null}
+        </section>
+      ) : null}
+
       {error ? (
         <div role="alert" className="sheet-foot sheet-foot-error">
           {error}
@@ -220,10 +329,70 @@ export function DeliveryView({ id, photoFailed = false }: { id: string; photoFai
           <button type="button" className="btn" disabled={busy} onClick={() => setEditing(true)}>
             {t('edit')}
           </button>
+          {/* Jira GRW-781 — only for whoever is sent the money (a send-back moves what is owed). */}
+          {typeof delivery.totalMinor === 'number' && Array.isArray(delivery.sendBacks) ? (
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => {
+                setSent(null);
+                setBackNote(null);
+                // BR-03 — nobody to owe you: say so instead of opening the sheet.
+                if (!delivery.supplierId) setBackNote(tBack('noSupplier'));
+                else setSending(true);
+              }}
+            >
+              {tBack('open')}
+            </button>
+          ) : null}
           <button type="button" className="btn btn-ghost btn-danger" disabled={busy} onClick={() => setConfirmDelete(true)}>
             {t('delete')}
           </button>
         </div>
+      ) : null}
+      {sending ? (
+        <SendBackSheet
+          delivery={delivery}
+          onClose={() => setSending(false)}
+          onDone={(done) => {
+            setSending(false);
+            if (done) {
+              setSent(done);
+              setDelivery(done.delivery);
+            } else {
+              setBackNote(tBack('repeat'));
+              void api.delivery(id).then((r) => setDelivery(r.delivery)).catch(() => {});
+            }
+          }}
+        />
+      ) : null}
+      {undoing ? (
+        <ConfirmDialog
+          tone="danger"
+          title={tBack('undoTitle')}
+          body={tBack('undoBody', { items: undoing.lines.map((l) => sentLine(l, { size: (size) => tBack('msgSize', { size }) })).join(', ') })}
+          confirmLabel={tBack('undoButton')}
+          cancelLabel={tBack('keep')}
+          busy={busy}
+          onConfirm={() => {
+            const target = undoing;
+            setBusy(true);
+            void api
+              .undoSendBack(delivery.id, target.id)
+              .then((r) => {
+                setDelivery(r.delivery);
+                setSent(null);
+                setBackNote(tBack('undone'));
+              })
+              .catch((err: unknown) => setBackNote(err instanceof ApiError && err.status < 500 ? (err.code === 'not_today' ? tBack('notToday') : err.message) : tBack('undoFailed')))
+              .finally(() => {
+                setBusy(false);
+                setUndoing(null);
+              });
+          }}
+          onCancel={() => setUndoing(null)}
+        />
       ) : null}
 
       {editing ? (

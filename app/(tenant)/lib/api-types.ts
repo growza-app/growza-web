@@ -544,8 +544,9 @@ export interface ProductInput {
 }
 
 /** 0116 · 0122 — why a product's count changed. */
-export type MovementKind = 'received' | 'sold' | 'adjusted' | 'damaged' | 'used' | 'returned' | 'transfer_out' | 'transfer_in' | 'exchange';
-export type ManualMovementKind = Exclude<MovementKind, 'sold' | 'transfer_out' | 'transfer_in' | 'exchange'>;
+/** Jira GRW-781 — `sent_back`: pieces sent back to the supplier from a delivery (its same-day undo is a `sent_back` the other way). */
+export type MovementKind = 'received' | 'sold' | 'adjusted' | 'damaged' | 'used' | 'returned' | 'transfer_out' | 'transfer_in' | 'exchange' | 'sent_back';
+export type ManualMovementKind = Exclude<MovementKind, 'sold' | 'transfer_out' | 'transfer_in' | 'exchange' | 'sent_back'>;
 
 export interface StockMovement {
   id: string;
@@ -2636,6 +2637,8 @@ export interface DeliveryLine {
    */
   costBeforeMinor?: number | null;
   costAfterMinor?: number | null;
+  /** Jira GRW-781 — pieces of this line sent back to the supplier; up to `qty − sentBack` may still go back. Absent from an older API. */
+  sentBack?: number;
 }
 
 /** Jira GRW-776 — a delivery in the list: who from, the bill, the day, and what it came to. Money is absent for a viewer who may not see it. */
@@ -2661,6 +2664,24 @@ export interface DeliverySummary {
   orderNumber?: number | null;
   /** Jira GRW-780 — when the bill is due; null with no supplier (the market). Absent from an older API. */
   dueOn?: string | null;
+  /** Jira GRW-781 — what send-backs took off this bill (pieces at its price, plus their GST). Absent for a viewer sent no money. */
+  sentBackMinor?: number;
+}
+
+/** Jira GRW-781 — why goods went back to the supplier. */
+export type SendBackReason = 'damaged' | 'wrong_item' | 'expired' | 'other';
+
+/** Jira GRW-781 FR-05 — one send-back from a delivery: what went back, when, why, by whom, and what it took off the bill. */
+export interface SendBack {
+  id: string;
+  reason: SendBackReason;
+  note: string | null;
+  createdAt: string;
+  createdBy: string | null;
+  /** Sent back today: the owner may undo it (BR-04). */
+  today: boolean;
+  creditMinor?: number;
+  lines: Array<{ lineId: string; productId: string; variantId: string | null; name: string; sizeLabel: string | null; qty: number }>;
 }
 
 /** Jira GRW-776 — a delivery opened: its lines and its bill's photo. */
@@ -2669,6 +2690,9 @@ export interface DeliveryDetail extends DeliverySummary {
   /** Jira GRW-780 — paid with this delivery ("Paid now?"). Absent for a viewer sent no money, and from an older API. */
   paidWithMinor?: number;
   lines: DeliveryLine[];
+  /** Jira GRW-781 FR-05 — its send-backs, newest first (at most 50; `sendBackCount` says how many). Absent from an older API. */
+  sendBacks?: SendBack[];
+  sendBackCount?: number;
 }
 
 /** Jira GRW-777 — one of a product's last deliveries, as its sheet's cost line shows it. */
@@ -2817,7 +2841,10 @@ export interface SupplierBill {
   boughtOn: string;
   dueOn: string;
   billNo: string | null;
+  /** The bill less what was sent back (Jira GRW-781). */
   totalMinor: number;
+  /** Jira GRW-781 — what went back to the supplier from this bill. Absent from an older API. */
+  sentBackMinor?: number;
   owedMinor: number;
   state: 'paid' | 'part' | 'due';
   overdue: boolean;

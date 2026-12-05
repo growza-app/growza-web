@@ -346,6 +346,9 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
     'PATCH /api/v1/buying/deliveries/:id',
     'DELETE /api/v1/buying/deliveries/:id',
     'POST /api/v1/buying/deliveries/:id/photo',
+    // Jira GRW-781 — Send back from a delivery's page, and the owner's same-day Undo.
+    'POST /api/v1/buying/deliveries/:id/send-back',
+    'DELETE /api/v1/buying/deliveries/:id/send-back/:sendBackId',
   ],
   // Jira GRW-737 — kitchen stock: items, the opening count and the owner's switch; the recipe is written from the dish sheet (`/stock`).
   // Jira GRW-741 — all of it is Inventory now, one screen per tab: Stock (items, opening, import, the switch, wastage and counts),

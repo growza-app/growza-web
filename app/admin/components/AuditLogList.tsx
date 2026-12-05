@@ -160,6 +160,9 @@ export const KNOWN_ACTIONS = [
   // Jira GRW-780 — money paid out to a supplier, and a payment undone.
   'payment.supplier_paid',
   'payment.supplier_payment_undone',
+  // Jira GRW-781 — goods sent back to a supplier, and a send-back undone.
+  'payment.supplier_goods_sent_back',
+  'payment.supplier_send_back_undone',
 ] as const;
 
 interface AuditLogRow {

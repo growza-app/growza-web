@@ -208,7 +208,7 @@ import type {
   MovementKind,
   ManualMovementKind,
   VisitRewards, AddonGroup, AddonGroupInput, KitchenCard, KitchenStockList, StockMaterial, MaterialUnit, DishRecipe, MaterialImportRow, MaterialImportReview,
-  StockSupplier, SupplierPage, SupplierAccount, ToPayPage, ClearedBill, SupplierPaymentRow, SupplierPayMode, SupplierOrderPage, SupplierOrderDetail, SupplierOrderEdit, SupplierOrderState, DeliveryPage, DeliveryDetail, DeliveryInput, CostHistory, RememberedPack, PurchaseSummary, PurchaseDetail, PurchaseInput, WasteReason, MaterialMovement, StockCount, FinishedCount,
+  StockSupplier, SupplierPage, SupplierAccount, SendBack, SendBackReason, ToPayPage, ClearedBill, SupplierPaymentRow, SupplierPayMode, SupplierOrderPage, SupplierOrderDetail, SupplierOrderEdit, SupplierOrderState, DeliveryPage, DeliveryDetail, DeliveryInput, CostHistory, RememberedPack, PurchaseSummary, PurchaseDetail, PurchaseInput, WasteReason, MaterialMovement, StockCount, FinishedCount,
   BuyList, PriceTrend, DishCost, FoodCostReportPage, StockLossReportPage, RecipeCostDish, MadeBarcodes, PriceBatch } from './api-types';
 import type { DaySummary, HomeOverview, HomePeriod, QueueEntry, ShopDaySummary, TokenBoard } from './home-types';
 import type { BranchSettings } from './branch-types';
@@ -805,6 +805,18 @@ export const api = {
       ? patch<{ delivery: DeliveryDetail; order?: SupplierOrderDetail | null }>(`/api/v1/buying/deliveries/${encodeURIComponent(id)}`, body)
       : post<{ delivery: DeliveryDetail; order?: SupplierOrderDetail | null; payment?: SupplierPaymentRow | null }>('/api/v1/buying/deliveries', body),
   deleteDelivery: (id: string) => del<{ deleted: true }>(`/api/v1/buying/deliveries/${encodeURIComponent(id)}`),
+  /**
+   * Jira GRW-781 — send goods back to the supplier from a delivery. 400 `over_brought` carries `limit`, 409 `over_shelf` `onShelf`,
+   * both with `name`. One request id per opened sheet (NFR-09).
+   */
+  sendBack: (deliveryId: string, body: { reason: SendBackReason; note?: string | null; lines: Array<{ lineId: string; qty: number }>; idempotencyKey: string }) =>
+    post<{ sendBack: SendBack; delivery: DeliveryDetail; supplier: { id: string; name: string; phone: string | null }; creditMinor: number; balanceMinor: number }>(
+      `/api/v1/buying/deliveries/${encodeURIComponent(deliveryId)}/send-back`,
+      body,
+    ),
+  /** Jira GRW-781 BR-04 — the owner undoes a send-back, the same day (409 `not_today` after). */
+  undoSendBack: (deliveryId: string, sendBackId: string) =>
+    del<{ undone: true; delivery: DeliveryDetail; balanceMinor: number }>(`/api/v1/buying/deliveries/${encodeURIComponent(deliveryId)}/send-back/${encodeURIComponent(sendBackId)}`),
   uploadDeliveryPhoto: (id: string, file: File) => uploadFile<{ delivery: DeliveryDetail }>(`/api/v1/buying/deliveries/${encodeURIComponent(id)}/photo`, 'photo', file),
   /** Jira GRW-777 — a product's cost line: the average and its last three deliveries. `history` null for a viewer sent no cost. */
   costHistory: (product: string) => get<{ history: CostHistory | null }>(`/api/v1/buying/cost-history?product=${encodeURIComponent(product)}`),

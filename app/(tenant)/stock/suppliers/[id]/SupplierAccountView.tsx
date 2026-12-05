@@ -172,7 +172,7 @@ export function SupplierAccountView({ id }: { id: string }) {
           <ul className="ks-list">
             {account.bills.map((b) => {
               const w = billWords(b);
-              const meta = [b.billNo ? t('billLine', { bill: b.billNo, date: billDay(b.boughtOn, locale) }) : t('noBill', { date: billDay(b.boughtOn, locale) }), b.orderNumber ? t('fromOrder', { n: b.orderNumber }) : null]
+              const meta = [b.billNo ? t('billLine', { bill: b.billNo, date: billDay(b.boughtOn, locale) }) : t('noBill', { date: billDay(b.boughtOn, locale) }), b.orderNumber ? t('fromOrder', { n: b.orderNumber }) : null, b.sentBackMinor ? t('sentBackLine', { amount: money(b.sentBackMinor) }) : null]
                 .filter(Boolean)
                 .join(' · ');
               return (
