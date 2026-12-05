@@ -12,6 +12,7 @@ import { batchDate } from '../../products/expiry-words';
 import { api, ApiError, formatMoney } from '../../lib/api';
 import type { DeliveryDetail, DeliveryInput, Product, StockSupplier, SupplierOrderDetail, SupplierPayMode } from '../../lib/api-types';
 import { useBarcodeScan } from '../../lib/barcode-scan';
+import { focusLater } from '../../lib/focus-later';
 import { formatDate } from '../../lib/format';
 import { businessToday, parseRupees } from '../../lib/kitchen-units';
 import { isStockRepeat, newRequestKey } from '../../lib/request-key';
@@ -132,12 +133,9 @@ export function DeliverySheet({
     focusGroup(g.key);
   };
 
+  /** The product's first "How many", once drawn — not if the person has moved into another field by then (`focusLater`). */
   const focusGroup = (key: string) => {
-    requestAnimationFrame(() => {
-      const input = document.querySelector<HTMLInputElement>(`[data-group="${key}"] input[data-qty]`);
-      input?.focus({ preventScroll: true });
-      input?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    });
+    focusLater(() => document.querySelector<HTMLInputElement>(`[data-group="${key}"] input[data-qty]`));
   };
 
   const onCode = (code: string) => {
