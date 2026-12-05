@@ -1,3 +1,4 @@
+import { isTooFarDate } from '@growza-app/shared';
 import { formatDate } from '../lib/format';
 import type { StockBatch } from '../lib/api-types';
 
@@ -46,20 +47,25 @@ export function realDate(v: string): boolean {
 
 export type SplitCheck =
   | { ok: true; sum: number; lines: Array<{ expiresOn: string | null; batchNo: string | null; qty: number }> }
-  | { ok: false; reason: 'qty' | 'date' | 'batchNo'; key: string }
+  | { ok: false; reason: 'qty' | 'date' | 'tooFar' | 'batchNo'; key: string }
   | { ok: false; reason: 'sum'; sum: number };
 
 /**
  * FR-04 — what the Save button asks before it sends. Every box must be a count, every date real, every batch number 40 letters at
  * most, and the counts must add up to the shelf (AC-02: "These add up to 10 — the shelf has 12"). The server asks all of it again.
  */
-export function checkSplit(rows: readonly SplitRow[], onShelf: number): SplitCheck {
+/**
+ * `today` (the server's day for the branch) also refuses a date more than 10 years ahead — "2100" typed for "2010" — as the API
+ * does (QA fix pass 2); without it only the 2000–2100 range is checked.
+ */
+export function checkSplit(rows: readonly SplitRow[], onShelf: number, today?: string | null): SplitCheck {
   const lines: Array<{ expiresOn: string | null; batchNo: string | null; qty: number }> = [];
   let sum = 0;
   for (const r of rows) {
     const qty = rowQty(r.qty);
     if (qty === null) return { ok: false, reason: 'qty', key: r.key };
     if (!realDate(r.expiresOn)) return { ok: false, reason: 'date', key: r.key };
+    if (today && r.expiresOn !== '' && isTooFarDate(r.expiresOn, today)) return { ok: false, reason: 'tooFar', key: r.key };
     if (r.batchNo.trim().length > 40) return { ok: false, reason: 'batchNo', key: r.key };
     sum += qty;
     if (qty > 0) lines.push({ expiresOn: r.expiresOn || null, batchNo: r.batchNo.trim() || null, qty });

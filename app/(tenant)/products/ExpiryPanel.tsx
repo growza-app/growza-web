@@ -8,7 +8,7 @@ import type { BatchGroup, Product, ProductBatches } from '../lib/api-types';
 import { useSession, useWritable } from '../components/SessionProvider';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ageTone, batchAge, batchDate, checkSplit, daysBetween, parseWarnDays, rowsFrom, type SplitRow } from './expiry-words';
-import { mayChangeShelf, mayThrowAway } from './throw-away-words';
+import { mayChangeShelf, mayThrowAway, mayTurnExpiryOff } from './throw-away-words';
 import { noteKey, ThrowAwayDialog, ThrowAwayNote, type ThrowAwayBatch, type ThrowAwayOutcome } from './ThrowAwayDialog';
 
 /**
@@ -39,6 +39,8 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
   const writable = useWritable() && mayChangeShelf(session?.role, session?.areas?.pages);
   const on = product.hasExpiry === true;
   const mayThrow = writable && mayThrowAway(session?.role);
+  // QA hunt #1 — a role that may switch dates on may not switch them off: shown the state instead of the switch.
+  const mayFlip = writable && (!on || mayTurnExpiryOff(session?.role));
   const isOwner = !session?.role || session.role === 'owner';
   const [throwing, setThrowing] = useState<ThrowAwayBatch | null>(null);
   const [thrown, setThrown] = useState<ThrowAwayOutcome | null>(null);
@@ -104,8 +106,13 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
       setEditing(null);
       onChanged(updated);
     } catch (err) {
-      const body = err instanceof ApiError ? (err.body as { error?: string; dated?: number } | undefined) : undefined;
+      const body = err instanceof ApiError ? (err.body as { error?: string; dated?: number; held?: number } | undefined) : undefined;
       if (body?.error === 'has_dates') setForgetAsk(body.dated ?? 1);
+      // QA hunt #1 — a batch on hold keeps the dates on: release it on Find a batch first.
+      else if (body?.error === 'held') {
+        setForgetAsk(null);
+        setSwitchError(t('heldNoOff', { n: body.held ?? 1 }));
+      }
       else setSwitchError(err instanceof ApiError && err.status < 500 ? err.message : tc('actionFailed'));
     } finally {
       setSwitching(false);
@@ -122,7 +129,7 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
 
   const saveSplit = async (g: BatchGroup) => {
     if (saving) return;
-    const check = checkSplit(rows, g.stock);
+    const check = checkSplit(rows, g.stock, data?.today);
     if (!check.ok) {
       setBadRow(check.reason === 'sum' ? null : check.key);
       setSplitError(
@@ -130,9 +137,11 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
           ? t('addsUp', { sum: check.sum, onShelf: g.stock })
           : check.reason === 'date'
             ? t('badDate')
-            : check.reason === 'batchNo'
-              ? t('longBatch')
-              : t('badQty'),
+            : check.reason === 'tooFar'
+              ? t('tooFar')
+              : check.reason === 'batchNo'
+                ? t('longBatch')
+                : t('badQty'),
       );
       return;
     }
@@ -214,7 +223,7 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
             {on ? t('hintOn') : t('hintOff')}
           </span>
         </div>
-        {writable ? (
+        {mayFlip ? (
           <label className="switch">
             <input
               type="checkbox"
@@ -232,6 +241,7 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
           <span className="exp-state">{on ? t('stateOn') : t('stateOff')}</span>
         )}
       </div>
+      {writable && !mayFlip ? <p className="field-hint">{t('offOwnerOnly')}</p> : null}
       {switchError ? (
         <p className="sheet-foot sheet-foot-error" role="alert">
           {switchError}

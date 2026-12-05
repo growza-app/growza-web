@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AppLink from '../../../shared/AppLink';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { SearchClear } from '../../components/SearchClear';
-import { useSession, useWritable } from '../../components/SessionProvider';
+import { useSeesCost, useSession, useWritable } from '../../components/SessionProvider';
 import { IconTrash } from '../../components/icons';
 import { api, ApiError } from '../../lib/api';
 import type { Product, SupplierOrderDetail } from '../../lib/api-types';
@@ -19,7 +19,7 @@ import { orderQty, orderText, printPages } from './order-text';
 import { DeliverySheet } from '../deliveries/DeliverySheet';
 import { stillOf } from '../deliveries/delivery-draft';
 import { billDay } from '../deliveries/ShopDeliveries';
-import { doneSummary, goneLine, mayReopenOrder, settleKey } from './receipt-words';
+import { doneSummary, goneLine, mayReopenOrder, mayWriteOrders, settleKey } from './receipt-words';
 import { OrderState } from './ShopOrders';
 import { autoFocusField } from '../../../shared/a11y/soft-keyboard';
 
@@ -73,7 +73,10 @@ export function OrderView({ id }: { id: string }) {
   const tr = useTranslations('buying.receive');
   const locale = useLocale();
   const session = useSession();
-  const writable = useWritable();
+  const canWrite = useWritable();
+  const seesCostHere = useSeesCost();
+  // QA fix pass 2 (#4) — no Edit, Send, Cancel, Close or Re-open for a role that is not sent the cost (the API says 403 to each).
+  const writable = mayWriteOrders(canWrite, seesCostHere);
   const tz = session?.timezone ?? 'Asia/Kolkata';
   const [order, setOrder] = useState<SupplierOrderDetail | null>(null);
   const [state, setState] = useState<'loading' | 'failed' | 'missing' | 'ready'>('loading');

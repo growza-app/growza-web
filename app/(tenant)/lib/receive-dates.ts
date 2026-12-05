@@ -1,4 +1,4 @@
-import { MAX_BATCH_NO, MAX_DATES_PER_LINE, parsePackDate } from '@growza-app/shared';
+import { isTooFarDate, MAX_BATCH_NO, MAX_DATES_PER_LINE, parsePackDate } from '@growza-app/shared';
 import type { ReceivedDate } from './api-types';
 
 /**
@@ -20,7 +20,7 @@ export interface DateDraft {
 }
 
 /** Why the dates cannot be sent (Validations). */
-export type DateDraftProblem = 'dateNeeded' | 'badDate' | 'expired' | 'datesAddUp' | 'badDateQty' | 'longBatch' | 'tooManyDates';
+export type DateDraftProblem = 'dateNeeded' | 'badDate' | 'tooFar' | 'expired' | 'datesAddUp' | 'badDateQty' | 'longBatch' | 'tooManyDates';
 
 let next = 0;
 export const blankDate = (): DateDraft => ({
@@ -93,6 +93,8 @@ export function readDates(s: { dates?: readonly DateDraft[]; lineId?: string; sa
     if (d.expires.trim() === '') return { ok: false, problem: 'dateNeeded' };
     const expiresOn = parsePackDate(d.expires);
     if (expiresOn === null) return { ok: false, problem: 'badDate' };
+    // QA fix pass 2 — "2100" typed for "2010": more than 10 years ahead is refused here and by the API (same shared rule).
+    if (today && isTooFarDate(expiresOn, today)) return { ok: false, problem: 'tooFar' };
     const batchNo = d.batch.trim();
     if (batchNo.length > MAX_BATCH_NO) return { ok: false, problem: 'longBatch' };
     const n = rows.length === 1 ? qty : wholeCount(d.qty);

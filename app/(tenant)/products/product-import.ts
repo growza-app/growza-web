@@ -1,4 +1,4 @@
-import { MAX_BATCH_NO, parsePackDate } from '@growza-app/shared';
+import { isTooFarDate, MAX_BATCH_NO, parsePackDate } from '@growza-app/shared';
 import type { Product, ProductImportItem, ProductImportSize, ShelfSize } from '../lib/api-types';
 
 /**
@@ -327,7 +327,8 @@ export type ProductProblem =
   | 'sizeRetired'
   | 'expiryNeeded'
   | 'expiryNotDate'
-  | 'expiryPast';
+  | 'expiryPast'
+  | 'expiryTooFar';
 
 const isNumber = (s: string) => /^\d+(\.\d+)?$/.test(s);
 const isWhole = (s: string) => /^\d+$/.test(s);
@@ -366,6 +367,8 @@ function expiryProblem(d: ProductDraft, addStock: boolean, today: string): Produ
   const date = parsePackDate(d.expiry);
   if (date === null) return 'expiryNotDate';
   if (today && date < today) return 'expiryPast';
+  // QA fix pass 2 — "2100" for "2010": more than 10 years ahead is refused, as the API refuses it.
+  if (today && isTooFarDate(date, today)) return 'expiryTooFar';
   return null;
 }
 
@@ -400,6 +403,7 @@ export function problemField(p: ProductProblem): Field | null {
     case 'expiryNeeded':
     case 'expiryNotDate':
     case 'expiryPast':
+    case 'expiryTooFar':
       return 'expiry';
     case 'needsSize':
     case 'notSized':

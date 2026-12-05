@@ -45,6 +45,14 @@ export function mayChangeShelf(role: string | null | undefined, pages?: { servic
   return mayThrowAway(role) || pages?.services === 'manage';
 }
 
+/**
+ * Jira GRW-774 fix pass 2 (QA hunt #1) — switching a product's dates OFF forgets them (and what was expired or held with them): the
+ * owner's or a manager's alone, as the API says. A Stock-at-Change role may switch dates ON, and is shown the state when they are on.
+ */
+export function mayTurnExpiryOff(role: string | null | undefined): boolean {
+  return mayThrowAway(role);
+}
+
 /** The delivery page that opens Send back on one line, its reason Expired (GRW-781). */
 export function sendBackHref(deliveryId: string, lineId: string): string {
   return `/stock/deliveries/${encodeURIComponent(deliveryId)}?sendBack=${encodeURIComponent(lineId)}`;

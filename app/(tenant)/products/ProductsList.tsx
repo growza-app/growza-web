@@ -1493,6 +1493,12 @@ export function ProductsList({
     <>
       {/* Owner's review 2026-11-13 — on a counted shelf the header names the branch (branch-routes), so no banner. */}
       {shownBranchName && !counted ? <div className="banner banner-info prd-branch-note">{t('shownBranch', { branch: shownBranchName })}</div> : null}
+      {/* QA fix pass 2 (#3) — counting switched off does not wipe what is owed: What I owe stays one tap away while a supplier bill is on record. */}
+      {!counted && toPayLink ? (
+        <Link className="ks-quiet-link prd-owe-link" href="/stock/to-pay">
+          {t('toPayLink')}
+        </Link>
+      ) : null}
       {noticeLine}
       {importNote ? (
         <div className="banner" role="status">

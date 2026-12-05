@@ -854,7 +854,7 @@ export const api = {
   supplierAccount: (id: string, opts: { billsPage?: number; paymentsPage?: number } = {}) =>
     get<{ account: SupplierAccount }>(`/api/v1/buying/suppliers/${encodeURIComponent(id)}/account?billsPage=${opts.billsPage ?? 1}&paymentsPage=${opts.paymentsPage ?? 1}`),
   /** Jira GRW-780 — pay a supplier: applied oldest-due first. 400 `over_owed` carries `owedMinor` and `name`. One request id per opened sheet. */
-  paySupplier: (id: string, body: { amountMinor: number; mode: SupplierPayMode; paidOn: string; note?: string | null; idempotencyKey: string }) =>
+  paySupplier: (id: string, body: { amountMinor: number; mode: SupplierPayMode; paidOn: string; note?: string | null; fromTill?: boolean; idempotencyKey: string }) =>
     post<{ payment: SupplierPaymentRow; cleared: ClearedBill[]; balanceMinor: number }>(`/api/v1/buying/suppliers/${encodeURIComponent(id)}/payments`, body),
   /** Jira GRW-780 FR-06 — the owner undoes a payment; one recorded on an earlier day needs a `reason` (400 `reason_needed`). */
   undoSupplierPayment: (id: string, paymentId: string, reason: string | null) =>

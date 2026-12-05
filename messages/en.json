@@ -4948,7 +4948,8 @@
         "sizeRetired": "This size is switched off — switch it on in Sizes, or skip this row",
         "expiryNeeded": "Write the date on the pack in an Expiry column",
         "expiryNotDate": "Not a real date",
-        "expiryPast": "This has already expired — don't put it on the shelf"
+        "expiryPast": "This has already expired — don't put it on the shelf",
+        "expiryTooFar": "That date is more than 10 years away. Check the year."
       },
       "skipped": {
         "negativePrice": "Not imported — the sell price is negative",
@@ -5696,7 +5697,10 @@
       "warnSave": "Save",
       "warnSaved": "Saved",
       "warnBad": "Choose 1 to 365 days",
-      "throwAway": "Throw away"
+      "throwAway": "Throw away",
+      "heldNoOff": "{n, plural, one {# batch of this product is on hold. Release it on Find a batch first, then switch dates off.} other {# batches of this product are on hold. Release them on Find a batch first, then switch dates off.}}",
+      "offOwnerOnly": "Only the owner or a manager can switch this off.",
+      "tooFar": "That date is more than 10 years away. Check the year."
     },
     "expiring": {
       "atCost": "{amount} at cost",
@@ -8272,7 +8276,10 @@
       "withDeliveryNoBill": "With a delivery",
       "byLine": "{mode} · {date}",
       "by": "By {name}",
-      "sentBackLine": "{amount} sent back"
+      "sentBackLine": "{amount} sent back",
+      "fromTill": "Paid from the till's cash",
+      "fromTillHint": "Untick if the cash came from your pocket or the bank. Then the day's cash count does not drop.",
+      "notFromTill": "Not from the till"
     },
     "sendBack": {
       "open": "Send back",
@@ -8357,7 +8364,8 @@
       "line": "{qty} × {date}",
       "lineBatch": "{qty} × {date} · Batch {batch}",
       "howManyOf": "How many of date {n}",
-      "tooManyDates": "One line takes 20 dates at most"
+      "tooManyDates": "One line takes 20 dates at most",
+      "tooFar": "That date is more than 10 years away. Check the year."
     },
     "findBatch": {
       "title": "Find a batch",

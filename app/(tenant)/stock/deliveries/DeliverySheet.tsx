@@ -657,6 +657,6 @@ export function DeliverySheet({
   );
 }
 
-const DATE_PROBLEMS: ReadonlySet<string> = new Set<DateDraftProblem>(['dateNeeded', 'badDate', 'expired', 'datesAddUp', 'badDateQty', 'longBatch']);
+const DATE_PROBLEMS: ReadonlySet<string> = new Set<DateDraftProblem>(['dateNeeded', 'badDate', 'tooFar', 'expired', 'datesAddUp', 'badDateQty', 'longBatch']);
 const isDateProblem = (p: DraftProblem): p is DateDraftProblem => DATE_PROBLEMS.has(p);
 const isDateRefusal = (code: string | undefined): boolean => code !== undefined && (Object.hasOwn(DATE_REFUSALS, code) || code === 'batch_sold');

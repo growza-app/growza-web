@@ -12,7 +12,7 @@ import type { ClearedBill, SupplierAccount, SupplierPayMode, SupplierPaymentRow 
 import { businessToday, parseRupees } from '../../../lib/kitchen-units';
 import { isStockRepeat, newRequestKey } from '../../../lib/request-key';
 import { billDay } from '../../deliveries/ShopDeliveries';
-import { billState, owedHeadline, refusedWords } from '../../to-pay/pay-words';
+import { billState, owedHeadline, payFromTill, refusedWords } from '../../to-pay/pay-words';
 
 /** The API's page size (`PAYABLE_PAGE_SIZE`), for bills and for payments. */
 const PAGE_SIZE = 20;
@@ -204,6 +204,8 @@ export function SupplierAccountView({ id }: { id: string }) {
               const meta = [
                 t('byLine', { mode: t(`modes.${p.mode}`), date: billDay(p.paidOn, locale) }),
                 p.purchaseId ? (p.purchaseBillNo ? t('withDelivery', { bill: p.purchaseBillNo }) : t('withDeliveryNoBill')) : null,
+                // Fix pass 2 — cash that never left the till is said, so the drawer's figure reads right.
+                p.mode === 'cash' && p.fromTill === false ? t('notFromTill') : null,
                 p.createdBy ? t('by', { name: p.createdBy }) : null,
               ]
                 .filter(Boolean)
@@ -274,6 +276,8 @@ function PaySheet({
   const { supplier, balanceMinor } = account;
   const [amount, setAmount] = useState('');
   const [mode, setMode] = useState<SupplierPayMode>('cash');
+  /** Fix pass 2 (cash drawer) — "From the till's cash": ticked for cash; only then does it come off today's drawer. */
+  const [fromTill, setFromTill] = useState(true);
   const [paidOn, setPaidOn] = useState(today);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -292,7 +296,7 @@ function PaySheet({
     if (!paidOn || paidOn > today) return setError({ field: 'paidOn', text: t('futureDate') });
     setBusy(true);
     try {
-      const made = await api.paySupplier(supplier.id, { amountMinor, mode, paidOn, note: note.trim() || null, idempotencyKey: requestId });
+      const made = await api.paySupplier(supplier.id, { amountMinor, mode, paidOn, note: note.trim() || null, ...payFromTill(mode, fromTill), idempotencyKey: requestId });
       onPaid({ amountMinor: made.payment.amountMinor, cleared: made.cleared });
     } catch (err) {
       if (isStockRepeat(err)) return onPaid(null);
@@ -358,6 +362,15 @@ function PaySheet({
               ))}
             </div>
           </div>
+          {mode === 'cash' ? (
+            <label className="pay-till">
+              <input type="checkbox" checked={fromTill} onChange={(e) => setFromTill(e.target.checked)} />
+              <span>
+                <span className="pay-till-label">{t('fromTill')}</span>
+                <span className="ks-hint">{t('fromTillHint')}</span>
+              </span>
+            </label>
+          ) : null}
           <div className="prd-field">
             <label className="prd-field-label" htmlFor="pay-date">
               {t('date')}

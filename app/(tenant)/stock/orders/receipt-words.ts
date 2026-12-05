@@ -22,6 +22,14 @@ export function mayReopenOrder(role: string | null | undefined): boolean {
 }
 
 /**
+ * QA fix pass 2 (#4) — making, editing, sending, cancelling, closing and re-opening an order are buying, and an order is a price: only for
+ * a viewer who is sent the cost (`seesCost`), as the API refuses the rest (403). The list and an order's page stay open to read.
+ */
+export function mayWriteOrders(writable: boolean, seesCost: boolean): boolean {
+  return writable && seesCost;
+}
+
+/**
  * Fix pass — the request id for Close or Re-open: one per ACTION, kept for a retry of that same action after a dropped answer. A
  * Close whose answer was lost, then a Re-open, must not send Close's id (the API would answer it with the stored close).
  */

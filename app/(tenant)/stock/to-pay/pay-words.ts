@@ -44,3 +44,11 @@ export function refusedWords(code: string | undefined, owedMinor: number | undef
   if (owed < 0) return { key: 'creditNoPay', amountMinor: -owed };
   return { key: 'nothingOwed', amountMinor: 0 };
 }
+
+/**
+ * Jira GRW-780 (QA fix pass 2) — "From the till's cash": only cash can leave the till. The box is ticked by default; unticked, the
+ * payment came from a pocket or a bank and the day's cash drawer does not count it. Card/UPI/bank send nothing (the API ignores it).
+ */
+export function payFromTill(mode: string, fromTill: boolean): { fromTill?: boolean } {
+  return mode === 'cash' ? { fromTill } : {};
+}

@@ -9,10 +9,11 @@ import { intlLocale } from '../../lib/format';
 import AppLink from '../../../shared/AppLink';
 import { Pagination } from '../../components/Pagination';
 import { useBranch } from '../../components/BranchProvider';
-import { useAreas, useMayOpen, useSession, useWritable } from '../../components/SessionProvider';
+import { useAreas, useMayOpen, useSeesCost, useSession, useWritable } from '../../components/SessionProvider';
 import { isStockRepeat, keyForBody } from '../../lib/request-key';
 import { orderQty } from '../orders/order-text';
 import { MakeOrdersSheet } from './MakeOrdersSheet';
+import { mayWriteOrders } from '../orders/receipt-words';
 
 const PAGE_SIZE = 20;
 /** A row's own state: what is typed, and whether it has reached the server. */
@@ -63,6 +64,8 @@ export function OrderClient() {
   const areas = useAreas();
   const mayOpen = useMayOpen();
   const canOrder = areas.buying === true && mayOpen('/stock/orders') && writable;
+  // QA fix pass 2 (#4) — the ticks and Make orders only for a viewer who is sent the cost; the Orders link stays (reading is open).
+  const canMake = mayWriteOrders(canOrder, useSeesCost());
   const [ticked, setTicked] = useState<Record<string, ReorderRow>>({});
   const [making, setMaking] = useState(false);
   const [makeError, setMakeError] = useState<string | null>(null);
@@ -367,7 +370,7 @@ export function OrderClient() {
               const edit = edits[r.id];
               return (
                 <li key={r.id} className="srp-card ro-row">
-                  {canOrder ? (
+                  {canMake ? (
                     <label className="sor-tick">
                       <input
                         type="checkbox"
@@ -445,7 +448,7 @@ export function OrderClient() {
             <p className="ro-total" role="status">
               {t('total', { units: count(data.totals.toOrder), sizes: data.totals.sizes })}
             </p>
-            {canOrder && tickedCount > 0 ? (
+            {canMake && tickedCount > 0 ? (
               <div className="sor-make">
                 {makeError && !asking ? (
                   <p className="srp-error" role="alert">

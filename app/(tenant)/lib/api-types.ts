@@ -3119,6 +3119,8 @@ export interface SupplierPaymentRow {
   purchaseId: string | null;
   purchaseBillNo: string | null;
   today: boolean;
+  /** QA fix pass 2 — cash that left the till (counted in the day's cash drawer); false = paid from elsewhere. Absent on old APIs. */
+  fromTill?: boolean;
 }
 
 /** Jira GRW-780 — a supplier's page: You owe (or credit, below 0), its bills and its payments, a page of each. */
