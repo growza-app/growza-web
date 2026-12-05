@@ -42,6 +42,8 @@ import { DeskUnpaid } from './DeskUnpaid';
 import { useBarcodeScan } from '../../lib/barcode-scan';
 import { planScans, type ScanProblem } from '../../lib/scan-plan';
 import { canAddSize, groupProductLines, hasSizes, productLineKey, sizedName, sizePriceMinor } from '../../lib/till-sizes';
+import { expiredRefusal, expiryKey, maySellExpired, noteFor, refusedForExpiry, withSellAnyway, type ExpiredNote } from '../../lib/till-expiry';
+import { ExpiryNote } from './ExpiryNote';
 import { hasAreaPrices, withAreaPrices, type AreaPricing } from '../../lib/area-prices';
 import { useBillOffers } from '../../lib/use-bill-offers';
 import { CouponRow, OfferLines } from './CouponRow';
@@ -858,6 +860,22 @@ export function PayFlow({
   /** Jira GRW-599 — the product whose sizes are open in the size sheet. Its sizes are the ones the till already read. */
   const [sizing, setSizing] = useState<string | null>(null);
   /*
+   * Jira GRW-785 — expired stock at the till. `expiryAsked`: the products (sizes) whose next unit was refused for its date, so the
+   * line says why. `sellAnyway`: the ones the owner or a manager let take expired units (one tap per line, FR-03); it rides on the
+   * line as `sellExpired`, and the server checks who sent it. Both go with the bill (`nextCustomer`).
+   */
+  const [expiryAsked, setExpiryAsked] = useState<ReadonlyMap<string, { productId: string; variantId: string | null }>>(() => new Map());
+  const [sellAnyway, setSellAnyway] = useState<ReadonlySet<string>>(() => new Set());
+  const canSellExpired = maySellExpired(session?.role);
+  const askExpiry = (productId: string, variantId: string | null) =>
+    setExpiryAsked((prev) => {
+      const key = expiryKey(productId, variantId);
+      if (prev.has(key)) return prev;
+      const next = new Map(prev);
+      next.set(key, { productId, variantId });
+      return next;
+    });
+  /*
    * Jira GRW-712 — a dish's add-on groups (Extras, Spice), read once for the till; `choosing` is the dish whose choice sheet is open.
    * A business with no add-ons never asks.
    */
@@ -932,7 +950,7 @@ export function PayFlow({
     setOverride(null);
   };
   /** Owner, 2026-10-14 — a product on the bill: one line per unit, so "tap again for a second one" holds. */
-  const addProduct = (p: Product, size?: TillSize, again?: Line) => {
+  const addProduct = (p: Product, size?: TillSize, again?: Line, anyway = false) => {
     // Jira GRW-712 FR-05 — "+" on a line with choices repeats exactly those choices.
     if (again?.product?.addons && again.product.addons.length > 0) {
       if (full) {
@@ -955,6 +973,12 @@ export function PayFlow({
       return;
     }
     if (size) {
+      // Jira GRW-785 — the rest of this size is past its date: refused under the line, unless Sell anyway was said for it.
+      if (counted && !full && refusedForExpiry(p, size, productCountOf(p.id, size.id), anyway || sellAnyway.has(expiryKey(p.id, size.id)))) {
+        felt(BUZZ.tooMany);
+        askExpiry(p.id, size.id);
+        return;
+      }
       if (full || !canAddSize(size, productCountOf(p.id, size.id), counted)) {
         felt(BUZZ.tooMany);
         return;
@@ -964,6 +988,12 @@ export function PayFlow({
       setOverride(null);
       return;
     }
+    // Jira GRW-785 (AC-01) — "Only 3 in date — 2 expired on 2 Dec": the line holds what is in date, the rest is said, not added.
+    if (counted && !full && refusedForExpiry(p, null, productCountOf(p.id), anyway || sellAnyway.has(expiryKey(p.id)))) {
+      felt(BUZZ.tooMany);
+      askExpiry(p.id, null);
+      return;
+    }
     if (full || (counted && (p.stock <= 0 || productCountOf(p.id) >= p.stock))) {
       felt(BUZZ.tooMany);
       return;
@@ -971,6 +1001,47 @@ export function PayFlow({
     felt(BUZZ.added);
     setLines((prev) => [...prev, { serviceId: '', name: p.name, priceMinor: Number(p.priceMinor ?? 0), product: { id: p.id } }]);
     setOverride(null);
+  };
+  /*
+   * Jira GRW-785 — the messages to show: one per product (size) refused for its date, from the shelf as the till last read it, and
+   * only while something there is still expired and "Sell anyway" was not said for it. `name` is the line's own name.
+   */
+  const expiryNotes = useMemo(() => {
+    const byId = new Map(products.map((p) => [p.id, p]));
+    const out: Array<{ note: ExpiredNote; name: string }> = [];
+    for (const [key, at] of expiryAsked) {
+      if (sellAnyway.has(key)) continue;
+      const p = byId.get(at.productId);
+      const size = p && at.variantId ? p.sizes?.find((z) => z.id === at.variantId) : undefined;
+      if (!p || (at.variantId && !size)) continue;
+      const note = noteFor(p, size);
+      if (note) out.push({ note, name: size ? sizedName(p, size) : p.name });
+    }
+    return out;
+  }, [products, expiryAsked, sellAnyway]);
+  /** FR-03 — the owner's or a manager's one tap: this line may take expired units, and the unit that was refused goes on now. */
+  const sellExpiredAnyway = (note: ExpiredNote) => {
+    if (!canSellExpired) return;
+    setSellAnyway((prev) => new Set([...prev, note.key]));
+    const p = products.find((x) => x.id === note.productId);
+    const size = p && note.variantId ? p.sizes?.find((z) => z.id === note.variantId) : undefined;
+    if (p) addProduct(p, size, undefined, true);
+  };
+  const noteOnLine = (key: string): ReactNode => {
+    const hit = expiryNotes.find((n) => n.note.key === key);
+    return hit ? <ExpiryNote note={hit.note} canSell={canSellExpired} onSellAnyway={sellExpiredAnyway} /> : null;
+  };
+  /** The messages for products not on the bill (none in date at all), or all of them where the bill is not on screen (a phone). */
+  const expiryBlock = (all: boolean): ReactNode => {
+    const onBill = new Set(lines.flatMap((l) => (l.product && !l.pkg ? [lineKey(l)] : [])));
+    const shown = expiryNotes.filter((n) => all || !onBill.has(n.note.key));
+    return shown.length > 0 ? (
+      <div className="exp-till-notes">
+        {shown.map((n) => (
+          <ExpiryNote key={n.note.key} note={n.note} name={n.name} canSell={canSellExpired} onSellAnyway={sellExpiredAnyway} />
+        ))}
+      </div>
+    ) : null;
   };
   /** Jira GRW-712 — the choice sheet's Add: `qty` lines of the dish with its portion and add-ons, named and priced with them. */
   const addChoice = (p: Product, choice: DishChoice, qty: number) => {
@@ -1271,7 +1342,8 @@ export function PayFlow({
     const legs = lines.flatMap((l, i) => (l.product ? [] : [{ serviceId: l.serviceId, paidAmountMinor: amounts[i]!, ...(l.pkg ? { offerId: l.pkg.id } : {}) }]));
     // Owner, 2026-10-14 — the products on the bill, grouped: which, how many, what the line came to.
     // Jira GRW-599 — one entry per product, and per size of a product that has sizes (the size is what the server takes the unit from).
-    const productLines = groupProductLines(lines, amounts);
+    // Jira GRW-785 — "Sell anyway" rides on the lines it was said for (only the owner or a manager can have said it).
+    const productLines = withSellAnyway(groupProductLines(lines, amounts), canSellExpired ? sellAnyway : new Set<string>());
     const soldProducts = productLines.length > 0 ? { products: productLines } : {};
     // Owner, 2026-10-14 — a bill paid two ways goes as `payments`; the legs' one word is the larger way's.
     const ways = waysFor(mode);
@@ -1641,9 +1713,12 @@ export function PayFlow({
         // sizes), and the shelf is read again so the sizes shown are the ones that are really there. Only when the server
         // named a SIZE (its `variantId`): any other refusal about a product keeps its own words (review of GRW-585).
         const sizeRefused = e instanceof ApiError && e.field === 'products' && typeof (e.body as { variantId?: unknown } | undefined)?.variantId === 'string';
+        // Jira GRW-785 — a batch went off while the bill was open: checked at save, said under the line (the shelf is read again below).
+        const expired = e instanceof ApiError ? expiredRefusal(e.body) : null;
+        if (expired) askExpiry(expired.productId, expired.variantId);
         // Jira GRW-716 — no internet, and this is not an order the till can keep (the Queue, a table, points, a service):
         // said plainly, so the counter knows to take it as a paid counter order or wait for the connection.
-        setError(sizeRefused ? ts('changed') : neverArrived(e) ? t('offline.notKept') : e instanceof ApiError ? e.message : nv.saveUnknown);
+        setError(expired ? t('expiry.atSave') : sizeRefused ? ts('changed') : neverArrived(e) ? t('offline.notKept') : e instanceof ApiError ? e.message : nv.saveUnknown);
         if (e instanceof ApiError && e.field === 'products') void api.products(location).then(setProducts).catch(() => {});
       }
     } finally {
@@ -1669,6 +1744,8 @@ export function PayFlow({
 
   const nextCustomer = () => {
     setLines([]);
+    setExpiryAsked(new Map());
+    setSellAnyway(new Set());
     // Owner, 2026-11-17 — a finished bill lets go of its table: the next guest is not seated there by default.
     setAtTable(null);
     setGuests(null);
@@ -1803,10 +1880,16 @@ export function PayFlow({
     setAddingBusy(true);
     try {
       const amounts = spread(baseAmounts.map((priceMinor) => ({ priceMinor })), totalMinor);
-      await addingTo.onAdd(groupProductLines(lines, amounts));
+      await addingTo.onAdd(withSellAnyway(groupProductLines(lines, amounts), canSellExpired ? sellAnyway : new Set<string>()));
       nextCustomer();
     } catch (e) {
-      setError(e instanceof Error && e.message ? e.message : t('desk.addToOrderFailed'));
+      // Jira GRW-785 — more for an open order is checked the same way: said under the line, the shelf read again.
+      const expired = e instanceof ApiError ? expiredRefusal(e.body) : null;
+      if (expired) {
+        askExpiry(expired.productId, expired.variantId);
+        void api.products(location).then(setProducts).catch(() => {});
+      }
+      setError(expired ? t('expiry.atSave') : e instanceof Error && e.message ? e.message : t('desk.addToOrderFailed'));
     } finally {
       setAddingBusy(false);
     }
@@ -2782,6 +2865,8 @@ export function PayFlow({
           </header>
         )}
         {scanNote ? <div role="status" className="pf-error">{scanNote}</div> : null}
+        {/* Jira GRW-785 — a product with nothing in date is not on the bill to say it under: said here. */}
+        {expiryBlock(false)}
         {addingBanner}
         {queuedBanner ? (
           <div className="pos-charge-queued" role="status">
@@ -2963,6 +3048,7 @@ export function PayFlow({
                 onMore={addProduct}
                 onClearLine={clearLine}
                 onEditPrice={openRowKeypad}
+                noteFor={noteOnLine}
               />
             ) : (
               <BillRows
@@ -2972,6 +3058,7 @@ export function PayFlow({
                 onLess={oneLess}
                 onPrice={openRowKeypad}
                 offLabel={offPct !== null ? t('discount.billOffPct', { pct: offPct }) : undefined}
+                noteFor={noteOnLine}
               />
             )}
             <button
@@ -3124,6 +3211,7 @@ export function PayFlow({
             }}
             onPrice={openRowKeypad}
             onClose={() => setBillOpen(false)}
+            noteFor={noteOnLine}
           />
         ) : null}
         {keypad !== null ? (
@@ -3177,6 +3265,8 @@ export function PayFlow({
             </header>
           )}
           {scanNote ? <div role="status" className="pf-error">{scanNote}</div> : null}
+          {/* Jira GRW-785 — on a phone the bill is behind a tap: every expiry message is said here, by the tiles. */}
+          {expiryBlock(true)}
           {addingBanner}
           {queuedBanner ? (
             <div className="pos-charge-queued" role="status">
@@ -3546,6 +3636,7 @@ export function PayFlow({
           }}
           onPrice={openRowKeypad}
           onClose={() => setBillOpen(false)}
+          noteFor={noteOnLine}
         />
       ) : null}
       {choosing !== null && products.some((p) => p.id === choosing) ? (

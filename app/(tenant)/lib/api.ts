@@ -1989,7 +1989,7 @@ export const api = {
       ...(cooked === undefined ? {} : { cooked }),
     }),
   /** Owner, 9 Nov 2026 — add more to an order still waiting for payment; it keeps its token and is paid for once. */
-  addToPendingCounterSale: (saleId: string, products: Array<{ productId: string; variantId?: string; qty: number; paidMinor: number }>) =>
+  addToPendingCounterSale: (saleId: string, products: Array<{ productId: string; variantId?: string; qty: number; paidMinor: number; sellExpired?: true }>) =>
     post<{ saleId: string; status: string; totalMinor: number; kot?: KitchenTicketDto; kots?: KitchenTicketDto[] }>('/api/v1/counter-sales', { addToSaleId: saleId, products }),
   /** Jira GRW-713 — every KOT an order has had, oldest first, to print one again. */
   saleKots: (saleId: string) => get<OrderKitchenTickets>(`/api/v1/counter-sales/${encodeURIComponent(saleId)}/kots`),

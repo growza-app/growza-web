@@ -333,6 +333,18 @@ export interface Product {
   sizes?: TillSize[];
   /** Jira GRW-782 (0231) — "Has an expiry date": its stock is kept in dated batches. Absent on an API a deploy behind. */
   hasExpiry?: boolean;
+  /**
+   * Jira GRW-785 — on the till's list: how many of `stock` are past their date (a product without sizes; a size carries its own).
+   * Absent when none is. The till sells the rest; the owner or a manager may "Sell anyway".
+   */
+  expired?: ExpiredOnShelf;
+}
+
+/** Jira GRW-785 — units past their date: how many, the newest such date (`on`) and the oldest (`since`), YYYY-MM-DD. */
+export interface ExpiredOnShelf {
+  qty: number;
+  on: string;
+  since: string;
 }
 
 /** Jira GRW-782 — one dated batch on the shelf. `expiresOn` YYYY-MM-DD, null = "Date not known". */
@@ -373,6 +385,8 @@ export interface TillSize {
   sku: string | null;
   barcode: string | null;
   stock: number;
+  /** Jira GRW-785 — how many of this size's `stock` are past their date. Absent when none is. */
+  expired?: ExpiredOnShelf;
 }
 
 /** Jira GRW-595 — one option of a product and its values, in the owner's order. */
@@ -1585,6 +1599,11 @@ export interface ShopHome {
   toSend: number;
   /** QA 13 Nov 2026, bug 2 — today's orders that came back, live (not the period picked). Absent from an older API. */
   cameBackToday?: number;
+  /**
+   * Jira GRW-785 (FR-04) — online orders are never refused, so expired units they had to take in the last 7 days are said here:
+   * how many, on how many orders, and the latest order. Owner and manager only; absent when there were none.
+   */
+  expiredOnline?: { units: number; orders: number; latestSaleId: string };
   /** QA 13 Nov 2026, bug 4 — who came in today, counted by the API for every role. Absent from an older API. */
   customersToday?: number;
   running: {

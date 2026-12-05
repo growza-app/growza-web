@@ -872,6 +872,17 @@ export function ShopHome({
       ...shelf.map((b) => ({ key: `low-${b.locationId}`, tone: lowTone, n: b.low, label: named(s.runningLowChip, b.branch), href: stockHref(b.locationId, 'low') })),
     ];
   };
+  /*
+   * Jira GRW-785 (FR-04) — an online order is never refused, so expired units it had to take are told to the owner here: the units
+   * of the last 7 days, opening the latest such order. The API sends it to the owner and a manager only.
+   */
+  const expiredOnlineRow = (tone: string) => ({
+    key: 'expired-online',
+    tone,
+    n: data?.expiredOnline?.units ?? 0,
+    label: s.expiredOnlineLabel,
+    href: data?.expiredOnline && can('/orders') ? `/orders/${encodeURIComponent(data.expiredOnline.latestSaleId)}` : null,
+  });
   const attentionChips = [
     { key: 'send', tone: 'amber', n: ships ? (data?.toSend ?? 0) : 0, label: s.waitingToSendLabel, href: can('/orders') ? ordersHref({ status: 'new,packed' }) : null },
     {
@@ -887,6 +898,7 @@ export function ShopHome({
       href: canReports && can('/orders/returns') ? '/orders/returns' : can('/orders') ? ordersHref({ status: 'returned' }) : null,
     },
     ...shelfRows('rose', 'amber'),
+    expiredOnlineRow('rose'),
     // QA 2026-11-14, F10 — a row is a door: one this person cannot open is not drawn (see `attentionReachable`).
   ].filter((c) => c.n > 0 && c.href !== null);
   const attentionCount = attentionChips.reduce((sum, c) => sum + c.n, 0);
@@ -919,6 +931,7 @@ export function ShopHome({
       label: s.returnsTodayLabel,
       href: canReports && can('/orders/returns') ? '/orders/returns' : can('/orders') ? ordersHref({ status: 'returned' }) : null,
     },
+    expiredOnlineRow('is-out'),
   ].filter((c) => c.n > 0 && c.href !== null);
 
   /*

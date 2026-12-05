@@ -166,6 +166,8 @@ export const KNOWN_ACTIONS = [
   // Jira GRW-782 — a product's expiry switch, and its stock split into dated batches.
   'catalog.expiry_switched',
   'catalog.batches_split',
+  // Jira GRW-785 — the owner or a manager sold expired stock anyway at the till.
+  'stock.expired_sold',
 ] as const;
 
 interface AuditLogRow {

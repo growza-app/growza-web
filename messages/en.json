@@ -4204,6 +4204,14 @@
       "discountKept": "{name}: the discount is larger, so it is kept",
       "couponKept": "The coupon is larger than the discount, so the coupon is kept.",
       "gst": "GST added on top"
+    },
+    "expiry": {
+      "only": "Only {inDate} in date — {expired} expired on {date}",
+      "none": "None in date — {expired} expired on {date}",
+      "onlySince": "Only {inDate} in date — {expired} expired since {date}",
+      "noneSince": "None in date — {expired} expired since {date}",
+      "sellAnyway": "Sell anyway",
+      "atSave": "Something on the bill is past its date. See the message under it."
     }
   },
   "help": {

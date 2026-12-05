@@ -554,6 +554,8 @@ export function homeCopy(lang: Lang, labels: Labels = {}) {
       ordersAttentionTitle: S('Orders needing attention', 'ध्यान देने वाले ऑर्डर'),
       cameBackLabel: S('Returns', 'वापसी'),
       returnsTodayLabel: S('Returns today', 'आज की वापसी'),
+      // Jira GRW-785 (FR-04) — an online order took units past their date (never refused): how many, in the last 7 days.
+      expiredOnlineLabel: S('Expired items sent on online orders (7 days)', 'ऑनलाइन ऑर्डर में गया एक्सपायर सामान (7 दिन)'),
       allOrdersDispatched: S('Every order has been packed and sent.', 'सभी ऑर्डर पैक करके भेजे जा चुके हैं।'),
       stockAttentionTitle: S('Stock needing attention', 'ध्यान देने वाला स्टॉक'),
       outOfStockChip: S('Out of stock', 'स्टॉक ख़त्म'),

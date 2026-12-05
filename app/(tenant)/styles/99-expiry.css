@@ -211,3 +211,57 @@
   display: block;
   font-variant-numeric: tabular-nums;
 }
+
+/*
+ * Jira GRW-785 — expired stock is stopped at the till. The message under a bill line ("Only 3 in date — 2 expired on 2 Dec"): red
+ * text, plain words, the date; it wraps rather than clips at 344px. "Sell anyway" (owner and manager only) is a text button beside
+ * it with a 44px target. Under a row it takes the row's whole width (the rows are flex: it breaks onto its own line).
+ */
+.exp-till-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.exp-till-note {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--sp-2);
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.875rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.exp-till-words {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.exp-till-name {
+  font-weight: 600;
+}
+.exp-till-anyway {
+  min-height: 2.75rem;
+  padding: 0 var(--sp-2);
+  border: 0;
+  background: none;
+  color: var(--danger);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+}
+.exp-till-anyway:focus-visible {
+  outline: 2px solid var(--danger);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+/* Under a row: the till's flex row wraps to give the message its own line; the bill card's grid gives it every column. */
+.pos-bill-item:has(> .exp-till-note) {
+  flex-wrap: wrap;
+}
+.pf-bill-line > .exp-till-note {
+  grid-column: 1 / -1;
+}

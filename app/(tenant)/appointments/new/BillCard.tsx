@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useRef } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { formatMoney } from '../../lib/api';
 import { useNewVisitCopy } from '../../lib/use-copy';
 import { useDialog } from '../../../shared/a11y/useDialog';
@@ -54,9 +54,12 @@ export function BillCard({
   onClose,
   onPrice,
   offLabel,
+  noteFor,
 }: {
   /** Owner, 2026-11-15 — "Discount 10%" when the counter gave a percentage; absent says "Discount". */
   offLabel?: string;
+  /** Jira GRW-785 — the message under a row whose next unit is past its date. */
+  noteFor?: (key: string) => ReactNode;
   lines: readonly BillLine[];
   /** What the services list at, before anything was changed by hand. */
   listMinor: number;
@@ -85,7 +88,7 @@ export function BillCard({
             {nv.close}
           </button>
         </div>
-        <BillRows lines={lines} listMinor={listMinor} totalMinor={totalMinor} onLess={onLess} onPrice={onPrice} offLabel={offLabel} />
+        <BillRows lines={lines} listMinor={listMinor} totalMinor={totalMinor} onLess={onLess} onPrice={onPrice} offLabel={offLabel} noteFor={noteFor} />
       </div>
     </div>
   );
@@ -102,6 +105,7 @@ export function BillRows({
   onLess,
   onPrice,
   offLabel,
+  noteFor,
 }: {
   offLabel?: string;
   lines: readonly BillLine[];
@@ -109,6 +113,8 @@ export function BillRows({
   totalMinor: number;
   onLess: (key: string) => void;
   onPrice?: (key: string) => void;
+  /** Jira GRW-785 — the message under a row whose next unit is past its date. */
+  noteFor?: (key: string) => ReactNode;
 }) {
   const t = useTranslations('payFlow');
   // Same service rung up twice is one row with a count, as the receipt groups it. A package is one row too.
@@ -153,6 +159,7 @@ export function BillRows({
               <button type="button" className="pf-bill-less" aria-label={t('oneLess', { name: r.name })} onClick={() => onLess(r.key)}>
                 <IconMinus />
               </button>
+              {noteFor ? noteFor(r.key) : null}
             </li>
           ))}
         </ul>
