@@ -1,0 +1,216 @@
+/*
+ * Jira GRW-788 (epic GRW-774) — Find a batch: the batches with a number (per product, per branch), where each came from, Hold and
+ * Release, and the bills that took it. Rows and states are the kitchen's and the expiry list's (ks-*, exp-*); this sheet lays out
+ * only what finding a batch adds. Phone first (344px); 44px targets; tokens and rem only. Held is amber; there is no red here.
+ * The bills table scrolls sideways inside its own box, never the page.
+ */
+
+.fb-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.fb-hint,
+.fb-summary,
+.fb-note {
+  margin: 0;
+}
+.fb-hint {
+  color: var(--muted);
+  font-size: var(--fs-3);
+}
+.fb-summary {
+  font-size: var(--fs-5);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.fb-note {
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: var(--fs-3);
+}
+.fb-note-bad {
+  background: var(--danger-soft);
+  color: var(--danger-deep);
+}
+
+/* A product and its batches: one card per product (and size). */
+.fb-group,
+.fb-sold {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  min-width: 0;
+}
+.fb-product {
+  margin: 0;
+  font-size: var(--fs-5);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.fb-size {
+  color: var(--muted);
+  font-weight: 500;
+}
+.fb-batches {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.fb-batch {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+  border-top: 1px solid var(--border);
+}
+.fb-batch:first-child {
+  border-top: 0;
+}
+.fb-batch-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.fb-batch-main p {
+  margin: 0;
+}
+.fb-batch-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.fb-batch-no {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.fb-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--sp-2);
+  border-radius: 999px;
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+  font-size: var(--fs-2);
+  font-weight: 600;
+}
+.fb-pill-quiet {
+  background: var(--slate-soft);
+  color: var(--muted);
+}
+.fb-source-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.fb-held-note {
+  color: var(--amber-ink);
+  font-size: var(--fs-3);
+}
+.fb-hold,
+.fb-download {
+  min-height: 2.75rem;
+  min-width: 7rem;
+  align-self: flex-start;
+}
+
+/* Who got it: the heading and the owner's download on one line, wrapping on a narrow phone. */
+.fb-sold-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.fb-table-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+.fb-table {
+  width: 100%;
+  min-width: 16rem;
+  border-collapse: collapse;
+  font-size: var(--fs-3);
+}
+.fb-table th {
+  padding: var(--sp-2);
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-weight: 600;
+  text-align: left;
+}
+.fb-table td {
+  padding: var(--sp-2);
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.fb-table tr:last-child td {
+  border-bottom: 0;
+}
+.fb-num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.fb-table th.fb-num {
+  text-align: right;
+}
+.fb-bill,
+.fb-name {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.fb-cell-meta {
+  display: block;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.fb-cell-flag {
+  display: block;
+  color: var(--amber-ink);
+  font-weight: 600;
+}
+.fb-call {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--accent-deep);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Wider than a phone: a batch's Hold sits beside it. */
+@media (min-width: 640px) {
+  .fb-batch {
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+  }
+  .fb-batch-main {
+    flex: 1;
+  }
+  .fb-hold {
+    flex: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fb-table-wrap {
+    scroll-behavior: auto;
+  }
+}

@@ -263,6 +263,8 @@ export function ProductsList({
   const ordersLink = useMayOpen()('/stock/orders');
   // Jira GRW-780 — and What I owe.
   const toPayLink = useMayOpen()('/stock/to-pay');
+  // Jira GRW-788 — and Find a batch, for the owner and a manager (BR-01; a custom role is neither, and the API refuses it).
+  const findBatchLink = useMayOpen()('/stock/find-batch');
   // Jira GRW-76 — the till is not this screen's page: it opens for a role that holds Orders and Stock Change, and a business that may write.
   const areas = useAreas();
   // Is there a count behind this catalogue at all? False for a kitchen, whose dishes are cooked when they are ordered.
@@ -684,6 +686,7 @@ export function ProductsList({
         ...(isStock && ordersLink ? [{ label: t('ordersLink'), onSelect: go('/stock/orders') }] : []),
         ...(isStock && suppliersLink ? [{ label: t('suppliersLink'), onSelect: go('/stock/suppliers') }] : []),
         ...(isStock && toPayLink ? [{ label: t('toPayLink'), onSelect: go('/stock/to-pay') }] : []),
+        ...(isStock && findBatchLink && canStockTake ? [{ label: t('findBatchLink'), onSelect: go('/stock/find-batch') }] : []),
         ...(canStockTake && writable
           ? [
               { label: t('bulkTable.open'), onSelect: () => setBulkEditOpen(true) },

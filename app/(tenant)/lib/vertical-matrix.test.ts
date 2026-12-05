@@ -138,6 +138,8 @@ const SCREENS: Readonly<Record<string, Who>> = {
   '/stock/orders/[id]': 'counted',
   // Jira GRW-780 — What I owe, and a supplier's bills and payments.
   '/stock/to-pay': 'counted',
+  // Jira GRW-788 — Find a batch: a batch is on a counted shelf.
+  '/stock/find-batch': 'counted',
   '/stock/suppliers/[id]': 'counted',
   '/try-whatsapp': 'both',
 };
@@ -226,6 +228,8 @@ describe('FR-01 … FR-03 — each kind of business is offered exactly the scree
       '/kitchen', '/reports/food-cost', '/settings/kitchen-stations', '/settings/tables', '/settings/tables/[branchId]',
       // Jira GRW-776 — a shop's deliveries: a kitchen records stock in at /inventory.
       '/stock/deliveries', '/stock/deliveries/[id]',
+      // Jira GRW-788 — Find a batch: a kitchen has no batches on a shelf.
+      '/stock/find-batch',
       '/stock/kitchen', '/stock/labels', '/stock/order',
       // Jira GRW-778 — a shop's orders to its suppliers: a kitchen shares its buy list from Inventory.
       '/stock/orders', '/stock/orders/[id]', '/stock/report',

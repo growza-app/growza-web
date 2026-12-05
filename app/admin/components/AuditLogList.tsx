@@ -168,6 +168,10 @@ export const KNOWN_ACTIONS = [
   'catalog.batches_split',
   // Jira GRW-785 — the owner or a manager sold expired stock anyway at the till.
   'stock.expired_sold',
+  // Jira GRW-788 — a batch held off the till and released, and the bills that took one downloaded.
+  'stock.batch_held',
+  'stock.batch_released',
+  'stock.batch_trace_exported',
 ] as const;
 
 interface AuditLogRow {

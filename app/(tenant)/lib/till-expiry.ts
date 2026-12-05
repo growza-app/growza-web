@@ -11,6 +11,9 @@ import { batchDate } from '../products/expiry-words';
  * never this phone's clock). The till lets a line hold the rest (in date, and "Date not known", which is never expired). One tap
  * more is refused under the line: "Only 3 in date — 2 expired on 2 Dec". The owner and a manager see "Sell anyway" beside it; the
  * desk and staff do not. The server decides again when the bill is saved, so a stale list or an offline till cannot get round it.
+ *
+ * Jira GRW-788 — a batch the owner or a manager put on hold is refused the same way (FR-04, "like expired"), and said as held:
+ * "Only 3 can be sold — 2 held by the owner". "Sell anyway" is the same tap for the same two roles.
  */
 
 /** The bill's key for a product (or size): what "Sell anyway" and a refusal are remembered against. */
@@ -30,14 +33,17 @@ export function sellableOf(p: Product, size: TillSize | null | undefined, sellAn
 export const refusedForExpiry = (p: Product, size: TillSize | null | undefined, onBill: number, sellAnyway: boolean): boolean =>
   !sellAnyway && expiredOf(p, size) !== null && onBill >= sellableOf(p, size, false) && onBill < (size ? size.stock : p.stock);
 
-/** What the line's message says, before words: in date, expired, and the date (or the oldest of several). */
+/** What the line's message says, before words: in date, expired, held, and the date (or the oldest of several). */
 export interface ExpiredNote {
   key: string;
   productId: string;
   variantId: string | null;
   inDate: number;
+  /** Past their date (and not on hold). */
   expired: number;
-  /** YYYY-MM-DD: the date when all expired units share it, else the oldest. */
+  /** Jira GRW-788 — on hold: the owner or a manager stopped the batch (FR-04). 0 when none is. */
+  held: number;
+  /** YYYY-MM-DD: the date when all expired units share it, else the oldest. '' when only held units are refused. */
   date: string;
   /** More than one past date: "since" rather than "on". */
   since: boolean;
@@ -46,31 +52,49 @@ export interface ExpiredNote {
 export function noteFor(p: Product, size?: TillSize | null): ExpiredNote | null {
   const e = expiredOf(p, size);
   if (!e) return null;
+  // Jira GRW-788 — `qty` counts held units too; the dates are the expired ones' only (null when every refused unit is held).
+  const held = Math.min(e.qty, Math.max(0, e.held ?? 0));
+  const since = e.since ?? e.on ?? '';
   return {
     key: expiryKey(p.id, size?.id),
     productId: p.id,
     variantId: size?.id ?? null,
     inDate: sellableOf(p, size, false),
-    expired: e.qty,
-    date: e.on === e.since ? e.on : e.since,
-    since: e.on !== e.since,
+    expired: e.qty - held,
+    held,
+    date: since,
+    since: e.on !== null && e.since !== null && e.on !== e.since,
   };
 }
 
+export type NoteKey = 'only' | 'none' | 'onlySince' | 'noneSince' | 'onlyHeld' | 'noneHeld' | 'onlyHeldExpired' | 'noneHeldExpired';
+
 /** The message key and its values, for `payFlow.expiry.*` in en.json / hi.json. "2 Dec"; the year only when it is not this year's. */
-export function noteWords(n: ExpiredNote, locale: string, thisYear: string): { key: 'only' | 'none' | 'onlySince' | 'noneSince'; values: { inDate: number; expired: number; date: string } } {
-  const full = batchDate(n.date, locale);
+export function noteWords(n: ExpiredNote, locale: string, thisYear: string): { key: NoteKey; values: { inDate: number; expired: number; held: number; date: string } } {
   // "2 Dec 2026" → "2 Dec" in the current year: the till is read in a hurry.
+  const full = n.date ? batchDate(n.date, locale) : '';
   const date = n.date.startsWith(`${thisYear}-`) ? full.replace(new RegExp(`\\s*${thisYear}$`), '') : full;
-  const key = n.inDate > 0 ? (n.since ? 'onlySince' : 'only') : n.since ? 'noneSince' : 'none';
-  return { key, values: { inDate: n.inDate, expired: n.expired, date } };
+  const some = n.inDate > 0;
+  // Jira GRW-788 (AC-03) — a held batch is said as held ("held by the owner"), never as expired.
+  const key: NoteKey =
+    n.held > 0
+      ? n.expired > 0
+        ? some ? 'onlyHeldExpired' : 'noneHeldExpired'
+        : some ? 'onlyHeld' : 'noneHeld'
+      : some
+        ? n.since ? 'onlySince' : 'only'
+        : n.since ? 'noneSince' : 'none';
+  return { key, values: { inDate: n.inDate, expired: n.expired, held: n.held, date } };
 }
 
-/** The server's refusal of a bill (400, `reason: 'expired'`): which product (size) it was about. Null for any other refusal. */
-export function expiredRefusal(body: unknown): { productId: string; variantId: string | null } | null {
-  const b = body as { reason?: unknown; productId?: unknown; expiredVariantId?: unknown } | null | undefined;
+/**
+ * The server's refusal of a bill (400, `reason: 'expired'`): which product (size) it was about, and (Jira GRW-788) whether units on
+ * hold were part of it (`held` > 0 in the body). Null for any other refusal.
+ */
+export function expiredRefusal(body: unknown): { productId: string; variantId: string | null; held: boolean } | null {
+  const b = body as { reason?: unknown; productId?: unknown; expiredVariantId?: unknown; held?: unknown } | null | undefined;
   if (!b || b.reason !== 'expired' || typeof b.productId !== 'string') return null;
-  return { productId: b.productId, variantId: typeof b.expiredVariantId === 'string' ? b.expiredVariantId : null };
+  return { productId: b.productId, variantId: typeof b.expiredVariantId === 'string' ? b.expiredVariantId : null, held: typeof b.held === 'number' && b.held > 0 };
 }
 
 /** The bill's product lines as sent: "Sell anyway" rides on each line it was said for (the server checks who said it). */

@@ -1718,7 +1718,7 @@ export function PayFlow({
         if (expired) askExpiry(expired.productId, expired.variantId);
         // Jira GRW-716 — no internet, and this is not an order the till can keep (the Queue, a table, points, a service):
         // said plainly, so the counter knows to take it as a paid counter order or wait for the connection.
-        setError(expired ? t('expiry.atSave') : sizeRefused ? ts('changed') : neverArrived(e) ? t('offline.notKept') : e instanceof ApiError ? e.message : nv.saveUnknown);
+        setError(expired ? t(expired.held ? 'expiry.atSaveHeld' : 'expiry.atSave') : sizeRefused ? ts('changed') : neverArrived(e) ? t('offline.notKept') : e instanceof ApiError ? e.message : nv.saveUnknown);
         if (e instanceof ApiError && e.field === 'products') void api.products(location).then(setProducts).catch(() => {});
       }
     } finally {
@@ -1889,7 +1889,7 @@ export function PayFlow({
         askExpiry(expired.productId, expired.variantId);
         void api.products(location).then(setProducts).catch(() => {});
       }
-      setError(expired ? t('expiry.atSave') : e instanceof Error && e.message ? e.message : t('desk.addToOrderFailed'));
+      setError(expired ? t(expired.held ? 'expiry.atSaveHeld' : 'expiry.atSave') : e instanceof Error && e.message ? e.message : t('desk.addToOrderFailed'));
     } finally {
       setAddingBusy(false);
     }

@@ -704,6 +704,13 @@ export const API_MESSAGES_HI: Record<string, string> = {
   'A batch number is 40 letters at most': 'बैच नंबर ज़्यादा से ज़्यादा 40 अक्षर का होता है',
   'Everything of this from this delivery already went back': 'इस डिलीवरी का यह सारा माल पहले ही वापस जा चुका है',
   'Up to 200 items at once': 'एक बार में 200 चीज़ों तक',
+  // Jira GRW-788 — find a batch, and hold it.
+  'Only the owner or a manager can find or hold a batch.': 'बैच सिर्फ़ मालिक या मैनेजर ढूँढ या रोक सकते हैं।',
+  'Only the owner can download the customers who got a batch.': 'बैच पाने वाले ग्राहकों की लिस्ट सिर्फ़ मालिक डाउनलोड कर सकते हैं।',
+  'That batch is not on your shelf any more. Search again.': 'यह बैच अब आपकी शेल्फ़ पर नहीं है। फिर से ढूँढें।',
+  'That product was deleted, so there is nothing on the shelf to hold.': 'यह प्रोडक्ट हटा दिया गया है, इसलिए शेल्फ़ पर रोकने को कुछ नहीं है।',
+  'Type at least 2 letters': 'कम से कम 2 अक्षर लिखें',
+  'Wait a minute, then download again.': 'एक मिनट रुकें, फिर से डाउनलोड करें।',
   // Jira GRW-780 — What I owe.
   'Only the owner can undo a payment.': 'भुगतान सिर्फ़ मालिक वापस ले सकते हैं।',
   'Only the owner or a manager can pay suppliers.': 'सप्लायर को पैसे सिर्फ़ मालिक या मैनेजर दे सकते हैं।',

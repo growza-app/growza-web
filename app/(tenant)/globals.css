@@ -155,6 +155,8 @@
 /* Jira GRW-781 — goods go back to the supplier: the Send back sheet and the delivery page's Sent back list. */
 @import './styles/99-send-back.css';
 @import './styles/99-expiry.css';
+/* Jira GRW-788 — Find a batch: where a batch is, who got it, Hold and Release. */
+@import './styles/99-find-batch.css';
 @import './styles/99-channels.css';
 @import './styles/99-counter-report.css';
 /* Jira GRW-758 — the restaurant's Reports tabs. */

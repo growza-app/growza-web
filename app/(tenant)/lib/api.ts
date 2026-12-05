@@ -200,6 +200,8 @@ import type {
   ExpiringList,
   ThrownAway,
   ThrownAwayReport,
+  TraceResult,
+  BatchHold,
   ExpiryFilter,
   ProductInput,
   ProductSales,
@@ -989,6 +991,27 @@ export const api = {
    */
   throwAwayBatches: (body: { batchIds?: string[]; allExpired?: true; qty?: number; location?: string; idempotencyKey: string }) =>
     post<ThrownAway>('/api/v1/stock/batches/throw-away', body),
+  /**
+   * Jira GRW-788 — find a batch: the batches whose number starts with `q` (≥ 2 letters), and one page of the bills that took them.
+   * The owner or a manager; a branch-held login sees its own branch whatever `location` says.
+   */
+  traceBatches: (q: string, opts: { page?: number; location?: string } = {}, signal?: AbortSignal) => {
+    const p = new URLSearchParams({ q: q.trim(), page: String(opts.page ?? 1) });
+    if (opts.location) p.set('location', opts.location);
+    return get<TraceResult>(`/api/v1/stock/batches/trace?${p.toString()}`, signal);
+  },
+  /** Jira GRW-788 (FR-03) — the bills as a file; the owner's, audited, a few a minute. */
+  traceBatchesCsv: async (q: string, location?: string): Promise<string> => {
+    const p = new URLSearchParams({ q: q.trim() });
+    if (location) p.set('location', location);
+    const path = `/api/v1/stock/batches/trace/export?${p.toString()}`;
+    const res = await apiFetch(`${API_URL}${path}`, { cache: 'no-store', headers: await authHeaders() });
+    if (!res.ok) throw await apiError(res, path);
+    return res.text();
+  },
+  /** Jira GRW-788 (FR-04) — keep a batch off the till until it is released; the owner or a manager, once per key. */
+  holdBatch: (id: string, idempotencyKey: string) => post<BatchHold>(`/api/v1/stock/batches/${encodeURIComponent(id)}/hold`, { idempotencyKey }),
+  releaseBatch: (id: string, idempotencyKey: string) => post<BatchHold>(`/api/v1/stock/batches/${encodeURIComponent(id)}/release`, { idempotencyKey }),
   /** Jira GRW-787 (BR-03) — put a throw-away back, the same day; the owner's. */
   undoThrowAway: (throwAwayId: string, idempotencyKey: string) => post<ThrownAway>('/api/v1/stock/batches/throw-away/undo', { throwAwayId, idempotencyKey }),
   /** Jira GRW-787 (FR-04) — the Stock report's "Thrown away", by reason, for the chosen days (today when none). */

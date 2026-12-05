@@ -342,11 +342,100 @@ export interface Product {
   expired?: ExpiredOnShelf;
 }
 
-/** Jira GRW-785 — units past their date: how many, the newest such date (`on`) and the oldest (`since`), YYYY-MM-DD. */
+/**
+ * Jira GRW-785 — units past their date: how many, the newest such date (`on`) and the oldest (`since`), YYYY-MM-DD.
+ * Jira GRW-788 — `qty` also counts units on hold (`held`, absent when none); the dates are the expired units' alone, so both are
+ * null when every unit refused is on hold.
+ */
 export interface ExpiredOnShelf {
   qty: number;
-  on: string;
-  since: string;
+  on: string | null;
+  since: string | null;
+  held?: number;
+}
+
+/** Jira GRW-788 — a delivery a batch came on: the supplier, their bill number, the day, how many of the batch. */
+export interface TraceSource {
+  deliveryId: string;
+  supplier: string | null;
+  billNo: string | null;
+  /** YYYY-MM-DD. */
+  boughtOn: string;
+  qty: number;
+}
+
+/** Jira GRW-788 — one batch with the searched number, at one branch: what is on the shelf, where it came from, whether it is held. */
+export interface TraceBatch {
+  id: string;
+  productId: string;
+  variantId: string | null;
+  locationId: string;
+  branch: string;
+  name: string;
+  size: string | null;
+  batchNo: string;
+  expiresOn: string | null;
+  onShelf: number;
+  /** ISO time it was put on hold; null = not held. */
+  heldAt: string | null;
+  heldBy: string | null;
+  /** The product was deleted since: shown, never held. */
+  productGone: boolean;
+  sources: TraceSource[];
+}
+
+/** Jira GRW-788 — one bill line that took units of the batch. `customer` null = a walk-in; the phone only for a role that sees clients. */
+export interface TraceSale {
+  id: string;
+  saleId: string;
+  batchId: string | null;
+  productId: string;
+  variantId: string | null;
+  name: string;
+  batchNo: string;
+  expiresOn: string | null;
+  qty: number;
+  /** Of `qty`, how many came back. */
+  back: number;
+  soldAt: string;
+  billNo: string | null;
+  tokenNo: number | null;
+  channel: string | null;
+  externalRef: string | null;
+  status: string | null;
+  expired: boolean;
+  held: boolean;
+  customer: { name: string | null; phone?: string | null } | null;
+  /** BR-03 — erased: "Customer removed". */
+  customerRemoved: boolean;
+}
+
+/** Jira GRW-788 — `GET /api/v1/stock/batches/trace`: the batches (all), and one page of the bills that took them. */
+export interface TraceResult {
+  q: string;
+  batches: TraceBatch[];
+  moreBatches: boolean;
+  sold: TraceSale[];
+  total: number;
+  page: number;
+  pageSize: number;
+  /** Pieces still out with customers (sold less what came back). */
+  outWithCustomers: number;
+}
+
+/** Jira GRW-788 — a hold or a release, as the API answers it. `changed` false = it was already so. */
+export interface BatchHold {
+  id: string;
+  productId: string;
+  variantId: string | null;
+  locationId: string;
+  name: string;
+  size: string | null;
+  batchNo: string | null;
+  expiresOn: string | null;
+  onShelf: number;
+  heldAt: string | null;
+  changed: boolean;
 }
 
 /** Jira GRW-782 — one dated batch on the shelf. `expiresOn` YYYY-MM-DD, null = "Date not known". */

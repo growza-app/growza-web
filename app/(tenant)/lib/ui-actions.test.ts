@@ -348,6 +348,8 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
     'POST /api/v1/buying/orders/:id/close',
     'POST /api/v1/buying/orders/:id/reopen',
   ],
+  // Jira GRW-788 — Find a batch: Hold and Release, closed whole by `guardScreen`.
+  '/stock/find-batch': ['POST /api/v1/stock/batches/:id/hold', 'POST /api/v1/stock/batches/:id/release'],
   '/stock/deliveries': [
     'POST /api/v1/buying/deliveries',
     'PATCH /api/v1/buying/deliveries/:id',
@@ -599,6 +601,8 @@ describe('4 — a screen a limited role is not offered is closed at the page', (
     '/stock/orders': /await guardScreen\('\/stock\/orders'\);/,
     // Jira GRW-780 — What I owe guards under its own address; a supplier's page under the suppliers list's.
     '/stock/to-pay': /await guardScreen\('\/stock\/to-pay'\);/,
+    // Jira GRW-788 — Find a batch guards under its own address.
+    '/stock/find-batch': /await guardScreen\('\/stock\/find-batch'\);/,
     // Jira GRW-737 — the kitchen's raw materials guard under their own address (a restaurant's, and the cook's too).
     // Jira GRW-741 — that address only sends you on to Inventory, whose screen is the one that guards.
     // Jira GRW-744 — it keeps `?show=to-buy` (Stock's To buy filter) as well as the branch.

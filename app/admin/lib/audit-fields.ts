@@ -177,6 +177,10 @@ const ACTION_LABELS: Record<string, string> = {
   'catalog.batches_split': 'Stock split into dated batches',
   // Jira GRW-785 — the owner or a manager sold expired stock anyway at the till.
   'stock.expired_sold': 'Expired stock sold anyway',
+  // Jira GRW-788 — a batch held off the till and released, and the bills that took one downloaded.
+  'stock.batch_held': 'Batch put on hold',
+  'stock.batch_released': 'Batch released from hold',
+  'stock.batch_trace_exported': 'Batch customers downloaded',
   'feature_flag.update': 'Feature flag updated',
   'feature_flag.override_set': 'Feature flag override set',
   'feature_flag.override_remove': 'Feature flag override removed',
