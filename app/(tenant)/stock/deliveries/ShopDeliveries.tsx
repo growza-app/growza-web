@@ -7,7 +7,7 @@ import AppLink from '../../../shared/AppLink';
 import { useBranch } from '../../components/BranchProvider';
 import { Pagination } from '../../components/Pagination';
 import { SearchClear } from '../../components/SearchClear';
-import { useSession, useWritable } from '../../components/SessionProvider';
+import { useSeesCost, useSession, useWritable } from '../../components/SessionProvider';
 import { api, formatMoney } from '../../lib/api';
 import type { DeliverySummary } from '../../lib/api-types';
 import { formatDate } from '../../lib/format';
@@ -30,7 +30,9 @@ export function ShopDeliveries({ startNew = false }: { startNew?: boolean }) {
   const session = useSession();
   const branchContext = useBranch();
   const branch = branchContext.multi ? branchContext.choice : (session?.branches?.[0]?.id ?? null);
-  const writable = useWritable();
+  // Jira GRW-773 fix pass (D9) — Stock came in writes what was paid: not offered to a viewer who is sent no cost (the API refuses it).
+  const seesCost = useSeesCost();
+  const writable = useWritable() && seesCost;
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);

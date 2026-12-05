@@ -599,8 +599,10 @@ describe('4 — a screen a limited role is not offered is closed at the page', (
     '/stock/deliveries': /await guardScreen\('\/stock\/deliveries'\);/,
     // Jira GRW-778 — the list and an order's own page guard under the list's address.
     '/stock/orders': /await guardScreen\('\/stock\/orders'\);/,
-    // Jira GRW-780 — What I owe guards under its own address; a supplier's page under the suppliers list's.
+    // Jira GRW-780 — What I owe guards under its own address.
     '/stock/to-pay': /await guardScreen\('\/stock\/to-pay'\);/,
+    // Fix pass (D9) — a supplier's account (bills and payments) guards under its OWN address, which needs the cost to open.
+    '/stock/suppliers/[id]': /await guardScreen\(`\/stock\/suppliers\/\$\{encodeURIComponent\(id\)\}`\);/,
     // Jira GRW-788 — Find a batch guards under its own address.
     '/stock/find-batch': /await guardScreen\('\/stock\/find-batch'\);/,
     // Jira GRW-737 — the kitchen's raw materials guard under their own address (a restaurant's, and the cook's too).

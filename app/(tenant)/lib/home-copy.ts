@@ -277,9 +277,11 @@ export function homeCopy(lang: Lang, labels: Labels = {}) {
     // "discounts" (a word for an offer the owner chose) and not "giveaway" — it says what the till did.
     // Owner, 2026-11-06 — the notes that should be in the till (CashDrawer.tsx). Plain words: "drawer" is the thing on the counter.
     cashInDrawer: S('Cash in drawer', 'गल्ले में कैश'),
-    cashInDrawerSub: S('Cash taken today, less cash handed back', 'आज लिया गया कैश, घटा लौटाया गया कैश'),
+    cashInDrawerSub: S('Cash taken today, less cash handed back or paid out', 'आज लिया गया कैश, घटा लौटाया या दिया गया कैश'),
     cashTaken: S('Cash taken', 'कैश लिया'),
     cashHandedBack: S('Cash handed back', 'कैश लौटाया'),
+    // D23 (fix pass) — cash paid to a supplier today came out of the same drawer.
+    cashPaidSuppliers: S('Cash paid to suppliers', 'सप्लायर को कैश दिया'),
     cashLeft: S('Should be in the drawer', 'गल्ले में होना चाहिए'),
     chargedBelow: S('Charged below price', 'दाम से कम लिया'),
     chargedBelowSub: S('Bills that took less than the price today', 'आज जिन बिलों में दाम से कम लिया गया'),
@@ -556,6 +558,9 @@ export function homeCopy(lang: Lang, labels: Labels = {}) {
       returnsTodayLabel: S('Returns today', 'आज की वापसी'),
       // Jira GRW-785 (FR-04) — an online order took units past their date (never refused): how many, in the last 7 days.
       expiredOnlineLabel: S('Expired items sent on online orders (7 days)', 'ऑनलाइन ऑर्डर में गया एक्सपायर सामान (7 दिन)'),
+      // Fix pass — and the laptop's Needs attention card says how many under it: "3 items on 2 orders".
+      expiredOnlineSub: (units: number, orders: number) =>
+        S(`${units === 1 ? '1 item' : `${units} items`} on ${orders === 1 ? '1 order' : `${orders} orders`}`, `${orders} ऑर्डर में ${units} सामान`),
       // Jira GRW-786 (FR-02) — dated stock going off within its warning window, and stock past its date. Plain words, never "Near expiry".
       goingOffSoonLabel: S('Going off soon', 'जल्द ख़राब होगा'),
       goingOffSoonAtCost: (amount: string) => S(`Going off soon · ${amount} at cost`, `जल्द ख़राब होगा · लागत ${amount}`),

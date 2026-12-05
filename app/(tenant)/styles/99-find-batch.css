@@ -214,3 +214,19 @@
     scroll-behavior: auto;
   }
 }
+
+/*
+ * Fix pass (review-api-expiry #4) — a held batch can be thrown away (a recall): its Throw away sits beside Release, wrapping on a
+ * narrow phone, 44px each. Red only on the destructive control.
+ */
+.fb-batch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+@media (min-width: 640px) {
+  .fb-batch-actions {
+    flex: none;
+    justify-content: flex-end;
+  }
+}

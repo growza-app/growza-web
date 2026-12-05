@@ -4702,7 +4702,9 @@
         "transfer_out": "दूसरी ब्रांच भेजा",
         "transfer_in": "दूसरी ब्रांच से आया",
         "exchange": "साइज़ बदला",
-        "sent_back": "सप्लायर को वापस"
+        "sent_back": "सप्लायर को वापस",
+        "thrownExpired": "एक्सपायर — फेंका",
+        "thrownRecalled": "वापस मँगाया — फेंका"
       },
       "howMany": "कितने",
       "countIs": "गिनती है",
@@ -5734,7 +5736,11 @@
       "nothing": "फेंकने को कुछ नहीं — यहाँ शेल्फ पहले से खाली है",
       "undo": "वापस करें",
       "undoing": "वापस रख रहे हैं…",
-      "undone": "{n, plural, one {# सामान} other {# सामान}} वापस रखा गया"
+      "undone": "{n, plural, one {# सामान} other {# सामान}} वापस रखा गया",
+      "confirmHeld": "{name} — बैच {batch} के {n, plural, one {# सामान} other {# सामान}}, होल्ड पर। ये शेल्फ से हटेंगे और नुकसान में गिने जाएंगे।",
+      "whyHeld": "क्यों",
+      "whyRecalled": "सप्लायर या ब्रांड ने वापस मँगाया",
+      "whyDamaged": "ख़राब"
     }
   },
   "kitchen": {
@@ -8134,7 +8140,8 @@
       "printQty": "कितने",
       "printPage": "पेज {page} / {pages}",
       "printTotal": "कुल {pieces, plural, one {# पीस} other {# पीस}}",
-      "madeBy": "{name} ने बनाया"
+      "madeBy": "{name} ने बनाया",
+      "goneLine": "{name} आपके प्रोडक्ट से हटा दिया गया है। बदलाव सेव करने के लिए इसे इस ऑर्डर से हटाएँ।"
     },
     "receive": {
       "stockCameIn": "माल आया",
@@ -8349,7 +8356,8 @@
       "batchSoldNo": "{date} ({batch}) बैच के {sold} पहले ही बिक चुके हैं — इसकी जगह गिनती बदलें",
       "line": "{qty} × {date}",
       "lineBatch": "{qty} × {date} · बैच {batch}",
-      "howManyOf": "तारीख़ {n} के कितने"
+      "howManyOf": "तारीख़ {n} के कितने",
+      "tooManyDates": "एक लाइन में ज़्यादा से ज़्यादा 20 तारीख़ें"
     },
     "findBatch": {
       "title": "बैच ढूँढें",
@@ -8399,7 +8407,9 @@
       "download": "लिस्ट डाउनलोड करें",
       "downloading": "डाउनलोड हो रहा है…",
       "downloadFailed": "डाउनलोड नहीं हुआ। फिर से कोशिश करें।",
-      "noun": "बिल"
+      "noun": "बिल",
+      "throwAway": "फेंक दें",
+      "throwAwayName": "{name} का बैच {batch} फेंक दें"
     }
   }
 }

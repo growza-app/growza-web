@@ -654,6 +654,20 @@ export function ShopHome({
     }
   }
 
+  /*
+   * Fix pass (GRW-785/786) — the online orders that took expired units were told on the phone only: the laptop's list is this one, so
+   * the same alert is a card here too, opening the latest such order. The API sends it to the owner and a manager only.
+   */
+  if (data?.expiredOnline && data.expiredOnline.units > 0 && can('/orders')) {
+    attention.push({
+      key: 'expiry',
+      tone: 'rose',
+      title: s.expiredOnlineLabel,
+      sub: s.expiredOnlineSub(data.expiredOnline.units, data.expiredOnline.orders),
+      href: `/orders/${encodeURIComponent(data.expiredOnline.latestSaleId)}`,
+    });
+  }
+
   // Build SVG polyline + bar chart from channelData.trend
   const trendChart = useMemo(() => {
     const raw = channelData?.trend ?? [];

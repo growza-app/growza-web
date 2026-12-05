@@ -12,7 +12,7 @@ import { PageHeader } from '../components/PageHeader';
 import { WriteOnly } from '../components/WriteOnly';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Pagination, PAGE_SIZE } from '../components/Pagination';
-import { useAreas, useBusinessWritable, useMayOpen, useRecipesOn, useSession, useWritable } from '../components/SessionProvider';
+import { useAreas, useBusinessWritable, useMayOpen, useRecipesOn, useSeesCost, useSession, useWritable } from '../components/SessionProvider';
 import { canSee, type MemberRole } from '../lib/nav-policy';
 import { IconAlert, IconCart, IconCheck, IconChevronDown, IconEdit, IconFilter, IconGrid, IconLayers, IconPackage, IconPlus, IconMenu, IconPos, IconSearch, IconSort, IconTag, IconTrendUp, IconUpload, IconWhatsApp, IconXCircle } from '../components/icons';
 import { MenuTable, sectionKey } from './MenuTable';
@@ -259,6 +259,8 @@ export function ProductsList({
   const suppliersLink = useMayOpen()('/stock/suppliers');
   // Jira GRW-776 — and Stock came in / Deliveries, for the same people.
   const deliveriesLink = useMayOpen()('/stock/deliveries');
+  // Jira GRW-773 fix pass (D9) — "Stock came in" writes what was paid: only for a viewer who is sent the cost (the list still opens).
+  const seesCostHere = useSeesCost();
   // Jira GRW-778 — and Orders to suppliers.
   const ordersLink = useMayOpen()('/stock/orders');
   // Jira GRW-780 — and What I owe.
@@ -679,7 +681,7 @@ export function ProductsList({
           : []),
         ...(isStock && deliveriesLink
           ? [
-              { label: t('stockCameInLink'), onSelect: go('/stock/deliveries?new=1') },
+              ...(seesCostHere ? [{ label: t('stockCameInLink'), onSelect: go('/stock/deliveries?new=1') }] : []),
               { label: t('deliveriesLink'), onSelect: go('/stock/deliveries') },
             ]
           : []),

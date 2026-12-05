@@ -1,4 +1,5 @@
 import type { DeliveryLine, SendBack } from '../../lib/api-types';
+import { intlLocale } from '../../lib/format';
 
 /**
  * Jira GRW-781 — goods going back to the supplier, as plain words: the WhatsApp message the owner sends with their own tap (a manual
@@ -74,4 +75,12 @@ export function checkSendBack(lines: ReadonlyArray<Pick<DeliveryLine, 'id' | 'qt
     out.push({ lineId: l.id, qty });
   }
   return out.length === 0 ? { ok: false, problem: 'nothing_chosen' } : { ok: true, lines: out };
+}
+
+/**
+ * Fix pass — when a send-back was made, "5 Dec, 3:40 pm", in the BUSINESS's zone (the zone its "today" for Undo is counted in), never the
+ * phone's: an owner abroad or a phone set to UTC saw it 5½ hours off.
+ */
+export function sendBackWhen(iso: string, timeZone: string | undefined, locale: string): string {
+  return new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone }).format(new Date(iso));
 }

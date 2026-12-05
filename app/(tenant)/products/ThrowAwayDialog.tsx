@@ -7,7 +7,7 @@ import type { ThrownAway } from '../lib/api-types';
 import { isStockRepeat, newRequestKey } from '../lib/request-key';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { batchDate } from './expiry-words';
-import { parseThrowQty, soldMeanwhile } from './throw-away-words';
+import { confirmShows, parseThrowQty, soldMeanwhile } from './throw-away-words';
 
 /** One expired batch as the confirm names it. `costMinor` is the whole batch's (qty × cost), when the screen was sent it. */
 export interface ThrowAwayBatch {
@@ -17,6 +17,11 @@ export interface ThrowAwayBatch {
   qty: number;
   expiresOn: string;
   costMinor?: number | null;
+  /**
+   * Fix pass (review-api-expiry #4) — a batch ON HOLD (a recall) that may still be in date: its number, so the confirm names it and asks
+   * why ("Recalled" or "Damaged"). Absent = an expired batch.
+   */
+  heldBatchNo?: string;
 }
 
 /** What happened, for the screen's line under the list ("Thrown away 7 items · ₹1,570", "1 was sold just now", Undo). */
@@ -50,6 +55,7 @@ export function ThrowAwayDialog({
   const t = useTranslations('products.throwAway');
   const locale = useLocale();
   const [qtyText, setQtyText] = useState('');
+  const [heldReason, setHeldReason] = useState<'recalled' | 'damaged'>('recalled');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestKey = useRef(newRequestKey());
@@ -66,7 +72,7 @@ export function ThrowAwayDialog({
     try {
       const result = await api.throwAwayBatches(
         batch
-          ? { batchIds: [batch.id], qty: shown, idempotencyKey: requestKey.current }
+          ? { batchIds: [batch.id], qty: shown, idempotencyKey: requestKey.current, ...(batch.heldBatchNo !== undefined ? { reason: heldReason } : {}) }
           : { allExpired: true, location: all!.location, idempotencyKey: requestKey.current },
       );
       onDone({ result, shown, sold: soldMeanwhile(shown, result.units) });
@@ -84,9 +90,14 @@ export function ThrowAwayDialog({
     }
   };
 
-  const cost = batch ? batch.costMinor : all?.costMinor;
+  // Fix pass — the confirm names what "How many" says, and the loss for that many (not the whole batch's).
+  const one = batch ? confirmShows(qtyText, batch.qty, batch.costMinor) : null;
+  const cost = one ? one.costMinor : all?.costMinor;
+  const named = batch ? (batch.size ? `${batch.name} · ${batch.size}` : batch.name) : '';
   const body = batch
-    ? t('confirmOne', { name: batch.size ? `${batch.name} · ${batch.size}` : batch.name, n: batch.qty, date: batchDate(batch.expiresOn, locale) })
+    ? batch.heldBatchNo !== undefined
+      ? t('confirmHeld', { name: named, n: one!.n, batch: batch.heldBatchNo })
+      : t('confirmOne', { name: named, n: one!.n, date: batchDate(batch.expiresOn, locale) })
     : t('confirmAll', { n: all?.units ?? 0 });
   return (
     <ConfirmDialog
@@ -101,6 +112,17 @@ export function ThrowAwayDialog({
       onConfirm={() => void confirm()}
       onCancel={onClose}
     >
+      {batch && batch.heldBatchNo !== undefined ? (
+        <fieldset className="tha-why">
+          <legend className="field-hint">{t('whyHeld')}</legend>
+          {(['recalled', 'damaged'] as const).map((r) => (
+            <label key={r} className="tha-why-option">
+              <input type="radio" name="tha-why" value={r} checked={heldReason === r} disabled={busy} onChange={() => setHeldReason(r)} />
+              <span>{t(r === 'recalled' ? 'whyRecalled' : 'whyDamaged')}</span>
+            </label>
+          ))}
+        </fieldset>
+      ) : null}
       {batch && batch.qty > 1 ? (
         <label className="exp-field tha-qty">
           <span className="field-hint">{t('howMany', { n: batch.qty })}</span>

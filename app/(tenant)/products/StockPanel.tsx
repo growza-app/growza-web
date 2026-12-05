@@ -11,6 +11,7 @@ import { useSession } from '../components/SessionProvider';
 import { stockTone } from './ProductsList';
 import { ReceiveDates } from '../components/ReceiveDates';
 import { blankDate, DATE_REFUSALS, readDates, type DateDraft } from '../lib/receive-dates';
+import { ledgerKindKey } from './throw-away-words';
 import { businessToday } from '../lib/kitchen-units';
 
 /**
@@ -374,7 +375,7 @@ export function StockPanel({
                 {Math.abs(m.qty)}
               </span>
               <span className="prd-ledger-what">
-                <span className="prd-ledger-kind">{t(`kind.${m.kind}`)}</span>
+                <span className="prd-ledger-kind">{t(`kind.${ledgerKindKey(m)}`)}</span>
                 {m.note ? <span className="prd-ledger-note">{m.note}</span> : null}
               </span>
               <span className="prd-ledger-when">

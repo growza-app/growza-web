@@ -1,7 +1,7 @@
 import type { DeliveryDetail, DeliveryInput, Product, SupplierOrderDetail } from '../../lib/api-types';
 import { parseRupees, rupeesText } from '../../lib/kitchen-units';
 import { sizeLabel } from '../../lib/till-sizes';
-import { blankDate, datesOfLine, readDates, type DateDraft, type DateDraftProblem } from '../../lib/receive-dates';
+import { blankDate, datesOfLine, readDates, type DateDraft, type DateDraftProblem, type SavedDate } from '../../lib/receive-dates';
 
 export type { DateDraft, DateDraftProblem };
 
@@ -36,6 +36,8 @@ export interface SizeDraft {
    * adds more). With one row its count is the size's count; with several, each says how many.
    */
   dates?: DateDraft[];
+  /** Fix pass — on a saved line, the dates it brought as saved: one that has passed since may stay (the API's rule). */
+  savedDates?: SavedDate[];
 }
 
 export interface GroupDraft {
@@ -106,7 +108,7 @@ export function groupsOf(d: DeliveryDetail, products: readonly Product[]): Group
       priceTouched: typeof line.priceMinor === 'number',
       stock: line.stock,
       // Jira GRW-783 — the dates the line brought, as saved; a line saved before the switch opens with one blank row.
-      ...(g.hasExpiry ? { dates: datesOfLine(line.batches) } : {}),
+      ...(g.hasExpiry ? { dates: datesOfLine(line.batches), savedDates: (line.batches ?? []).map((b) => ({ qty: b.qty, expiresOn: b.expiresOn, batchNo: b.batchNo ?? null })) } : {}),
     };
     const at = g.sizes.findIndex((s) => s.variantId === line.variantId && !s.lineId);
     if (at >= 0) g.sizes[at] = row;

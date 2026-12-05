@@ -790,6 +790,8 @@ export interface StockMovement {
   transferId?: string | null;
   /** 0123 — ties the `adjusted` lines written by one stock take pass. */
   stockTakeId?: string | null;
+  /** Jira GRW-787 (0236) — why a `damaged` row was written: 'expired', or (fix pass, 0239) 'recalled' / 'damaged' for a held batch. Absent from an older API. */
+  reason?: string | null;
   createdAt: string;
 }
 

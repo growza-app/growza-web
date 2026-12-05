@@ -19,7 +19,7 @@ import { orderQty, orderText, printPages } from './order-text';
 import { DeliverySheet } from '../deliveries/DeliverySheet';
 import { stillOf } from '../deliveries/delivery-draft';
 import { billDay } from '../deliveries/ShopDeliveries';
-import { doneSummary } from './receipt-words';
+import { doneSummary, goneLine, mayReopenOrder, settleKey } from './receipt-words';
 import { OrderState } from './ShopOrders';
 import { autoFocusField } from '../../../shared/a11y/soft-keyboard';
 
@@ -29,7 +29,8 @@ const MAX_PRICE_MINOR = 100_000_000;
 type DraftLine = {
   key: string;
   id?: string;
-  productId: string;
+  /** Null = the product was deleted since the order was made: shown, never sent back as an edit (fix pass). */
+  productId: string | null;
   variantId: string | null;
   name: string;
   sizeLabel: string | null;
@@ -40,19 +41,18 @@ type DraftLine = {
 
 let nextKey = 0;
 const draftOf = (o: SupplierOrderDetail): DraftLine[] =>
-  o.lines
-    .filter((l) => l.productId !== null)
-    .map((l) => ({
-      key: `l${++nextKey}`,
-      id: l.id,
-      productId: l.productId!,
-      variantId: l.variantId,
-      name: l.name,
-      sizeLabel: l.sizeLabel,
-      qty: String(l.qty),
-      price: typeof l.priceMinor === 'number' ? rupeesText(l.priceMinor) : '',
-      stillSold: l.stillSold,
-    }));
+  // Fix pass — a line whose product was deleted is KEPT on the page (it used to vanish, and a Save then took it off the order unsaid).
+  o.lines.map((l) => ({
+    key: `l${++nextKey}`,
+    id: l.id,
+    productId: l.productId,
+    variantId: l.variantId,
+    name: l.name,
+    sizeLabel: l.sizeLabel,
+    qty: String(l.qty),
+    price: typeof l.priceMinor === 'number' ? rupeesText(l.priceMinor) : '',
+    stillSold: l.stillSold,
+  }));
 const sameDraft = (a: DraftLine[], b: DraftLine[]) =>
   a.length === b.length && a.every((x, i) => x.id === b[i]!.id && x.qty.trim() === b[i]!.qty.trim() && x.price.trim() === b[i]!.price.trim());
 
@@ -94,7 +94,7 @@ export function OrderView({ id }: { id: string }) {
   const [askRest, setAskRest] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [confirmReopen, setConfirmReopen] = useState(false);
-  const actionKey = useRef<string | null>(null);
+  const actionKey = useRef<{ what: 'close' | 'reopen'; key: string } | null>(null);
 
   const adopt = useCallback((o: SupplierOrderDetail) => {
     setOrder(o);
@@ -129,7 +129,8 @@ export function OrderView({ id }: { id: string }) {
     };
   }, [finding, products, order]);
 
-  const isOwner = session?.role === 'owner';
+  // Fix pass (D16) — Re-open is the owner's and a manager's.
+  const mayReopen = mayReopenOrder(session?.role);
   const seesPrice = useMemo(() => !order || order.lines.length === 0 || order.lines.some((l) => 'priceMinor' in l), [order]);
   const original = useMemo(() => (order ? draftOf(order) : []), [order]);
   const dirty = order !== null && (!sameDraft(lines, original) || note.trim() !== (order.note ?? ''));
@@ -210,6 +211,9 @@ export function OrderView({ id }: { id: string }) {
   const save = async () => {
     setError(null);
     if (lines.length === 0) return setError(t('needLine'));
+    // Fix pass — the API cannot keep a line whose product is gone, and dropping it silently changes what was asked for: say so.
+    const gone = goneLine(lines);
+    if (gone) return setError(t('goneLine', { name: gone }));
     const body = [];
     for (const l of lines) {
       const qty = orderQty(l.qty);
@@ -220,7 +224,7 @@ export function OrderView({ id }: { id: string }) {
         if (priceMinor === null && l.price.trim() !== '') return setError(t('badPrice'));
         if (priceMinor !== null && priceMinor > MAX_PRICE_MINOR) return setError(t('badPrice'));
       }
-      body.push({ ...(l.id ? { id: l.id } : {}), productId: l.productId, variantId: l.variantId, qty, ...(seesPrice ? { priceMinor } : {}) });
+      body.push({ ...(l.id ? { id: l.id } : {}), productId: l.productId!, variantId: l.variantId, qty, ...(seesPrice ? { priceMinor } : {}) });
     }
     requestKey.current ??= newRequestKey();
     setBusy(true);
@@ -263,11 +267,12 @@ export function OrderView({ id }: { id: string }) {
 
   /** Close (the rest won't come) or open again: one request id per confirmed tap, kept for a retry after a dropped answer. */
   const settle = async (what: 'close' | 'reopen') => {
-    actionKey.current ??= newRequestKey();
+    const slot = settleKey(actionKey.current, what, newRequestKey);
+    actionKey.current = slot;
     setBusy(true);
     setError(null);
     try {
-      const next = (what === 'close' ? await api.closeSupplierOrder(order.id, actionKey.current) : await api.reopenSupplierOrder(order.id, actionKey.current)).order;
+      const next = (what === 'close' ? await api.closeSupplierOrder(order.id, slot.key) : await api.reopenSupplierOrder(order.id, slot.key)).order;
       adopt(next);
       actionKey.current = null;
       setAskRest(false);
@@ -354,7 +359,7 @@ export function OrderView({ id }: { id: string }) {
               {l.stillSold ? null : <span className="sor-gone">{t('noLongerSold')}</span>}
               {l.id ? <ReceiptLine order={order} lineId={l.id} /> : null}
             </span>
-            {editable ? (
+            {editable && l.productId !== null ? (
               <span className={`sor-line-fields${seesPrice ? '' : ' is-qty-only'}`}>
                 <label className="prd-field">
                   <span className="prd-field-label">{t('qty')}</span>
@@ -384,8 +389,15 @@ export function OrderView({ id }: { id: string }) {
                 </button>
               </span>
             ) : (
-              <span className="ks-meta">
-                {t('qty')}: {l.qty}
+              <span className="sor-line-fields is-qty-only">
+                <span className="ks-meta">
+                  {t('qty')}: {l.qty}
+                </span>
+                {editable ? (
+                  <button type="button" className="sor-remove" aria-label={t('remove', { name: l.sizeLabel ? `${l.name} ${l.sizeLabel}` : l.name })} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>
+                    <IconTrash />
+                  </button>
+                ) : null}
               </span>
             )}
           </li>
@@ -443,7 +455,7 @@ export function OrderView({ id }: { id: string }) {
         </div>
       ) : null}
 
-      {(receivable || (writable && order.state === 'done' && isOwner && !order.reopenedAt)) && !dirty ? (
+      {(receivable || (writable && order.state === 'done' && mayReopen && !order.reopenedAt)) && !dirty ? (
         <div className="sor-send rcv-actions">
           {receivable ? (
             <button type="button" className="btn btn-primary sor-send-main" disabled={busy} onClick={() => setReceiving(true)}>
@@ -455,7 +467,7 @@ export function OrderView({ id }: { id: string }) {
               {tr('close')}
             </button>
           ) : null}
-          {writable && order.state === 'done' && isOwner && !order.reopenedAt ? (
+          {writable && order.state === 'done' && mayReopen && !order.reopenedAt ? (
             <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setConfirmReopen(true)}>
               {tr('reopen')}
             </button>

@@ -989,7 +989,7 @@ export const api = {
    * Jira GRW-787 — throw away expired batches: the rows named (`qty` = part of one), or every expired one at `location`. Owner or
    * manager; once per key. 201 = done, 200 with `units` 0 = nothing to do; 409 `not_expired` = "This isn't expired any more".
    */
-  throwAwayBatches: (body: { batchIds?: string[]; allExpired?: true; qty?: number; location?: string; idempotencyKey: string }) =>
+  throwAwayBatches: (body: { batchIds?: string[]; allExpired?: true; qty?: number; location?: string; idempotencyKey: string; reason?: 'recalled' | 'damaged' }) =>
     post<ThrownAway>('/api/v1/stock/batches/throw-away', body),
   /**
    * Jira GRW-788 — find a batch: the batches whose number starts with `q` (≥ 2 letters), and one page of the bills that took them.

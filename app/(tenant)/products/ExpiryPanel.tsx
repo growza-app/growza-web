@@ -8,7 +8,7 @@ import type { BatchGroup, Product, ProductBatches } from '../lib/api-types';
 import { useSession, useWritable } from '../components/SessionProvider';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ageTone, batchAge, batchDate, checkSplit, daysBetween, parseWarnDays, rowsFrom, type SplitRow } from './expiry-words';
-import { mayThrowAway } from './throw-away-words';
+import { mayChangeShelf, mayThrowAway } from './throw-away-words';
 import { noteKey, ThrowAwayDialog, ThrowAwayNote, type ThrowAwayBatch, type ThrowAwayOutcome } from './ThrowAwayDialog';
 
 /**
@@ -34,8 +34,9 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
   const t = useTranslations('products.expiry');
   const tc = useTranslations('common');
   const locale = useLocale();
-  const writable = useWritable();
   const session = useSession();
+  // Jira GRW-782 fix pass — the switch, the split and the window are the owner's, a manager's, or a Stock-at-Change role's (the API's rule).
+  const writable = useWritable() && mayChangeShelf(session?.role, session?.areas?.pages);
   const on = product.hasExpiry === true;
   const mayThrow = writable && mayThrowAway(session?.role);
   const isOwner = !session?.role || session.role === 'owner';

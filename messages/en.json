@@ -4702,7 +4702,9 @@
         "transfer_out": "Moved out",
         "transfer_in": "Moved in",
         "exchange": "Size swapped",
-        "sent_back": "Sent back"
+        "sent_back": "Sent back",
+        "thrownExpired": "Expired — thrown away",
+        "thrownRecalled": "Recalled — thrown away"
       },
       "howMany": "How many",
       "countIs": "The count is",
@@ -5734,7 +5736,11 @@
       "nothing": "Nothing to throw away — the shelf is already empty here",
       "undo": "Undo",
       "undoing": "Putting back…",
-      "undone": "Put back {n, plural, one {# item} other {# items}}"
+      "undone": "Put back {n, plural, one {# item} other {# items}}",
+      "confirmHeld": "{name} — {n, plural, one {# item} other {# items}} of batch {batch}, on hold. They come off the shelf and count as a loss.",
+      "whyHeld": "Why",
+      "whyRecalled": "Recalled by the supplier or brand",
+      "whyDamaged": "Damaged"
     }
   },
   "kitchen": {
@@ -8134,7 +8140,8 @@
       "printQty": "How many",
       "printPage": "Page {page} of {pages}",
       "printTotal": "{pieces, plural, one {# piece} other {# pieces}} in all",
-      "madeBy": "Made by {name}"
+      "madeBy": "Made by {name}",
+      "goneLine": "{name} was deleted from your products. Take it off this order to save the change."
     },
     "receive": {
       "stockCameIn": "Stock came in",
@@ -8349,7 +8356,8 @@
       "batchSoldNo": "{sold} of the {date} ({batch}) batch are already sold — change the count instead",
       "line": "{qty} × {date}",
       "lineBatch": "{qty} × {date} · Batch {batch}",
-      "howManyOf": "How many of date {n}"
+      "howManyOf": "How many of date {n}",
+      "tooManyDates": "One line takes 20 dates at most"
     },
     "findBatch": {
       "title": "Find a batch",
@@ -8399,7 +8407,9 @@
       "download": "Download list",
       "downloading": "Downloading…",
       "downloadFailed": "Could not download. Try again.",
-      "noun": "bills"
+      "noun": "bills",
+      "throwAway": "Throw away",
+      "throwAwayName": "Throw away batch {batch} of {name}"
     }
   }
 }

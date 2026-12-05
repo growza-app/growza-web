@@ -10,7 +10,7 @@ import AppLink from '../../../shared/AppLink';
 import { Pagination } from '../../components/Pagination';
 import { useBranch } from '../../components/BranchProvider';
 import { useAreas, useMayOpen, useSession, useWritable } from '../../components/SessionProvider';
-import { newRequestKey } from '../../lib/request-key';
+import { isStockRepeat, keyForBody } from '../../lib/request-key';
 import { orderQty } from '../orders/order-text';
 import { MakeOrdersSheet } from './MakeOrdersSheet';
 
@@ -67,7 +67,7 @@ export function OrderClient() {
   const [making, setMaking] = useState(false);
   const [makeError, setMakeError] = useState<string | null>(null);
   const [asking, setAsking] = useState<ReorderRow[] | null>(null);
-  const makeKey = useRef<string | null>(null);
+  const makeKey = useRef<{ key: string | null; body: string | null }>({ key: null, body: null });
   // One save per row at a time: what is typed while one is in flight is queued and sent when it lands, from the row as it is THEN.
   const inFlight = useRef(new Set<string>());
   const queued = useRef(new Map<string, string>());
@@ -108,6 +108,9 @@ export function OrderClient() {
   useEffect(() => {
     if (scope === branch) return;
     setScope(branch);
+    // Fix pass — ticks are one branch's rows: Make orders must never order what is no longer on screen.
+    setTicked({});
+    makeKey.current = { key: null, body: null };
     setPage(1);
     setCategoryId('');
     setCategories([]);
@@ -261,17 +264,26 @@ export function OrderClient() {
     }
     const unknown = rows.filter((r) => !r.supplierId && !picks[r.id]);
     if (unknown.length > 0) return setAsking(unknown);
-    makeKey.current ??= newRequestKey();
+    // Fix pass — the same ticks and numbers keep their id across a retry; changed ones are a new action.
+    const idempotencyKey = keyForBody(makeKey.current, JSON.stringify(lines));
     setMaking(true);
     try {
-      const { orders } = await api.makeSupplierOrders({ lines, idempotencyKey: makeKey.current });
-      makeKey.current = null;
+      const { orders } = await api.makeSupplierOrders({ lines, idempotencyKey });
+      makeKey.current = { key: null, body: null };
       setTicked({});
       setAsking(null);
       router.push(orders.length === 1 ? `/stock/orders/${orders[0]!.id}` : `/stock/orders?made=${orders.length}`);
     } catch (e) {
+      // A dropped answer already made the orders: not an error — go to them.
+      if (isStockRepeat(e)) {
+        makeKey.current = { key: null, body: null };
+        setTicked({});
+        setAsking(null);
+        router.push('/stock/orders');
+        return;
+      }
       const body = e instanceof ApiError ? (e.body as { error?: string; keys?: string[] } | undefined) : undefined;
-      if (e instanceof ApiError && e.status < 500) makeKey.current = null;
+      if (e instanceof ApiError && e.status < 500) makeKey.current = { key: null, body: null };
       // A supplier archived since the list was read: ask for those rows again.
       if (body?.error === 'supplier_needed' && body.keys) {
         setAsking(rows.filter((r) => body.keys!.includes(r.id)));

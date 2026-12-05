@@ -1,4 +1,4 @@
-import { MAX_BATCH_NO, parsePackDate } from '@growza-app/shared';
+import { MAX_BATCH_NO, MAX_DATES_PER_LINE, parsePackDate } from '@growza-app/shared';
 import type { ReceivedDate } from './api-types';
 
 /**
@@ -20,7 +20,7 @@ export interface DateDraft {
 }
 
 /** Why the dates cannot be sent (Validations). */
-export type DateDraftProblem = 'dateNeeded' | 'badDate' | 'expired' | 'datesAddUp' | 'badDateQty' | 'longBatch';
+export type DateDraftProblem = 'dateNeeded' | 'badDate' | 'expired' | 'datesAddUp' | 'badDateQty' | 'longBatch' | 'tooManyDates';
 
 let next = 0;
 export const blankDate = (): DateDraft => ({
@@ -65,20 +65,39 @@ export type ReadDates =
  * the whole count. On a saved line (`lineId`) with nothing written, no dates are sent: the API keeps what the line had, or
  * says a date is needed if the count changed.
  */
-export function readDates(s: { dates?: readonly DateDraft[]; lineId?: string }, qty: number, today: string): ReadDates {
+/** A date a saved line already brought: "this many of this number and date came" (GRW-783). */
+export interface SavedDate {
+  qty: number;
+  expiresOn: string;
+  batchNo?: string | null;
+}
+
+/** The API's batch identity on a line: the number (any case) and the date. */
+const savedKey = (batchNo: string | null | undefined, expiresOn: string) => `${(batchNo ?? '').toLowerCase()}|${expiresOn}`;
+
+export function readDates(s: { dates?: readonly DateDraft[]; lineId?: string; savedDates?: readonly SavedDate[] }, qty: number, today: string): ReadDates {
   const rows = (s.dates ?? []).filter((d) => d.expires.trim() !== '' || d.batch.trim() !== '' || d.qty.trim() !== '');
   if (rows.length === 0) return s.lineId ? { ok: true, batches: null } : { ok: false, problem: 'dateNeeded' };
+  // The API's limit, said in the reader's language before anything is sent (an import or an old client could send more).
+  if (rows.length > MAX_DATES_PER_LINE) return { ok: false, problem: 'tooManyDates' };
+  /*
+   * Fix pass — a saved line opened again (to fix the bill number or a price) keeps the dates it brought, and one may have passed since.
+   * As the API's `correctedDates`: a past date is refused only where MORE of that number and date are said to have come than the
+   * line already had; the same or fewer is the record, not new stock going on the shelf.
+   */
+  const saved = new Map<string, number>();
+  if (s.lineId) for (const b of s.savedDates ?? []) saved.set(savedKey(b.batchNo, b.expiresOn), (saved.get(savedKey(b.batchNo, b.expiresOn)) ?? 0) + b.qty);
   const batches: Array<ReceivedDate & { batchNo: string | null }> = [];
   let sum = 0;
   for (const d of rows) {
     if (d.expires.trim() === '') return { ok: false, problem: 'dateNeeded' };
     const expiresOn = parsePackDate(d.expires);
     if (expiresOn === null) return { ok: false, problem: 'badDate' };
-    if (today && expiresOn < today) return { ok: false, problem: 'expired' };
     const batchNo = d.batch.trim();
     if (batchNo.length > MAX_BATCH_NO) return { ok: false, problem: 'longBatch' };
     const n = rows.length === 1 ? qty : wholeCount(d.qty);
     if (n === null) return { ok: false, problem: 'badDateQty' };
+    if (today && expiresOn < today && n > (saved.get(savedKey(batchNo || null, expiresOn)) ?? 0)) return { ok: false, problem: 'expired' };
     sum += n;
     batches.push({ qty: n, expiresOn, batchNo: batchNo || null });
   }
@@ -91,4 +110,5 @@ export const DATE_REFUSALS: Readonly<Record<string, DateDraftProblem>> = {
   date_needed: 'dateNeeded',
   already_expired: 'expired',
   dates_add_up: 'datesAddUp',
+  too_many_dates: 'tooManyDates',
 };

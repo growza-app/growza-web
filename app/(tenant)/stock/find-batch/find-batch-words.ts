@@ -75,6 +75,13 @@ export const onShelfOf = (batches: readonly TraceBatch[]): number => batches.red
 /** BR-01 — Hold and Release: the owner or a manager (the API asks again). Null role = the owner's own login. */
 export const mayHold = (role: string | null | undefined): boolean => role == null || role === 'owner' || role === 'manager';
 
+/**
+ * Fix pass (review-api-expiry #4, owner default) — a batch on hold (a recall) can be thrown away even while in date: it has units on
+ * the shelf, a date (the API takes only a dated batch), and its product is still there. The caller asks the role (`mayHold`).
+ */
+export const mayDiscardHeld = (b: { heldAt: string | null; onShelf: number; expiresOn: string | null; productGone: boolean }): boolean =>
+  b.heldAt !== null && b.onShelf > 0 && b.expiresOn !== null && !b.productGone;
+
 /** FR-03 — the file of customers: the owner's alone (the API refuses a manager). */
 export const mayExport = (role: string | null | undefined): boolean => role == null || role === 'owner';
 

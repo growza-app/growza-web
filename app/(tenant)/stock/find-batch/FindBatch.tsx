@@ -10,10 +10,11 @@ import { useSession, useWritable } from '../../components/SessionProvider';
 import { api, ApiError } from '../../lib/api';
 import type { TraceBatch, TraceResult } from '../../lib/api-types';
 import { formatDate } from '../../lib/format';
-import { isStockRepeat, newRequestKey } from '../../lib/request-key';
+import { isStockRepeat, keepKeyAfter, newRequestKey } from '../../lib/request-key';
 import { batchDate } from '../../products/expiry-words';
+import { noteKey, ThrowAwayDialog, ThrowAwayNote, type ThrowAwayBatch, type ThrowAwayOutcome } from '../../products/ThrowAwayDialog';
 import { billDay } from '../deliveries/ShopDeliveries';
-import { billOf, csvName, customerOf, groupByProduct, MAX_LETTERS, mayExport, mayHold, onShelfOf, saleNotes, telHref, traceInput } from './find-batch-words';
+import { billOf, csvName, customerOf, groupByProduct, mayDiscardHeld, MAX_LETTERS, mayExport, mayHold, onShelfOf, saleNotes, telHref, traceInput } from './find-batch-words';
 
 /** The API's page of bill rows (`TRACE_PAGE_SIZE`). */
 const PAGE_SIZE = 20;
@@ -48,6 +49,9 @@ export function FindBatch() {
   const [note, setNote] = useState<{ text: string; bad?: true } | null>(null);
   const [downloading, setDownloading] = useState(false);
   const holdKey = useRef<{ id: string; hold: boolean; key: string } | null>(null);
+  /** Fix pass (review-api-expiry #4) — a held batch being thrown away (a recall), and what the last one did. */
+  const [throwing, setThrowing] = useState<ThrowAwayBatch | null>(null);
+  const [thrown, setThrown] = useState<ThrowAwayOutcome | null>(null);
 
   // The server is asked once the typing stops, from the first page.
   useEffect(() => {
@@ -89,9 +93,11 @@ export function FindBatch() {
       setData((prev) => (prev ? { ...prev, batches: prev.batches.map((x) => (x.id === b.id ? { ...x, heldAt: done.heldAt } : x)) } : prev));
       setNote({ text: hold ? t('heldDone', { batch: b.batchNo }) : t('releasedDone', { batch: b.batchNo }) });
     } catch (err) {
-      holdKey.current = null;
-      if (isStockRepeat(err)) retry();
-      else setNote({ text: err instanceof ApiError && err.status < 500 ? err.message : t('holdFailed'), bad: true });
+      // Fix pass — a dropped answer keeps the key, so the retry of this tap is answered once; a refusal starts the next tap afresh.
+      if (!keepKeyAfter(err)) holdKey.current = null;
+      if (!isStockRepeat(err)) setNote({ text: err instanceof ApiError && err.status < 500 ? err.message : t('holdFailed'), bad: true });
+      // Whatever went wrong, the server may have held it (or someone else did): read the batches again rather than guess.
+      retry();
     } finally {
       setBusy(null);
     }
@@ -160,6 +166,19 @@ export function FindBatch() {
         </p>
       ) : null}
 
+      {thrown ? <ThrowAwayNote key={noteKey(thrown)} outcome={thrown} isOwner={mayExport(session?.role)} onChanged={retry} /> : null}
+      {throwing ? (
+        <ThrowAwayDialog
+          batch={throwing}
+          onClose={() => setThrowing(null)}
+          onDone={(outcome) => {
+            setThrowing(null);
+            setThrown(outcome);
+            retry();
+          }}
+        />
+      ) : null}
+
       {failed ? (
         <div role="alert" className="ks-state ks-state-error exp-failed">
           <p>{t('loadFailed')}</p>
@@ -216,6 +235,21 @@ export function FindBatch() {
                         )}
                         {b.heldAt ? <p className="fb-held-note">{t('heldNote')}</p> : null}
                       </div>
+                      <div className="fb-batch-actions">
+                        {canHold && mayDiscardHeld(b) ? (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-danger fb-hold"
+                            disabled={busy !== null}
+                            aria-label={t('throwAwayName', { batch: b.batchNo, name: g.name })}
+                            onClick={() => {
+                              setThrown(null);
+                              setThrowing({ id: b.id, name: g.name, size: g.size, qty: b.onShelf, expiresOn: b.expiresOn!, heldBatchNo: b.batchNo });
+                            }}
+                          >
+                            {t('throwAway')}
+                          </button>
+                        ) : null}
                       {canHold && !(b.productGone && b.heldAt === null) ? (
                         <button
                           type="button"
@@ -227,6 +261,7 @@ export function FindBatch() {
                           {busy === b.id ? t('saving') : b.heldAt ? t('release') : t('hold')}
                         </button>
                       ) : null}
+                      </div>
                     </li>
                   ))}
                 </ul>

@@ -5,13 +5,13 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AppLink from '../../../shared/AppLink';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { useMayOpen, useSession, useWritable } from '../../components/SessionProvider';
+import { useMayOpen, useSeesCost, useSession, useWritable } from '../../components/SessionProvider';
 import { api, ApiError, formatMoney } from '../../lib/api';
 import type { DeliveryDetail, SendBack } from '../../lib/api-types';
 import { waLink } from '../../inventory/buy-list';
 import { DeliverySheet } from './DeliverySheet';
 import { SendBackSheet, type SendBackDone } from './SendBackSheet';
-import { sendBackText, sentLine } from './send-back-text';
+import { sendBackText, sendBackWhen, sentLine } from './send-back-text';
 import { billDay } from './ShopDeliveries';
 import { costMove } from '../../products/cost-line';
 import { batchDate } from '../../products/expiry-words';
@@ -32,7 +32,8 @@ import { batchDate } from '../../products/expiry-words';
 export function DeliveryView({ id, photoFailed = false, sendBackLine }: { id: string; photoFailed?: boolean; sendBackLine?: string }) {
   const t = useTranslations('buying.deliveries');
   const tBack = useTranslations('buying.sendBack');
-  const isOwner = useSession()?.role === 'owner';
+  const session = useSession();
+  const isOwner = session?.role === 'owner';
   const tRcv = useTranslations('buying.receive');
   const tSup = useTranslations('buying.suppliers');
   const tDate = useTranslations('buying.dates');
@@ -40,6 +41,9 @@ export function DeliveryView({ id, photoFailed = false, sendBackLine }: { id: st
   const locale = useLocale();
   const router = useRouter();
   const writable = useWritable();
+  // Jira GRW-773 fix pass (D9) — Change, Send back and Delete write what was paid: not offered to a viewer sent no cost (the API refuses).
+  const seesCost = useSeesCost();
+  const writesMoney = writable && seesCost;
   const [delivery, setDelivery] = useState<DeliveryDetail | null>(null);
   const [state, setState] = useState<'loading' | 'failed' | 'missing' | 'ready'>('loading');
   const [editing, setEditing] = useState(false);
@@ -69,7 +73,7 @@ export function DeliveryView({ id, photoFailed = false, sendBackLine }: { id: st
   }, [load]);
   // Jira GRW-787 — the Expired list's "Send back to supplier": open the sheet on that line, once, as the page's own button would.
   useEffect(() => {
-    if (askedOnce.current || !sendBackLine || !delivery || !writable) return;
+    if (askedOnce.current || !sendBackLine || !delivery || !writesMoney) return;
     askedOnce.current = true;
     if (typeof delivery.totalMinor !== 'number' || !Array.isArray(delivery.sendBacks)) return;
     if (!delivery.lines.some((l) => l.id === sendBackLine)) return;
@@ -79,7 +83,7 @@ export function DeliveryView({ id, photoFailed = false, sendBackLine }: { id: st
     }
     setStartLine(sendBackLine);
     setSending(true);
-  }, [sendBackLine, delivery, writable, tBack]);
+  }, [sendBackLine, delivery, writesMoney, tBack]);
 
   const addPhoto = async (file: File | undefined) => {
     if (!file || !delivery) return;
@@ -322,7 +326,7 @@ export function DeliveryView({ id, photoFailed = false, sendBackLine }: { id: st
                       {[
                         b.reason === 'other' ? b.note : tBack(`reasons.${b.reason}`),
                         b.reason !== 'other' && b.note ? b.note : null,
-                        new Date(b.createdAt).toLocaleString(locale, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }),
+                        sendBackWhen(b.createdAt, session?.timezone, locale),
                         b.createdBy ? tBack('by', { name: b.createdBy }) : null,
                       ]
                         .filter(Boolean)
@@ -353,7 +357,7 @@ export function DeliveryView({ id, photoFailed = false, sendBackLine }: { id: st
         </div>
       ) : null}
 
-      {writable ? (
+      {writesMoney ? (
         <div className="dlv-actions">
           <button type="button" className="btn" disabled={busy} onClick={() => setEditing(true)}>
             {t('edit')}

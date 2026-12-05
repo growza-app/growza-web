@@ -9,8 +9,9 @@ export const metadata = screenTitle('Supplier');
 
 /** Jira GRW-780 — one supplier's page: You owe, its bills (Paid · Part paid · Due), its payments, and Pay at the bottom. */
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
-  await guardScreen('/stock/suppliers');
   const { id } = await params;
+  // Jira GRW-773 fix pass (D9) — the account is bills and payments: asked by its own address, which needs the cost to open.
+  await guardScreen(`/stock/suppliers/${encodeURIComponent(id)}`);
   const t = await getTranslations('buying.pay');
   return (
     <>

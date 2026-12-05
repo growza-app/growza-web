@@ -711,6 +711,9 @@ export const API_MESSAGES_HI: Record<string, string> = {
   'That product was deleted, so there is nothing on the shelf to hold.': 'यह प्रोडक्ट हटा दिया गया है, इसलिए शेल्फ़ पर रोकने को कुछ नहीं है।',
   'Type at least 2 letters': 'कम से कम 2 अक्षर लिखें',
   'Wait a minute, then download again.': 'एक मिनट रुकें, फिर से डाउनलोड करें।',
+  // Fix pass (review-api-expiry #5) — the "Date not known" batch is never held; a held batch thrown away says why.
+  'Stock with no date or batch number cannot be held. Give it its date first, then hold that batch.': 'बिना तारीख या बैच नंबर वाला स्टॉक होल्ड नहीं हो सकता। पहले उसकी तारीख डालें, फिर उस बैच को होल्ड करें।',
+  'Choose why: recalled or damaged': 'वजह चुनें: वापस मँगाया या ख़राब',
   // Jira GRW-780 — What I owe.
   'Only the owner can undo a payment.': 'भुगतान सिर्फ़ मालिक वापस ले सकते हैं।',
   'Only the owner or a manager can pay suppliers.': 'सप्लायर को पैसे सिर्फ़ मालिक या मैनेजर दे सकते हैं।',
@@ -755,6 +758,8 @@ const TABLE_MESSAGES: Array<[RegExp, (m: RegExpExecArray) => string]> = [
   [/^(.+) is no longer sold in that size\. Take that line off\.$/s, (m) => `${m[1]} अब उस साइज़ में नहीं बिकता। वह लाइन हटा दें।`],
   [/^(\d+) of these are already sold — change the count instead$/s, (m) => `इनमें से ${m[1]} पहले ही बिक चुके हैं — इसके बजाय गिनती बदलें`],
   [/^That file would add (\d+) new suppliers — check which column is the Supplier\.$/s, (m) => `इस फ़ाइल से ${m[1]} नए सप्लायर बन जाएँगे — देखें कि सप्लायर वाला कॉलम कौन-सा है।`],
+  // Fix pass (GRW-783) — dates sent for a line that came in before its product kept dates.
+  [/^(.+) came in before dates were switched on, so dates can't be added to it here\. Leave its dates empty, or split them on the product\.$/s, (m) => `${m[1] === 'This line' ? 'यह लाइन' : m[1]} तारीखें चालू होने से पहले आया था, इसलिए यहाँ इसमें तारीखें नहीं जुड़ सकतीं। इसकी तारीखें खाली छोड़ें, या प्रोडक्ट पर उन्हें बाँटें।`],
   // Jira GRW-778 — one product on two lines of an order.
   [/^(.+) is on the order twice\.$/s, (m) => `${m[1]} ऑर्डर में दो बार है।`],
   // Jira GRW-779 — a delivery against an order comes from the order's supplier.

@@ -172,6 +172,64 @@ export const KNOWN_ACTIONS = [
   'stock.batch_held',
   'stock.batch_released',
   'stock.batch_trace_exported',
+  /*
+   * Fix pass (Jira GRW-773 · GRW-774, D12) — the actions shared declares that had not reached this filter: the restaurant's (GRW-712…738),
+   * the admin two-step reset, the cost typed by hand, and the throw-aways. `audit-fields.test.ts` had named them the whole time.
+   */
+  // Jira GRW-718 — Table orders on or off for one branch.
+  'business.branch_table_orders_set',
+  // Jira GRW-724 — a branch's service charge offered or its rate changed.
+  'business.branch_service_charge_set',
+  // Jira GRW-764 — a lost phone's authenticator switched off.
+  'platform_user.mfa_reset',
+  // Jira GRW-720 — how an order is eaten changed after it was taken.
+  'order.type_change',
+  // Jira GRW-721 — dishes taken off an unpaid table bill.
+  'order.items_cancelled',
+  // Jira GRW-722 — a party moved, and two tables' bills joined.
+  'order.table_moved',
+  'order.tables_merged',
+  // Jira GRW-732 — guests seated before ordering, and the table freed when they left.
+  'order.table_seated',
+  'order.table_freed',
+  // Jira GRW-733 — a kitchen station added, renamed or removed.
+  'catalog.kitchen_station_saved',
+  // Jira GRW-734 — an area's prices set.
+  'catalog.area_prices_saved',
+  // QA 2026-11-30 — the shop's own barcodes made.
+  'catalog.barcodes_made',
+  // Jira GRW-735 — a coupon or a buy-get offer made or removed.
+  'catalog.bill_offer_saved',
+  // Jira GRW-724 — a service charge added to a table's bill, and taken off it.
+  'order.service_charge_added',
+  'order.service_charge_removed',
+  // Jira GRW-712 — an add-on group created or changed.
+  'catalog.addon_group_saved',
+  // Jira GRW-714 — the kitchen marked an order ready (or undid it); when a card is late.
+  'order.kitchen_ready',
+  'order.kitchen_ready_undone',
+  'business.branch_kitchen_late_set',
+  // Jira GRW-737 — kitchen stock: the switch, raw materials, an opening count, a recipe.
+  'business.kitchen_stock_set',
+  'catalog.material_saved',
+  'catalog.material_archived',
+  'catalog.material_opened',
+  'catalog.recipe_saved',
+  // Jira GRW-738 · GRW-775…781 — suppliers; stock bought (a kitchen's stock in, a shop's delivery, an order to a supplier); wastage; a count.
+  'catalog.supplier_saved',
+  'catalog.supplier_archived',
+  'catalog.purchase_saved',
+  'catalog.purchase_corrected',
+  'catalog.purchase_deleted',
+  'catalog.material_wasted',
+  'catalog.count_finished',
+  // Jira GRW-777 (D12) — a cost price typed by hand: where an edited delivery's cost replay stops.
+  'catalog.cost_typed',
+  // Jira GRW-787 — stock thrown away by batch, and a throw-away undone.
+  'stock.thrown_away',
+  'stock.throw_away_undone',
+  // Owner decision D44 (fix pass) — the business's expiry warning window changed.
+  'stock.warn_days_set',
 ] as const;
 
 interface AuditLogRow {

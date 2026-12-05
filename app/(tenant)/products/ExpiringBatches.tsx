@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { api, ApiError, formatMoney } from '../lib/api';
 import type { ExpiringBatch, ExpiringList, ExpiryFilter } from '../lib/api-types';
 import { Pagination } from '../components/Pagination';
-import { useMayOpen, useSession } from '../components/SessionProvider';
+import { useMayOpen, useSeesCost, useSession } from '../components/SessionProvider';
 import AppLink from '../../shared/AppLink';
 import { ageTone, batchAge, batchDate, parseWarnDays } from './expiry-words';
 import { mayThrowAway, sendBackHref } from './throw-away-words';
@@ -56,7 +56,9 @@ export function ExpiringBatches({
   const mayOpen = useMayOpen();
   // BR-01 — the owner or a manager, on a screen they may change (the API asks again).
   const mayThrow = when === 'expired' && writable && mayThrowAway(session?.role);
-  const maySendBack = mayThrow && mayOpen('/stock/deliveries');
+  // Fix pass (D9) — a send-back moves what is owed: only for a viewer sent the cost (the API refuses anyone else).
+  const seesCost = useSeesCost();
+  const maySendBack = mayThrow && seesCost && mayOpen('/stock/deliveries');
   const [asking, setAsking] = useState<ExpiringBatch | 'all' | null>(null);
   const [outcome, setOutcome] = useState<ThrowAwayOutcome | null>(null);
   const [repeatNote, setRepeatNote] = useState(false);
@@ -233,7 +235,7 @@ export function ExpiringBatches({
                     <span className={`exp-age${tone ? ` is-${tone}` : ''}`}>{ageWords(b.daysLeft)}</span>
                     <span className="exs-qty">
                       {te('qty', { n: b.qty })}
-                      {typeof b.costMinor === 'number' ? ` · ${t('atCost', { amount: formatMoney(b.costMinor) })}` : ''}
+                      {typeof b.costMinor === 'number' ? ` · ${t('atCost', { amount: formatMoney(b.costMinor, 'INR', locale) })}` : ''}
                     </span>
                   </span>
                 </button>

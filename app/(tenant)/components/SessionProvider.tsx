@@ -3,7 +3,7 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import type { Lang } from '../lib/lang';
-import { canSee, gridCanChange, gridMayUse, mayUse, type MemberRole, type UiAction } from '../lib/nav-policy';
+import { canSee, gridCanChange, gridMayUse, mayUse, seesCost, type MemberRole, type UiAction } from '../lib/nav-policy';
 import { DIARY_AREAS, type Areas } from '../lib/areas';
 import type { MeBranch } from '../lib/api-types';
 
@@ -113,6 +113,15 @@ export function useSession(): SessionInfo | null {
 export function useMayOpen(): (href: string) => boolean {
   const session = useSession();
   return (href) => canSee(href, (session?.role ?? null) as MemberRole | null, session?.reportTabs, true, session?.areas);
+}
+
+/**
+ * Jira GRW-773 fix pass (D9) — is the person signed in sent what things cost? The API's `viewerSeesCost`, from the session. A control
+ * that writes a price (Stock came in, Change on a delivery) is not drawn without it: every price box would start blank.
+ */
+export function useSeesCost(): boolean {
+  const session = useSession();
+  return seesCost((session?.role ?? null) as MemberRole | null, session?.reportTabs, session?.areas);
 }
 
 /**
