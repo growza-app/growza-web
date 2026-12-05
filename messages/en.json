@@ -4894,7 +4894,9 @@
         "size": "Size",
         "brand": "Brand",
         "colour": "Colour",
-        "supplier": "Supplier"
+        "supplier": "Supplier",
+        "expiry": "Expiry date (on the pack)",
+        "batch": "Batch"
       },
       "problems": {
         "needsName": "Needs a name",
@@ -4921,7 +4923,10 @@
         "mixedSizes": "This product has sizes — say which size on every row",
         "needsBoth": "Say the size and the colour",
         "differs": "Different from this product's first row — make them the same, or leave this one empty",
-        "sizeRetired": "This size is switched off — switch it on in Sizes, or skip this row"
+        "sizeRetired": "This size is switched off — switch it on in Sizes, or skip this row",
+        "expiryNeeded": "Write the date on the pack in an Expiry column",
+        "expiryNotDate": "Not a real date",
+        "expiryPast": "This has already expired — don't put it on the shelf"
       },
       "skipped": {
         "negativePrice": "Not imported — the sell price is negative",
@@ -8236,6 +8241,30 @@
       "undone": "Send-back undone. The stock is back on the shelf.",
       "notToday": "A send-back can only be undone on the day it was made.",
       "undoFailed": "Couldn't undo. Try again."
+    },
+    "dates": {
+      "title": "Dates on the packs",
+      "expiresOn": "Expires on",
+      "expiresPh": "31/01/2027",
+      "batch": "Batch (if any)",
+      "howMany": "How many",
+      "another": "+ another date",
+      "remove": "Remove date {n}",
+      "hint": "Write it as the pack says: 31/01/2027 or 01/27",
+      "reads": "Reads as {date}",
+      "dateNeeded": "Write the date on the pack",
+      "dateNeededNamed": "{name}: write the date on the pack",
+      "badDate": "Not a real date",
+      "expired": "This has already expired — don't put it on the shelf",
+      "datesAddUp": "The counts by date must add up to how many came",
+      "datesAddUpN": "These add up to {sum} — you received {qty}",
+      "badDateQty": "Write how many of this date (1 or more)",
+      "longBatch": "A batch number is 40 letters at most",
+      "batchSold": "{sold} of the {date} batch are already sold — change the count instead",
+      "batchSoldNo": "{sold} of the {date} ({batch}) batch are already sold — change the count instead",
+      "line": "{qty} × {date}",
+      "lineBatch": "{qty} × {date} · Batch {batch}",
+      "howManyOf": "How many of date {n}"
     }
   }
 }

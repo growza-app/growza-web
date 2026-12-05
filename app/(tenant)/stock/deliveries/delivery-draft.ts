@@ -1,6 +1,9 @@
 import type { DeliveryDetail, DeliveryInput, Product, SupplierOrderDetail } from '../../lib/api-types';
 import { parseRupees, rupeesText } from '../../lib/kitchen-units';
 import { sizeLabel } from '../../lib/till-sizes';
+import { blankDate, datesOfLine, readDates, type DateDraft, type DateDraftProblem } from '../../lib/receive-dates';
+
+export type { DateDraft, DateDraftProblem };
 
 /**
  * Jira GRW-776 — the "Stock came in" form as plain data: a product picked once, with a row for each of its sizes (or one row for a
@@ -28,6 +31,11 @@ export interface SizeDraft {
   /** Jira GRW-779 — on a delivery against an order: how many of this size were asked for, and how many came before. */
   ordered?: number;
   came?: number;
+  /**
+   * Jira GRW-783 — on a product with "Has an expiry date": the dates on the packs that came, one row to start ("+ another date"
+   * adds more). With one row its count is the size's count; with several, each says how many.
+   */
+  dates?: DateDraft[];
 }
 
 export interface GroupDraft {
@@ -37,10 +45,12 @@ export interface GroupDraft {
   sizes: SizeDraft[];
   /** Jira GRW-779 — a product on the order being received: every row may be left at 0 ("didn't come"). */
   fromOrder?: boolean;
+  /** Jira GRW-783 — the product keeps its stock by date: each size that came says the date on its packs. */
+  hasExpiry?: boolean;
 }
 
 /** Why a product's rows cannot be sent; the sheet shows it under that product. */
-export type DraftProblem = 'badQty' | 'badPrice' | 'priceNeeded';
+export type DraftProblem = 'badQty' | 'badPrice' | 'priceNeeded' | DateDraftProblem;
 
 let nextKey = 0;
 export const groupKey = (): string => `g${++nextKey}`;
@@ -57,6 +67,7 @@ export function groupOf(p: Product): GroupDraft {
     p.sizes && p.sizes.length > 0
       ? p.sizes.map((s) => ({ variantId: s.id, label: sizeLabel(s), qty: '', price: costText(p, s.costMinor), priceTouched: false, stock: s.stock }))
       : [{ variantId: null, label: null, qty: '', price: costText(p), priceTouched: false, stock: p.stock }];
+  if (p.hasExpiry) return { key: groupKey(), productId: p.id, name: p.name, sizes: sizes.map((s) => ({ ...s, dates: [blankDate()] })), hasExpiry: true };
   return { key: groupKey(), productId: p.id, name: p.name, sizes };
 }
 
@@ -71,9 +82,18 @@ export function groupsOf(d: DeliveryDetail, products: readonly Product[]): Group
     let g = groups.find((x) => x.productId === line.productId);
     if (!g) {
       const p = byId.get(line.productId);
-      g = { key: groupKey(), productId: line.productId, name: p?.name ?? line.name, sizes: [] };
+      const hasExpiry = p ? p.hasExpiry === true : Array.isArray(line.batches);
+      g = { key: groupKey(), productId: line.productId, name: p?.name ?? line.name, sizes: [], ...(hasExpiry ? { hasExpiry } : {}) };
       if (p?.sizes?.length) {
-        g.sizes = p.sizes.map((s) => ({ variantId: s.id, label: sizeLabel(s), qty: '', price: costText(p, s.costMinor), priceTouched: false, stock: s.stock }));
+        g.sizes = p.sizes.map((s) => ({
+          variantId: s.id,
+          label: sizeLabel(s),
+          qty: '',
+          price: costText(p, s.costMinor),
+          priceTouched: false,
+          stock: s.stock,
+          ...(hasExpiry ? { dates: [blankDate()] } : {}),
+        }));
       }
       groups.push(g);
     }
@@ -85,6 +105,8 @@ export function groupsOf(d: DeliveryDetail, products: readonly Product[]): Group
       price: typeof line.priceMinor === 'number' ? rupeesText(line.priceMinor) : '',
       priceTouched: typeof line.priceMinor === 'number',
       stock: line.stock,
+      // Jira GRW-783 — the dates the line brought, as saved; a line saved before the switch opens with one blank row.
+      ...(g.hasExpiry ? { dates: datesOfLine(line.batches) } : {}),
     };
     const at = g.sizes.findIndex((s) => s.variantId === line.variantId && !s.lineId);
     if (at >= 0) g.sizes[at] = row;
@@ -109,12 +131,15 @@ export function groupsFromOrder(order: SupplierOrderDetail, products: readonly P
     let g = groups.find((x) => x.productId === line.productId);
     const p = byId.get(line.productId);
     if (!g) {
-      g = { key: groupKey(), productId: line.productId, name: p?.name ?? line.name, sizes: p ? groupOf(p).sizes : [], fromOrder: true };
+      g = { key: groupKey(), productId: line.productId, name: p?.name ?? line.name, sizes: p ? groupOf(p).sizes : [], fromOrder: true, ...(p?.hasExpiry ? { hasExpiry: true } : {}) };
       groups.push(g);
     }
     const still = stillOf(line);
     const at = g.sizes.findIndex((x) => x.variantId === line.variantId);
-    const base: SizeDraft = at >= 0 ? g.sizes[at]! : { variantId: line.variantId, label: line.sizeLabel, qty: '', price: '', priceTouched: false, stock: null };
+    const base: SizeDraft =
+      at >= 0
+        ? g.sizes[at]!
+        : { variantId: line.variantId, label: line.sizeLabel, qty: '', price: '', priceTouched: false, stock: null, ...(g.hasExpiry ? { dates: [blankDate()] } : {}) };
     const expected = typeof line.priceMinor === 'number' ? rupeesText(line.priceMinor) : null;
     const row: SizeDraft = {
       ...base,
@@ -177,8 +202,11 @@ export interface ReadDraft {
 /**
  * What the sheet would send. A blank row is a size that did not come and is left off (on a saved delivery, that takes the line
  * off); a product with every row blank is a mistake ("Write how many came"). The total counts every row that reads.
+ *
+ * Jira GRW-783 — a product kept by date sends the dates on its packs (`batches`), checked first against `today`, the business's
+ * own day (`readDates`).
  */
-export function readDraft(groups: readonly GroupDraft[]): ReadDraft {
+export function readDraft(groups: readonly GroupDraft[], today = ''): ReadDraft {
   const lines: DeliveryInput['lines'] = [];
   const problems = new Map<string, DraftProblem>();
   let goodsMinor = 0;
@@ -202,8 +230,20 @@ export function readDraft(groups: readonly GroupDraft[]): ReadDraft {
         if (!problems.has(g.key)) problems.set(g.key, 'badPrice');
         continue;
       }
+      const dated = g.hasExpiry ? readDates(s, qty, today) : null;
+      if (dated && !dated.ok) {
+        if (!problems.has(g.key)) problems.set(g.key, dated.problem);
+        continue;
+      }
       goodsMinor += price * qty;
-      lines.push({ ...(s.lineId ? { id: s.lineId } : {}), productId: g.productId, variantId: s.variantId, qty, priceMinor: price });
+      lines.push({
+        ...(s.lineId ? { id: s.lineId } : {}),
+        productId: g.productId,
+        variantId: s.variantId,
+        qty,
+        priceMinor: price,
+        ...(dated?.ok && dated.batches ? { batches: dated.batches } : {}),
+      });
     }
     // A product on the order with nothing come is fine; the sheet says "Nothing came?" when that is true of all of them.
     if (filled === 0 && !g.fromOrder) problems.set(g.key, 'badQty');

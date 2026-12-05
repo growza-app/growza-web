@@ -1,11 +1,14 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useDialog } from '../../../shared/a11y/useDialog';
 import { ScanBarcodeButton } from '../../components/ScanBarcode';
 import { useSession } from '../../components/SessionProvider';
 import { IconTrash } from '../../components/icons';
+import { ReceiveDates } from '../../components/ReceiveDates';
+import { DATE_REFUSALS, type DateDraftProblem } from '../../lib/receive-dates';
+import { batchDate } from '../../products/expiry-words';
 import { api, ApiError, formatMoney } from '../../lib/api';
 import type { DeliveryDetail, DeliveryInput, Product, StockSupplier, SupplierOrderDetail, SupplierPayMode } from '../../lib/api-types';
 import { useBarcodeScan } from '../../lib/barcode-scan';
@@ -27,6 +30,9 @@ import { addOne, allCame, findCode, groupOf, groupsFromOrder, groupsOf, isAllCam
  * the order comes filled with what is still to come and the price expected ("All came" puts that back after a change), a size
  * left at 0 did not come, and items not on the order can be added (BR-02: the shelf is the truth). Another phone receiving the
  * same order meanwhile is answered with the order as it is now, and the sheet fills itself again from it.
+ *
+ * Jira GRW-783 — a product with "Has an expiry date" asks, under each size that came, the date on the packs and the batch number
+ * ("+ another date" splits it). Each date goes into its own batch; the same number and date adds to the batch already there.
  */
 export function DeliverySheet({
   branchId,
@@ -49,6 +55,7 @@ export function DeliverySheet({
 }) {
   const t = useTranslations('buying.deliveries');
   const tr = useTranslations('buying.receive');
+  const td = useTranslations('buying.dates');
   // Jira GRW-779 — the order as last read: replaced when another phone received it first.
   const [against, setAgainst] = useState<SupplierOrderDetail | null>(order);
   const locale = useLocale();
@@ -156,7 +163,7 @@ export function DeliverySheet({
     if (lineError?.key === key) setLineError(null);
   };
 
-  const draft = useMemo(() => readDraft(groups), [groups]);
+  const draft = useMemo(() => readDraft(groups, today), [groups, today]);
   const gstMinor = gst.trim() === '' ? null : parseRupees(gst);
   const totalMinor = draft.goodsMinor + (gstMinor ?? 0);
   const supplier = suppliers?.find((s) => s.id === supplierId) ?? null;
@@ -251,6 +258,11 @@ export function DeliverySheet({
         setFieldError({ field: 'supplierId', text: t('paidSupplier', { name: (err.body as { name?: string } | undefined)?.name ?? delivery?.supplierName ?? '' }) });
       } else if (err instanceof ApiError && err.code === 'duplicate_bill') {
         setDupAt((err.body as { enteredAt?: string } | undefined)?.enteredAt ?? '');
+      } else if (err instanceof ApiError && isDateRefusal(err.code)) {
+        // Jira GRW-783 — a date refused (or a batch already sold): said in the reader's language, under the product it names.
+        const named = groupNamed((err.body as { name?: string } | undefined)?.name);
+        setLineError({ key: named, text: dateRefusal(err) });
+        if (named) focusGroup(named);
       } else if (err instanceof ApiError && err.status < 500) {
         const named = groupNamed((err.body as { name?: string } | undefined)?.name);
         if (err.field && err.field !== 'lines') setFieldError({ field: err.field, text: err.message });
@@ -266,7 +278,17 @@ export function DeliverySheet({
 
   const title = delivery ? t('editTitle') : against ? tr('sheetTitle', { n: against.number }) : t('newTitle');
   const ready = products !== null && suppliers !== null;
-  const problemText = (p: DraftProblem) => t(p);
+  const problemText = (p: DraftProblem) => (isDateProblem(p) ? td(p) : t(p));
+  /** Jira GRW-783 — the API's date refusals, from their fields. */
+  const dateRefusal = (err: ApiError): string => {
+    const b = (err.body ?? {}) as { sum?: number; qty?: number; sold?: number; expiresOn?: string; batchNo?: string | null };
+    if (err.code === 'dates_add_up' && typeof b.sum === 'number') return td('datesAddUpN', { sum: b.sum, qty: b.qty ?? 0 });
+    if (err.code === 'batch_sold') {
+      const date = b.expiresOn ? batchDate(b.expiresOn, locale) : '';
+      return b.batchNo ? td('batchSoldNo', { sold: b.sold ?? 0, date, batch: b.batchNo }) : td('batchSold', { sold: b.sold ?? 0, date });
+    }
+    return td(DATE_REFUSALS[err.code ?? ''] ?? 'dateNeeded');
+  };
   const fieldErr = (field: string) =>
     fieldError?.field === field ? (
       <span className="dlv-field-error" role="alert">
@@ -452,8 +474,10 @@ export function DeliverySheet({
                         <div className="dlv-rows" role="group" aria-label={g.name}>
                           {g.sizes.map((s, i) => {
                             const who = s.label ? `${g.name} ${s.label}` : g.name;
+                            const came = s.qty.trim() !== '' && !/^0+$/.test(s.qty.trim());
                             return (
-                              <div key={`${s.variantId ?? 'p'}-${s.lineId ?? i}`} className="dlv-row">
+                              <Fragment key={`${s.variantId ?? 'p'}-${s.lineId ?? i}`}>
+                              <div className="dlv-row">
                                 <span className="dlv-size">
                                   {s.label ? <strong>{s.label}</strong> : null}
                                   <span className="ks-meta">{s.stock === null ? t('notOnSale') : t('stockNow', { n: s.stock })}</span>
@@ -486,6 +510,15 @@ export function DeliverySheet({
                                   />
                                 </label>
                               </div>
+                              {g.hasExpiry && s.dates && came ? (
+                                <ReceiveDates
+                                  dates={s.dates}
+                                  who={who}
+                                  bad={problem !== undefined && isDateProblem(problem)}
+                                  onChange={(dates) => changeRow(g.key, i, { dates })}
+                                />
+                              ) : null}
+                              </Fragment>
                             );
                           })}
                         </div>
@@ -623,3 +656,7 @@ export function DeliverySheet({
     </div>
   );
 }
+
+const DATE_PROBLEMS: ReadonlySet<string> = new Set<DateDraftProblem>(['dateNeeded', 'badDate', 'expired', 'datesAddUp', 'badDateQty', 'longBatch']);
+const isDateProblem = (p: DraftProblem): p is DateDraftProblem => DATE_PROBLEMS.has(p);
+const isDateRefusal = (code: string | undefined): boolean => code !== undefined && (Object.hasOwn(DATE_REFUSALS, code) || code === 'batch_sold');

@@ -14,6 +14,7 @@ import { SendBackSheet, type SendBackDone } from './SendBackSheet';
 import { sendBackText, sentLine } from './send-back-text';
 import { billDay } from './ShopDeliveries';
 import { costMove } from '../../products/cost-line';
+import { batchDate } from '../../products/expiry-words';
 
 /**
  * Jira GRW-776 — one delivery's own page: who from, the bill, the day, each line with its size, count and price, the GST and
@@ -30,6 +31,7 @@ export function DeliveryView({ id, photoFailed = false }: { id: string; photoFai
   const isOwner = useSession()?.role === 'owner';
   const tRcv = useTranslations('buying.receive');
   const tSup = useTranslations('buying.suppliers');
+  const tDate = useTranslations('buying.dates');
   const mayOpen = useMayOpen();
   const locale = useLocale();
   const router = useRouter();
@@ -152,6 +154,14 @@ export function DeliveryView({ id, photoFailed = false }: { id: string; photoFai
             <span className="ks-name">
               {l.name}
               {l.sizeLabel ? <span className="ks-meta">{l.sizeLabel}</span> : null}
+              {/* Jira GRW-783 — the dates on the packs this line brought: "6 × 31 Jan 2027 · Batch B-221". */}
+              {l.batches?.map((b) => (
+                <span key={`${b.expiresOn}|${b.batchNo ?? ''}`} className="ks-meta dlv-line-date">
+                  {b.batchNo
+                    ? tDate('lineBatch', { qty: b.qty, date: batchDate(b.expiresOn, locale), batch: b.batchNo })
+                    : tDate('line', { qty: b.qty, date: batchDate(b.expiresOn, locale) })}
+                </span>
+              ))}
             </span>
             <span className="dlv-line-sum">
               <span>

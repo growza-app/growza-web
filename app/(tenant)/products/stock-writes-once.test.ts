@@ -60,7 +60,7 @@ describe('a request id per stock action', () => {
       expect(src, f).toContain('isStockRepeat(err)');
     }
     expect(read('StockPanel.tsx')).toMatch(/transferProduct\(product\.id, \{[^}]*idempotencyKey,/s);
-    expect(read('StockPanel.tsx')).toContain('qty: n, note: note.trim() || undefined, idempotencyKey }');
+    expect(read('StockPanel.tsx')).toContain('qty: n, note: note.trim() || undefined, idempotencyKey, ');
     expect(read('MoveSizesSheet.tsx')).toContain('idempotencyKey: requestKey.current');
     expect(read('ImportProductReview.tsx')).toContain("toItems(rows, adding, { size: t('fields.size'), colour: t('fields.colour') }), requestKey.current");
   });

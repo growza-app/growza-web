@@ -172,3 +172,42 @@
     align-items: end;
   }
 }
+
+/*
+ * Jira GRW-783 — stock comes in with its date: "Expires on" and "Batch" under a size that came (the Stock came in sheet, an order
+ * received, the product sheet's Received). The rows are the split's own (.exp-row); one row needs no count, so its date takes
+ * the count's column too. The line under the date box says back what was read ("Reads as 31 Jan 2027").
+ */
+.rcv-dates {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-2) 0 0;
+}
+.exp-row.is-one {
+  grid-template-areas:
+    'date date'
+    'batch batch';
+}
+.rcv-echo {
+  overflow-wrap: anywhere;
+}
+.exp-field:has(.prd-input[aria-invalid]) .rcv-echo {
+  color: var(--danger);
+}
+@media (min-width: 640px) {
+  .exp-row.is-one {
+    grid-template-columns: 11rem minmax(0, 1fr);
+    grid-template-areas: 'date batch';
+  }
+}
+.prd-move-dates {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-1);
+}
+.dlv-line-date {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}

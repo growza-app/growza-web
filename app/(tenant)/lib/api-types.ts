@@ -447,6 +447,9 @@ export interface ProductImportItem {
   axes?: string[];
   /** Jira GRW-770 — the product's sizes from the file, a row each. A product with sizes sends no codes or count of its own. */
   sizes?: ProductImportSize[];
+  /** Jira GRW-783 — with `addStock`, on a product kept by date: the date on the pack (YYYY-MM-DD) and its batch number. */
+  expiresOn?: string;
+  batchNo?: string;
 }
 
 /** Jira GRW-770 — one row of the file that is a size of a product. */
@@ -462,6 +465,9 @@ export interface ProductImportSize {
   stock?: number;
   /** Units that arrived, when the owner chose to add the file's counts. */
   addStock?: number;
+  /** Jira GRW-783 — with `addStock`, on a product kept by date: the date on the pack (YYYY-MM-DD) and its batch number. */
+  expiresOn?: string;
+  batchNo?: string;
 }
 
 /** Jira GRW-715 — one dish read from a menu file: its portions (sizes) and extras ride with it. */
@@ -2671,6 +2677,15 @@ export interface DeliveryLine {
   costAfterMinor?: number | null;
   /** Jira GRW-781 — pieces of this line sent back to the supplier; up to `qty − sentBack` may still go back. Absent from an older API. */
   sentBack?: number;
+  /** Jira GRW-783 — the dates on the packs this line brought (YYYY-MM-DD). Null = none said; absent from an older API. */
+  batches?: ReceivedDate[] | null;
+}
+
+/** Jira GRW-783 — one date of stock that came in: how many, the date on the pack, the batch number (or none). */
+export interface ReceivedDate {
+  qty: number;
+  expiresOn: string;
+  batchNo?: string | null;
 }
 
 /** Jira GRW-776 — a delivery in the list: who from, the bill, the day, and what it came to. Money is absent for a viewer who may not see it. */
@@ -2847,7 +2862,8 @@ export interface DeliveryInput {
   boughtOn: string;
   billNo: string | null;
   gstMinor: number | null;
-  lines: Array<{ id?: string; productId: string; variantId: string | null; qty: number; priceMinor: number }>;
+  /** `batches` — Jira GRW-783: the dates on the packs of a product kept by date, adding up to `qty`. */
+  lines: Array<{ id?: string; productId: string; variantId: string | null; qty: number; priceMinor: number; batches?: ReceivedDate[] }>;
   /** "Save anyway" after the same bill was warned about. */
   anyway?: boolean;
   /** One per opened form: a double tap, or a resend, saves once. */

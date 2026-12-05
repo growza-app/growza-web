@@ -230,7 +230,7 @@ export interface SelfMarkResult {
   placed: boolean;
   distanceM: number | null;
 }
-import type { BillOffer, BillOffersQuote, DocumentTicket, KitchenStations, KitchenTicketDto, OrderKitchenTickets, AutopayStart, BranchClosePreview, OwnerBill, OwnerBilling, OwnerBillPage } from './api-types';
+import type { ReceivedDate, BillOffer, BillOffersQuote, DocumentTicket, KitchenStations, KitchenTicketDto, OrderKitchenTickets, AutopayStart, BranchClosePreview, OwnerBill, OwnerBilling, OwnerBillPage } from './api-types';
 import { downscaleImage } from './downscale';
 import { renewForRequest } from './resume-session';
 import { withSessionRenewal } from './session-renewal';
@@ -1021,6 +1021,10 @@ export const api = {
       note?: string;
       /** Retail hardening 2026-11-28 — one per action, kept across its retries, so a repeat adds nothing twice. */
       idempotencyKey?: string;
+      /** Jira GRW-783 — "Received" of a product kept by date: the dates on the packs, adding up to `qty`. */
+      batches?: ReceivedDate[];
+      /** Jira GRW-783 — the size that came (a product with sizes). */
+      variantId?: string;
     },
   ) => post<Product>(`/api/v1/products/${id}/movements`, body),
   /** Jira GRW-574 (0122) — move N of a product to another branch: transfer_out here, transfer_in there, one transfer_id. */

@@ -178,19 +178,19 @@ describe('a bad row does not stop the good ones (AC-04, FR-08)', () => {
     ]);
     expect(toItems(after)).toHaveLength(1);
     const csv = notImportedCsv(after, {
-      columns: { row: 'Row', name: 'Product name', brand: 'Brand', size: 'Size', colour: 'Colour', price: 'Price', stock: 'Stock', barcode: 'Barcode', sku: 'SKU', category: 'Category', supplier: 'Supplier', gst: 'GST %', hsn: 'HSN', cost: 'Cost', lowStock: 'Low stock', problem: 'Problem' },
+      columns: { row: 'Row', name: 'Product name', brand: 'Brand', size: 'Size', colour: 'Colour', price: 'Price', stock: 'Stock', barcode: 'Barcode', sku: 'SKU', category: 'Category', supplier: 'Supplier', gst: 'GST %', hsn: 'HSN', cost: 'Cost', lowStock: 'Low stock', expiry: 'Expiry', batch: 'Batch', problem: 'Problem' },
       reason: (d: ProductDraft) => (d.skipProblem === 'needsPrice' ? 'Needs a sell price' : 'Negative price'),
     });
     const lines = csv.replace(/^﻿/, '').trim().split('\r\n');
-    expect(lines[0]).toBe('Row,Product name,Brand,Category,Supplier,Size,Colour,Barcode,SKU,Price,Cost,Stock,GST %,HSN,Low stock,Problem');
-    expect(lines.slice(1)).toEqual(['2,Tape,,,,,,,,-5,,,,,,Negative price', '3,Band,,,,,,,,,,,,,,Needs a sell price']);
+    expect(lines[0]).toBe('Row,Product name,Brand,Category,Supplier,Size,Colour,Barcode,SKU,Price,Cost,Stock,GST %,HSN,Low stock,Expiry,Batch,Problem');
+    expect(lines.slice(1)).toEqual(['2,Tape,,,,,,,,-5,,,,,,,,Negative price', '3,Band,,,,,,,,,,,,,,,,Needs a sell price']);
   });
 
   it('a cell that a spreadsheet would run as a formula is written as text', () => {
     const d = buildDrafts([['=HYPERLINK("x")', '', '']], suggest(['Product name', 'Price', 'Barcode']), []);
     d[0]!.skip = true;
     d[0]!.skipReason = 'owner';
-    const csv = notImportedCsv(d, { columns: { row: 'Row', name: 'N', brand: 'B', size: 'S', colour: 'C', price: 'P', stock: 'St', barcode: 'Bc', sku: 'Sk', category: 'Ca', supplier: 'Su', gst: 'G', hsn: 'H', cost: 'Co', lowStock: 'L', problem: 'Pr' }, reason: () => 'x' });
+    const csv = notImportedCsv(d, { columns: { row: 'Row', name: 'N', brand: 'B', size: 'S', colour: 'C', price: 'P', stock: 'St', barcode: 'Bc', sku: 'Sk', category: 'Ca', supplier: 'Su', gst: 'G', hsn: 'H', cost: 'Co', lowStock: 'L', expiry: 'E', batch: 'Ba', problem: 'Pr' }, reason: () => 'x' });
     expect(csv).toContain(`"'=HYPERLINK(""x"")"`);
   });
 });
