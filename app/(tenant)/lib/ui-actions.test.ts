@@ -306,6 +306,8 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
     'POST /api/v1/products/:id/transfer',
     // Jira GRW-782 — "Split by date" on the Stock tab.
     'PUT /api/v1/products/:id/batches',
+    // Jira GRW-786 — "Warns 30 days before expiry · Change", over the shelf's Expired · This week · Soon list.
+    'PUT /api/v1/stock/batches/warn-days',
     'POST /api/v1/products/stock-take',
     // Jira GRW-602 — the numbers typed into a stock take are kept as the owner walks the shelf.
     'PUT /api/v1/products/stock-take/draft',

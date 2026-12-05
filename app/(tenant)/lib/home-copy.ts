@@ -556,6 +556,15 @@ export function homeCopy(lang: Lang, labels: Labels = {}) {
       returnsTodayLabel: S('Returns today', 'आज की वापसी'),
       // Jira GRW-785 (FR-04) — an online order took units past their date (never refused): how many, in the last 7 days.
       expiredOnlineLabel: S('Expired items sent on online orders (7 days)', 'ऑनलाइन ऑर्डर में गया एक्सपायर सामान (7 दिन)'),
+      // Jira GRW-786 (FR-02) — dated stock going off within its warning window, and stock past its date. Plain words, never "Near expiry".
+      goingOffSoonLabel: S('Going off soon', 'जल्द ख़राब होगा'),
+      goingOffSoonAtCost: (amount: string) => S(`Going off soon · ${amount} at cost`, `जल्द ख़राब होगा · लागत ${amount}`),
+      expiredStockLabel: S('Expired', 'एक्सपायर'),
+      // The laptop's Needs attention card says the count under the title: "3 batches · ₹1,240 at cost".
+      expiryBatchesSub: (n: number, amount?: string) =>
+        n === 1
+          ? S(`1 batch${amount ? ` · ${amount} at cost` : ''}`, `1 बैच${amount ? ` · लागत ${amount}` : ''}`)
+          : S(`${n} batches${amount ? ` · ${amount} at cost` : ''}`, `${n} बैच${amount ? ` · लागत ${amount}` : ''}`),
       allOrdersDispatched: S('Every order has been packed and sent.', 'सभी ऑर्डर पैक करके भेजे जा चुके हैं।'),
       stockAttentionTitle: S('Stock needing attention', 'ध्यान देने वाला स्टॉक'),
       outOfStockChip: S('Out of stock', 'स्टॉक ख़त्म'),

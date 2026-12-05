@@ -197,6 +197,8 @@ import type {
   MenuReview,
   ProductCategory,
   ProductBatches,
+  ExpiringList,
+  ExpiryFilter,
   ProductInput,
   ProductSales,
   ProductSizes,
@@ -971,6 +973,14 @@ export const api = {
     id: string,
     body: { variantId: string | null; seenStock: number; batches: Array<{ expiresOn: string | null; batchNo: string | null; qty: number }>; idempotencyKey: string },
   ) => put<{ batches: ProductBatches }>(`/api/v1/products/${id}/batches`, body),
+  /** Jira GRW-786 — one page of a branch's batches expired, expiring this week, or going off soon; searched on the server. */
+  expiringBatches: (location: string, when: ExpiryFilter, opts: { q?: string; page?: number } = {}, signal?: AbortSignal) => {
+    const q = new URLSearchParams({ when, location, page: String(opts.page ?? 1) });
+    if (opts.q && opts.q.trim()) q.set('q', opts.q.trim());
+    return get<ExpiringList>(`/api/v1/stock/batches?${q.toString()}`, signal);
+  },
+  /** Jira GRW-786 (D5) — "Warn me before expiry" for the whole business, 1 to 365 days. The owner's. */
+  setExpiryWarnDays: (days: number) => put<{ warnDays: number }>('/api/v1/stock/batches/warn-days', { days }),
   deleteProducts: async (location: string, productIds: string[]) => {
     let deleted = 0;
     for (let i = 0; i < productIds.length; i += 100) {

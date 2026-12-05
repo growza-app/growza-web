@@ -271,7 +271,7 @@ describe("StockTake — count a branch's shelf in one pass (GRW-574 part 4)", ()
     expect(list).toMatch(/const worth = useMemo\(\(\) => shelfWorthMinor\(inCategory\), \[inCategory\]\);/);
     expect(take).toMatch(/const worth = useMemo\(\(\) => shelfWorthMinor\(countedInCategory\), \[countedInCategory\]\);/);
     // QA 2026-11-30 (D5) — the Low card went with the figure cards; the Low chip picks the same filter.
-    expect(list).toMatch(/onClick=\{\(\) => pick\(\(\) => setFilter\(f\)\)\}/);
+    expect(list).toMatch(/onClick=\{\(\) => pickShelf\(f\)\}/);
     const savedFn = list.match(/const stockTakeSaved = [\s\S]*?\n  \};/)?.[0] ?? '';
     expect(savedFn).toContain('router.refresh()');
     expect(savedFn).not.toContain('setStockTakeOpen(false)');

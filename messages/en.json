@@ -4666,8 +4666,15 @@
         "low": "Nothing is running low.",
         "out": "Nothing is out of stock.",
         "retired": "Nothing has been taken off the till.",
-        "uncounted": "Nothing on the menu yet."
-      }
+        "uncounted": "Nothing on the menu yet.",
+        "expired": "Nothing has expired.",
+        "week": "Nothing expires this week.",
+        "soon": "Nothing is going off soon."
+      },
+      "datesLabel": "Expiry dates",
+      "expired": "Expired",
+      "week": "This week",
+      "soon": "Soon"
     },
     "ledger": {
       "onShelf": "on the shelf",
@@ -5661,7 +5668,31 @@
       "forgetTitle": "Forget the dates?",
       "forgetBody": "{n, plural, one {1 batch has a date. Switching off forgets it.} other {# batches have dates. Switching off forgets them.}}",
       "forgetConfirm": "Forget the dates",
-      "forgetCancel": "Keep them"
+      "forgetCancel": "Keep them",
+      "expiresToday": "Expires today",
+      "expiresIn": "Expires in {n, plural, one {# day} other {# days}}",
+      "expiredAgo": "Expired {n, plural, one {# day} other {# days}} ago",
+      "noDateNote": "No date written, so these are never warned about.",
+      "warnLabel": "Warn me before expiry (days)",
+      "warnHint": "Leave it blank to use the business setting: {n, plural, one {# day} other {# days}}.",
+      "warnSave": "Save",
+      "warnSaved": "Saved",
+      "warnBad": "Choose 1 to 365 days"
+    },
+    "expiring": {
+      "atCost": "{amount} at cost",
+      "batch": "Batch {no}",
+      "loading": "Checking dates…",
+      "loadFailed": "Couldn't check dates",
+      "tryAgain": "Try again",
+      "noun": "batches",
+      "windowLine": "Warns {n, plural, one {# day} other {# days}} before expiry. Products with their own setting keep it.",
+      "windowChange": "Change",
+      "windowLabel": "Warn me before expiry (days)",
+      "windowSave": "Save",
+      "windowCancel": "Cancel",
+      "windowBad": "Choose 1 to 365 days",
+      "ownWindow": "Warns {n, plural, one {# day} other {# days}} before"
     }
   },
   "kitchen": {

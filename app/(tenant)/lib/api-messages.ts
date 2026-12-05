@@ -694,6 +694,10 @@ export const API_MESSAGES_HI: Record<string, string> = {
   'Write how many go back (1 or more)': 'कितने वापस जाएंगे, लिखें (1 या ज़्यादा)',
   // Jira GRW-782 — a product's expiry dates and batches.
   'Only the owner or a manager can change expiry dates.': 'एक्सपायरी तारीख सिर्फ़ मालिक या मैनेजर बदल सकते हैं।',
+  // Jira GRW-786 — expiring soon: the filter and the warning window.
+  'Choose Expired, This week or Soon': 'एक्सपायर, इस हफ़्ते या जल्द में से चुनें',
+  'Choose 1 to 365 days': '1 से 365 दिन चुनें',
+  'Only the owner can change when expiry warnings start.': 'एक्सपायरी की चेतावनी कब शुरू हो, यह सिर्फ़ मालिक बदल सकते हैं।',
   'Switch on "Has an expiry date" first.': 'पहले "एक्सपायरी तारीख है" चालू करें।',
   'That size is no longer on this product. Open it again.': 'यह साइज़ अब इस प्रोडक्ट में नहीं है। इसे फिर से खोलें।',
   'That is not a real date': 'यह असली तारीख नहीं है',

@@ -67,3 +67,37 @@ export function checkSplit(rows: readonly SplitRow[], onShelf: number): SplitChe
   if (sum !== onShelf) return { ok: false, reason: 'sum', sum };
   return { ok: true, sum, lines };
 }
+
+/**
+ * Jira GRW-786 — whole days from one plain date to another (YYYY-MM-DD each), `to − from`. Both are read as midnight UTC, so no phone's
+ * zone or daylight saving can move a day: "today" comes from the server (the branch's own day), never from this phone's clock.
+ */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
+/** Jira GRW-786 (FR-04) — a batch's age in plain words: "Expires today", "Expires in 12 days", "Expired 2 days ago". */
+export type BatchAge = { kind: 'today' } | { kind: 'left'; n: number } | { kind: 'ago'; n: number };
+
+export function batchAge(daysLeft: number): BatchAge {
+  if (daysLeft === 0) return { kind: 'today' };
+  return daysLeft > 0 ? { kind: 'left', n: daysLeft } : { kind: 'ago', n: -daysLeft };
+}
+
+/**
+ * Jira GRW-786 — how loud a batch's date is: `expired` (red: the date has passed — a batch dated today still sells), `soon` (within the
+ * product's window, D5: amber), or nothing. The API's `stock_batch_warn` is the same rule; this only colours what it already counted.
+ */
+export function ageTone(daysLeft: number, warnDays: number): 'expired' | 'soon' | null {
+  if (daysLeft < 0) return 'expired';
+  return daysLeft <= warnDays ? 'soon' : null;
+}
+
+/** Jira GRW-786 (Validations) — a typed window: blank = the business's (null), 1 to 365 whole days, else `bad` ("Choose 1 to 365 days"). */
+export function parseWarnDays(text: string): number | null | 'bad' {
+  const v = text.trim();
+  if (v === '') return null;
+  if (!/^\d+$/.test(v)) return 'bad';
+  const n = Number(v);
+  return n >= 1 && n <= 365 ? n : 'bad';
+}

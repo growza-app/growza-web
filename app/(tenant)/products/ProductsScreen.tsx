@@ -34,6 +34,8 @@ export async function ProductsScreen({ searchParams, guard }: { searchParams: Pr
     params.filter === 'inStock' || params.filter === 'low' || params.filter === 'out' || params.filter === 'retired'
       ? params.filter
       : 'all';
+  // Jira GRW-786 — Home's expiry rows open the shelf on its dated batches: `?filter=expired|week|soon`.
+  const initialDates = params.filter === 'expired' || params.filter === 'week' || params.filter === 'soon' ? params.filter : null;
 
   let me: Awaited<ReturnType<typeof api.me>>;
   try {
@@ -91,6 +93,7 @@ export async function ProductsScreen({ searchParams, guard }: { searchParams: Pr
           categories={categories}
           branchId={branchId}
           initialFilter={initialFilter}
+          initialDates={initialDates}
           initialMenuTab={params.show === 'noRecipe' ? 'noRecipe' : params.show === 'noCost' ? 'noCost' : params.filter === 'retired' ? 'retired' : 'all'}
           heading={guard === '/stock' ? homeCopy(await serverLang(), me.labels).nav.stock : undefined}
           shownBranchName={branch.multi && branch.choice === null ? (branch.branches.find((b) => b.id === branchId)?.name ?? null) : null}

@@ -7,7 +7,7 @@ import { isStockRepeat, newRequestKey } from '../lib/request-key';
 import type { BatchGroup, Product, ProductBatches } from '../lib/api-types';
 import { useWritable } from '../components/SessionProvider';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { batchDate, checkSplit, rowsFrom, type SplitRow } from './expiry-words';
+import { ageTone, batchAge, batchDate, checkSplit, daysBetween, parseWarnDays, rowsFrom, type SplitRow } from './expiry-words';
 
 /**
  * Jira GRW-782 (epic GRW-774) — "Has an expiry date", under the product sheet's Stock tab.
@@ -46,6 +46,10 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
   const [badRow, setBadRow] = useState<string | null>(null);
   /** NFR-09 — one request id per opened split, kept across its retries. */
   const requestKey = useRef<string | null>(null);
+  /** Jira GRW-786 (D5) — this product's own "Warn me before expiry", as typed; blank = the business's. */
+  const [warnText, setWarnText] = useState(product.expiryWarnDays == null ? '' : String(product.expiryWarnDays));
+  const [warnSaving, setWarnSaving] = useState(false);
+  const [warnNote, setWarnNote] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = () => {
     setLoadFailed(false);
@@ -140,6 +144,35 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
     }
   };
 
+  /** Jira GRW-786 — save this product's window (blank = the business's). The server says "Choose 1 to 365 days" again if it must. */
+  const saveWarn = async () => {
+    if (warnSaving) return;
+    const days = parseWarnDays(warnText);
+    if (days === 'bad') {
+      setWarnNote({ ok: false, text: t('warnBad') });
+      return;
+    }
+    setWarnSaving(true);
+    setWarnNote(null);
+    try {
+      const updated = await api.updateProduct(product.id, { expiryWarnDays: days });
+      setWarnText(updated.expiryWarnDays == null ? '' : String(updated.expiryWarnDays));
+      setWarnNote({ ok: true, text: t('warnSaved') });
+      onChanged(updated);
+      void load();
+    } catch (err) {
+      setWarnNote({ ok: false, text: err instanceof ApiError && err.status < 500 ? err.message : tc('actionFailed') });
+    } finally {
+      setWarnSaving(false);
+    }
+  };
+  /** Jira GRW-786 (FR-04) — "Expires in 12 days" / "Expired 2 days ago", counted from the SERVER's today for the branch. */
+  const ageWords = (expiresOn: string, today: string) => {
+    const age = batchAge(daysBetween(today, expiresOn));
+    return age.kind === 'today' ? t('expiresToday') : age.kind === 'left' ? t('expiresIn', { n: age.n }) : t('expiredAgo', { n: age.n });
+  };
+  const warnDays = data?.warnDays ?? 30;
+
   const setRow = (key: string, patch: Partial<SplitRow>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const sized = (data?.groups.length ?? 0) > 0 && data!.groups[0]!.variantId !== null;
 
@@ -203,15 +236,24 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
                     <p className="field-hint exp-empty">{t('noStock')}</p>
                   ) : (
                     <ul className="exp-batches">
-                      {g.batches.map((b) => (
-                        <li className="exp-batch" key={b.id}>
-                          <span className="exp-batch-date">
-                            <span className={b.expiresOn ? '' : 'exp-unknown'}>{b.expiresOn ? batchDate(b.expiresOn, locale) : t('noDate')}</span>
-                            {b.batchNo ? <span className="field-hint">{t('batch', { no: b.batchNo })}</span> : null}
-                          </span>
-                          <span className="exp-batch-qty">{t('qty', { n: b.qty })}</span>
-                        </li>
-                      ))}
+                      {g.batches.map((b) => {
+                        const tone = b.expiresOn && data.today ? ageTone(daysBetween(data.today, b.expiresOn), warnDays) : null;
+                        return (
+                          <li className="exp-batch" key={b.id}>
+                            <span className="exp-batch-date">
+                              <span className={b.expiresOn ? '' : 'exp-unknown'}>{b.expiresOn ? batchDate(b.expiresOn, locale) : t('noDate')}</span>
+                              {b.batchNo ? <span className="field-hint">{t('batch', { no: b.batchNo })}</span> : null}
+                              {/* Jira GRW-786 — the batch's age in plain words; red only once the date has passed (UX-04). */}
+                              {b.expiresOn && data.today ? (
+                                <span className={`exp-age${tone ? ` is-${tone}` : ''}`}>{ageWords(b.expiresOn, data.today)}</span>
+                              ) : !b.expiresOn ? (
+                                <span className="field-hint exp-age">{t('noDateNote')}</span>
+                              ) : null}
+                            </span>
+                            <span className="exp-batch-qty">{t('qty', { n: b.qty })}</span>
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
 
@@ -306,6 +348,42 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
                 </div>
               );
             })}
+            {/* Jira GRW-786 (D5) — this product's own warning window; blank = the business's setting. Not while a split is open: one
+                Save on the panel at a time. */}
+            {data.businessWarnDays !== undefined && editing === null ? (
+              <div className="exp-warn">
+                <label className="exp-field exp-warn-field">
+                  <span className="field-hint">{t('warnLabel')}</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    className="prd-input"
+                    value={warnText}
+                    disabled={!writable || warnSaving}
+                    placeholder={String(data.businessWarnDays)}
+                    aria-describedby="exp-warn-hint"
+                    aria-invalid={warnNote?.ok === false || undefined}
+                    onChange={(e) => {
+                      setWarnText(e.target.value.replace(/[^\d]/g, '').slice(0, 3));
+                      setWarnNote(null);
+                    }}
+                  />
+                </label>
+                {writable ? (
+                  <button type="button" className="btn btn-ghost exp-warn-save" disabled={warnSaving} onClick={() => void saveWarn()}>
+                    {t('warnSave')}
+                  </button>
+                ) : null}
+                <p id="exp-warn-hint" className="field-hint exp-warn-hint">
+                  {t('warnHint', { n: data.businessWarnDays })}
+                </p>
+                {warnNote ? (
+                  <p className={warnNote.ok ? 'field-hint exp-warn-ok' : 'sheet-foot sheet-foot-error'} role={warnNote.ok ? 'status' : 'alert'}>
+                    {warnNote.text}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         )
       ) : null}

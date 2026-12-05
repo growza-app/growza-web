@@ -333,6 +333,8 @@ export interface Product {
   sizes?: TillSize[];
   /** Jira GRW-782 (0231) — "Has an expiry date": its stock is kept in dated batches. Absent on an API a deploy behind. */
   hasExpiry?: boolean;
+  /** Jira GRW-786 (0235) — its own "Warn me before expiry" in days; null = the business's window. Absent on an older API. */
+  expiryWarnDays?: number | null;
   /**
    * Jira GRW-785 — on the till's list: how many of `stock` are past their date (a product without sizes; a size carries its own).
    * Absent when none is. The till sells the rest; the owner or a manager may "Sell anyway".
@@ -372,6 +374,50 @@ export interface ProductBatches {
   hasExpiry: boolean;
   stock: number;
   groups: BatchGroup[];
+  /** Jira GRW-786 — the branch's today (YYYY-MM-DD, the server's day): what "Expires in 12 days" counts from. Absent on an older API. */
+  today?: string;
+  /** Jira GRW-786 (D5) — the window this product warns by, its own (null = the business's), and the business's. */
+  warnDays?: number;
+  ownWarnDays?: number | null;
+  businessWarnDays?: number;
+}
+
+/** Jira GRW-786 — the Stock list's date filters: past the date, within 7 days, within the product's window. */
+export type ExpiryFilter = 'expired' | 'week' | 'soon';
+
+/** Jira GRW-786 — one dated batch on the expiring list. `costMinor` absent for a role that cannot see cost. */
+export interface ExpiringBatch {
+  id: string;
+  productId: string;
+  variantId: string | null;
+  locationId: string;
+  name: string;
+  size: string | null;
+  batchNo: string | null;
+  expiresOn: string;
+  qty: number;
+  /** From the branch's today: 12 = in 12 days, 0 = today, −2 = 2 days ago. */
+  daysLeft: number;
+  warnDays: number;
+  costMinor?: number | null;
+}
+
+export interface ExpiringList {
+  batches: ExpiringBatch[];
+  total: number;
+  page: number;
+  pageSize: number;
+  today: string;
+  /** The business's "Warn me before expiry" (D5). */
+  warnDays: number;
+}
+
+/** Jira GRW-786 — Home's expiry counts: batches going off soon and expired, and (to whoever sees cost) what they cost. */
+export interface ExpiryShort {
+  soon: number;
+  expired: number;
+  soonCostMinor?: number;
+  expiredCostMinor?: number;
 }
 
 /** Jira GRW-599 — one size as the till holds it. `priceMinor` null = the product's own price. */
@@ -593,6 +639,8 @@ export interface ProductInput {
   /** Jira GRW-782 — "Has an expiry date"; `forgetDates` confirms switching off a product whose batches have dates. */
   hasExpiry?: boolean;
   forgetDates?: boolean;
+  /** Jira GRW-786 — "Warn me before expiry" for this product, 1 to 365 days; null = the business's window. */
+  expiryWarnDays?: number | null;
 }
 
 /** 0116 · 0122 — why a product's count changed. */
@@ -1604,6 +1652,11 @@ export interface ShopHome {
    * how many, on how many orders, and the latest order. Owner and manager only; absent when there were none.
    */
   expiredOnline?: { units: number; orders: number; latestSaleId: string };
+  /**
+   * Jira GRW-786 (FR-02) — dated batches going off soon and expired, summed (BR-02), with one row per branch that has any so each Home
+   * row opens that branch's Stock list. Owner and manager only; absent when nothing is near, and on an older API.
+   */
+  expiry?: ExpiryShort & { branches: Array<ExpiryShort & { locationId: string; branch?: string }> };
   /** QA 13 Nov 2026, bug 4 — who came in today, counted by the API for every role. Absent from an older API. */
   customersToday?: number;
   running: {
