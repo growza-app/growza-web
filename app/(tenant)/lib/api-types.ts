@@ -3086,6 +3086,8 @@ export interface DeliveryInput {
   paid?: 'full' | 'part' | 'none';
   paidMinor?: number;
   payMode?: SupplierPayMode;
+  /** QA round 3 (#3) — cash paid now came out of the till's cash (the drawer counts it). Cash only; absent = the API's default. */
+  payFromTill?: boolean;
 }
 
 /** Jira GRW-780 — how a supplier was paid. */

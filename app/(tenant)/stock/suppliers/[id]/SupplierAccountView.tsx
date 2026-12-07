@@ -4,6 +4,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AppLink from '../../../../shared/AppLink';
 import { useDialog } from '../../../../shared/a11y/useDialog';
+import { useBackCloses } from '../../../lib/back-closes';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { Pagination } from '../../../components/Pagination';
 import { useSession, useWritable } from '../../../components/SessionProvider';
@@ -12,7 +13,7 @@ import type { ClearedBill, SupplierAccount, SupplierPayMode, SupplierPaymentRow 
 import { businessToday, parseRupees } from '../../../lib/kitchen-units';
 import { isStockRepeat, newRequestKey } from '../../../lib/request-key';
 import { billDay } from '../../deliveries/ShopDeliveries';
-import { billState, owedHeadline, payFromTill, refusedWords } from '../../to-pay/pay-words';
+import { billState, owedHeadline, payFromTill, refusedWords, tillChoice } from '../../to-pay/pay-words';
 
 /** The API's page size (`PAYABLE_PAGE_SIZE`), for bills and for payments. */
 const PAGE_SIZE = 20;
@@ -234,6 +235,7 @@ export function SupplierAccountView({ id }: { id: string }) {
         <PaySheet
           account={account}
           onClose={() => setPaying(false)}
+          onStale={() => void load()}
           onPaid={(made) => {
             setPaying(false);
             setNotice(made ? { text: t('paidDone', { amount: money(made.amountMinor) }), cleared: made.cleared } : { text: t('repeat'), cleared: [] });
@@ -262,10 +264,13 @@ export function SupplierAccountView({ id }: { id: string }) {
 function PaySheet({
   account,
   onClose,
+  onStale,
   onPaid,
 }: {
   account: SupplierAccount;
   onClose: () => void;
+  /** QA round 3 (#13) — the API said the amount owed has changed (someone else paid): the page reads the account again. */
+  onStale?: () => void;
   /** Paid; null = an earlier tap already saved it. */
   onPaid: (made: { amountMinor: number; cleared: ClearedBill[] } | null) => void;
 }) {
@@ -273,7 +278,12 @@ function PaySheet({
   const locale = useLocale();
   const timezone = useSession()?.timezone;
   const today = businessToday(timezone);
-  const { supplier, balanceMinor } = account;
+  const { supplier } = account;
+  // QA round 3 (#13) — what is owed as the API last said it: a refusal ("you owe ₹4,800") updates the header at once, and the page's
+  // fresh read replaces it, so the sheet never shows two different amounts owed.
+  const [owedSaid, setOwedSaid] = useState<number | null>(null);
+  useEffect(() => setOwedSaid(null), [account.balanceMinor]);
+  const balanceMinor = owedSaid ?? account.balanceMinor;
   const [amount, setAmount] = useState('');
   const [mode, setMode] = useState<SupplierPayMode>('cash');
   /** Fix pass 2 (cash drawer) — "From the till's cash": ticked for cash; only then does it come off today's drawer. */
@@ -285,7 +295,10 @@ function PaySheet({
   const [requestId, setRequestId] = useState(newRequestKey);
   const sheetRef = useRef<HTMLDivElement>(null);
   useDialog(sheetRef, { onClose: busy ? undefined : onClose });
+  // QA round 3 (#8) — the phone's Back closes the sheet, not the page.
+  useBackCloses(busy ? undefined : onClose);
   const money = (minor: number) => formatMoney(minor, 'INR', locale);
+  const till = tillChoice(mode, fromTill, paidOn, today);
   const amountMinor = amount.trim() === '' ? null : parseRupees(amount);
 
   const save = async () => {
@@ -296,7 +309,7 @@ function PaySheet({
     if (!paidOn || paidOn > today) return setError({ field: 'paidOn', text: t('futureDate') });
     setBusy(true);
     try {
-      const made = await api.paySupplier(supplier.id, { amountMinor, mode, paidOn, note: note.trim() || null, ...payFromTill(mode, fromTill), idempotencyKey: requestId });
+      const made = await api.paySupplier(supplier.id, { amountMinor, mode, paidOn, note: note.trim() || null, ...payFromTill(mode, fromTill, paidOn, today), idempotencyKey: requestId });
       onPaid({ amountMinor: made.payment.amountMinor, cleared: made.cleared });
     } catch (err) {
       if (isStockRepeat(err)) return onPaid(null);
@@ -306,6 +319,10 @@ function PaySheet({
         const name = body?.name ?? supplier.name;
         const text = refused ? t(refused.key, { name, amount: money(refused.amountMinor) }) : err.message;
         setError({ field: err.field ?? null, text });
+        if (refused && typeof body?.owedMinor === 'number') {
+          setOwedSaid(body.owedMinor);
+          onStale?.();
+        }
         // Refused: nothing was saved, so the next tap is a new payment.
         setRequestId(newRequestKey());
       } else {
@@ -362,7 +379,7 @@ function PaySheet({
               ))}
             </div>
           </div>
-          {mode === 'cash' ? (
+          {till.ask ? (
             <label className="pay-till">
               <input type="checkbox" checked={fromTill} onChange={(e) => setFromTill(e.target.checked)} />
               <span>
@@ -370,6 +387,8 @@ function PaySheet({
                 <span className="ks-hint">{t('fromTillHint')}</span>
               </span>
             </label>
+          ) : till.earlier ? (
+            <span className="ks-hint">{t('notTillEarlier')}</span>
           ) : null}
           <div className="prd-field">
             <label className="prd-field-label" htmlFor="pay-date">

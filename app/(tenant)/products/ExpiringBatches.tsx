@@ -55,7 +55,7 @@ export function ExpiringBatches({
   const session = useSession();
   const mayOpen = useMayOpen();
   // BR-01 — the owner or a manager, on a screen they may change (the API asks again).
-  const mayThrow = when === 'expired' && writable && mayThrowAway(session?.role);
+  const mayThrow = when === 'expired' && writable && mayThrowAway(session?.role, session?.areas?.pages);
   // Fix pass (D9) — a send-back moves what is owed: only for a viewer sent the cost (the API refuses anyone else).
   const seesCost = useSeesCost();
   const maySendBack = mayThrow && seesCost && mayOpen('/stock/deliveries');

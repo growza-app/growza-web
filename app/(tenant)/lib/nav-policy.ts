@@ -248,7 +248,8 @@ export function canSee(href: string, role?: MemberRole | null, reportTabs?: read
   if (!areaAllows(href, areas)) return false;
   const bare = href.split('?')[0]!;
   if (needsCost(bare) && !seesCost(role, reportTabs, areas)) return false;
-  if (OWNER_OR_MANAGER_HREF.some((p) => bare === p || bare.startsWith(`${p}/`)) && !(role == null || role === 'owner' || role === 'manager')) return false;
+  // QA round 3 (#1) — the built-in owner or manager only: a member holding a custom role (one that works like Manager included) is not.
+  if (OWNER_OR_MANAGER_HREF.some((p) => bare === p || bare.startsWith(`${p}/`)) && (!(role == null || role === 'owner' || role === 'manager') || areas?.pages)) return false;
   // Jira GRW-741 FR-01 — Inventory is the staff's only once the owner has switched it on; the owner is offered it either way (the switch is there).
   if (!areas?.kitchenStock && role !== 'owner' && isInventoryRoute(href.split('?')[0]!)) return false;
   // Jira GRW-74 — a member who holds a role is offered what the role grants, and nothing is asked of the fixed role they work like.

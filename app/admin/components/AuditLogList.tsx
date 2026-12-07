@@ -172,6 +172,8 @@ export const KNOWN_ACTIONS = [
   'stock.batch_held',
   'stock.batch_released',
   'stock.batch_trace_exported',
+  // QA round 3 (#4) — a page of Find a batch that showed customers' phones.
+  'stock.batch_trace_viewed',
   /*
    * Fix pass (Jira GRW-773 · GRW-774, D12) — the actions shared declares that had not reached this filter: the restaurant's (GRW-712…738),
    * the admin two-step reset, the cost typed by hand, and the throw-aways. `audit-fields.test.ts` had named them the whole time.

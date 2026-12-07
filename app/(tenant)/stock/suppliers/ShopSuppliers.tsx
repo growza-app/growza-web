@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDialog } from '../../../shared/a11y/useDialog';
+import { useBackCloses } from '../../lib/back-closes';
 import AppLink from '../../../shared/AppLink';
 import { useBranch } from '../../components/BranchProvider';
 import { Pagination } from '../../components/Pagination';
@@ -47,6 +48,8 @@ export function ShopSuppliers() {
   const sheetRef = useRef<HTMLDivElement>(null);
   const closeForm = () => setEditing(null);
   useDialog(sheetRef, { onClose: busy ? undefined : closeForm, active: editing !== null });
+  // QA round 3 (#8) — the phone's Back closes the supplier form, not the page.
+  useBackCloses(busy ? undefined : closeForm, editing !== null);
 
   // The search is the server's: wait for a pause in typing, then ask for page 1 of what matches.
   useEffect(() => {

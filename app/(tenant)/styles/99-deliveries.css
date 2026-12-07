@@ -189,3 +189,15 @@
   display: block;
   color: var(--accent-ink);
 }
+
+/*
+ * QA round 3 (#18) — the compact product sheet's 36px footer buttons (96-products) reached every buying sheet: Stock came in, Pay, Send
+ * back, a supplier, Make orders. On a phone they are 44px like every other tap target; the Stock list's date chips (Expired · This week
+ * · Soon) too, which sit outside the filter row that already got 44px (QA 13 Nov 2026, bug 3).
+ */
+@media (max-width: 860px) {
+  .ks-sheet .prd-sheet-footer .btn,
+  .exs-chips .prd-chip {
+    min-height: 2.75rem;
+  }
+}

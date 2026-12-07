@@ -123,7 +123,8 @@ describe('#9 — cash paid to a supplier says whether it left the till', () => {
   it('the Pay sheet draws the box for cash only, and the payment row says "Not from the till"', () => {
     const view = read('stock/suppliers/[id]/SupplierAccountView.tsx');
     expect(view).toMatch(/useState\(true\)/);
-    expect(view).toMatch(/\{mode === 'cash' \? \(\s*<label className="pay-till">/);
+    // QA round 3 (#16) — cash only, and only for a payment dated today (`tillChoice`).
+    expect(view).toMatch(/\{till\.ask \? \(\s*<label className="pay-till">/);
     expect(view).toMatch(/p\.fromTill === false \? t\('notFromTill'\)/);
     for (const lang of ['en', 'hi'] as const) {
       const pay = messages(lang).buying.pay;

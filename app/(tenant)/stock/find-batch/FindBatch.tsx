@@ -36,7 +36,7 @@ export function FindBatch() {
   // The owner's "All branches" reads every branch; anyone held to a branch reads theirs (the API holds them there too).
   const branch = branchContext.multi ? branchContext.choice : (session?.branches?.[0]?.id ?? null);
   const zone = session?.timezone ?? 'Asia/Kolkata';
-  const canHold = writable && mayHold(session?.role);
+  const canHold = writable && mayHold(session?.role, session?.areas?.pages);
   const canExport = mayExport(session?.role);
 
   const [text, setText] = useState('');
@@ -44,6 +44,8 @@ export function FindBatch() {
   const [page, setPage] = useState(1);
   const [data, setData] = useState<TraceResult | null>(null);
   const [failed, setFailed] = useState(false);
+  /** QA round 3 (#4) — the API's own sentence for 30 pages a minute (429): said as it is, not as "couldn't load". */
+  const [slowDown, setSlowDown] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; bad?: true } | null>(null);
@@ -67,13 +69,16 @@ export function FindBatch() {
   useEffect(() => {
     setData(null);
     setFailed(false);
+    setSlowDown(null);
     if (q === null) return;
     const ctrl = new AbortController();
     api
       .traceBatches(q, { page, location: branch ?? undefined }, ctrl.signal)
       .then(setData)
-      .catch(() => {
-        if (!ctrl.signal.aborted) setFailed(true);
+      .catch((err: unknown) => {
+        if (ctrl.signal.aborted) return;
+        if (err instanceof ApiError && err.status === 429) setSlowDown(err.message);
+        setFailed(true);
       });
     return () => ctrl.abort();
   }, [q, page, branch, tick]);
@@ -181,7 +186,7 @@ export function FindBatch() {
 
       {failed ? (
         <div role="alert" className="ks-state ks-state-error exp-failed">
-          <p>{t('loadFailed')}</p>
+          <p>{slowDown ?? t('loadFailed')}</p>
           <button type="button" className="btn btn-ghost" onClick={retry}>
             {t('retry')}
           </button>

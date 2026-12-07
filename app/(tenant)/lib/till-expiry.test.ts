@@ -53,7 +53,7 @@ describe('AC-01 — only in-date stock goes on the bill', () => {
 
 describe('FR-03 · BR-02 — Sell anyway', () => {
   it('is offered to the owner and a manager only', () => {
-    expect(['owner', 'manager', 'receptionist', 'staff', null].map(maySellExpired)).toEqual([true, true, false, false, false]);
+    expect(['owner', 'manager', 'receptionist', 'staff', null].map((r) => maySellExpired(r))).toEqual([true, true, false, false, false]);
   });
 
   it('rides on the lines it was said for, and on no other', () => {

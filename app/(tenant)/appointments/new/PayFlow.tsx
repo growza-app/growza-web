@@ -42,7 +42,7 @@ import { DeskUnpaid } from './DeskUnpaid';
 import { useBarcodeScan } from '../../lib/barcode-scan';
 import { planScans, type ScanProblem } from '../../lib/scan-plan';
 import { canAddSize, groupProductLines, hasSizes, productLineKey, sizedName, sizePriceMinor } from '../../lib/till-sizes';
-import { expiredRefusal, expiryKey, maySellExpired, noteFor, refusedForExpiry, withSellAnyway, type ExpiredNote } from '../../lib/till-expiry';
+import { expiredRefusal, expiryKey, leftToSell, maySellExpired, noteFor, refusedForExpiry, withSellAnyway, type ExpiredNote } from '../../lib/till-expiry';
 import { ExpiryNote } from './ExpiryNote';
 import { hasAreaPrices, withAreaPrices, type AreaPricing } from '../../lib/area-prices';
 import { useBillOffers } from '../../lib/use-bill-offers';
@@ -866,7 +866,7 @@ export function PayFlow({
    */
   const [expiryAsked, setExpiryAsked] = useState<ReadonlyMap<string, { productId: string; variantId: string | null }>>(() => new Map());
   const [sellAnyway, setSellAnyway] = useState<ReadonlySet<string>>(() => new Set());
-  const canSellExpired = maySellExpired(session?.role);
+  const canSellExpired = maySellExpired(session?.role, session?.areas?.pages);
   const askExpiry = (productId: string, variantId: string | null) =>
     setExpiryAsked((prev) => {
       const key = expiryKey(productId, variantId);
@@ -1035,8 +1035,9 @@ export function PayFlow({
   const expiryBlock = (all: boolean): ReactNode => {
     const onBill = new Set(lines.flatMap((l) => (l.product && !l.pkg ? [lineKey(l)] : [])));
     const shown = expiryNotes.filter((n) => all || !onBill.has(n.note.key));
+    // QA round 3 (#10) — on a phone the messages sit above the tiles; pinned, so a tap far down the list still shows why it was refused.
     return shown.length > 0 ? (
-      <div className="exp-till-notes">
+      <div className={`exp-till-notes${all ? ' is-pinned' : ''}`}>
         {shown.map((n) => (
           <ExpiryNote key={n.note.key} note={n.note} name={n.name} canSell={canSellExpired} onSellAnyway={sellExpiredAnyway} />
         ))}
@@ -3473,7 +3474,7 @@ export function PayFlow({
                     <span className="pf-tile-price">
                       {money(price)}
                       {/* How many are left is a count; a kitchen's tile is the dish and its price, and nothing else. */}
-                      {counted ? <span className={`pf-tile-mins ${p.stock <= 0 ? 'pf-tile-out' : ''}`}>{p.stock <= 0 ? t('outOfStock') : t('left', { n: p.stock })}</span> : null}
+                      {counted ? <span className={`pf-tile-mins ${p.stock <= 0 ? 'pf-tile-out' : ''}`}>{p.stock <= 0 ? t('outOfStock') : t('left', { n: leftToSell(p, null, (k) => sellAnyway.has(k)) })}</span> : null}
                     </span>
                   </button>
                   {count > 0 && hasSizes(p) ? (

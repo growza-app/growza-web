@@ -17,8 +17,9 @@ export function doneSummary(order: Pick<SupplierOrderDetail, 'lines' | 'extras'>
 }
 
 /** Fix pass (D16) — who may open a Done order again: the owner and a manager (D3), as the API now allows. Null role = the owner's own login. */
-export function mayReopenOrder(role: string | null | undefined): boolean {
-  return role == null || role === 'owner' || role === 'manager';
+export function mayReopenOrder(role: string | null | undefined, pages?: object | null): boolean {
+  // QA round 3 (#1) — the built-in owner or manager: a custom role (even one that works like Manager) is refused by the API.
+  return !pages && (role == null || role === 'owner' || role === 'manager');
 }
 
 /**
@@ -44,4 +45,12 @@ export function settleKey(slot: { what: 'close' | 'reopen'; key: string } | null
 export function goneLine(lines: ReadonlyArray<{ productId: string | null; name: string; sizeLabel: string | null }>): string | null {
   const l = lines.find((x) => x.productId === null);
   return l ? (l.sizeLabel ? `${l.name} · ${l.sizeLabel}` : l.name) : null;
+}
+
+/**
+ * QA round 3 (#9) — a refusal that means the order changed on another phone (cancelled, closed, some came, opened again): 409. The page
+ * then reads the order again so what it shows, and the buttons it offers, are the order as it is now.
+ */
+export function orderMoved(status: number): boolean {
+  return status === 409;
 }

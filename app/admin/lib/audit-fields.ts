@@ -181,6 +181,7 @@ const ACTION_LABELS: Record<string, string> = {
   'stock.batch_held': 'Batch put on hold',
   'stock.batch_released': 'Batch released from hold',
   'stock.batch_trace_exported': 'Batch customers downloaded',
+  'stock.batch_trace_viewed': 'Batch customers viewed',
   'feature_flag.update': 'Feature flag updated',
   'feature_flag.override_set': 'Feature flag override set',
   'feature_flag.override_remove': 'Feature flag override removed',

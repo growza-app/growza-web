@@ -26,13 +26,23 @@ export function confirmShows(qtyText: string, batchQty: number, costMinor?: numb
   return { n, costMinor: Math.round((costMinor * n) / batchQty) };
 }
 
-/** How many of what the screen showed were gone (sold) by the time the throw-away ran. Never below zero. */
+/** How many of what the screen showed were gone (sold, or thrown away on another phone) by the time the throw-away ran. Never below zero. */
 export function soldMeanwhile(shown: number, thrown: number): number {
   return Math.max(0, shown - thrown);
 }
 
 /** Whether a role may see "Throw away" at all (BR-01: the owner or a manager; the API asks again). Null role = the owner's own login. */
-export function mayThrowAway(role: string | null | undefined): boolean {
+export function mayThrowAway(role: string | null | undefined, pages?: object | null): boolean {
+  return builtInBoss(role, pages);
+}
+
+/**
+ * QA round 3 (#1) — an owner/manager-only expiry or buying control is the BUILT-IN owner's or manager's: a member holding a custom role
+ * (`pages` is sent only for one) is refused by the API even when the role works like Manager, so it is not offered. Called without
+ * `pages`, the fixed role alone decides (the older rule some callers still mean).
+ */
+export function builtInBoss(role: string | null | undefined, pages?: object | null): boolean {
+  if (pages) return false;
   return role === null || role === undefined || role === 'owner' || role === 'manager';
 }
 
@@ -49,8 +59,8 @@ export function mayChangeShelf(role: string | null | undefined, pages?: { servic
  * Jira GRW-774 fix pass 2 (QA hunt #1) — switching a product's dates OFF forgets them (and what was expired or held with them): the
  * owner's or a manager's alone, as the API says. A Stock-at-Change role may switch dates ON, and is shown the state when they are on.
  */
-export function mayTurnExpiryOff(role: string | null | undefined): boolean {
-  return mayThrowAway(role);
+export function mayTurnExpiryOff(role: string | null | undefined, pages?: object | null): boolean {
+  return builtInBoss(role, pages);
 }
 
 /** The delivery page that opens Send back on one line, its reason Expired (GRW-781). */

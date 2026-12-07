@@ -19,7 +19,7 @@ import { orderQty, orderText, printPages } from './order-text';
 import { DeliverySheet } from '../deliveries/DeliverySheet';
 import { stillOf } from '../deliveries/delivery-draft';
 import { billDay } from '../deliveries/ShopDeliveries';
-import { doneSummary, goneLine, mayReopenOrder, mayWriteOrders, settleKey } from './receipt-words';
+import { doneSummary, goneLine, mayReopenOrder, mayWriteOrders, orderMoved, settleKey } from './receipt-words';
 import { OrderState } from './ShopOrders';
 import { autoFocusField } from '../../../shared/a11y/soft-keyboard';
 
@@ -118,6 +118,19 @@ export function OrderView({ id }: { id: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+  /**
+   * QA round 3 (#9) — a refusal because the order moved on another phone (cancelled, closed, some came, sent): the page reads the order
+   * again beside the refusal, so its state and buttons are the ones that work now. Never the skeleton, never what was typed over a
+   * state that no longer takes it.
+   */
+  const showLatest = useCallback(async () => {
+    try {
+      adopt((await api.supplierOrder(id)).order);
+    } catch {
+      // The refusal stays on screen; the next tap or a reload reads it again.
+    }
+  }, [id, adopt]);
+  const refusedFor = (err: unknown): boolean => err instanceof ApiError && orderMoved(err.status);
 
   // Products to add from: this order's branch, loaded when "Add an item" is first opened.
   useEffect(() => {
@@ -133,7 +146,7 @@ export function OrderView({ id }: { id: string }) {
   }, [finding, products, order]);
 
   // Fix pass (D16) — Re-open is the owner's and a manager's.
-  const mayReopen = mayReopenOrder(session?.role);
+  const mayReopen = mayReopenOrder(session?.role, session?.areas?.pages);
   const seesPrice = useMemo(() => !order || order.lines.length === 0 || order.lines.some((l) => 'priceMinor' in l), [order]);
   const original = useMemo(() => (order ? draftOf(order) : []), [order]);
   const dirty = order !== null && (!sameDraft(lines, original) || note.trim() !== (order.note ?? ''));
@@ -237,6 +250,7 @@ export function OrderView({ id }: { id: string }) {
     } catch (err) {
       setError(err instanceof ApiError && err.status < 500 ? err.message : t('saveFailed'));
       if (err instanceof ApiError && err.status < 500) requestKey.current = null;
+      if (refusedFor(err)) void showLatest();
     } finally {
       setBusy(false);
     }
@@ -250,6 +264,10 @@ export function OrderView({ id }: { id: string }) {
       setAsking(false);
     } catch (err) {
       setError(err instanceof ApiError && err.status < 500 ? err.message : t('markFailed'));
+      if (refusedFor(err)) {
+        setAsking(false);
+        void showLatest();
+      }
     } finally {
       setBusy(false);
     }
@@ -262,6 +280,7 @@ export function OrderView({ id }: { id: string }) {
       adopt((await api.cancelSupplierOrder(order.id)).order);
     } catch (err) {
       setError(err instanceof ApiError && err.status < 500 ? err.message : t('saveFailed'));
+      if (refusedFor(err)) void showLatest();
     } finally {
       setConfirmCancel(false);
       setBusy(false);
@@ -283,6 +302,10 @@ export function OrderView({ id }: { id: string }) {
     } catch (err) {
       if (err instanceof ApiError && err.status < 500) actionKey.current = null;
       setError(err instanceof ApiError && err.status < 500 ? err.message : tr('actionFailed'));
+      if (refusedFor(err)) {
+        setAskRest(false);
+        void showLatest();
+      }
     } finally {
       setConfirmClose(false);
       setConfirmReopen(false);
@@ -623,6 +646,12 @@ export function OrderView({ id }: { id: string }) {
           order={order}
           onClose={() => setReceiving(false)}
           onSaved={(_saved, outcome) => void received(outcome.order)}
+          onOrderClosed={(text) => {
+            setReceiving(false);
+            setNotice(null);
+            setError(text);
+            void showLatest();
+          }}
         />
       ) : null}
 

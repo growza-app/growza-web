@@ -5731,12 +5731,12 @@
       "keep": "Keep",
       "howMany": "How many (up to {n}; blank = all)",
       "badQty": "Write a number from 1 to {n}",
-      "notExpired": "This isn't expired any more",
+      "notExpired": "This batch is still in date",
       "failed": "Couldn't do that. Try again.",
       "done": "Thrown away {n, plural, one {# item} other {# items}}",
       "doneValue": "Thrown away {n, plural, one {# item} other {# items}} · {amount}",
-      "soldMeanwhile": "{n, plural, one {# was sold just now} other {# were sold just now}}",
-      "allSold": "Nothing to throw away — {n, plural, one {# was sold just now} other {# were sold just now}}",
+      "soldMeanwhile": "{n} had already left the shelf — sold or thrown away just now",
+      "allSold": "Nothing to throw away — someone already took {n, plural, one {this item} other {these # items}} off the shelf (sold or thrown away just now)",
       "nothing": "Nothing to throw away — the shelf is already empty here",
       "undo": "Undo",
       "undoing": "Putting back…",
@@ -8279,7 +8279,8 @@
       "sentBackLine": "{amount} sent back",
       "fromTill": "Paid from the till's cash",
       "fromTillHint": "Untick if the cash came from your pocket or the bank. Then the day's cash count does not drop.",
-      "notFromTill": "Not from the till"
+      "notFromTill": "Not from the till",
+      "notTillEarlier": "Paid on an earlier day — not taken from today's till cash."
     },
     "sendBack": {
       "open": "Send back",
@@ -8359,13 +8360,14 @@
       "datesAddUpN": "These add up to {sum} — you received {qty}",
       "badDateQty": "Write how many of this date (1 or more)",
       "longBatch": "A batch number is 40 letters at most",
-      "batchSold": "{sold} of the {date} batch are already sold — change the count instead",
-      "batchSoldNo": "{sold} of the {date} ({batch}) batch are already sold — change the count instead",
+      "batchSold": "{sold} of the {date} batch are already sold or thrown away — the count can't go lower than that",
+      "batchSoldNo": "{sold} of the {date} ({batch}) batch are already sold or thrown away — the count can't go lower than that",
       "line": "{qty} × {date}",
       "lineBatch": "{qty} × {date} · Batch {batch}",
       "howManyOf": "How many of date {n}",
       "tooManyDates": "One line takes 20 dates at most",
-      "tooFar": "That date is more than 10 years away. Check the year."
+      "tooFar": "That date is more than 10 years away. Check the year.",
+      "moveHint": "Changing a date moves what is still on the shelf. Pieces already sold keep the date they went with."
     },
     "findBatch": {
       "title": "Find a batch",

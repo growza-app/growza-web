@@ -29,6 +29,20 @@ export function sellableOf(p: Product, size: TillSize | null | undefined, sellAn
   return sellAnyway || !e ? stock : Math.max(0, stock - e.qty);
 }
 
+/**
+ * QA round 3 (#11) — the "N left" a till tile (or a size, or a menu row) says: what the till will let go, so the stock less the units
+ * past their date or on hold, unless "Sell anyway" was said for them (`anyway`, by the bill's key). A product with nothing refused
+ * says its stock exactly as before. Never below 0.
+ */
+export function leftToSell(p: Product, size?: TillSize | null, anyway: (key: string) => boolean = () => false): number {
+  if (size) return Math.max(0, sellableOf(p, size, anyway(expiryKey(p.id, size.id))));
+  const sizes = p.sizes ?? [];
+  if (sizes.length === 0) return Math.max(0, sellableOf(p, null, anyway(expiryKey(p.id))));
+  let refused = 0;
+  for (const z of sizes) if (z.expired && !anyway(expiryKey(p.id, z.id))) refused += Math.min(z.expired.qty, Math.max(0, z.stock));
+  return Math.max(0, p.stock - refused);
+}
+
 /** A tap that one more cannot take, because only expired units are left for it (not because the shelf is empty). */
 export const refusedForExpiry = (p: Product, size: TillSize | null | undefined, onBill: number, sellAnyway: boolean): boolean =>
   !sellAnyway && expiredOf(p, size) !== null && onBill >= sellableOf(p, size, false) && onBill < (size ? size.stock : p.stock);
@@ -104,4 +118,4 @@ export function withSellAnyway(lines: readonly SoldProduct[], anyway: ReadonlySe
 }
 
 /** Who may say "Sell anyway": the owner and a manager. The server refuses anyone else (403); the till does not offer it. */
-export const maySellExpired = (role: string | null | undefined): boolean => role === 'owner' || role === 'manager';
+export const maySellExpired = (role: string | null | undefined, pages?: object | null): boolean => !pages && (role === 'owner' || role === 'manager');

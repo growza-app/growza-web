@@ -3,6 +3,7 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useDialog } from '../../../shared/a11y/useDialog';
+import { useBackCloses } from '../../lib/back-closes';
 import { ScanBarcodeButton } from '../../components/ScanBarcode';
 import { useSession } from '../../components/SessionProvider';
 import { IconTrash } from '../../components/icons';
@@ -16,7 +17,7 @@ import { focusLater } from '../../lib/focus-later';
 import { formatDate } from '../../lib/format';
 import { businessToday, parseRupees } from '../../lib/kitchen-units';
 import { isStockRepeat, newRequestKey } from '../../lib/request-key';
-import { defaultDue, defaultPaid, refusedWords } from '../to-pay/pay-words';
+import { defaultDue, defaultPaid, refusedWords, tillChoice } from '../to-pay/pay-words';
 import { addOne, allCame, findCode, groupOf, groupsFromOrder, groupsOf, isAllCame, readDraft, stillOf, withLastPrices, type DraftProblem, type GroupDraft, type SizeDraft } from './delivery-draft';
 
 /**
@@ -41,6 +42,7 @@ export function DeliverySheet({
   order = null,
   onClose,
   onSaved,
+  onOrderClosed,
 }: {
   branchId: string;
   /** A saved delivery to correct; null for a new one. */
@@ -48,6 +50,11 @@ export function DeliverySheet({
   /** Jira GRW-779 — a new delivery received against this order. */
   order?: SupplierOrderDetail | null;
   onClose: () => void;
+  /**
+   * QA round 3 (#9) — the order was cancelled or closed on another phone while this sheet was open: the page closes the sheet, says
+   * why, and reads the order again. Without it the refusal is said in the sheet.
+   */
+  onOrderClosed?: (text: string) => void;
   /**
    * Saved. `photoFailed`: the delivery is in, its photo is not. `repeat`: an earlier tap already saved it. `order`: the order it was
    * received against, as it stands after the save (Jira GRW-779).
@@ -57,6 +64,7 @@ export function DeliverySheet({
   const t = useTranslations('buying.deliveries');
   const tr = useTranslations('buying.receive');
   const td = useTranslations('buying.dates');
+  const tp = useTranslations('buying.pay');
   // Jira GRW-779 — the order as last read: replaced when another phone received it first.
   const [against, setAgainst] = useState<SupplierOrderDetail | null>(order);
   const locale = useLocale();
@@ -83,11 +91,15 @@ export function DeliverySheet({
   const [paidChoice, setPaidChoice] = useState<'full' | 'part' | 'none' | null>(null);
   const [paidAmount, setPaidAmount] = useState('');
   const [payMode, setPayMode] = useState<SupplierPayMode>('cash');
+  /** QA round 3 (#3) — "Paid from the till's cash?" for cash paid now, as on the Pay sheet: ticked to start. */
+  const [fromTill, setFromTill] = useState(true);
   const [dueTouched, setDueTouched] = useState<string | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const supplierRef = useRef(supplierId);
   supplierRef.current = supplierId;
   useDialog(sheetRef, { onClose: busy ? undefined : onClose });
+  // QA round 3 (#8) — the phone's Back closes the sheet, not the page.
+  const { leave } = useBackCloses(busy ? undefined : onClose);
 
   useEffect(() => {
     let live = true;
@@ -169,6 +181,9 @@ export function DeliverySheet({
   // Paying is for whoever may see what it costs (the API drops it for anyone else): their products come without `costMinor`.
   const seesCost = products !== null && products.some((p) => 'costMinor' in p);
   const paidMinor = paidAmount.trim() === '' ? null : parseRupees(paidAmount);
+  // QA round 3 (#3, #16) — cash paid now asks whether it came out of the till. Asked on a back-dated bill too: cash from the till
+  // left it today, so the API dates that payment today (the drawer and the Payments report agree).
+  const till = tillChoice(payMode, fromTill);
   /** The due date shown: what the owner picked, else the supplier's days after the delivery date (a correction keeps its own). */
   const dueShown =
     dueTouched ??
@@ -221,7 +236,7 @@ export function DeliverySheet({
       ...(anyway ? { anyway: true } : {}),
       ...(against ? { orderId: against.id, orderSeen: against.receipts ?? 0 } : {}),
       ...(supplierId && dueTouched !== null ? { dueOn: dueTouched } : {}),
-      ...(paying ? { paid: paidNow, payMode, ...(paidNow === 'part' ? { paidMinor: paidMinor! } : {}) } : {}),
+      ...(paying ? { paid: paidNow, payMode, ...(paidNow === 'part' ? { paidMinor: paidMinor! } : {}), ...(paidNow !== 'none' && till.send !== undefined ? { payFromTill: till.send } : {}) } : {}),
       idempotencyKey: requestId,
     };
     setBusy(true);
@@ -237,15 +252,23 @@ export function DeliverySheet({
           photoFailed = true;
         }
       }
+      await leave();
       onSaved(saved, { photoFailed, repeat: false, order: answer.order ?? null });
     } catch (err) {
-      if (isStockRepeat(err)) return onSaved(null, { photoFailed: false, repeat: true });
+      if (isStockRepeat(err)) {
+        await leave();
+        return onSaved(null, { photoFailed: false, repeat: true });
+      }
       const fresh = err instanceof ApiError && err.code === 'order_moved' ? (err.body as { order?: SupplierOrderDetail } | undefined)?.order : undefined;
       if (fresh && products) {
         // Error Handling — another phone received this order first: fill again from what is still to come now, keep what was added.
         setAgainst(fresh);
         setGroups((gs) => [...groupsFromOrder(fresh, products), ...gs.filter((g) => !g.fromOrder)]);
         setLineError({ key: null, text: tr('moved') });
+      } else if (err instanceof ApiError && against && onOrderClosed && (err.code === 'order_cancelled' || err.code === 'order_done')) {
+        // QA round 3 (#9) — nothing more can come in on this order: the page says so and shows the order as it is now.
+        await leave();
+        onOrderClosed(err.message);
       } else if (err instanceof ApiError && (err.code === 'over_owed' || err.code === 'nothing_owed')) {
         // Jira GRW-780 BR-01 — more than is owed (after a credit): say what is owed, under "Paid now?".
         const body = err.body as { owedMinor?: number; name?: string } | undefined;
@@ -516,6 +539,8 @@ export function DeliverySheet({
                                   onChange={(dates) => changeRow(g.key, i, { dates })}
                                 />
                               ) : null}
+                              {/* QA round 3 (#7) — a saved line's date can be corrected after some were sold: say what moves. */}
+                              {g.hasExpiry && s.lineId && s.savedDates && s.savedDates.length > 0 && came ? <span className="ks-hint dlv-date-move">{td('moveHint')}</span> : null}
                               </Fragment>
                             );
                           })}
@@ -610,6 +635,17 @@ export function DeliverySheet({
                           </button>
                         ))}
                       </div>
+                      {till.ask ? (
+                        <label className="pay-till">
+                          <input type="checkbox" checked={fromTill} onChange={(e) => setFromTill(e.target.checked)} />
+                          <span>
+                            <span className="pay-till-label">{tp('fromTill')}</span>
+                            <span className="ks-hint">{tp('fromTillHint')}</span>
+                          </span>
+                        </label>
+                      ) : till.earlier ? (
+                        <span className="ks-hint">{tp('notTillEarlier')}</span>
+                      ) : null}
                     </>
                   ) : null}
                   {fieldErr('paidMinor')}

@@ -222,6 +222,17 @@
   flex-direction: column;
   gap: var(--sp-1);
 }
+/*
+ * QA round 3 (#10) — the phone till's messages stay in view while the tiles scroll under them: a tap refused far down the list was
+ * answered 130px above the screen, so the desk saw a tap do nothing.
+ */
+.exp-till-notes.is-pinned {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: var(--sp-2) 0;
+  background: var(--page-bg);
+}
 .exp-till-note {
   flex-basis: 100%;
   display: flex;

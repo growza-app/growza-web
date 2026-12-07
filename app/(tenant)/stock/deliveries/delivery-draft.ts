@@ -232,12 +232,14 @@ export function readDraft(groups: readonly GroupDraft[], today = ''): ReadDraft 
         if (!problems.has(g.key)) problems.set(g.key, 'badPrice');
         continue;
       }
+      // QA round 3 (#14) — the money counts as soon as the count and price read: a date still to fill is said on its line, the
+      // Save bar never drops to ₹0 for it.
+      goodsMinor += price * qty;
       const dated = g.hasExpiry ? readDates(s, qty, today) : null;
       if (dated && !dated.ok) {
         if (!problems.has(g.key)) problems.set(g.key, dated.problem);
         continue;
       }
-      goodsMinor += price * qty;
       lines.push({
         ...(s.lineId ? { id: s.lineId } : {}),
         productId: g.productId,

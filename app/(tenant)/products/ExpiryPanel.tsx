@@ -38,9 +38,9 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
   // Jira GRW-782 fix pass — the switch, the split and the window are the owner's, a manager's, or a Stock-at-Change role's (the API's rule).
   const writable = useWritable() && mayChangeShelf(session?.role, session?.areas?.pages);
   const on = product.hasExpiry === true;
-  const mayThrow = writable && mayThrowAway(session?.role);
+  const mayThrow = writable && mayThrowAway(session?.role, session?.areas?.pages);
   // QA hunt #1 — a role that may switch dates on may not switch them off: shown the state instead of the switch.
-  const mayFlip = writable && (!on || mayTurnExpiryOff(session?.role));
+  const mayFlip = writable && (!on || mayTurnExpiryOff(session?.role, session?.areas?.pages));
   const isOwner = !session?.role || session.role === 'owner';
   const [throwing, setThrowing] = useState<ThrowAwayBatch | null>(null);
   const [thrown, setThrown] = useState<ThrowAwayOutcome | null>(null);

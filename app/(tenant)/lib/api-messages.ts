@@ -672,6 +672,11 @@ export const API_MESSAGES_HI: Record<string, string> = {
   'Choose what to show': 'क्या दिखाना है, चुनें',
   // Jira GRW-779 — receiving against an order.
   'This order was cancelled': 'यह ऑर्डर रद्द हो चुका है',
+  // QA round 3 (#20) — a batch dated today never was expired.
+  'This batch is still in date': 'यह बैच अभी तारीख़ के अंदर है',
+  // QA round 3 — a NUL character anywhere (platform-wide), and Find a batch's own limit (30 pages a minute; the file too).
+  'That has a hidden character in it. Type it again.': 'इसमें एक छिपा हुआ अक्षर है। इसे फिर से टाइप करें।',
+  'Wait a minute, then search again.': 'एक मिनट रुकें, फिर से खोजें।',
   'This order is done. Open it again to add what came.': 'यह ऑर्डर पूरा हो चुका है। आया माल जोड़ने के लिए इसे फिर से खोलें।',
   'Keep the order’s supplier.': 'ऑर्डर वाला सप्लायर ही रखें।',
   'Some of this order came in on another phone. Check what is still to come, then save again.': 'इस ऑर्डर का कुछ माल दूसरे फ़ोन पर दर्ज हो चुका है। जो आना बाकी है उसे जाँचें, फिर से सेव करें।',
@@ -763,6 +768,8 @@ const TABLE_MESSAGES: Array<[RegExp, (m: RegExpExecArray) => string]> = [
   [/^Pick a size of (.+)\.$/s, (m) => `${m[1]} का साइज़ चुनें।`],
   [/^(.+) is no longer sold in that size\. Take that line off\.$/s, (m) => `${m[1]} अब उस साइज़ में नहीं बिकता। वह लाइन हटा दें।`],
   [/^(\d+) of these are already sold — change the count instead$/s, (m) => `इनमें से ${m[1]} पहले ही बिक चुके हैं — इसके बजाय गिनती बदलें`],
+  // QA round 3 (#20) — the API's newer sentence: the pieces may have been thrown away, not sold.
+  [/^(\d+) of these are already sold or thrown away — change the count instead$/s, (m) => `इनमें से ${m[1]} पहले ही बिक चुके हैं या फेंके जा चुके हैं — इसके बजाय गिनती बदलें`],
   [/^That file would add (\d+) new suppliers — check which column is the Supplier\.$/s, (m) => `इस फ़ाइल से ${m[1]} नए सप्लायर बन जाएँगे — देखें कि सप्लायर वाला कॉलम कौन-सा है।`],
   // Fix pass (GRW-783) — dates sent for a line that came in before its product kept dates.
   [/^(.+) came in before dates were switched on, so dates can't be added to it here\. Leave its dates empty, or split them on the product\.$/s, (m) => `${m[1] === 'This line' ? 'यह लाइन' : m[1]} तारीखें चालू होने से पहले आया था, इसलिए यहाँ इसमें तारीखें नहीं जुड़ सकतीं। इसकी तारीखें खाली छोड़ें, या प्रोडक्ट पर उन्हें बाँटें।`],

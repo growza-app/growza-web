@@ -342,3 +342,39 @@
 .rcv-actions .btn {
   min-height: 2.75rem;
 }
+
+/*
+ * QA round 3 (#18) — To buy's pinned bar took a quarter of a 344×740 phone (total, then Make orders and Clear, then Export, each on its own
+ * line), so three rows of the list showed. On a phone: the total on one line, the three buttons on the next, each still 44px.
+ */
+@media (max-width: 860px) {
+  .ro-bar.srp-bar {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-2);
+    padding: var(--sp-2) var(--sp-3);
+  }
+  .ro-bar .ro-total,
+  .ro-bar .srp-error {
+    flex: 1 1 100%;
+  }
+  .ro-bar .ro-total {
+    font-size: 0.875rem;
+  }
+  .ro-bar .sor-make {
+    display: contents;
+  }
+  /* Each button as wide as its words (never clipped: a long Hindi label wraps the row instead); Make orders takes what is left. */
+  .ro-bar .btn {
+    flex: 0 0 auto;
+    padding-inline: var(--sp-3);
+    white-space: nowrap;
+  }
+  .ro-bar .sor-make .btn-primary {
+    flex: 1 1 0;
+  }
+  .ro-bar .srp-export {
+    align-self: auto;
+  }
+}

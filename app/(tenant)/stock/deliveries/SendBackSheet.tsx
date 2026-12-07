@@ -3,6 +3,7 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { useDialog } from '../../../shared/a11y/useDialog';
+import { useBackCloses } from '../../lib/back-closes';
 import { autoFocusField } from '../../../shared/a11y/soft-keyboard';
 import { api, ApiError, formatMoney } from '../../lib/api';
 import type { DeliveryDetail, SendBack, SendBackReason } from '../../lib/api-types';
@@ -48,6 +49,8 @@ export function SendBackSheet({
   const [requestId, setRequestId] = useState(newRequestKey);
   const sheetRef = useRef<HTMLDivElement>(null);
   useDialog(sheetRef, { onClose: busy ? undefined : onClose });
+  // QA round 3 (#8) — the phone's Back closes the sheet, not the page.
+  useBackCloses(busy ? undefined : onClose);
   const lineName = (l: { name: string; sizeLabel: string | null }) => (l.sizeLabel ? `${l.name} — ${l.sizeLabel}` : l.name);
 
   const save = async () => {

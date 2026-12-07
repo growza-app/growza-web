@@ -72,8 +72,11 @@ export function groupByProduct(batches: readonly TraceBatch[]): ProductGroup[] {
 /** How many of the batches are on the shelf, over every branch shown. */
 export const onShelfOf = (batches: readonly TraceBatch[]): number => batches.reduce((n, b) => n + b.onShelf, 0);
 
-/** BR-01 — Hold and Release: the owner or a manager (the API asks again). Null role = the owner's own login. */
-export const mayHold = (role: string | null | undefined): boolean => role == null || role === 'owner' || role === 'manager';
+/**
+ * BR-01 — Hold and Release: the owner or a manager (the API asks again). Null role = the owner's own login. QA round 3 (#1): the BUILT-IN
+ * ones — a member holding a custom role (`pages` is sent only for one) is not offered it, even when the role works like Manager.
+ */
+export const mayHold = (role: string | null | undefined, pages?: object | null): boolean => !pages && (role == null || role === 'owner' || role === 'manager');
 
 /**
  * Fix pass (review-api-expiry #4, owner default) — a batch on hold (a recall) can be thrown away even while in date: it has units on

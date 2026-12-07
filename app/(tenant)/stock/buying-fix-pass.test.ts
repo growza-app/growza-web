@@ -64,10 +64,11 @@ describe('review #3 · #4 · D9 — a viewer who is sent no cost is not offered 
 });
 
 describe('review #7 — Find a batch is the owner’s and a manager’s, by address too', () => {
-  it('a desk or a staff login is not offered it; a manager-like role is', () => {
+  it('a desk or a staff login is not offered it; nor (QA round 3 #1) a custom role that works like Manager', () => {
     expect(canSee('/stock/find-batch', 'receptionist', undefined, true, withGrid({ services: 'manage', reports: 'view' }))).toBe(false);
     expect(canSee('/stock/find-batch', 'staff', undefined, true, withGrid({ services: 'manage', reports: 'view' }))).toBe(false);
-    expect(canSee('/stock/find-batch', 'manager', undefined, true, withGrid({ services: 'manage' }))).toBe(true);
+    expect(canSee('/stock/find-batch', 'manager', undefined, true, withGrid({ services: 'manage' }))).toBe(false);
+    expect(canSee('/stock/find-batch', 'manager', undefined, true, SHOP)).toBe(true);
     expect(canSee('/stock/find-batch', 'owner', undefined, true, SHOP)).toBe(true);
   });
 });

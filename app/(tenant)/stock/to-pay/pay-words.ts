@@ -49,6 +49,18 @@ export function refusedWords(code: string | undefined, owedMinor: number | undef
  * Jira GRW-780 (QA fix pass 2) — "From the till's cash": only cash can leave the till. The box is ticked by default; unticked, the
  * payment came from a pocket or a bank and the day's cash drawer does not count it. Card/UPI/bank send nothing (the API ignores it).
  */
-export function payFromTill(mode: string, fromTill: boolean): { fromTill?: boolean } {
-  return mode === 'cash' ? { fromTill } : {};
+export function payFromTill(mode: string, fromTill: boolean, day?: string, today?: string): { fromTill?: boolean } {
+  const till = tillChoice(mode, fromTill, day, today);
+  return till.send === undefined ? {} : { fromTill: till.send };
+}
+
+/**
+ * QA round 3 (#3, #16) — the "Paid from the till's cash?" box, on the Pay sheet and on Stock came in's "Paid now". Cash only. Cash paid
+ * on an earlier day never came out of today's till (owner default: a till payment is always dated today), so the box is not asked
+ * and the payment goes as not from the till; the drawer and the Payments report then put it on the same day.
+ */
+export function tillChoice(mode: string, ticked: boolean, day?: string, today?: string): { ask: boolean; send: boolean | undefined; earlier: boolean } {
+  if (mode !== 'cash') return { ask: false, send: undefined, earlier: false };
+  if (day && today && day < today) return { ask: false, send: false, earlier: true };
+  return { ask: true, send: ticked, earlier: false };
 }

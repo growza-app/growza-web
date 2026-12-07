@@ -233,41 +233,44 @@ export function DeliveryView({ id, photoFailed = false, sendBackLine }: { id: st
         </dl>
       ) : null}
 
-      <div className="prd-field">
-        <span className="prd-field-label">{t('photo')}</span>
-        <div className="dlv-photo-row">
-          {delivery.photoUrl ? (
-            <a className="ks-photo-link" href={delivery.photoUrl} target="_blank" rel="noreferrer">
-              {t('photoView')}
-            </a>
-          ) : null}
-          {writable ? (
-            <label className="btn btn-ghost ks-photo" aria-disabled={busy || undefined}>
-              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
-                <circle cx="12" cy="13" r="3.5" />
-              </svg>
-              <span>{delivery.photoUrl ? t('photoChange') : t('photoAdd')}</span>
-              <input
-                type="file"
-                accept="image/*"
-                capture="environment"
-                className="sr-only"
-                disabled={busy}
-                onChange={(e) => {
-                  void addPhoto(e.target.files?.[0]);
-                  e.target.value = '';
-                }}
-              />
-            </label>
+      {/* QA round 3 (photo) — the bill's photo carries the supplier's prices: not shown to, nor changed by, a role that is not sent the cost. */}
+      {seesCost ? (
+        <div className="prd-field">
+          <span className="prd-field-label">{t('photo')}</span>
+          <div className="dlv-photo-row">
+            {delivery.photoUrl ? (
+              <a className="ks-photo-link" href={delivery.photoUrl} target="_blank" rel="noreferrer">
+                {t('photoView')}
+              </a>
+            ) : null}
+            {writesMoney ? (
+              <label className="btn btn-ghost ks-photo" aria-disabled={busy || undefined}>
+                <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+                  <circle cx="12" cy="13" r="3.5" />
+                </svg>
+                <span>{delivery.photoUrl ? t('photoChange') : t('photoAdd')}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="sr-only"
+                  disabled={busy}
+                  onChange={(e) => {
+                    void addPhoto(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            ) : null}
+          </div>
+          {photoNote ? (
+            <span className={photoNote === t('photoFailed') ? 'dlv-field-error' : 'ks-hint'} role="status">
+              {photoNote}
+            </span>
           ) : null}
         </div>
-        {photoNote ? (
-          <span className={photoNote === t('photoFailed') ? 'dlv-field-error' : 'ks-hint'} role="status">
-            {photoNote}
-          </span>
-        ) : null}
-      </div>
+      ) : null}
 
       {/* Jira GRW-781 FR-05 — what went back to the supplier from this delivery. */}
       {Array.isArray(delivery.sendBacks) ? (
