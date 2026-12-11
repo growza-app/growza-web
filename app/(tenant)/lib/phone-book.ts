@@ -1,0 +1,98 @@
+import { api, ApiError } from './api';
+import { neverArrived } from './offline-till';
+import { toNationalDigits, toStoredPhone } from './phone';
+
+/**
+ * Sell to somebody in the phone's own contacts (owner, 2026-12-12, option A).
+ *
+ * The browser's Contact Picker opens the phone book, the owner taps one person, and only that person's name and number
+ * come back. It exists in Chrome and Samsung Internet on Android; iPhone Safari and every laptop browser have nothing,
+ * so the button is drawn only where it can work. One person at a time, never the whole book: DPDP's minimal data.
+ */
+
+/** What one picked contact gives the till: a name if it had one, and ten digits (possibly not a usable mobile). */
+export interface PhoneBookPick {
+  name: string | null;
+  digits: string;
+}
+
+type RawContact = { name?: string[]; tel?: string[] };
+
+interface ContactsNavigator extends Navigator {
+  contacts?: { select: (props: string[], opts?: { multiple?: boolean }) => Promise<RawContact[]> };
+}
+
+/** True where the phone book can be opened from a web page. */
+export function hasPhoneBook(nav: Navigator | undefined = typeof navigator === 'undefined' ? undefined : navigator): boolean {
+  const c = (nav as ContactsNavigator | undefined)?.contacts;
+  return typeof c?.select === 'function';
+}
+
+/**
+ * One contact, as the till needs it.
+ *
+ * A contact can hold several numbers — a landline first and the mobile second is common — so the first one that is a
+ * usable Indian mobile wins, and only when none is does the first number come back as it is, for the field to say what
+ * is wrong with it. `toNationalDigits` takes "+91" or a leading 0 off rather than keeping the last ten digits blindly.
+ */
+export function contactToPick(c: RawContact | undefined): PhoneBookPick | null {
+  if (!c) return null;
+  const name = (c.name ?? []).map((n) => n.trim()).find((n) => n.length > 0)?.slice(0, 80) ?? null;
+  const numbers = (c.tel ?? []).map(toNationalDigits).filter((d) => d.length > 0);
+  const digits = numbers.find((d) => toStoredPhone(d) !== null) ?? numbers[0] ?? '';
+  if (!name && !digits) return null;
+  return { name, digits };
+}
+
+/** Opens the phone book. Null when it is closed without a pick, refused, or not there at all. */
+export async function pickFromPhoneBook(nav: Navigator | undefined = typeof navigator === 'undefined' ? undefined : navigator): Promise<PhoneBookPick | null> {
+  if (!hasPhoneBook(nav)) return null;
+  try {
+    const picked = await (nav as ContactsNavigator).contacts!.select(['name', 'tel'], { multiple: false });
+    return contactToPick(picked[0]);
+  } catch {
+    return null;
+  }
+}
+
+/** The client the till ends up with — the same shape `ClientSheet` hands back. */
+export interface PhoneBookClient {
+  id: string | null;
+  name: string | null;
+  waPhone: string | null;
+}
+
+/**
+ * What to do with a picked contact.
+ *
+ * - `picked`: done — already on the list (found by the exact number, so nobody is added twice), or added just now.
+ * - `check`: open the add form with the contact already in it, because something needs the owner's eye: the number is
+ *   not a usable mobile, the contact has no name, or saving was refused (the reason comes in `error`).
+ *
+ * Before this, the picker only filled the add form, and a contact who was already a client was refused on Save with
+ * "That number is already saved for …" — a dead end for the person the owner was trying to sell to.
+ */
+export type PhoneBookOutcome = { picked: PhoneBookClient } | { check: { name: string | null; digits: string; error: string | null } };
+
+export async function settlePhoneBookPick(pick: PhoneBookPick, location: string | null): Promise<PhoneBookOutcome> {
+  const stored = toStoredPhone(pick.digits);
+  const check = (error: string | null = null): PhoneBookOutcome => ({ check: { name: pick.name, digits: pick.digits, error } });
+  if (!stored) return check();
+  try {
+    const page = await api.customers({ search: pick.digits, location, limit: 6 });
+    const onFile = page.rows.find((r) => r.waPhone === stored);
+    if (onFile) return { picked: { id: onFile.id, name: onFile.name, waPhone: onFile.waPhone } };
+  } catch (e) {
+    // No internet: the order carries the name and number, and the server finds or makes them when it is sent (GRW-716).
+    if (neverArrived(e) && pick.name) return { picked: { id: null, name: pick.name, waPhone: stored } };
+    if (!neverArrived(e)) return check(e instanceof ApiError ? e.message : null);
+  }
+  if (!pick.name) return check();
+  try {
+    const made = await api.createCustomer({ phone: stored, name: pick.name, ...(location ? { locationId: location } : {}) });
+    return { picked: { id: made.id, name: made.name, waPhone: made.waPhone } };
+  } catch (e) {
+    if (neverArrived(e)) return { picked: { id: null, name: pick.name, waPhone: stored } };
+    return check(e instanceof ApiError ? e.message : null);
+  }
+}
