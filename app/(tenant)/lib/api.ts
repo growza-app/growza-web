@@ -1940,6 +1940,14 @@ export const api = {
     // QA 2026-12-12 — and the points the bill earned the guest, so the bill can say so. Absent from an older API.
     post<{ appointmentIds: string[]; customerId: string | null; rewards?: VisitRewards }>(`/api/v1/counter-sales/${appointmentId}/assign-client`, input),
   /**
+   * Owner, 2026-12-12 (loophole L2) — take back a number given after payment: the bill goes back to who it was for, and
+   * the points it earned come off that number. The one who added it may for 10 minutes; owner or manager the same day.
+   */
+  unassignClientFromSale: (appointmentId: string) =>
+    post<{ appointmentIds: string[]; customerId: string | null; pointsTakenBack: number }>(`/api/v1/counter-sales/${appointmentId}/unassign-client`, {}),
+  /** Owner, 2026-12-12 (loophole L3) — a bill sent to somebody else's number is recorded (the server keeps the last 4 digits). */
+  billSentElsewhere: (appointmentId: string, phone: string) => post<void>(`/api/v1/counter-sales/${appointmentId}/sent-elsewhere`, { phone }),
+  /**
    * Jira GRW-199 — an advance booking, in one request.
    *
    * The two-step `createHold` + `confirmAppointment` pair stays for the

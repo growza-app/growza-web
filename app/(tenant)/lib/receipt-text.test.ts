@@ -171,7 +171,9 @@ describe('the screen after Mark done offers the bill', () => {
   });
 
   it('opens WhatsApp only with a usable number, disables the button when there is no number, and needs no WhatsApp API', () => {
-    expect(share).toMatch(/href=\{whatsappHref\(digits, text\)\}/);
+    // Owner, 2026-12-12 (L3) — the text sent is the bill, or the bill without the client's balance when sent elsewhere.
+    expect(share).toMatch(/href=\{whatsappHref\(digits, sentText\)\}/);
+    expect(share).toMatch(/elsewhere && kind === 'bill' \? formatStructuredWhatsappText\(withoutBalance\(bill\)\) : text/);
     expect(share).toMatch(/const digits = problem \? '' :/);
     expect(share).toMatch(/className="btn wi-receipt-send"\s+disabled/);
     expect(share).not.toMatch(/api\./);

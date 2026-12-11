@@ -27,7 +27,8 @@ import { useLabel } from '../../components/LabelsProvider';
 import { nounInSentence, pickNoun } from '../../lib/nouns';
 import { useNouns } from '../../lib/use-nouns';
 import { LargeAmountDeclined, useLargeAmountGuard } from '../../components/LargeAmountConfirm';
-import { useAreas, useSession } from '../../components/SessionProvider';
+import { useAreas, useMayUse, useSession } from '../../components/SessionProvider';
+import { GuestNameForm } from './GuestNameForm';
 import { IconArrowLeft, IconCheck, IconClose, IconDelivery, IconDineIn, IconEdit, IconLock, IconMinus, IconPayCard, IconPayCash, IconPayOther, IconPayUpi, IconPlus, IconSearch, IconTakeaway, IconUserPlus, IconContacts } from '../../components/icons';
 import { orderTypeFromUrl, writeOrderTypeToUrl } from '../../lib/order-type-url';
 import { barTabShown, usePosTypeBar } from '../../pos/pos-type-bar';
@@ -444,6 +445,26 @@ export function PayFlow({
   const [productCategories, setProductCategories] = useState<ProductCategory[]>([]);
   const [productCategory, setProductCategory] = useState<string>(ALL_CATEGORIES);
   const [client, setClient] = useState<Client>({ kind: 'none' });
+  /*
+   * Owner, 2026-12-12 (loophole L4) — a guest picked from the phone book is saved under the phone's own name for them
+   * ("Bhavna Didi", "Sharma Plumber"), and that name then goes on Guests, Reports and the bill. The pick stays one
+   * tap; the chip gets a way to put the name right, there and then.
+   */
+  const mayEditClient = useMayUse('client.edit');
+  const [nameEdit, setNameEdit] = useState<{ value: string; busy: boolean; failed: boolean } | null>(null);
+  const saveName = async () => {
+    if (!nameEdit || nameEdit.busy || client.kind !== 'existing') return;
+    const name = nameEdit.value.trim();
+    if (!name || name === (client.name ?? '')) return setNameEdit(null);
+    setNameEdit({ ...nameEdit, busy: true, failed: false });
+    try {
+      await api.updateCustomer(client.id, { name });
+      setClient({ ...client, name });
+      setNameEdit(null);
+    } catch {
+      setNameEdit({ value: nameEdit.value, busy: false, failed: true });
+    }
+  };
   /**
    * Owner, 2026-11-22 (Jira GRW-747) — "Take payment now" at a kitchen's till: the desk chose to be paid there and then
    * with nobody named (the bill goes on the branch's Walk-in). Keep payment pending stays the first choice.
@@ -2559,15 +2580,46 @@ export function PayFlow({
   ) : (
     <div className="pf-row" role="group" aria-label={t('who', { client: clientNoun })}>
       <span className="pf-row-label">{t('who', { client: clientNoun })}</span>
-      {client.kind !== 'none' ? (
+      {client.kind === 'existing' && nameEdit ? (
+        /* Loophole L4 — the name put right in place: the chip becomes the box, Save or Cancel, and back. */
+        <GuestNameForm
+          value={nameEdit.value}
+          busy={nameEdit.busy}
+          failed={nameEdit.failed}
+          onChange={(value) => setNameEdit({ ...nameEdit, value, failed: false })}
+          onSave={() => void saveName()}
+          onCancel={() => setNameEdit(null)}
+        />
+      ) : client.kind !== 'none' ? (
         /* Who it is, and the way to change it. A client on file shows their number; a name typed just now has none. */
         <div className="pf-who-picked">
           <span className="pf-face" aria-hidden="true">
             {(client.kind === 'existing' ? (client.name ?? '') : client.name).trim().charAt(0).toUpperCase() || '?'}
           </span>
-          <span className="pf-who-picked-name">{client.kind === 'existing' ? (client.name ?? nv.noName) : client.name}</span>
-          {client.kind === 'existing' && client.phone ? <span className="pf-who-picked-sub">{displayPhone(client.phone)}</span> : null}
-          <button type="button" className="pf-who-clear" aria-label={nv.close} onClick={() => setClient({ kind: 'none' })}>
+          {client.kind === 'existing' && mayEditClient ? (
+            /*
+             * Loophole L4 — the name IS the Edit name button, with a small pencil after it. A third round button
+             * squeezed the chip at 344px: the name shortened to four letters and the number broke over two lines.
+             */
+            <button
+              type="button"
+              className="pf-who-picked-main"
+              aria-label={`${t('editName')}: ${client.name ?? nv.noName}`}
+              onClick={() => setNameEdit({ value: client.name ?? '', busy: false, failed: false })}
+            >
+              <span className="pf-who-picked-line">
+                <span className="pf-who-picked-name">{client.name ?? nv.noName}</span>
+                <IconEdit />
+              </span>
+              {client.phone ? <span className="pf-who-picked-sub">{displayPhone(client.phone)}</span> : null}
+            </button>
+          ) : (
+            <>
+              <span className="pf-who-picked-name">{client.kind === 'existing' ? (client.name ?? nv.noName) : client.name}</span>
+              {client.kind === 'existing' && client.phone ? <span className="pf-who-picked-sub">{displayPhone(client.phone)}</span> : null}
+            </>
+          )}
+          <button type="button" className="pf-who-clear" aria-label={nv.close} onClick={() => { setNameEdit(null); setClient({ kind: 'none' }); }}>
             <IconClose />
           </button>
         </div>

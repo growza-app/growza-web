@@ -458,7 +458,8 @@ describe('Record payment in three taps', () => {
     // 232px of tick-above-amount plus 284px of bill put Next customer — pressed after every sale — below the fold.
     // Multi-line since GRW-582 added a slot (`afterSend`) to the call; what is pinned is unchanged: the bill is capped.
     // QA 2026-12-12 — `billNow`: the same bill, rebuilt with points when a number typed after payment earns them.
-    expect(done).toMatch(/<ReceiptShare\s+bill=\{billNow\}\s+phone=\{phone\}\s+compactPreview/);
+    // Owner, 2026-12-12 (L2) — `key={round}`: after Undo the number box opens empty again.
+    expect(done).toMatch(/<ReceiptShare\s+\/\/[^\n]*\n\s+key=\{round\}\s+bill=\{billNow\}\s+phone=\{phone\}\s+compactPreview/);
     // Owner, 2026-11-23 — capped on the salon's screen; on a till the whole bill shows (its total was hidden in the cap).
     expect(receipt).toMatch(/compactPreview && !till \? 'wi-receipt-paper-short' : ''/);
     expect(walkInCss).toMatch(/\.wi-receipt-paper-short \{[\s\S]{0,120}max-height: 12rem;[\s\S]{0,60}overflow-y: auto;/);
@@ -560,9 +561,13 @@ describe('Record payment in three taps', () => {
     // "Change" on a client's own bill sends THIS bill elsewhere; it must never re-point their record.
     expect(receipt).toMatch(/if \(!onNumberGiven \|\| phone\) return;/);
     // QA 2026-12-12 — Send waits for the save, but never longer than SAVE_WAIT_MS; a failure still says so quietly.
-    expect(receipt).toMatch(/Promise\.race\(\[saving\.catch\(\(\) => null\), new Promise<null>\(\(r\) => setTimeout\(\(\) => r\(null\), SAVE_WAIT_MS\)\)\]\)/);
+    expect(receipt).toMatch(/Promise\.race\(\[safe, new Promise<typeof late>\(\(r\) => setTimeout\(\(\) => r\(late\), SAVE_WAIT_MS\)\)\]\)/);
+    // Owner, 2026-12-12 (L5) — a save that answers after WhatsApp opened says so: send again.
+    expect(receipt).toMatch(/if \(first === late\) void safe\.then\(\(r\) => r && setLateSave\(true\)\);/);
+    expect(receipt).toContain("tv('pointsSavedSendAgain')");
     expect(receipt).toMatch(/export const SAVE_WAIT_MS = 3000;/);
-    expect(done).toMatch(/\} catch \{\s*setKept\('failed'\);\s*return null;/);
+    // Owner, 2026-12-12 (L1) — after payment only an owner or a manager may name the client; a refusal says so.
+    expect(done).toMatch(/setKept\(e instanceof ApiError && e\.code === 'owner_only_after_payment' \? 'notAllowed' : 'failed'\);\s*return null;/);
     // And the points it earned are on the bill and the line under the amount.
     expect(done).toMatch(/const next = billWith\(res\.rewards\);\s*setBillNow\(next\);\s*setEarnedLate\(res\.rewards\.earnedPoints\);/);
     expect(flow).toMatch(/billWith: \(r: VisitRewards\) => billOf\(r\),/);

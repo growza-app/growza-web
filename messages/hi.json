@@ -2595,7 +2595,8 @@
     "receiptBillNo": "बिल {no}",
     "returnLineExchange": "इस बिल के साथ {days, number} दिन में बदल सकते हैं",
     "returnLineExchangeReturn": "इस बिल के साथ {days, number} दिन में बदल या लौटा सकते हैं",
-    "returnLineNone": "न बदलेंगे, न लौटाएँगे"
+    "returnLineNone": "न बदलेंगे, न लौटाएँगे",
+    "pointsSavedSendAgain": "पॉइंट्स सहेज लिए। बिल फिर से भेजें, ताकि उन्हें पॉइंट्स दिखें।"
   },
   "moveBooking": {
     "title": "यह बुकिंग बदलें",
@@ -4206,7 +4207,19 @@
       "discountKept": "{name}: छूट ज़्यादा है, इसलिए छूट रखी गई",
       "couponKept": "कूपन छूट से ज़्यादा है, इसलिए कूपन रखा गया।",
       "gst": "ऊपर से जुड़ा GST"
-    }
+    },
+    "clientNotAllowed": "बिल चला गया। पैसे मिलने के बाद नंबर सिर्फ़ मालिक या मैनेजर सहेज सकते हैं।",
+    "undoClient": "वापस लें",
+    "undoingClient": "नंबर हटाया जा रहा है…",
+    "clientUndone": "इस बिल से नंबर हटा दिया।",
+    "clientUndonePoints": "इस बिल से नंबर हटा दिया। {points} पॉइंट वापस लिए।",
+    "undoTooLate": "अब यहाँ से वापस नहीं हो सकता। मालिक या मैनेजर से कहें।",
+    "undoFailed": "वापस नहीं हुआ। फिर कोशिश करें।",
+    "editName": "नाम बदलें",
+    "nameLabel": "नाम",
+    "saveName": "सहेजें",
+    "cancelName": "रद्द करें",
+    "nameNotSaved": "नाम सहेजा नहीं गया। फिर कोशिश करें।"
   },
   "help": {
     "title": "मदद",
