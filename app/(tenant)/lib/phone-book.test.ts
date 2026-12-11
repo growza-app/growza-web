@@ -11,6 +11,7 @@ vi.mock('./api', async () => {
     constructor(
       public status: number,
       message: string,
+      public code?: string,
     ) {
       super(message);
     }
@@ -19,7 +20,7 @@ vi.mock('./api', async () => {
 });
 vi.mock('./offline-till', () => ({ neverArrived: (e: unknown) => e instanceof TypeError }));
 
-const { contactToPick, hasPhoneBook, pickFromPhoneBook, settlePhoneBookPick } = await import('./phone-book');
+const { contactToPick, guestFromPhoneBook, hasPhoneBook, pickFromPhoneBook, settlePhoneBookPick } = await import('./phone-book');
 const { ApiError } = await import('./api');
 
 const BRANCH = 'b1';
@@ -140,10 +141,57 @@ describe('settlePhoneBookPick', () => {
     expect(out).toEqual({ check: { name: 'Ramesh', digits: '9876543210', error: 'That number is already saved for Ramesh Kumar.' } });
   });
 
+  it('chooses the guest when the save is refused because the number was saved a moment ago', async () => {
+    customers.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [row('c9', 'Neha Joshi', '+919811122233')] });
+    createCustomer.mockRejectedValue(new ApiError(409, 'That number is already saved for Neha Joshi.', 'already_a_client'));
+    expect(await settlePhoneBookPick({ name: 'Neha', digits: '9811122233' }, BRANCH)).toEqual({ picked: { id: 'c9', name: 'Neha Joshi', waPhone: '+919811122233' } });
+  });
+
+  it('still opens the form when the refusal is for another reason', async () => {
+    customers.mockResolvedValue({ rows: [] });
+    createCustomer.mockRejectedValue(new ApiError(400, 'Name is too long.', 'invalid'));
+    expect(await settlePhoneBookPick({ name: 'Neha', digits: '9811122233' }, BRANCH)).toEqual({ check: { name: 'Neha', digits: '9811122233', error: 'Name is too long.' } });
+    expect(customers).toHaveBeenCalledTimes(1);
+  });
+
   it('goes on by name and number when the internet is down', async () => {
     customers.mockRejectedValue(new TypeError('Failed to fetch'));
     const out = await settlePhoneBookPick({ name: 'Neha', digits: '9811122233' }, BRANCH);
     expect(out).toEqual({ picked: { id: null, name: 'Neha', waPhone: '+919811122233' } });
     expect(createCustomer).not.toHaveBeenCalled();
+  });
+});
+
+describe('guestFromPhoneBook', () => {
+  const book = (contacts: Array<{ name?: string[]; tel?: string[] }>) => {
+    const select = vi.fn(() => new Promise<typeof contacts>((r) => setTimeout(() => r(contacts), 5)));
+    return { select, nav: { contacts: { select } } as unknown as Navigator };
+  };
+
+  it('opens the phone book once on a double tap, and saves once', async () => {
+    customers.mockResolvedValue({ rows: [] });
+    createCustomer.mockResolvedValue({ id: 'c1', name: 'Neha', waPhone: '+919811122233' });
+    const { select, nav } = book([{ name: ['Neha'], tel: ['9811122233'] }]);
+    const [a, b] = await Promise.all([guestFromPhoneBook(BRANCH, undefined, nav), guestFromPhoneBook(BRANCH, undefined, nav)]);
+    expect(select).toHaveBeenCalledTimes(1);
+    expect(createCustomer).toHaveBeenCalledTimes(1);
+    expect(a).toEqual({ picked: { id: 'c1', name: 'Neha', waPhone: '+919811122233' } });
+    expect(b).toBeNull();
+  });
+
+  it('opens again once the first pick is settled', async () => {
+    const { select, nav } = book([]);
+    expect(await guestFromPhoneBook(BRANCH, undefined, nav)).toBeNull();
+    expect(await guestFromPhoneBook(BRANCH, undefined, nav)).toBeNull();
+    expect(select).toHaveBeenCalledTimes(2);
+  });
+
+  it('says it is busy only after a contact is chosen', async () => {
+    customers.mockResolvedValue({ rows: [row('c1', 'Neha', '+919811122233')] });
+    const onPicked = vi.fn();
+    await guestFromPhoneBook(BRANCH, onPicked, book([]).nav);
+    expect(onPicked).not.toHaveBeenCalled();
+    await guestFromPhoneBook(BRANCH, onPicked, book([{ name: ['Neha'], tel: ['9811122233'] }]).nav);
+    expect(onPicked).toHaveBeenCalledTimes(1);
   });
 });

@@ -17,7 +17,7 @@ import { IconContacts, IconSearch, IconUserPlus } from '../../components/icons';
 import { PhoneField } from '../../components/PhoneField';
 import { SearchClear } from '../../components/SearchClear';
 import { useScrimDismiss } from '../../../shared/a11y/scrim-dismiss';
-import { hasPhoneBook, pickFromPhoneBook, settlePhoneBookPick, type PhoneBookOutcome } from '../../lib/phone-book';
+import { guestFromPhoneBook, hasPhoneBook, type PhoneBookOutcome } from '../../lib/phone-book';
 
 /** What the sheet hands back: a client on file, or the one it just created. */
 export type PickedClient = {
@@ -224,12 +224,9 @@ export function ClientSheet({
    */
   const [fromBook, setFromBook] = useState(false);
   const fromContacts = async () => {
-    if (fromBook) return;
-    const pick = await pickFromPhoneBook();
-    if (!pick) return;
-    setFromBook(true);
-    const out = await settlePhoneBookPick(pick, location);
+    const out = await guestFromPhoneBook(location, () => setFromBook(true));
     setFromBook(false);
+    if (!out) return;
     if ('picked' in out) return onPick(out.picked);
     ownFields.current = true;
     setNewName(out.check.name ?? '');

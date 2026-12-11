@@ -33,7 +33,7 @@ import { orderTypeFromUrl, writeOrderTypeToUrl } from '../../lib/order-type-url'
 import { barTabShown, usePosTypeBar } from '../../pos/pos-type-bar';
 import { FormModeSwitch } from './FormModeSwitch';
 import { ClientSheet } from './ClientSheet';
-import { hasPhoneBook, pickFromPhoneBook, settlePhoneBookPick, type PhoneBookOutcome } from '../../lib/phone-book';
+import { guestFromPhoneBook, hasPhoneBook, type PhoneBookOutcome } from '../../lib/phone-book';
 import { Keypad } from './Keypad';
 import { ServiceSheet } from '../../components/ServiceSheet';
 import { BillCard, BillRows, lineKey, lineMinor, type BillLine as Line } from './BillCard';
@@ -490,12 +490,9 @@ export function PayFlow({
     setBookCheck(null);
   };
   const fromPhoneBook = async () => {
-    if (bookBusy) return;
-    const pick = await pickFromPhoneBook();
-    if (!pick) return;
-    setBookBusy(true);
-    const out = await settlePhoneBookPick(pick, location);
+    const out = await guestFromPhoneBook(location, () => setBookBusy(true));
     setBookBusy(false);
+    if (!out) return;
     if ('picked' in out) {
       const c = out.picked;
       setClient(c.id === null ? { kind: 'named', name: c.name ?? '', phone: c.waPhone } : { kind: 'existing', id: c.id, name: c.name, phone: c.waPhone });

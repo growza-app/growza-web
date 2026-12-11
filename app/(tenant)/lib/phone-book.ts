@@ -79,9 +79,8 @@ export async function settlePhoneBookPick(pick: PhoneBookPick, location: string 
   const check = (error: string | null = null): PhoneBookOutcome => ({ check: { name: pick.name, digits: pick.digits, error } });
   if (!stored) return check();
   try {
-    const page = await api.customers({ search: pick.digits, location, limit: 6 });
-    const onFile = page.rows.find((r) => r.waPhone === stored);
-    if (onFile) return { picked: { id: onFile.id, name: onFile.name, waPhone: onFile.waPhone } };
+    const onFile = await guestOnFile(pick.digits, stored, location);
+    if (onFile) return { picked: onFile };
   } catch (e) {
     // No internet: the order carries the name and number, and the server finds or makes them when it is sent (GRW-716).
     if (neverArrived(e) && pick.name) return { picked: { id: null, name: pick.name, waPhone: stored } };
@@ -93,6 +92,47 @@ export async function settlePhoneBookPick(pick: PhoneBookPick, location: string 
     return { picked: { id: made.id, name: made.name, waPhone: made.waPhone } };
   } catch (e) {
     if (neverArrived(e)) return { picked: { id: null, name: pick.name, waPhone: stored } };
+    // QA 2026-12-12 — saved a moment ago (a second tap, a second till): the number is a guest now, so choose them.
+    if (e instanceof ApiError && e.code === 'already_a_client') {
+      const onFile = await guestOnFile(pick.digits, stored, location).catch(() => null);
+      if (onFile) return { picked: onFile };
+    }
     return check(e instanceof ApiError ? e.message : null);
+  }
+}
+
+/** The guest already saved with exactly this number at this branch, or null. */
+async function guestOnFile(digits: string, stored: string, location: string | null): Promise<PhoneBookClient | null> {
+  const page = await api.customers({ search: digits, location, limit: 6 });
+  const onFile = page.rows.find((r) => r.waPhone === stored);
+  return onFile ? { id: onFile.id, name: onFile.name, waPhone: onFile.waPhone } : null;
+}
+
+/*
+ * QA 2026-12-12 — one phone book at a time. A quick double tap opened the picker twice, and the second save was
+ * refused with "That number is already saved for …" while the first had already put the guest on the bill. A busy
+ * flag in React state is set too late for this (the second tap lands before the re-render), so the lock lives here,
+ * set before the picker opens, and covers the pick AND the save.
+ */
+let phoneBookOpen = false;
+
+/**
+ * Open the phone book and settle the pick, once. Null when it is already open, closed without a pick, or not there.
+ * `onPicked` runs between the two, so a screen can show it is busy while the save happens.
+ */
+export async function guestFromPhoneBook(
+  location: string | null,
+  onPicked?: () => void,
+  nav: Navigator | undefined = typeof navigator === 'undefined' ? undefined : navigator,
+): Promise<PhoneBookOutcome | null> {
+  if (phoneBookOpen) return null;
+  phoneBookOpen = true;
+  try {
+    const pick = await pickFromPhoneBook(nav);
+    if (!pick) return null;
+    onPicked?.();
+    return await settlePhoneBookPick(pick, location);
+  } finally {
+    phoneBookOpen = false;
   }
 }
