@@ -1,6 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
+import { autoFocusField } from '../../../shared/a11y/soft-keyboard';
 
 /**
  * Owner, 2026-12-12 (loophole L4) — put a guest's name right on the till, in place of their chip.
@@ -43,8 +44,9 @@ export function GuestNameForm({
         className="pf-who-name-input"
         value={value}
         maxLength={80}
-        // Drawn by a tap on Edit name: the keyboard is what was asked for.
-        autoFocus
+        // Drawn by a tap on Edit name. Focused where a keyboard is already attached; on a phone the box waits for a
+        // tap, as every field in the dashboard does (keyboard-waits-to-be-asked.test.ts).
+        autoFocus={autoFocusField()}
         autoComplete="off"
         // i18n-ok: an HTML keyword for the keyboard's Enter key, not words a person reads
         enterKeyHint="done"
