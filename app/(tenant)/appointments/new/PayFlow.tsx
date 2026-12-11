@@ -60,7 +60,8 @@ import { TableMap } from '../../pos/TableMap';
 import { TableBillSheet } from '../../pos/TableBillSheet';
 import { useWaiter } from '../../pos/waiter';
 import type { DiningTable } from '../../lib/api';
-import type { KitchenSlips, KitchenTicketDto } from '../../lib/api-types';
+import type { KitchenSlips, KitchenTicketDto, VisitRewards } from '../../lib/api-types';
+import { receiptRewardsFrom } from '../../lib/receipt-rewards';
 import { slipsOf } from '../../lib/print/from-api';
 import type { BillData } from '../../lib/print/ticket';
 import { keepOfflineOrder, neverArrived, nextOfflineCount, offlineTokenOf, tillLetter, deviceKey, useOfflineTill, type OfflineOrderBody } from '../../lib/offline-till';
@@ -98,6 +99,8 @@ interface Sale {
   /** Owner, 2026-10-24 — an app's order took no money here: "₹300 order from Swiggy", not "₹300 received". */
   title?: string;
   bill: ReceiptRow[];
+  /** QA 2026-12-12 — the same bill with the points a number typed after payment earned. */
+  billWith?: (rewards: VisitRewards) => ReceiptRow[];
   phone: string | null;
   summary: string;
   /** The visit's own day in the salon's zone — what "Fix a mistake" needs to find it in the list. */
@@ -1526,7 +1529,9 @@ export function PayFlow({
       if (receipt) printer.autoReceipt(receipt);
       else if (productsOnly && channel === 'counter') printer.autoBill(result.appointmentId);
       const here = branch.branches.find((b) => b.id === location) ?? session?.branches?.find((b) => b.id === location);
-      const bill = receiptRows(
+      // QA 2026-12-12 — kept as a function: a number typed on the bill after payment earns its points, and the bill is built again.
+      const billOf = (rewardsNow: VisitRewards | null | undefined) =>
+        receiptRows(
         {
           businessName: session?.businessName ?? null,
           branchName,
@@ -1559,34 +1564,7 @@ export function PayFlow({
            * no answer on the one piece of paper they keep. `rewards` carries the balance as well, and the
            * builder prints the three together under a heading of their own.
            */
-          ...(result.rewards
-            ? {
-                rewards: {
-                  earnedPoints: result.rewards.earnedPoints,
-                  redeemedPoints: result.rewards.redeemedPoints,
-                  redeemedMinor: result.rewards.discountMinor,
-                  ...(result.rewards.balanceAfter !== null ? { balancePoints: result.rewards.balanceAfter } : {}),
-                  // What one point is worth here, so the balance line can price itself. Absent from an API a
-                  // deploy behind, and then the sentence simply says the points, as it always did.
-                  ...(result.rewards.pointValueMinor ? { pointValueMinor: result.rewards.pointValueMinor } : {}),
-                  // And what the till would actually honour next time, so the line cannot promise more (QA 2026-10-28).
-                  ...(result.rewards.spendableAfter !== undefined ? { spendableAfter: result.rewards.spendableAfter } : {}),
-                  ...(result.rewards.minRedeemPoints !== undefined ? { minRedeemPoints: result.rewards.minRedeemPoints } : {}),
-                  /*
-                   * And the date on that promise — QA 2026-10-27 (loophole L4). The receipt said "you now
-                   * have 420 points" and never that points die; a number with no date on it is a promise
-                   * the business has not made. Formatted here, where the salon's zone and the reader's
-                   * language are: the builder does no dates.
-                   */
-                  ...(result.rewards.expiring
-                    ? {
-                        expiringPoints: result.rewards.expiring.points,
-                        expiringOn: formatDate(result.rewards.expiring.atISO, timezone, locale),
-                      }
-                    : {}),
-                },
-              }
-            : {}),
+          ...(rewardsNow ? { rewards: receiptRewardsFrom(rewardsNow, timezone, locale) } : {}),
           paidBy,
           googleReviewUrl,
           billNo,
@@ -1619,6 +1597,7 @@ export function PayFlow({
         },
         money,
       );
+      const bill = billOf(result.rewards);
       const names = [...new Set(lines.map((l) => l.pkg?.title ?? l.name))].join(' + ');
       setSale({
         appointmentId: result.appointmentId,
@@ -1632,6 +1611,7 @@ export function PayFlow({
         mode: mainMode,
         paidBy,
         bill,
+        billWith: (r: VisitRewards) => billOf(r),
         /*
          * Whose number the receipt is sent to.
          *
@@ -1986,6 +1966,7 @@ export function PayFlow({
         title={sale.title}
         summary={sale.summary}
         bill={sale.bill}
+        billWith={sale.billWith}
         phone={sale.phone}
         onNextCustomer={nextCustomer}
         onDone={leave}

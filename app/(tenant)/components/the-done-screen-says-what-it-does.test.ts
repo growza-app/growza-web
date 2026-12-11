@@ -28,7 +28,9 @@ describe('the payment-received screen offers only what it can do', () => {
   });
 
   it('Send carries the number and nothing else hidden', () => {
-    expect(share).toMatch(/onClick=\{\(\) => \{\s*if \(onNumberGiven && !phone\) onNumberGiven\(toStoredPhone\(typed\)!\);\s*\}\}/);
+    // QA 2026-12-12 — a typed number is saved first (it can earn the bill's points), then the same number is sent to.
+    expect(share).toMatch(/if \(!onNumberGiven \|\| phone\) return;\s*const saving: unknown = onNumberGiven\(toStoredPhone\(typed\)!\);/);
+    expect(share).toMatch(/void sendWhenSaved\(saving as Promise<ReceiptRow\[\] \| null>, window\.open\('', '_blank'\), digits\);/);
   });
 
   it('keeps Share, which is the only route an image can take to WhatsApp', () => {
