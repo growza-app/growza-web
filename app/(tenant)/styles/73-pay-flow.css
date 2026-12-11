@@ -1674,6 +1674,59 @@
   color: var(--accent-deep);
 }
 
+/*
+ * The phone-book button, inside the right end of the guest bar (owner, 2026-12-12, option A). Drawn only where the phone
+ * can open its contacts (Android Chrome), so a laptop and an iPhone see the bar exactly as before. It sits over the bar
+ * rather than beside it so the bar and the menu search under it stay the same width at 344px.
+ */
+.pf-who-field {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  position: relative;
+}
+
+.pf-who-field > .pf-who-search {
+  width: 100%;
+}
+
+/* Room at the bar's end for the button, so "Name or number" ends in "…" before it rather than under it. */
+.pf-who-field-book .pf-who-search-text {
+  margin-right: 2.25rem;
+}
+
+.pf-who-book {
+  position: absolute;
+  top: 50%;
+  right: 0.25rem;
+  transform: translateY(-50%);
+  width: 2.5rem;
+  height: calc(100% - 0.375rem);
+  max-height: 2.5rem;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--accent-deep);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.pf-who-book svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.pf-who-book:hover {
+  background: var(--accent-soft);
+}
+
+.pf-who-book:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}
+
 .pf-who-add {
   flex: none;
   width: 3rem;

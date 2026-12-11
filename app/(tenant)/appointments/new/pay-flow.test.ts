@@ -141,7 +141,8 @@ describe('Record payment in three taps', () => {
     // A picked client is a card with the way back to a walk-in on it.
     expect(flow).toMatch(/className="pf-who-clear"[\s\S]{0,120}setClient\(\{ kind: 'none' \}\)/);
     // The plus opens the same sheet with its add row already expanded; it is not a second screen.
-    expect(client).toMatch(/const \[adding, setAdding\] = useState\(startAdding\);/);
+    // …or with a contact picked from the phone book on the guest bar that needs a look (owner, 2026-12-12).
+    expect(client).toMatch(/const \[adding, setAdding\] = useState\(startAdding \|\| Boolean\(prefill\)\);/);
     expect(css).toMatch(/\.pf-who-add \{[^}]*width: 3rem;[^}]*height: 3rem;/);
   });
 
@@ -493,7 +494,7 @@ describe('Record payment in three taps', () => {
     // …and it stops the moment either field is touched by hand, or filled from the phone's contacts.
     expect(client).toMatch(/ownFields\.current = true;\s*setNewName\(e\.target\.value\)/);
     expect(client).toMatch(/ownFields\.current = true;\s*setNewPhone\(digits\);/);
-    expect(client).toMatch(/ownFields\.current = true;\s*setAdding\(true\)/);
+    expect(client).toMatch(/ownFields\.current = true;\s*setNewName\(out\.check\.name \?\? ''\);\s*setNewPhone\(out\.check\.digits\);\s*setError\(out\.check\.error\);\s*setAdding\(true\)/);
     // Normalised by the app's own `toNationalDigits`, not a second copy of that rule living in this sheet.
     expect(client).toMatch(/if \(typedIsNumber\) setNewPhone\(toNationalDigits\(typed\)\);/);
     expect(toNationalDigits('98765 43210')).toBe('9876543210');

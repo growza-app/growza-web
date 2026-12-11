@@ -28,11 +28,12 @@ import { nounInSentence, pickNoun } from '../../lib/nouns';
 import { useNouns } from '../../lib/use-nouns';
 import { LargeAmountDeclined, useLargeAmountGuard } from '../../components/LargeAmountConfirm';
 import { useAreas, useSession } from '../../components/SessionProvider';
-import { IconArrowLeft, IconCheck, IconClose, IconDelivery, IconDineIn, IconEdit, IconLock, IconMinus, IconPayCard, IconPayCash, IconPayOther, IconPayUpi, IconPlus, IconSearch, IconTakeaway, IconUserPlus } from '../../components/icons';
+import { IconArrowLeft, IconCheck, IconClose, IconDelivery, IconDineIn, IconEdit, IconLock, IconMinus, IconPayCard, IconPayCash, IconPayOther, IconPayUpi, IconPlus, IconSearch, IconTakeaway, IconUserPlus, IconContacts } from '../../components/icons';
 import { orderTypeFromUrl, writeOrderTypeToUrl } from '../../lib/order-type-url';
 import { barTabShown, usePosTypeBar } from '../../pos/pos-type-bar';
 import { FormModeSwitch } from './FormModeSwitch';
 import { ClientSheet } from './ClientSheet';
+import { hasPhoneBook, pickFromPhoneBook, settlePhoneBookPick, type PhoneBookOutcome } from '../../lib/phone-book';
 import { Keypad } from './Keypad';
 import { ServiceSheet } from '../../components/ServiceSheet';
 import { BillCard, BillRows, lineKey, lineMinor, type BillLine as Line } from './BillCard';
@@ -474,6 +475,35 @@ export function PayFlow({
   /** Owner, 2026-10-14 — the bill row the keypad is pricing; null means it is pricing the whole total. */
   const [keypadFor, setKeypadFor] = useState<{ key: string; name: string; list: number } | null>(null);
   const [whoOpen, setWhoOpen] = useState<false | 'find' | 'add'>(false);
+  /*
+   * Owner, 2026-12-12 (option A) — sell to somebody in the phone book. A contacts button sits in the guest bar where the
+   * phone can open its contacts (Android Chrome); one tap there and one tap on a person puts them on the bill: found by
+   * their number if they are already a guest, added if not. Only a contact that needs a look opens the guest sheet, with
+   * the contact already in its fields (`bookCheck`).
+   */
+  const [bookReady, setBookReady] = useState(false);
+  const [bookBusy, setBookBusy] = useState(false);
+  const [bookCheck, setBookCheck] = useState<Extract<PhoneBookOutcome, { check: unknown }>['check'] | null>(null);
+  useEffect(() => setBookReady(hasPhoneBook()), []);
+  const closeWho = () => {
+    setWhoOpen(false);
+    setBookCheck(null);
+  };
+  const fromPhoneBook = async () => {
+    if (bookBusy) return;
+    const pick = await pickFromPhoneBook();
+    if (!pick) return;
+    setBookBusy(true);
+    const out = await settlePhoneBookPick(pick, location);
+    setBookBusy(false);
+    if ('picked' in out) {
+      const c = out.picked;
+      setClient(c.id === null ? { kind: 'named', name: c.name ?? '', phone: c.waPhone } : { kind: 'existing', id: c.id, name: c.name, phone: c.waPhone });
+      return;
+    }
+    setBookCheck(out.check);
+    setWhoOpen('add');
+  };
   const [menuOpen, setMenuOpen] = useState(initialTab === 'products' && !wide && !productsOnly);
   const [billOpen, setBillOpen] = useState(false);
   const [saving, setSaving] = useState<PaymentMode | null>(null);
@@ -2349,11 +2379,12 @@ export function PayFlow({
             location={location}
             nameStaysOnBill={guestOptional}
             startAdding={whoOpen === 'add'}
+            prefill={bookCheck}
             onPick={(c) => {
               setClient(c.id === null ? { kind: 'named', name: c.name ?? '', phone: c.waPhone } : { kind: 'existing', id: c.id, name: c.name, phone: c.waPhone });
-              setWhoOpen(false);
+              closeWho();
             }}
-            onClose={() => setWhoOpen(false)}
+            onClose={closeWho}
           />
         ) : null}
         {discountSheet}
@@ -2569,10 +2600,17 @@ export function PayFlow({
          * is the one thing it cannot say — adding somebody who is not in the list yet. Both open the same sheet.
          */
         <div className={`pf-who-bar ${badClient ? 'pf-bad' : ''}`} data-step={guideClient ? 'next' : undefined} ref={whoChips}>
-          <button type="button" className="pf-who-search" onClick={() => setWhoOpen('find')}>
-            <IconSearch />
-            <span className="pf-who-search-text">{t('nameOrNumber')}</span>
-          </button>
+          <span className={`pf-who-field ${bookReady ? 'pf-who-field-book' : ''}`}>
+            <button type="button" className="pf-who-search" onClick={() => setWhoOpen('find')}>
+              <IconSearch />
+              <span className="pf-who-search-text">{t('nameOrNumber')}</span>
+            </button>
+            {bookReady ? (
+              <button type="button" className="pf-who-book" aria-label={t('fromContacts')} title={t('fromContacts')} onClick={() => void fromPhoneBook()} disabled={bookBusy} aria-busy={bookBusy}>
+                <IconContacts />
+              </button>
+            ) : null}
+          </span>
           <button type="button" className="pf-who-add" aria-label={t('addClient', { client: nounInSentence(clientNoun) })} onClick={() => setWhoOpen('add')}>
             <IconPlus />
           </button>
@@ -3104,11 +3142,12 @@ export function PayFlow({
             location={location}
             nameStaysOnBill={guestOptional}
             startAdding={whoOpen === 'add'}
+            prefill={bookCheck}
             onPick={(c) => {
               setClient(c.id === null ? { kind: 'named', name: c.name ?? '', phone: c.waPhone } : { kind: 'existing', id: c.id, name: c.name, phone: c.waPhone });
-              setWhoOpen(false);
+              closeWho();
             }}
-            onClose={() => setWhoOpen(false)}
+            onClose={closeWho}
           />
         ) : null}
         {discountSheet}
@@ -3525,12 +3564,13 @@ export function PayFlow({
           location={location}
           nameStaysOnBill={guestOptional}
           startAdding={whoOpen === 'add'}
+          prefill={bookCheck}
           onPick={(c) => {
             // No id means a name and nothing else: there is no client row yet, and the sale is what writes it.
             setClient(c.id === null ? { kind: 'named', name: c.name ?? '', phone: c.waPhone } : { kind: 'existing', id: c.id, name: c.name, phone: c.waPhone });
-            setWhoOpen(false);
+            closeWho();
           }}
-          onClose={() => setWhoOpen(false)}
+          onClose={closeWho}
         />
       ) : null}
       {discountSheet}

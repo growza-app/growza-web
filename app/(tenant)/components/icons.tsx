@@ -291,6 +291,18 @@ export const IconUserPlus = () => (
   </svg>
 );
 
+/** The phone's contacts: an address book with a person on it (owner, 2026-12-12 — sell to somebody in the phone book). */
+export const IconContacts = () => (
+  <svg {...base}>
+    <rect x="5" y="2" width="15" height="20" rx="2" />
+    <circle cx="12.5" cy="9.5" r="2.5" />
+    <path d="M8.5 17a4 4 0 0 1 8 0" />
+    <line x1="2.5" y1="7" x2="5" y2="7" />
+    <line x1="2.5" y1="12" x2="5" y2="12" />
+    <line x1="2.5" y1="17" x2="5" y2="17" />
+  </svg>
+);
+
 export const IconUser = () => (
   <svg {...base}>
     <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
