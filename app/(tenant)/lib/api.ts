@@ -1914,7 +1914,8 @@ export const api = {
   documentTicket: (id: string) => get<DocumentTicket>(`/api/v1/documents/${encodeURIComponent(id)}/ticket`),
   assignClientToSale: (appointmentId: string, input: { customerId?: string; phone?: string; name?: string }) =>
     // Jira GRW-747 — `customerId` is null when a name alone was given at a kitchen's till: it stays on the order.
-    post<{ appointmentIds: string[]; customerId: string | null }>(`/api/v1/counter-sales/${appointmentId}/assign-client`, input),
+    // QA 2026-12-12 — and the points the bill earned the guest, so the bill can say so. Absent from an older API.
+    post<{ appointmentIds: string[]; customerId: string | null; rewards?: VisitRewards }>(`/api/v1/counter-sales/${appointmentId}/assign-client`, input),
   /**
    * Jira GRW-199 — an advance booking, in one request.
    *
