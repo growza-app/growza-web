@@ -179,6 +179,12 @@ const PAGE_OF_ACTION: Readonly<Record<UiAction, readonly [keyof PageGrid, 'view'
   'attendance.self': null,
   'attendance.approve': ['attendance', 'manage'],
   'billing.payNow': null,
+  // Jira GRW-789 — the API lets the counter (Bookings › Change) OR a manager (Reports › Change) add one; one page here
+  // cannot say "either", so the grid stays out of it and the API's own answer decides.
+  'expense.add': null,
+  'expense.manage': ['reports', 'manage'],
+  // The desk limit is the owner's alone, whatever the grid says.
+  'expense.limit': null,
 };
 
 /** May a role with this grid use this control? A control the grid has no opinion on is left to the gates that do. */

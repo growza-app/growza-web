@@ -77,6 +77,9 @@ describe('1 — the matrix, typed out', () => {
     'attendance.self': false, // GRW-563 — a stylist's own phone; the desk marks from the register
     'attendance.approve': true, // GRW-563 — the route is open; the API refuses unless the owner switched the branch on
     'billing.payNow': false, // the account's bill is the owner's
+    'expense.add': true, // GRW-789 — the counter's small cash spends, today only, under the owner's limit
+    'expense.manage': false, // GRW-789 — change, delete, bring back: owner and manager
+    'expense.limit': false, // GRW-789 — the desk limit is the owner's
   };
   const STAFF: Record<UiAction, boolean> = {
     search: false,
@@ -96,6 +99,9 @@ describe('1 — the matrix, typed out', () => {
     'attendance.self': true, // GRW-563 — their own day, from their own phone, against their own branch's fence
     'attendance.approve': false,
     'billing.payNow': false,
+    'expense.add': false,
+    'expense.manage': false,
+    'expense.limit': false,
   };
 
   for (const action of ACTIONS) {
@@ -430,6 +436,8 @@ const EVERY_ROLE = [
   'PUT /api/v1/me/language',
   // The account menu's "Add your name", offered to every role — a person's name is theirs (shared 1.0.6).
   'PUT /api/v1/me/name',
+  // The account menu's picture choice (owner, 2026-11-26), offered to every role like the name.
+  'PUT /api/v1/me/avatar',
 ];
 
 /** The writes the dashboard's API client can make, read from the client itself. */
@@ -450,11 +458,13 @@ function clientWrites(): Set<string> {
       .join('/');
     found.add(`${verb[m[1]!]} ${pattern}`);
   }
-  // The two writes made outside the client (lib/lang.ts), so they are read here too.
+  // The three writes made outside the client (lib/lang.ts), so they are read here too.
   expect(read('lib/lang.ts')).toMatch(/fetch\('\/api\/v1\/me\/language', \{\s*method: 'PUT'/);
   found.add('PUT /api/v1/me/language');
   expect(read('lib/lang.ts')).toMatch(/fetch\('\/api\/v1\/me\/name', \{\s*method: 'PUT'/);
   found.add('PUT /api/v1/me/name');
+  expect(read('lib/lang.ts')).toMatch(/fetch\('\/api\/v1\/me\/avatar', \{\s*method: 'PUT'/);
+  found.add('PUT /api/v1/me/avatar');
   return found;
 }
 
@@ -507,6 +517,8 @@ describe('4 — a screen a limited role is not offered is closed at the page', (
     '/reports': /const firstAllowed = ALL_REPORT_TABS\.find\(canOpen\)/,
     // Owner, 2026-11-14 — a counter business's money reports ask the screen guard by their own address (the role's Reports, and a shop's only).
     '/reports/profit': /await guardScreen\('\/reports\/profit'\);/,
+    // Jira GRW-789 — Expenses is a Reports tab; its own address guards as Expenses, then opens that tab.
+    '/reports/expenses': /await guardScreen\('\/reports\/expenses'\);\s*redirect\('\/reports\?view=expenses'\);/,
     '/reports/payments': /await guardScreen\('\/reports\/payments'\);/,
     '/reports/discounts': /await guardScreen\('\/reports\/discounts'\);/,
     // Owner, 2026-11-28 — and a shop's Customers.
@@ -634,6 +646,10 @@ describe('the reverse — nothing a limited role may do is left without a contro
     // Jira GRW-671 moved the pin to 1.0.32. The Send button is on the payment-done screen of New visit, which the
     // desk is not offered here yet — the same decision the growza repo's copy records.
     'POST /api/v1/documents/:id/share': 'the payment-done Send is on New visit, not in the receptionist’s nav yet',
+    // Jira GRW-714 — granted to the desk in shared; this repo saw it when the expenses work moved the pin to 1.0.73. The kitchen
+    // screen opens only for a role whose grid has Kitchen, so the fixed desk role is not offered it.
+    'POST /api/v1/kitchen/:saleId/ready': 'the kitchen screen opens only for a role whose grid has Kitchen',
+    'POST /api/v1/kitchen/lines/:lineId/done': 'the kitchen screen opens only for a role whose grid has Kitchen',
   };
 
   for (const [role, allowed] of [['receptionist', RECEPTIONIST_ALLOWED], ['staff', STAFF_ALLOWED]] as const) {

@@ -27,6 +27,8 @@ import { useBranch } from '../components/BranchProvider';
 import { useMayOpen, useSession } from '../components/SessionProvider';
 import { ReportDates } from './ReportDates';
 import { RESTAURANT_TABS, type RestaurantTab } from './restaurant-tabs';
+import { ExpensesReport } from './money/ExpensesReport';
+import { useExpensesTotal } from './money/useExpensesTotal';
 import { MissYouSheet } from './MissYouSheet';
 import { GrowthLists } from './GrowthLists';
 import { missYouIn } from './miss-you';
@@ -188,6 +190,31 @@ export function Small({ label, value, sub }: { label: string; value: ReactNode; 
   );
 }
 
+/** Overview's Expenses figure: built like Small, and a button to the Expenses tab when there is a way there. */
+function SpentFigure({ minor, money, onOpen }: { minor: number; money: Money; onOpen?: () => void }) {
+  const e = useTranslations('expenses');
+  const inner = (
+    <>
+      <span className="rr-small-label">{e('title')}</span>
+      <span className="rr-small-value">
+        {money(minor)}
+        {onOpen ? (
+          <svg className="rr-spent-go" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="m9 6 6 6-6 6" />
+          </svg>
+        ) : null}
+      </span>
+    </>
+  );
+  return onOpen ? (
+    <button type="button" className="rr-small rr-spent" onClick={onOpen}>
+      {inner}
+    </button>
+  ) : (
+    <div className="rr-small rr-spent">{inner}</div>
+  );
+}
+
 /** A list of up to five rows: a name and an amount. */
 export function List({
   title,
@@ -233,8 +260,9 @@ function Freshness({ f, t, locale }: { f: RestaurantFreshness; t: FreshWords; lo
  * price, so the figure says what it covers. No dish with one: no figure at all (a ₹0 profit reads as a bad month), and
  * the way to fix it. Some: the figure, the sales it is over, and how many dishes have none. Never an estimate.
  */
-function ProfitFigure({ p, money }: { p: NonNullable<RestaurantOverviewPage['profit']>; money: Money }) {
+function ProfitFigure({ p, money, spentMinor = null }: { p: NonNullable<RestaurantOverviewPage['profit']>; money: Money; spentMinor?: number | null }) {
   const t = useReportT();
+  const e = useTranslations('expenses');
   const mayOpen = useMayOpen();
   const fix = '/stock?show=noCost';
   const missing = p.missingDishes ?? 0;
@@ -249,6 +277,8 @@ function ProfitFigure({ p, money }: { p: NonNullable<RestaurantOverviewPage['pro
       : null,
     missingLine,
     (p.thrownMinor ?? 0) > 0 ? t('overview.thrown', { amount: money(p.thrownMinor!) }) : null,
+    // Owner, 2026-12-12 — what is left once Reports › Expenses is paid, in the same days.
+    spentMinor !== null && spentMinor > 0 ? e('afterExpenses', { amount: money(p.profitMinor - spentMinor) }) : null,
   ].filter((x) => x !== null && x !== '');
   return (
     <Small
@@ -266,9 +296,12 @@ export function OverviewTab({
   todayISO,
   tipCount = null,
   onOpen,
+  spentMinor = null,
 }: {
   data: RestaurantOverviewPage;
   todayISO?: string;
+  /** Owner, 2026-12-12 — Reports › Expenses for the same days, for the Profit figure's "After expenses" line. */
+  spentMinor?: number | null;
   /** How many tips this week; null while unread, or when the Tips tab cannot be opened. */
   tipCount?: number | null;
   onOpen?: (tab: RestaurantTab) => void;
@@ -304,7 +337,9 @@ export function OverviewTab({
         <div className="rr-smalls">
           <Small label={t('overview.bills')} value={data.bills.value.toLocaleString(intlLocale(locale))} />
           {data.averageBillMinor.value !== null ? <Small label={t('overview.average')} value={money(data.averageBillMinor.value)} /> : null}
-          {data.profit ? <ProfitFigure p={data.profit} money={money} /> : null}
+          {/* Owner, 2026-12-12 — what the "After expenses" line takes off, one tap from its tab, and Profit under it. Hidden with nothing spent. */}
+          {spentMinor !== null && spentMinor > 0 ? <SpentFigure minor={spentMinor} money={money} onOpen={onOpen ? () => onOpen('expenses') : undefined} /> : null}
+          {data.profit ? <ProfitFigure p={data.profit} money={money} spentMinor={spentMinor} /> : null}
         </div>
         <Bars points={points} money={money} label={t('overview.byDay')} today={todayISO ? { key: todayISO, word: t('overview.today') } : undefined} />
         {both ? (
@@ -1261,9 +1296,11 @@ export function RestaurantReports({ initialTab = 'overview' }: { initialTab?: Re
   const branchContext = useBranch();
   const branch = branchContext.ready && branchContext.multi ? (branchContext.choice ?? '') : '';
   const ready = branchContext.ready || branches.length <= 1;
-  const tabs = RESTAURANT_TABS.filter((k) => k !== 'inventory' || mayOpen('/inventory/reports'));
+  const tabs = RESTAURANT_TABS.filter((k) => (k !== 'inventory' || mayOpen('/inventory/reports')) && (k !== 'expenses' || mayOpen('/reports/expenses')));
   const [tab, setTab] = useState<RestaurantTab>(tabs.includes(initialTab) ? initialTab : 'overview');
   const [dates, setDates] = useState(() => defaultReportRange(todayISO));
+  const [expSlot, setExpSlot] = useState<HTMLElement | null>(null);
+  const spentMinor = useExpensesTotal(dates.fromISO, dates.toISO, branch, tab === 'overview');
   /*
    * The data is kept WITH the tab, dates and branch it was read for. Found by the restaurant browser suite: on a tab switch
    * React draws once with the new tab before the effect clears the old data, and the Sales tab drew the Overview's payload
@@ -1286,7 +1323,8 @@ export function RestaurantReports({ initialTab = 'overview' }: { initialTab?: Re
   const who = `${session?.phone ?? ''}|${session?.businessName ?? ''}|${session?.role ?? ''}|${branches.map((b) => b.id).sort().join(',')}`;
   const load = useCallback(
     async (force = false) => {
-      if (!ready) return;
+      // Expenses reads its own days and branch (ExpensesReport): nothing to read here.
+      if (!ready || tab === 'expenses') return;
       const mine = ++seq.current;
       const forKey = key;
       const cacheKey = `${who}|${forKey}`;
@@ -1394,8 +1432,12 @@ export function RestaurantReports({ initialTab = 'overview' }: { initialTab?: Re
       {/* Tips are always the last 7 finished days against the 7 before: no dates to pick. */}
       <div className="cr-toolbar" hidden={tab === 'tips'}>
         <ReportDates from={dates.fromISO} to={dates.toISO} today={todayISO} labels={{ group: t('rangeLabel'), from: t('from'), to: t('to') }} onChange={changeDates} />
+        {/* Owner, 2026-12-12 — Expenses' Add button sits beside the dates (ExpensesReport puts it here). */}
+        {tab === 'expenses' ? <span ref={setExpSlot} className="exp-slot" /> : null}
       </div>
-      {failed ? (
+      {tab === 'expenses' ? (
+        <ExpensesReport from={dates.fromISO} to={dates.toISO} addSlot={expSlot} />
+      ) : failed ? (
         <div className="ord-state" role="alert">
           <p>{t('error')}</p>
           <button type="button" className="btn" onClick={() => void load(true)}>
@@ -1405,7 +1447,7 @@ export function RestaurantReports({ initialTab = 'overview' }: { initialTab?: Re
       ) : data === null ? (
         <div className="cr-card cr-skeleton" aria-busy="true" />
       ) : tab === 'overview' ? (
-        <OverviewTab data={data as RestaurantOverviewPage} todayISO={todayISO} tipCount={tipCount} onOpen={choose} />
+        <OverviewTab data={data as RestaurantOverviewPage} todayISO={todayISO} tipCount={tipCount} onOpen={choose} spentMinor={spentMinor} />
       ) : tab === 'sales' ? (
         <SalesTab data={data as RestaurantSalesPage} />
       ) : tab === 'items' ? (

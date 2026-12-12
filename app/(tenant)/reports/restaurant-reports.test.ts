@@ -598,7 +598,8 @@ describe('QA 2026-11-24', () => {
 describe('the restaurant Reports tab order', () => {
   it('is Overview · Sales · Guests · Items · Inventory · Tips', async () => {
     const { RESTAURANT_TABS } = await import('./restaurant-tabs');
-    expect([...RESTAURANT_TABS]).toEqual(['overview', 'sales', 'customers', 'items', 'inventory', 'tips']);
+    // Jira GRW-789 — Expenses last, in every kind of business.
+    expect([...RESTAURANT_TABS]).toEqual(['overview', 'sales', 'customers', 'items', 'inventory', 'tips', 'expenses']);
   });
 });
 

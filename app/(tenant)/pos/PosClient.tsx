@@ -22,6 +22,7 @@ import { RedeemRow } from '../components/RedeemRow';
 import { useAreas, useSession } from '../components/SessionProvider';
 import { hasOrderQueue } from '../lib/areas';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { useQuickExpense } from '../components/QuickExpense';
 import { IconCheck, IconArrowLeft, IconFlame, IconClose, IconPayCard, IconPayCash, IconPayOther, IconPayUpi, IconPlus, IconSearch } from '../components/icons';
 import PickupCardEdit from './PickupCardEdit';
 import { remember, SOUND_KEY, soundIsOn } from '../lib/pay-feedback';
@@ -742,6 +743,8 @@ export function PosClient({
   const homeRef = useRef<(() => number) | null>(null);
   const [leaveAsk, setLeaveAsk] = useState<number | null>(null);
   const router = useRouter();
+  const expense = useQuickExpense();
+  const tx = useTranslations('expenses');
   const backToHome = () => {
     const n = homeRef.current?.() ?? 0;
     if (n > 0) setLeaveAsk(n);
@@ -1677,6 +1680,8 @@ export function PosClient({
             items={[
               ...(narrow ? [{ label: t('backToHome'), onSelect: backToHome }] : []),
               ...(canReturn ? [{ label: t('returnBill'), onSelect: () => void openReturn() }] : []),
+              // Jira GRW-789 — the counter's small cash spends (tea, a courier), without leaving the till.
+              ...(expense.mayAdd ? [{ label: tx('add'), onSelect: expense.open }] : []),
               ...(narrow ? [{ label: t('printerMenu'), onSelect: () => setPrinterOpen(true) }] : []),
               {
                 label: soundOn ? t('soundWhenPaidOn') : t('soundWhenPaidOff'),
@@ -1688,6 +1693,7 @@ export function PosClient({
             ]}
           />
           {printerOpen ? <PrinterSheet printer={printer} onClose={() => setPrinterOpen(false)} /> : null}
+          {expense.node}
           {leaveAsk !== null ? (
             <ConfirmDialog
               title={t('leaveOrderTitle')}

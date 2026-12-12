@@ -74,6 +74,8 @@ const SCREENS: Readonly<Record<string, Who>> = {
   // Owner, 2026-11-28 — a shop's Customers (a restaurant's is its Guests tab, which the address sends it to).
   '/reports/customers': 'shop',
   '/reports/payments': 'shop',
+  // Jira GRW-789 — what the business spends: every kind of business.
+  '/reports/expenses': 'both',
   '/reports/profit': 'shop',
   // Jira GRW-739 — food cost reads kitchen stock: only where it may be kept (a restaurant).
   '/reports/food-cost': 'tables',
