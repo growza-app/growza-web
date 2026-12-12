@@ -20,6 +20,7 @@ export function ImportProductColumns({
   map,
   onMap,
   sizesOn = false,
+  suppliersOn = false,
   remember = false,
   onRemember,
   remembered = false,
@@ -32,6 +33,8 @@ export function ImportProductColumns({
   onMap: (next: ColumnMap) => void;
   /** Jira GRW-770 — a Colour column is offered only where products can have sizes. */
   sizesOn?: boolean;
+  /** Jira GRW-775 — a Supplier column is offered only where the supplier list can be opened (a shop's Stock › Suppliers). */
+  suppliersOn?: boolean;
   /** Jira GRW-770 — keep this match for the business's next file with the same columns. */
   remember?: boolean;
   onRemember?: (on: boolean) => void;
@@ -45,9 +48,10 @@ export function ImportProductColumns({
   const [changing, setChanging] = useState(() => !matchedAll(map));
   const missing = missingRequired(map);
   const label = (f: Field) => (!counted && f === 'name' ? t('fields.nameUncounted') : t(`fields.${f}`));
+  // Jira GRW-775 — a Supplier column only where the business keeps a supplier list it can open (a shop's Stock › Suppliers).
   const availableFields = counted
-    ? FIELDS.filter((f) => sizesOn || f.key !== 'colour')
-    : FIELDS.filter((f) => f.key !== 'stock' && f.key !== 'lowStock' && f.key !== 'barcode' && f.key !== 'sku' && f.key !== 'hsn' && f.key !== 'brand' && f.key !== 'colour');
+    ? FIELDS.filter((f) => (sizesOn || f.key !== 'colour') && (suppliersOn || f.key !== 'supplier'))
+    : FIELDS.filter((f) => f.key !== 'stock' && f.key !== 'lowStock' && f.key !== 'barcode' && f.key !== 'sku' && f.key !== 'hsn' && f.key !== 'brand' && f.key !== 'colour' && f.key !== 'supplier');
   const headerOf = (i: number) => headers[i] || t('column', { n: i + 1 });
   const unused = headers.map((_, i) => i).filter((i) => fieldAt(map, i) === null);
 

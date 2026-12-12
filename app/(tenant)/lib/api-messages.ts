@@ -641,6 +641,103 @@ export const API_MESSAGES_HI: Record<string, string> = {
   'Only the owner can give the whole bill free. Give a smaller discount, or ask the owner.':
     'पूरा बिल मुफ़्त सिर्फ़ मालिक कर सकते हैं। कम छूट दें, या मालिक से कहें।',
   'Type why the whole bill is free, in 3 to 200 letters.': 'पूरा बिल मुफ़्त क्यों है, 3 से 200 अक्षरों में लिखें।',
+  // ---- Jira GRW-775 — a shop's supplier list and a product's usual supplier.
+  'Only the owner or a manager can change suppliers.': 'सप्लायर सिर्फ़ मालिक या मैनेजर बदल सकते हैं।',
+  "Write the supplier's name (up to 60 letters)": 'सप्लायर का नाम लिखें (60 अक्षर तक)',
+  'Choose a page': 'एक पेज चुनें',
+  'Search for up to 60 letters': '60 अक्षरों तक खोजें',
+  // ---- Jira GRW-776 — a shop's deliveries (Stock came in).
+  'Write how many came (1 or more)': 'कितने आए, लिखें (1 या ज़्यादा)',
+  'The price can be ₹0 to ₹10,00,000 a piece': 'एक पीस की कीमत ₹0 से ₹10,00,000 तक हो सकती है',
+  'Write the GST like 806.40': 'GST ऐसे लिखें: 806.40',
+  'That line is not on this delivery any more. Open it again.': 'यह लाइन अब इस माल में नहीं है। इसे फिर से खोलें।',
+  'Pick one of your products': 'अपना कोई सामान चुनें',
+  'Pick a size': 'एक साइज़ चुनें',
+  'Up to 200 items in one delivery': 'एक बार के माल में 200 चीज़ों तक',
+  'Search for up to 40 letters': '40 अक्षरों तक खोजें',
+  'That delivery is not on your list.': 'यह माल आपकी सूची में नहीं है।',
+  'One of those products is not on this shelf.': 'इनमें से एक सामान इस दुकान में नहीं है।',
+  "The date can't be after today": 'तारीख़ आज के बाद की नहीं हो सकती',
+  'You entered this bill before.': 'यह बिल आप पहले डाल चुके हैं।',
+  'Only the owner or a manager can record a delivery.': 'माल आने की एंट्री सिर्फ़ मालिक या मैनेजर कर सकते हैं।',
+  'This business does not keep a stock count.': 'यह बिज़नेस स्टॉक की गिनती नहीं रखता।',
+  // Jira GRW-778 — a shop's orders to its suppliers.
+  'That order is not on your list.': 'यह ऑर्डर आपकी सूची में नहीं है।',
+  'Who do you buy this from? Pick a supplier for each item.': 'यह किससे ख़रीदते हैं? हर चीज़ के लिए सप्लायर चुनें।',
+  'That line is not on this order any more. Open it again.': 'यह लाइन अब इस ऑर्डर में नहीं है। इसे फिर से खोलें।',
+  'One item is on the list twice.': 'एक चीज़ सूची में दो बार है।',
+  'This order is closed. It cannot be changed or sent.': 'यह ऑर्डर बंद है। इसे बदला या भेजा नहीं जा सकता।',
+  'Some of this already came — close it instead': 'इसमें से कुछ माल आ चुका है — इसके बजाय इसे बंद करें',
+  'Only the owner or a manager can order from suppliers.': 'सप्लायर से ऑर्डर सिर्फ़ मालिक या मैनेजर कर सकते हैं।',
+  'Choose what to show': 'क्या दिखाना है, चुनें',
+  // Jira GRW-779 — receiving against an order.
+  'This order was cancelled': 'यह ऑर्डर रद्द हो चुका है',
+  // QA round 3 (#20) — a batch dated today never was expired.
+  'This batch is still in date': 'यह बैच अभी तारीख़ के अंदर है',
+  // QA round 3 — a NUL character anywhere (platform-wide), and Find a batch's own limit (30 pages a minute; the file too).
+  'That has a hidden character in it. Type it again.': 'इसमें एक छिपा हुआ अक्षर है। इसे फिर से टाइप करें।',
+  'Wait a minute, then search again.': 'एक मिनट रुकें, फिर से खोजें।',
+  'This order is done. Open it again to add what came.': 'यह ऑर्डर पूरा हो चुका है। आया माल जोड़ने के लिए इसे फिर से खोलें।',
+  'Keep the order’s supplier.': 'ऑर्डर वाला सप्लायर ही रखें।',
+  'Some of this order came in on another phone. Check what is still to come, then save again.': 'इस ऑर्डर का कुछ माल दूसरे फ़ोन पर दर्ज हो चुका है। जो आना बाकी है उसे जाँचें, फिर से सेव करें।',
+  'Nothing came? Close the order or go back': 'कुछ नहीं आया? ऑर्डर बंद करें या वापस जाएं',
+  'Nothing has come on this order yet — cancel it instead': 'इस ऑर्डर पर अभी कुछ नहीं आया — इसके बजाय इसे रद्द करें',
+  'This order is still open.': 'यह ऑर्डर अभी खुला है।',
+  'This order was opened again once already. Make a new order for the rest.': 'यह ऑर्डर एक बार फिर से खोला जा चुका है। बाकी के लिए नया ऑर्डर बनाएं।',
+  'Only the owner can open a done order again.': 'पूरा हुआ ऑर्डर सिर्फ़ मालिक फिर से खोल सकते हैं।',
+  'Open the order again.': 'ऑर्डर फिर से खोलें।',
+  // Jira GRW-781 — goods go back to the supplier.
+  'A send-back can only be undone on the day it was made.': 'वापसी सिर्फ़ उसी दिन रद्द हो सकती है जिस दिन की गई थी।',
+  'Choose what goes back': 'चुनें कि क्या वापस जाएगा',
+  'Choose why it goes back': 'चुनें कि यह क्यों वापस जा रहा है',
+  'Only the owner can undo a send-back.': 'वापसी सिर्फ़ मालिक रद्द कर सकते हैं।',
+  'Only the owner or a manager can send goods back.': 'माल सिर्फ़ मालिक या मैनेजर वापस भेज सकते हैं।',
+  'That product is no longer on this shelf.': 'यह सामान अब इस शेल्फ़ पर नहीं है।',
+  'That send-back is not on this delivery any more. Open it again.': 'यह वापसी अब इस डिलीवरी पर नहीं है। पेज फिर से खोलें।',
+  'This delivery has no supplier to send it back to. Mark it damaged instead.': 'इस डिलीवरी का कोई सप्लायर नहीं है जिसे वापस भेजें। इसे खराब में लिखें।',
+  'Write a few words': 'कुछ शब्द लिखें',
+  'Write how many go back (1 or more)': 'कितने वापस जाएंगे, लिखें (1 या ज़्यादा)',
+  // Jira GRW-782 — a product's expiry dates and batches.
+  'Only the owner or a manager can change expiry dates.': 'एक्सपायरी तारीख सिर्फ़ मालिक या मैनेजर बदल सकते हैं।',
+  // Jira GRW-773 · GRW-774 fix pass 2 — QA hunt #1, #2, #3, #6, #8.
+  'Only the owner or a manager can switch expiry dates off.': 'एक्सपायरी तारीख सिर्फ़ मालिक या मैनेजर बंद कर सकते हैं।',
+  'Some of this order already came. Close it, or add the rest as a new order.': 'इस ऑर्डर का कुछ सामान आ चुका है। इसे बंद करें, या बाकी के लिए नया ऑर्डर बनाएँ।',
+  'One payment can be ₹10 crore at most. Choose Part paid or Not paid, then pay the rest from What I owe.':
+    'एक भुगतान ज़्यादा से ज़्यादा ₹10 करोड़ का हो सकता है। "कुछ दिए" या "नहीं दिए" चुनें, फिर बाकी "मुझे कितना देना है" से चुकाएँ।',
+  'That date is more than 10 years away. Check the year.': 'यह तारीख 10 साल से ज़्यादा आगे की है। साल जाँच लें।',
+  // Jira GRW-786 — expiring soon: the filter and the warning window.
+  'Choose Expired, This week or Soon': 'एक्सपायर, इस हफ़्ते या जल्द में से चुनें',
+  'Choose 1 to 365 days': '1 से 365 दिन चुनें',
+  'Only the owner can change when expiry warnings start.': 'एक्सपायरी की चेतावनी कब शुरू हो, यह सिर्फ़ मालिक बदल सकते हैं।',
+  'Switch on "Has an expiry date" first.': 'पहले "एक्सपायरी तारीख है" चालू करें।',
+  'That size is no longer on this product. Open it again.': 'यह साइज़ अब इस प्रोडक्ट में नहीं है। इसे फिर से खोलें।',
+  'That is not a real date': 'यह असली तारीख नहीं है',
+  'A batch number is 40 letters at most': 'बैच नंबर ज़्यादा से ज़्यादा 40 अक्षर का होता है',
+  'Everything of this from this delivery already went back': 'इस डिलीवरी का यह सारा माल पहले ही वापस जा चुका है',
+  'Up to 200 items at once': 'एक बार में 200 चीज़ों तक',
+  // Jira GRW-788 — find a batch, and hold it.
+  'Only the owner or a manager can find or hold a batch.': 'बैच सिर्फ़ मालिक या मैनेजर ढूँढ या रोक सकते हैं।',
+  'Only the owner can download the customers who got a batch.': 'बैच पाने वाले ग्राहकों की लिस्ट सिर्फ़ मालिक डाउनलोड कर सकते हैं।',
+  'That batch is not on your shelf any more. Search again.': 'यह बैच अब आपकी शेल्फ़ पर नहीं है। फिर से ढूँढें।',
+  'That product was deleted, so there is nothing on the shelf to hold.': 'यह प्रोडक्ट हटा दिया गया है, इसलिए शेल्फ़ पर रोकने को कुछ नहीं है।',
+  'Type at least 2 letters': 'कम से कम 2 अक्षर लिखें',
+  'Wait a minute, then download again.': 'एक मिनट रुकें, फिर से डाउनलोड करें।',
+  // Fix pass (review-api-expiry #5) — the "Date not known" batch is never held; a held batch thrown away says why.
+  'Stock with no date or batch number cannot be held. Give it its date first, then hold that batch.': 'बिना तारीख या बैच नंबर वाला स्टॉक होल्ड नहीं हो सकता। पहले उसकी तारीख डालें, फिर उस बैच को होल्ड करें।',
+  'Choose why: recalled or damaged': 'वजह चुनें: वापस मँगाया या ख़राब',
+  // Jira GRW-780 — What I owe.
+  'Only the owner can undo a payment.': 'भुगतान सिर्फ़ मालिक वापस ले सकते हैं।',
+  'Only the owner or a manager can pay suppliers.': 'सप्लायर को पैसे सिर्फ़ मालिक या मैनेजर दे सकते हैं।',
+  'Pick a due date within a year of the delivery': 'माल आने के एक साल के अंदर की तारीख चुनें',
+  'That payment is not on this supplier’s list. Open the page again.': 'यह भुगतान इस सप्लायर की सूची में नहीं है। पेज फिर से खोलें।',
+  'The due date can’t be before the delivery date': 'देने की तारीख माल आने की तारीख से पहले नहीं हो सकती',
+  'This payment was recorded on another day. Say why you are undoing it.': 'यह भुगतान दूसरे दिन लिखा गया था। वापस लेने की वजह लिखें।',
+  'Pays in 0 to 365 days': '0 से 365 दिन लिखें',
+  'Choose cash, UPI, bank or cheque': 'नकद, UPI, बैंक या चेक चुनें',
+  'Choose Paid in full, Part paid or Not paid': 'पूरे दिए, कुछ दिए या नहीं दिए — चुनें',
+  'Write how much you paid, like 2000': 'कितने दिए, लिखें — जैसे 2000',
+  'Pick a due date': 'देने की तारीख चुनें',
+  'Keep the reason to 200 characters': 'वजह 200 अक्षरों तक रखें',
 };
 
 /**
@@ -665,6 +762,21 @@ function localiseStockMessage(message: string): string | null {
  */
 const TABLE_MESSAGES: Array<[RegExp, (m: RegExpExecArray) => string]> = [
   // Retail hardening 2026-11-28 — one size of a product on two rows of a delivery file.
+  // Jira GRW-775 FR-04 — a Supplier column that would make too many new suppliers.
+  // Jira GRW-776 — a delivery line refused by name, and a delivery whose stock was already sold.
+  [/^(.+) is not on sale\. Put it back on sale first, then add it\.$/s, (m) => `${m[1]} बिक्री पर नहीं है। पहले उसे फिर से बिक्री पर लगाएँ, फिर जोड़ें।`],
+  [/^Pick a size of (.+)\.$/s, (m) => `${m[1]} का साइज़ चुनें।`],
+  [/^(.+) is no longer sold in that size\. Take that line off\.$/s, (m) => `${m[1]} अब उस साइज़ में नहीं बिकता। वह लाइन हटा दें।`],
+  [/^(\d+) of these are already sold — change the count instead$/s, (m) => `इनमें से ${m[1]} पहले ही बिक चुके हैं — इसके बजाय गिनती बदलें`],
+  // QA round 3 (#20) — the API's newer sentence: the pieces may have been thrown away, not sold.
+  [/^(\d+) of these are already sold or thrown away — change the count instead$/s, (m) => `इनमें से ${m[1]} पहले ही बिक चुके हैं या फेंके जा चुके हैं — इसके बजाय गिनती बदलें`],
+  [/^That file would add (\d+) new suppliers — check which column is the Supplier\.$/s, (m) => `इस फ़ाइल से ${m[1]} नए सप्लायर बन जाएँगे — देखें कि सप्लायर वाला कॉलम कौन-सा है।`],
+  // Fix pass (GRW-783) — dates sent for a line that came in before its product kept dates.
+  [/^(.+) came in before dates were switched on, so dates can't be added to it here\. Leave its dates empty, or split them on the product\.$/s, (m) => `${m[1] === 'This line' ? 'यह लाइन' : m[1]} तारीखें चालू होने से पहले आया था, इसलिए यहाँ इसमें तारीखें नहीं जुड़ सकतीं। इसकी तारीखें खाली छोड़ें, या प्रोडक्ट पर उन्हें बाँटें।`],
+  // Jira GRW-778 — one product on two lines of an order.
+  [/^(.+) is on the order twice\.$/s, (m) => `${m[1]} ऑर्डर में दो बार है।`],
+  // Jira GRW-779 — a delivery against an order comes from the order's supplier.
+  [/^This order is to (.+)\. Keep that supplier\.$/s, (m) => `यह ऑर्डर ${m[1]} को है। वही सप्लायर रखें।`],
   [/^"(.+)" size (.+) is in the file twice$/s, (m) => `"${m[1]}" का साइज़ ${m[2]} फ़ाइल में दो बार है`],
   // Jira GRW-734 — a dish with sizes takes an area's % change.
   [/^(.+) has sizes\. It takes the area’s % change, not one price\.$/s, (m) => `${m[1]} के साइज़ हैं। इस पर एरिया का % बदलाव लगता है, एक कीमत नहीं।`],

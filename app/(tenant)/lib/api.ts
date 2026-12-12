@@ -196,6 +196,13 @@ import type {
   MenuImportResult,
   MenuReview,
   ProductCategory,
+  ProductBatches,
+  ExpiringList,
+  ThrownAway,
+  ThrownAwayReport,
+  TraceResult,
+  BatchHold,
+  ExpiryFilter,
   ProductInput,
   ProductSales,
   ProductSizes,
@@ -208,7 +215,7 @@ import type {
   MovementKind,
   ManualMovementKind,
   VisitRewards, AddonGroup, AddonGroupInput, KitchenCard, KitchenStockList, StockMaterial, MaterialUnit, DishRecipe, MaterialImportRow, MaterialImportReview,
-  StockSupplier, RememberedPack, PurchaseSummary, PurchaseDetail, PurchaseInput, WasteReason, MaterialMovement, StockCount, FinishedCount,
+  StockSupplier, SupplierPage, SupplierAccount, SendBack, SendBackReason, ToPayPage, ClearedBill, SupplierPaymentRow, SupplierPayMode, SupplierOrderPage, SupplierOrderDetail, SupplierOrderEdit, SupplierOrderState, DeliveryPage, DeliveryDetail, DeliveryInput, CostHistory, RememberedPack, PurchaseSummary, PurchaseDetail, PurchaseInput, WasteReason, MaterialMovement, StockCount, FinishedCount,
   BuyList, PriceTrend, DishCost, FoodCostReportPage, StockLossReportPage, RecipeCostDish, MadeBarcodes, PriceBatch } from './api-types';
 import type { DaySummary, HomeOverview, HomePeriod, QueueEntry, ShopDaySummary, TokenBoard } from './home-types';
 import type { BranchSettings } from './branch-types';
@@ -229,7 +236,7 @@ export interface SelfMarkResult {
   placed: boolean;
   distanceM: number | null;
 }
-import type { BillOffer, BillOffersQuote, DocumentTicket, KitchenStations, KitchenTicketDto, OrderKitchenTickets, AutopayStart, BranchClosePreview, OwnerBill, OwnerBilling, OwnerBillPage } from './api-types';
+import type { ReceivedDate, BillOffer, BillOffersQuote, DocumentTicket, KitchenStations, KitchenTicketDto, OrderKitchenTickets, AutopayStart, BranchClosePreview, OwnerBill, OwnerBilling, OwnerBillPage } from './api-types';
 import { downscaleImage } from './downscale';
 import { renewForRequest } from './resume-session';
 import { withSessionRenewal } from './session-renewal';
@@ -771,7 +778,16 @@ export const api = {
   /** Jira GRW-738 — suppliers (last used first) and the pack each item last came in from them. Owner and manager only. */
   suppliers: (location: string, withArchived = false) =>
     get<{ suppliers: StockSupplier[]; packs: RememberedPack[] }>(`/api/v1/stock/suppliers?location=${encodeURIComponent(location)}${withArchived ? '&archived=1' : ''}`),
-  saveSupplier: (id: string | null, body: { locationId?: string; name?: string; phone?: string | null; gstin?: string | null; notes?: string | null; archived?: boolean }) =>
+  /** Jira GRW-775 FR-02 — one page of the branch's suppliers, searched by name or phone on the server (20 a page). */
+  searchSuppliers: (location: string, opts: { q?: string; page?: number; archived?: boolean } = {}) =>
+    get<SupplierPage>(
+      `/api/v1/stock/suppliers?location=${encodeURIComponent(location)}&page=${opts.page ?? 1}&q=${encodeURIComponent(opts.q ?? '')}${opts.archived ? '&archived=1' : ''}`,
+    ),
+  /** Jira GRW-775 NFR-09 — `idempotencyKey` (a new supplier): one per open form, so a double tap or a resend adds one. */
+  saveSupplier: (
+    id: string | null,
+    body: { locationId?: string; name?: string; phone?: string | null; gstin?: string | null; notes?: string | null; paysInDays?: number | null; archived?: boolean; idempotencyKey?: string },
+  ) =>
     id ? patch<{ supplier: StockSupplier }>(`/api/v1/stock/suppliers/${encodeURIComponent(id)}`, body) : post<{ supplier: StockSupplier }>('/api/v1/stock/suppliers', body),
   /** Jira GRW-741 FR-04 — `supplier`: only that supplier's stock ins (Inventory › Suppliers). */
   purchases: (location: string, offset = 0, supplier?: string) =>
@@ -786,6 +802,65 @@ export const api = {
     id ? patch<{ purchase: PurchaseDetail }>(`/api/v1/stock/purchases/${encodeURIComponent(id)}`, body) : post<{ purchase: PurchaseDetail }>('/api/v1/stock/purchases', body),
   deletePurchase: (id: string) => del<{ deleted: true }>(`/api/v1/stock/purchases/${encodeURIComponent(id)}`),
   uploadPurchasePhoto: (id: string, file: File) => uploadFile<{ purchase: PurchaseDetail }>(`/api/v1/stock/purchases/${encodeURIComponent(id)}/photo`, 'photo', file),
+  /** Jira GRW-776 — a shop's deliveries at one branch, newest first: 20 a page, searched on the server by supplier or bill number. */
+  deliveries: (location: string, opts: { q?: string; page?: number } = {}) =>
+    get<DeliveryPage>(`/api/v1/buying/deliveries?location=${encodeURIComponent(location)}&page=${opts.page ?? 1}&q=${encodeURIComponent(opts.q ?? '')}`),
+  delivery: (id: string) => get<{ delivery: DeliveryDetail }>(`/api/v1/buying/deliveries/${encodeURIComponent(id)}`),
+  /** Jira GRW-776 — save a new delivery (`id` null) or correct one. Refused 409 `duplicate_bill` (send `anyway`) or `already_sold`. */
+  saveDelivery: (id: string | null, body: DeliveryInput) =>
+    id
+      ? patch<{ delivery: DeliveryDetail; order?: SupplierOrderDetail | null }>(`/api/v1/buying/deliveries/${encodeURIComponent(id)}`, body)
+      : post<{ delivery: DeliveryDetail; order?: SupplierOrderDetail | null; payment?: SupplierPaymentRow | null }>('/api/v1/buying/deliveries', body),
+  deleteDelivery: (id: string) => del<{ deleted: true }>(`/api/v1/buying/deliveries/${encodeURIComponent(id)}`),
+  /**
+   * Jira GRW-781 — send goods back to the supplier from a delivery. 400 `over_brought` carries `limit`, 409 `over_shelf` `onShelf`,
+   * both with `name`. One request id per opened sheet (NFR-09).
+   */
+  sendBack: (deliveryId: string, body: { reason: SendBackReason; note?: string | null; lines: Array<{ lineId: string; qty: number }>; idempotencyKey: string }) =>
+    post<{ sendBack: SendBack; delivery: DeliveryDetail; supplier: { id: string; name: string; phone: string | null }; creditMinor: number; balanceMinor: number }>(
+      `/api/v1/buying/deliveries/${encodeURIComponent(deliveryId)}/send-back`,
+      body,
+    ),
+  /** Jira GRW-781 BR-04 — the owner undoes a send-back, the same day (409 `not_today` after). */
+  undoSendBack: (deliveryId: string, sendBackId: string) =>
+    del<{ undone: true; delivery: DeliveryDetail; balanceMinor: number }>(`/api/v1/buying/deliveries/${encodeURIComponent(deliveryId)}/send-back/${encodeURIComponent(sendBackId)}`),
+  uploadDeliveryPhoto: (id: string, file: File) => uploadFile<{ delivery: DeliveryDetail }>(`/api/v1/buying/deliveries/${encodeURIComponent(id)}/photo`, 'photo', file),
+  /** Jira GRW-777 — a product's cost line: the average and its last three deliveries. `history` null for a viewer sent no cost. */
+  costHistory: (product: string) => get<{ history: CostHistory | null }>(`/api/v1/buying/cost-history?product=${encodeURIComponent(product)}`),
+  /** Jira GRW-776 FR-04 — what this branch last paid this supplier for each size of one product. Empty when never bought. */
+  lastDeliveryPrices: (location: string, supplier: string, product: string) =>
+    get<{ prices: Array<{ variantId: string | null; priceMinor: number; boughtOn: string }> }>(
+      `/api/v1/buying/last-prices?location=${encodeURIComponent(location)}&supplier=${encodeURIComponent(supplier)}&product=${encodeURIComponent(product)}`,
+    ),
+  /** Jira GRW-778 — a branch's orders to its suppliers (every branch's for the owner when `location` is empty), 20 a page. */
+  supplierOrders: (location: string, opts: { state?: SupplierOrderState | 'open' | ''; supplier?: string; page?: number } = {}) =>
+    get<SupplierOrderPage>(
+      `/api/v1/buying/orders?location=${encodeURIComponent(location)}&page=${opts.page ?? 1}&state=${encodeURIComponent(opts.state ?? '')}&supplier=${encodeURIComponent(opts.supplier ?? '')}`,
+    ),
+  supplierOrder: (id: string) => get<{ order: SupplierOrderDetail }>(`/api/v1/buying/orders/${encodeURIComponent(id)}`),
+  /** Jira GRW-778 FR-01 — Make orders from To buy: one draft per branch and supplier. 400 `supplier_needed` names the rows (`keys`). */
+  makeSupplierOrders: (body: { locationId?: string; lines: Array<{ keyId: string; qty: number; supplierId?: string | null }>; idempotencyKey: string }) =>
+    post<{ orders: SupplierOrderDetail[] }>('/api/v1/buying/orders', body),
+  saveSupplierOrder: (id: string, body: SupplierOrderEdit) => patch<{ order: SupplierOrderDetail }>(`/api/v1/buying/orders/${encodeURIComponent(id)}`, body),
+  /** "I sent it" — after the wa.me link, the copied text or the print. */
+  markSupplierOrderSent: (id: string) => post<{ order: SupplierOrderDetail }>(`/api/v1/buying/orders/${encodeURIComponent(id)}/sent`, {}),
+  cancelSupplierOrder: (id: string) => post<{ order: SupplierOrderDetail }>(`/api/v1/buying/orders/${encodeURIComponent(id)}/cancel`, {}),
+  /** Jira GRW-779 — "Close — the rest won't come": Part came → Done, the short lines kept. */
+  closeSupplierOrder: (id: string, idempotencyKey: string) => post<{ order: SupplierOrderDetail }>(`/api/v1/buying/orders/${encodeURIComponent(id)}/close`, { idempotencyKey }),
+  /** Jira GRW-780 — To pay: the branch's suppliers that are owed anything, most owed first (every branch's for the owner when `location` is empty). */
+  toPay: (location: string, opts: { q?: string; page?: number } = {}) =>
+    get<ToPayPage>(`/api/v1/buying/to-pay?location=${encodeURIComponent(location)}&page=${opts.page ?? 1}&q=${encodeURIComponent(opts.q ?? '')}`),
+  /** Jira GRW-780 — a supplier's page: You owe, its bills and its payments (20 a page each). */
+  supplierAccount: (id: string, opts: { billsPage?: number; paymentsPage?: number } = {}) =>
+    get<{ account: SupplierAccount }>(`/api/v1/buying/suppliers/${encodeURIComponent(id)}/account?billsPage=${opts.billsPage ?? 1}&paymentsPage=${opts.paymentsPage ?? 1}`),
+  /** Jira GRW-780 — pay a supplier: applied oldest-due first. 400 `over_owed` carries `owedMinor` and `name`. One request id per opened sheet. */
+  paySupplier: (id: string, body: { amountMinor: number; mode: SupplierPayMode; paidOn: string; note?: string | null; fromTill?: boolean; idempotencyKey: string }) =>
+    post<{ payment: SupplierPaymentRow; cleared: ClearedBill[]; balanceMinor: number }>(`/api/v1/buying/suppliers/${encodeURIComponent(id)}/payments`, body),
+  /** Jira GRW-780 FR-06 — the owner undoes a payment; one recorded on an earlier day needs a `reason` (400 `reason_needed`). */
+  undoSupplierPayment: (id: string, paymentId: string, reason: string | null) =>
+    delWith<{ undone: true; balanceMinor: number }>(`/api/v1/buying/suppliers/${encodeURIComponent(id)}/payments/${encodeURIComponent(paymentId)}`, { reason }),
+  /** Jira GRW-779 BR-01 — the owner opens a Done order again, once. */
+  reopenSupplierOrder: (id: string, idempotencyKey: string) => post<{ order: SupplierOrderDetail }>(`/api/v1/buying/orders/${encodeURIComponent(id)}/reopen`, { idempotencyKey }),
   recordWastage: (body: { materialId: string; qty: number; reason: WasteReason; note?: string | null }) =>
     post<{ wasted: { materialId: string; name: string; stockBefore: number; stock: number; belowZero: boolean } }>('/api/v1/stock/wastage', body),
   /** QA 2026-11-19 — how much of ONE item there is now, typed on the item (the owner or a manager). */
@@ -892,6 +967,59 @@ export const api = {
   createProduct: (location: string, body: ProductInput) => post<Product>('/api/v1/products', { ...body, locationId: location }),
   updateProduct: (id: string, body: Partial<ProductInput>) => patch<Product>(`/api/v1/products/${id}`, body),
   deleteProduct: (id: string) => del<void>(`/api/v1/products/${id}`),
+  /** Jira GRW-782 — "Has an expiry date". Off is refused (409 `has_dates`) while a batch has a date, unless `forgetDates`. */
+  switchExpiry: (id: string, on: boolean, forgetDates = false) =>
+    patch<Product>(`/api/v1/products/${id}`, { hasExpiry: on, ...(forgetDates ? { forgetDates: true } : {}) }),
+  /** Jira GRW-782 — a product's batches by date, per size. */
+  productBatches: (id: string) => get<{ batches: ProductBatches }>(`/api/v1/products/${id}/batches`),
+  /** Jira GRW-782 — the split: must add up to `seenStock` (409 `stock_moved` when a sale landed since). Once per key. */
+  splitBatches: (
+    id: string,
+    body: { variantId: string | null; seenStock: number; batches: Array<{ expiresOn: string | null; batchNo: string | null; qty: number }>; idempotencyKey: string },
+  ) => put<{ batches: ProductBatches }>(`/api/v1/products/${id}/batches`, body),
+  /** Jira GRW-786 — one page of a branch's batches expired, expiring this week, or going off soon; searched on the server. */
+  expiringBatches: (location: string, when: ExpiryFilter, opts: { q?: string; page?: number } = {}, signal?: AbortSignal) => {
+    const q = new URLSearchParams({ when, location, page: String(opts.page ?? 1) });
+    if (opts.q && opts.q.trim()) q.set('q', opts.q.trim());
+    return get<ExpiringList>(`/api/v1/stock/batches?${q.toString()}`, signal);
+  },
+  /** Jira GRW-786 (D5) — "Warn me before expiry" for the whole business, 1 to 365 days. The owner's. */
+  setExpiryWarnDays: (days: number) => put<{ warnDays: number }>('/api/v1/stock/batches/warn-days', { days }),
+  /**
+   * Jira GRW-787 — throw away expired batches: the rows named (`qty` = part of one), or every expired one at `location`. Owner or
+   * manager; once per key. 201 = done, 200 with `units` 0 = nothing to do; 409 `not_expired` = "This isn't expired any more".
+   */
+  throwAwayBatches: (body: { batchIds?: string[]; allExpired?: true; qty?: number; location?: string; idempotencyKey: string; reason?: 'recalled' | 'damaged' }) =>
+    post<ThrownAway>('/api/v1/stock/batches/throw-away', body),
+  /**
+   * Jira GRW-788 — find a batch: the batches whose number starts with `q` (≥ 2 letters), and one page of the bills that took them.
+   * The owner or a manager; a branch-held login sees its own branch whatever `location` says.
+   */
+  traceBatches: (q: string, opts: { page?: number; location?: string } = {}, signal?: AbortSignal) => {
+    const p = new URLSearchParams({ q: q.trim(), page: String(opts.page ?? 1) });
+    if (opts.location) p.set('location', opts.location);
+    return get<TraceResult>(`/api/v1/stock/batches/trace?${p.toString()}`, signal);
+  },
+  /** Jira GRW-788 (FR-03) — the bills as a file; the owner's, audited, a few a minute. */
+  traceBatchesCsv: async (q: string, location?: string): Promise<string> => {
+    const p = new URLSearchParams({ q: q.trim() });
+    if (location) p.set('location', location);
+    const path = `/api/v1/stock/batches/trace/export?${p.toString()}`;
+    const res = await apiFetch(`${API_URL}${path}`, { cache: 'no-store', headers: await authHeaders() });
+    if (!res.ok) throw await apiError(res, path);
+    return res.text();
+  },
+  /** Jira GRW-788 (FR-04) — keep a batch off the till until it is released; the owner or a manager, once per key. */
+  holdBatch: (id: string, idempotencyKey: string) => post<BatchHold>(`/api/v1/stock/batches/${encodeURIComponent(id)}/hold`, { idempotencyKey }),
+  releaseBatch: (id: string, idempotencyKey: string) => post<BatchHold>(`/api/v1/stock/batches/${encodeURIComponent(id)}/release`, { idempotencyKey }),
+  /** Jira GRW-787 (BR-03) — put a throw-away back, the same day; the owner's. */
+  undoThrowAway: (throwAwayId: string, idempotencyKey: string) => post<ThrownAway>('/api/v1/stock/batches/throw-away/undo', { throwAwayId, idempotencyKey }),
+  /** Jira GRW-787 (FR-04) — the Stock report's "Thrown away", by reason, for the chosen days (today when none). */
+  thrownAway: (q: { from: string; to: string; location?: string }) => {
+    const p = new URLSearchParams({ from: q.from, to: q.to });
+    if (q.location) p.set('location', q.location);
+    return get<ThrownAwayReport>(`/api/v1/reports/stock/thrown-away?${p.toString()}`);
+  },
   deleteProducts: async (location: string, productIds: string[]) => {
     let deleted = 0;
     for (let i = 0; i < productIds.length; i += 100) {
@@ -942,6 +1070,10 @@ export const api = {
       note?: string;
       /** Retail hardening 2026-11-28 — one per action, kept across its retries, so a repeat adds nothing twice. */
       idempotencyKey?: string;
+      /** Jira GRW-783 — "Received" of a product kept by date: the dates on the packs, adding up to `qty`. */
+      batches?: ReceivedDate[];
+      /** Jira GRW-783 — the size that came (a product with sizes). */
+      variantId?: string;
     },
   ) => post<Product>(`/api/v1/products/${id}/movements`, body),
   /** Jira GRW-574 (0122) — move N of a product to another branch: transfer_out here, transfer_in there, one transfer_id. */
@@ -1906,7 +2038,7 @@ export const api = {
       ...(cooked === undefined ? {} : { cooked }),
     }),
   /** Owner, 9 Nov 2026 — add more to an order still waiting for payment; it keeps its token and is paid for once. */
-  addToPendingCounterSale: (saleId: string, products: Array<{ productId: string; variantId?: string; qty: number; paidMinor: number }>) =>
+  addToPendingCounterSale: (saleId: string, products: Array<{ productId: string; variantId?: string; qty: number; paidMinor: number; sellExpired?: true }>) =>
     post<{ saleId: string; status: string; totalMinor: number; kot?: KitchenTicketDto; kots?: KitchenTicketDto[] }>('/api/v1/counter-sales', { addToSaleId: saleId, products }),
   /** Jira GRW-713 — every KOT an order has had, oldest first, to print one again. */
   saleKots: (saleId: string) => get<OrderKitchenTickets>(`/api/v1/counter-sales/${encodeURIComponent(saleId)}/kots`),

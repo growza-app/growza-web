@@ -14,10 +14,11 @@ import type { MemberRole } from '@growza-app/shared';
  * every route under every vertical, one row per vertical file — lives in the API repo's
  * test/integration/vertical-matrix.integration.test.ts.
  */
-const SHOP: Areas = { bookings: false, services: false, shop: true, stock: true };
+/** Jira GRW-775 — a shop that counts its shelf buys for it (`me.capabilities.buying`): Stock › Suppliers and the buying screens after it. */
+const SHOP: Areas = { bookings: false, services: false, shop: true, stock: true, buying: true };
 /** The shop's app with no count behind it (`catalog.stock_counted` off): the restaurant — the one vertical that seats guests (Jira GRW-718). */
 /** Jira GRW-737 — and keeps kitchen stock (`catalog.recipes`): raw materials and recipes. */
-const KITCHEN: Areas = { ...SHOP, stock: false, tables: true, recipes: true };
+const KITCHEN: Areas = { ...SHOP, stock: false, buying: false, tables: true, recipes: true };
 type Shape = 'diary' | 'shop' | 'kitchen';
 const SHAPES: Array<{ name: string; shape: Shape; areas: Areas }> = [
   { name: 'diary (salon, clinic, spa, garage, dental)', shape: 'diary', areas: DIARY_AREAS },
@@ -127,6 +128,19 @@ const SCREENS: Readonly<Record<string, Who>> = {
   // Owner, 2026-11-29 — barcode labels are a counted shelf's; changing many prices at once is every catalogue's.
   '/stock/labels': 'counted',
   '/stock/prices': 'shop',
+  // Jira GRW-775 — a shop's suppliers: where the shelf is counted (a kitchen's are at /inventory/suppliers).
+  '/stock/suppliers': 'counted',
+  // Jira GRW-776 — a shop's deliveries (a kitchen's stock in is Inventory › Buy).
+  '/stock/deliveries': 'counted',
+  '/stock/deliveries/[id]': 'counted',
+  // Jira GRW-778 — a shop's orders to its suppliers.
+  '/stock/orders': 'counted',
+  '/stock/orders/[id]': 'counted',
+  // Jira GRW-780 — What I owe, and a supplier's bills and payments.
+  '/stock/to-pay': 'counted',
+  // Jira GRW-788 — Find a batch: a batch is on a counted shelf.
+  '/stock/find-batch': 'counted',
+  '/stock/suppliers/[id]': 'counted',
   '/try-whatsapp': 'both',
 };
 
@@ -211,7 +225,18 @@ describe('FR-01 … FR-03 — each kind of business is offered exactly the scree
     // Jira GRW-741 — and Inventory, its own section now.
     expect(differ.sort()).toEqual([
       '/inventory', '/inventory/buy', '/inventory/recipes', '/inventory/reports', '/inventory/suppliers',
-      '/kitchen', '/reports/food-cost', '/settings/kitchen-stations', '/settings/tables', '/settings/tables/[branchId]', '/stock/kitchen', '/stock/labels', '/stock/order', '/stock/report',
+      '/kitchen', '/reports/food-cost', '/settings/kitchen-stations', '/settings/tables', '/settings/tables/[branchId]',
+      // Jira GRW-776 — a shop's deliveries: a kitchen records stock in at /inventory.
+      '/stock/deliveries', '/stock/deliveries/[id]',
+      // Jira GRW-788 — Find a batch: a kitchen has no batches on a shelf.
+      '/stock/find-batch',
+      '/stock/kitchen', '/stock/labels', '/stock/order',
+      // Jira GRW-778 — a shop's orders to its suppliers: a kitchen shares its buy list from Inventory.
+      '/stock/orders', '/stock/orders/[id]', '/stock/report',
+      // Jira GRW-775 — a shop's suppliers: a kitchen keeps its own at /inventory/suppliers (the same list).
+      '/stock/suppliers',
+      // Jira GRW-780 — What I owe and a supplier's page: a kitchen's purchases count as paid.
+      '/stock/suppliers/[id]', '/stock/to-pay',
     ]);
     // …and the menu itself is NOT one of them: that is where a restaurant's dishes live.
     expect(areaAllows('/stock', KITCHEN)).toBe(true);

@@ -12,7 +12,8 @@ import { rupees } from './parts';
  * Absent from an API that predates it, and on a day with no cash moving either way: a line saying "₹0" under every
  * quiet evening is a line nobody reads on the evening it matters.
  */
-const moving = (d: CashDrawerFigure | undefined): d is CashDrawerFigure => d !== undefined && (d.takenMinor > 0 || d.refundedMinor > 0);
+// D23 (fix pass) — a day that only paid a supplier in cash moved cash too.
+const moving = (d: CashDrawerFigure | undefined): d is CashDrawerFigure => d !== undefined && (d.takenMinor > 0 || d.refundedMinor > 0 || (d.paidOutMinor ?? 0) > 0);
 
 /** One line under the money on Home. */
 export function CashDrawerLine({ t, cashDrawer }: { t: HomeCopy; cashDrawer: CashDrawerFigure | undefined }) {
@@ -49,6 +50,15 @@ export function CashDrawerCard({ t, cashDrawer }: { t: HomeCopy; cashDrawer: Cas
           </span>
           <span className="hm-row-amount">{cashDrawer.refundedMinor > 0 ? `−${rupees(cashDrawer.refundedMinor)}` : rupees(0)}</span>
         </li>
+        {/* D23 (fix pass) — cash paid to a supplier today left the drawer too; drawn only on a day that paid one. */}
+        {(cashDrawer.paidOutMinor ?? 0) > 0 ? (
+          <li className="hm-row">
+            <span className="hm-row-main">
+              <span className="hm-row-name">{t.cashPaidSuppliers}</span>
+            </span>
+            <span className="hm-row-amount">−{rupees(cashDrawer.paidOutMinor ?? 0)}</span>
+          </li>
+        ) : null}
         <li className="hm-row hm-row-total">
           <span className="hm-row-main">
             <span className="hm-row-name">

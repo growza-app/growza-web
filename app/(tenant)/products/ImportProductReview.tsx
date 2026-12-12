@@ -6,7 +6,8 @@ import { api, ApiError, formatMoney } from '../lib/api';
 import { isStockRepeat, newRequestKey } from '../lib/request-key';
 import type { Product, ProductImportResult, ShelfSize } from '../lib/api-types';
 import { IconChevronRight } from '../components/icons';
-import { useAreas } from '../components/SessionProvider';
+import { useAreas, useSession } from '../components/SessionProvider';
+import { businessToday } from '../lib/kitchen-units';
 import {
   countDrafts,
   differingCell,
@@ -29,7 +30,7 @@ import {
 type Filter = 'all' | 'fix' | 'existing' | 'skipped';
 
 /** The cells the owner can open a row to fix, in the order they are drawn. `numeric` ones bring up the number keypad. */
-const EDITABLE: { key: keyof ProductDraft & string; field: 'name' | 'brand' | 'size' | 'colour' | 'price' | 'stock' | 'barcode' | 'gst' | 'hsn' | 'cost' | 'sku' | 'category' | 'lowStock'; numeric?: 'numeric' | 'decimal' }[] = [
+const EDITABLE: { key: keyof ProductDraft & string; field: 'name' | 'brand' | 'size' | 'colour' | 'price' | 'stock' | 'barcode' | 'gst' | 'hsn' | 'cost' | 'sku' | 'category' | 'lowStock' | 'expiry' | 'batch'; numeric?: 'numeric' | 'decimal' }[] = [
   { key: 'name', field: 'name' },
   { key: 'brand', field: 'brand' },
   { key: 'size', field: 'size' },
@@ -43,6 +44,9 @@ const EDITABLE: { key: keyof ProductDraft & string; field: 'name' | 'brand' | 's
   { key: 'sku', field: 'sku' },
   { key: 'category', field: 'category' },
   { key: 'lowStock', field: 'lowStock', numeric: 'numeric' },
+  // Jira GRW-783 — the date on the pack and the batch of the stock a row adds (a product kept by date only).
+  { key: 'expiry', field: 'expiry' },
+  { key: 'batch', field: 'batch' },
 ];
 
 /**
@@ -106,16 +110,17 @@ export function ImportProductReview({
   const counted = useAreas().stock;
   const rows = useMemo(() => (counted ? drafts : drafts.map((d) => ({ ...d, stock: '' }))), [counted, drafts]);
   const adding = counted && addStock;
+  const today = businessToday(useSession()?.timezone);
 
   const problems = useMemo(() => {
-    const found = reviewProblems(rows, shelf, { addStock: adding, sizesOn, sizes });
+    const found = reviewProblems(rows, shelf, { addStock: adding, sizesOn, sizes, today });
     return found.map((p, i): ProductProblem | null => {
       const d = rows[i]!;
       if (p || d.skip) return p;
       const hit = refused.find((r) => r.row === d.row && d[r.field].trim().toLowerCase() === r.value);
       return hit ? (hit.field === 'barcode' ? 'barcodeTaken' : 'skuTaken') : null;
     });
-  }, [rows, shelf, adding, sizesOn, sizes, refused]);
+  }, [rows, shelf, adding, sizesOn, sizes, today, refused]);
   const counts = countDrafts(rows, problems);
   const newCategories = useMemo(() => newCategoryNames(rows, categories), [rows, categories]);
   const tooManyCategories = newCategories.length > MAX_NEW_CATEGORIES;
@@ -236,7 +241,9 @@ export function ImportProductReview({
             )
               // Retail hardening 2026-11-28 — the size cell only where a size can go: a row that has one, or a product with sizes.
               .filter((f) => (f.key !== 'size' && f.key !== 'colour') || (counted && (d.size.trim() !== '' || d.colour.trim() !== '' || isSized(d.existing) || (sizesOn && !d.existing))))
-              .filter((f) => f.key !== 'brand' || counted);
+              .filter((f) => f.key !== 'brand' || counted)
+              // Jira GRW-783 — Expiry and Batch only where they are used: stock added to a product kept by date.
+              .filter((f) => (f.key !== 'expiry' && f.key !== 'batch') || (adding && d.existing?.hasExpiry === true));
             // QA 2026-12-01 D3 — the problem is said under its field, and that field comes first. A row opened
             // BY its problem shows only the fields it is about until the owner asks for the rest.
             const bad = problem ? (problem === 'differs' ? differingCell(rows, i) : problemField(problem)) : null;

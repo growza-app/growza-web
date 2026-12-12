@@ -921,3 +921,77 @@
 .page-body:has(.shr .ro-page) {
   padding-bottom: 0;
 }
+
+/*
+ * Jira GRW-787 (FR-04) — "Thrown away" on the Stock report: one card under the shelf's worth, its own period beside the title (under it
+ * at 344px), then the loss and its reasons, one line each. The skeleton is the card's own two bars.
+ */
+.tha-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.tha-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.tha-card-title {
+  margin: 0;
+}
+.tha-card-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.tha-card-state p {
+  margin: 0;
+}
+.tha-card-state .btn {
+  min-height: 2.75rem;
+}
+.tha-card-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.tha-card-skeleton span {
+  display: block;
+  height: 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--slate-soft);
+}
+.tha-card-skeleton span:first-child {
+  width: 40%;
+  height: 1.5rem;
+}
+.tha-reasons {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tha-reason {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-3);
+  min-height: 2.75rem;
+  padding: var(--sp-2) 0;
+  border-top: 1px solid var(--border);
+}
+.tha-reason-name {
+  flex: 1 1 8rem;
+  font-weight: 600;
+}
+.tha-reason-units {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.tha-reason-value {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}

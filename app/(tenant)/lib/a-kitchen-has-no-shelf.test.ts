@@ -230,7 +230,7 @@ describe('a menu can be imported; a count cannot', () => {
     expect(review).toMatch(/const rows = useMemo\(\(\) => \(counted \? drafts : drafts\.map\(\(d\) => \(\{ \.\.\.d, stock: '' \}\)\)\), \[counted, drafts\]\);/);
     expect(review).toMatch(/const adding = counted && addStock;/);
     // Everything downstream reads the dropped copy, not the raw drafts — the review, the counts and what is sent.
-    expect(review).toMatch(/reviewProblems\(rows, shelf, \{ addStock: adding, sizesOn, sizes \}\)/);
+    expect(review).toMatch(/reviewProblems\(rows, shelf, \{ addStock: adding, sizesOn, sizes, today \}\)/);
     expect(review).toMatch(/toItems\(rows, adding, \{ size:/);
     // No count to decide about, and no count or low-stock cell to edit.
     expect(review).toMatch(/const stockChoice = counted && hasStockToChoose\(rows\);/);

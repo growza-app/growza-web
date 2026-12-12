@@ -19,6 +19,7 @@ import { useAreas } from '../../components/SessionProvider';
 import { useBranch } from '../../components/BranchProvider';
 import { extraSuggestions } from '../../lib/service-suggest';
 import { useServiceSuggestions } from '../../lib/useServiceSuggestions';
+import { leftToSell } from '../../lib/till-expiry';
 
 /**
  * Jira GRW-572 — the middle panel of the wide till: the whole menu as tiles, with a search box above it.
@@ -371,7 +372,7 @@ export function DeskServiceGrid({
                     <span className="pf-tile-price">
                       {money(price)}
                       {counted ? (
-                        <span className={`pf-tile-mins ${p.stock <= 0 ? 'pf-tile-out' : ''}`}>{p.stock <= 0 ? t('outOfStock') : t('left', { n: p.stock })}</span>
+                        <span className={`pf-tile-mins ${p.stock <= 0 ? 'pf-tile-out' : ''}`}>{p.stock <= 0 ? t('outOfStock') : t('left', { n: leftToSell(p) })}</span>
                       ) : null}
                     </span>
                   </button>

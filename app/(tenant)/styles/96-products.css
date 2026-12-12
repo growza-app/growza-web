@@ -3440,3 +3440,82 @@
   letter-spacing: 0.04em;
   color: var(--muted);
 }
+
+/*
+ * Jira GRW-777 — the product sheet's cost line, under the cost box: "Cost ₹430 — average of what you paid" and the last three
+ * deliveries, each with what it did to the cost. Phone first (344px): the delivery wraps under its day; the numbers stay right.
+ */
+.prd-cost-avg {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  min-width: 0;
+}
+/* The skeleton holds the height a short cost line will have, so the sheet does not jump when it arrives. */
+.prd-cost-skel {
+  min-height: 5.5rem;
+  background: var(--border);
+  opacity: 0.5;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .prd-cost-skel {
+    animation: prd-cost-pulse 1.2s ease-in-out infinite alternate;
+  }
+}
+@keyframes prd-cost-pulse {
+  to {
+    opacity: 0.25;
+  }
+}
+.prd-cost-head {
+  margin: 0;
+  font-size: var(--fs-4);
+  font-weight: 600;
+}
+.prd-cost-hint {
+  margin: 0;
+  font-size: var(--fs-2);
+  color: var(--muted);
+}
+.prd-cost-retry {
+  align-self: flex-start;
+  min-height: 2.75rem;
+}
+.prd-cost-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.prd-cost-line {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  min-height: 2.75rem;
+  min-width: 0;
+}
+.prd-cost-who {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-3);
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+.prd-cost-sum {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex: none;
+  font-size: var(--fs-2);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}

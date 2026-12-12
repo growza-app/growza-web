@@ -608,7 +608,7 @@ export function ShopHome({
    * the restaurant has. Low stock only once the shelf has been counted (a kitchen that does not count has none to report), and
    * waiting orders from the recent orders the card already lists — a bill kept pending in the queue and not yet paid.
    */
-  const attention: Array<{ key: 'stock' | 'pending'; tone: 'amber' | 'rose'; title: string; sub: string; href: string }> = [];
+  const attention: Array<{ key: 'stock' | 'pending' | 'expiry'; tone: 'amber' | 'rose'; title: string; sub: string; href: string }> = [];
   /*
    * Jira GRW-709 sweep (2026-11-14) — and only the rows this person can open, the rule F10 set for the other Needs attention
    * card. Running low fell back to /products when the role could not open /stock, and a shop's Staff role opens neither:
@@ -626,6 +626,48 @@ export function ShopHome({
   const waitingForPayment = recentOrders.filter((o) => o.paymentPending).length;
   if (waitingForPayment > 0 && can('/orders')) {
     attention.push({ key: 'pending', tone: 'rose', title: s.pendingOrdersTitle, sub: s.pendingPaymentSub(waitingForPayment), href: '/orders' });
+  }
+  /*
+   * Jira GRW-786 (FR-02) — the laptop's Needs attention list is this one (the chip list below is the retired command center's), so the
+   * expiring batches are cards here too: amber going off soon, rose expired, each opening that branch's Stock list on its filter.
+   */
+  if (data?.expiry && can('/stock')) {
+    for (const b of data.expiry.branches) {
+      const named = (label: string) => (b.branch ? `${label} · ${b.branch}` : label);
+      const to = (filter: 'soon' | 'expired') => `/stock?branch=${encodeURIComponent(b.locationId)}&filter=${filter}`;
+      if (b.soon > 0) {
+        attention.push({
+          key: 'expiry',
+          tone: 'amber',
+          title: named(s.goingOffSoonLabel),
+          sub: s.expiryBatchesSub(b.soon, b.soonCostMinor ? rupees(b.soonCostMinor) : undefined),
+          href: to('soon'),
+        });
+      }
+      if (b.expired > 0) {
+        attention.push({
+          key: 'expiry',
+          tone: 'rose',
+          title: named(s.expiredStockLabel),
+          sub: s.expiryBatchesSub(b.expired, b.expiredCostMinor ? rupees(b.expiredCostMinor) : undefined),
+          href: to('expired'),
+        });
+      }
+    }
+  }
+
+  /*
+   * Fix pass (GRW-785/786) — the online orders that took expired units were told on the phone only: the laptop's list is this one, so
+   * the same alert is a card here too, opening the latest such order. The API sends it to the owner and a manager only.
+   */
+  if (data?.expiredOnline && data.expiredOnline.units > 0 && can('/orders')) {
+    attention.push({
+      key: 'expiry',
+      tone: 'rose',
+      title: s.expiredOnlineLabel,
+      sub: s.expiredOnlineSub(data.expiredOnline.units, data.expiredOnline.orders),
+      href: `/orders/${encodeURIComponent(data.expiredOnline.latestSaleId)}`,
+    });
   }
 
   // Build SVG polyline + bar chart from channelData.trend
@@ -874,6 +916,46 @@ export function ShopHome({
       ...shelf.map((b) => ({ key: `low-${b.locationId}`, tone: lowTone, n: b.low, label: named(s.runningLowChip, b.branch), href: stockHref(b.locationId, 'low') })),
     ];
   };
+  /*
+   * Jira GRW-785 (FR-04) — an online order is never refused, so expired units it had to take are told to the owner here: the units
+   * of the last 7 days, opening the latest such order. The API sends it to the owner and a manager only.
+   */
+  const expiredOnlineRow = (tone: string) => ({
+    key: 'expired-online',
+    tone,
+    n: data?.expiredOnline?.units ?? 0,
+    label: s.expiredOnlineLabel,
+    href: data?.expiredOnline && can('/orders') ? `/orders/${encodeURIComponent(data.expiredOnline.latestSaleId)}` : null,
+  });
+  /*
+   * Jira GRW-786 (FR-02) — dated batches going off soon (within each product's window, D5) and already expired: GRW-785's alert rows,
+   * not a second card. Each opens that branch's Stock list on the same filter, so the count and the list cannot disagree; on All
+   * branches each branch with any gets its own row, named, as the shelf rows do (the Stock list shows one branch at a time). What they
+   * cost only when the API sent it (BR-03). Red only for expired (UX-04). Owner and manager only: the API sends no `expiry` to anyone else.
+   */
+  const expiryRows = (soonTone: string, expiredTone: string) => {
+    const expiry = data?.expiry;
+    if (!expiry) return [];
+    const named = (label: string, branchName?: string) => (branchName ? `${label} · ${branchName}` : label);
+    const href = (locationId: string, filter: 'soon' | 'expired') =>
+      can('/stock') ? `/stock?branch=${encodeURIComponent(locationId)}&filter=${filter}` : null;
+    return [
+      ...expiry.branches.map((b) => ({
+        key: `soon-${b.locationId}`,
+        tone: soonTone,
+        n: b.soon,
+        label: named(b.soonCostMinor !== undefined && b.soonCostMinor > 0 ? s.goingOffSoonAtCost(rupees(b.soonCostMinor)) : s.goingOffSoonLabel, b.branch),
+        href: href(b.locationId, 'soon'),
+      })),
+      ...expiry.branches.map((b) => ({
+        key: `expired-${b.locationId}`,
+        tone: expiredTone,
+        n: b.expired,
+        label: named(s.expiredStockLabel, b.branch),
+        href: href(b.locationId, 'expired'),
+      })),
+    ];
+  };
   const attentionChips = [
     { key: 'send', tone: 'amber', n: ships ? (data?.toSend ?? 0) : 0, label: s.waitingToSendLabel, href: can('/orders') ? ordersHref({ status: 'new,packed' }) : null },
     {
@@ -889,6 +971,8 @@ export function ShopHome({
       href: canReports && can('/orders/returns') ? '/orders/returns' : can('/orders') ? ordersHref({ status: 'returned' }) : null,
     },
     ...shelfRows('rose', 'amber'),
+    ...expiryRows('amber', 'rose'),
+    expiredOnlineRow('rose'),
     // QA 2026-11-14, F10 — a row is a door: one this person cannot open is not drawn (see `attentionReachable`).
   ].filter((c) => c.n > 0 && c.href !== null);
   const attentionCount = attentionChips.reduce((sum, c) => sum + c.n, 0);
@@ -921,6 +1005,8 @@ export function ShopHome({
       label: s.returnsTodayLabel,
       href: canReports && can('/orders/returns') ? '/orders/returns' : can('/orders') ? ordersHref({ status: 'returned' }) : null,
     },
+    ...expiryRows('', 'is-out'),
+    expiredOnlineRow('is-out'),
   ].filter((c) => c.n > 0 && c.href !== null);
 
   /*
@@ -1529,13 +1615,21 @@ export function ShopHome({
                     ) : (
                       <div className="rst-att-stack">
                         {attention.map((item) => (
-                          <a key={item.key} className={`rst-att-card ${item.tone === 'amber' ? 'is-amber' : 'is-rose'}`} href={item.href}>
+                          <a key={item.href} className={`rst-att-card ${item.tone === 'amber' ? 'is-amber' : 'is-rose'}`} href={item.href}>
                             <span className={`rst-att-icon ${item.tone === 'amber' ? 'is-amber' : 'is-rose'}`} aria-hidden>
                               {item.key === 'stock' ? (
                                 <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                   <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
                                   <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
                                   <line x1="12" y1="22.08" x2="12" y2="12" />
+                                </svg>
+                              ) : item.key === 'expiry' ? (
+                                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                  <rect x="3" y="4" width="18" height="18" rx="2" />
+                                  <line x1="16" y1="2" x2="16" y2="6" />
+                                  <line x1="8" y1="2" x2="8" y2="6" />
+                                  <line x1="3" y1="10" x2="21" y2="10" />
+                                  <polyline points="9 15 11 17 15 13" />
                                 </svg>
                               ) : (
                                 <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

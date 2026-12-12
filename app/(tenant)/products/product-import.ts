@@ -1,3 +1,4 @@
+import { isTooFarDate, MAX_BATCH_NO, parsePackDate } from '@growza-app/shared';
 import type { Product, ProductImportItem, ProductImportSize, ShelfSize } from '../lib/api-types';
 
 /**
@@ -9,7 +10,7 @@ import type { Product, ProductImportItem, ProductImportSize, ShelfSize } from '.
  * the row, with the file still open.
  */
 
-export type Field = 'name' | 'brand' | 'size' | 'colour' | 'price' | 'stock' | 'barcode' | 'sku' | 'category' | 'gst' | 'hsn' | 'cost' | 'lowStock';
+export type Field = 'name' | 'brand' | 'size' | 'colour' | 'price' | 'stock' | 'barcode' | 'sku' | 'category' | 'supplier' | 'gst' | 'hsn' | 'cost' | 'lowStock' | 'expiry' | 'batch';
 
 /** `field → column index` in the owner's file; -1 is "not in the file". */
 export type ColumnMap = Record<Field, number>;
@@ -31,10 +32,15 @@ export const FIELDS: { key: Field; required: boolean; hints: string[] }[] = [
   { key: 'barcode', required: false, hints: ['barcode', 'bar code', 'ean', 'upc', 'gtin', 'बारकोड'] },
   { key: 'sku', required: false, hints: ['sku', 'item code', 'product code', 'article code', 'article no'] },
   { key: 'category', required: false, hints: ['category', 'group', 'type', 'department', 'section', 'श्रेणी', 'कैटेगरी'] },
+  // Jira GRW-775 FR-04 — who the product usually comes from, by name. The headers billing software writes ("Party Name", "Vendor").
+  { key: 'supplier', required: false, hints: ['supplier', 'vendor', 'party', 'distributor', 'wholesaler', 'सप्लायर', 'विक्रेता'] },
   { key: 'gst', required: false, hints: ['gst', 'igst', 'tax rate', 'tax', 'vat', 'जीएसटी'] },
   { key: 'hsn', required: false, hints: ['hsn', 'sac'] },
   { key: 'cost', required: false, hints: ['cost price', 'cost', 'purchase', 'purch', 'purchase rate', 'buying', 'cp', 'लागत', 'खरीद'] },
   { key: 'lowStock', required: false, hints: ['low stock', 'reorder', 'min stock', 'minimum', 'threshold', 'alert'] },
+  // Jira GRW-783 FR-04 — the date on the pack and the batch number of the stock a row adds, for a product kept by date.
+  { key: 'expiry', required: false, hints: ['expiry', 'expiry date', 'exp', 'exp date', 'expires', 'expires on', 'best before', 'use by', 'एक्सपायरी', 'समाप्ति'] },
+  { key: 'batch', required: false, hints: ['batch', 'batch no', 'batch number', 'lot', 'lot no', 'बैच'] },
 ];
 
 /**
@@ -42,7 +48,9 @@ export const FIELDS: { key: Field; required: boolean; hints: string[] }[] = [
  * Price" is the cost before it is the price, "Item Code" the SKU before "item" makes it the name, and "Low stock"
  * the alert line before "stock" makes it the count.
  */
-const CLAIM_ORDER: Field[] = ['barcode', 'hsn', 'sku', 'gst', 'lowStock', 'stock', 'cost', 'price', 'size', 'colour', 'brand', 'name', 'category'];
+// Jira GRW-775 — Supplier before Name: "Supplier name" and "Party name" are the supplier, not the product.
+// Jira GRW-783 — Expiry and Batch early: "Batch no" is the batch before "no" could be anything else, "Exp date" never a price.
+const CLAIM_ORDER: Field[] = ['barcode', 'hsn', 'sku', 'gst', 'expiry', 'batch', 'lowStock', 'stock', 'cost', 'price', 'size', 'colour', 'brand', 'supplier', 'name', 'category'];
 
 // Letters of any script, their vowel signs and digits: a Hindi header ("कीमत") is words too, not punctuation.
 const words = (header: string) => header.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
@@ -123,11 +131,17 @@ export interface ProductDraft {
   barcode: string;
   sku: string;
   category: string;
+  /** Jira GRW-775 — the supplier's name as the file writes it; '' for not said. */
+  supplier: string;
   /** A percent as typed: "18", "18%". */
   gst: string;
   hsn: string;
   cost: string;
   lowStock: string;
+  /** Jira GRW-783 — the date on the pack, as the file writes it ("31/01/2027", "01/27", a spreadsheet's day number); '' for none. */
+  expiry: string;
+  /** Jira GRW-783 — the batch number on the pack; '' for none. */
+  batch: string;
   /** The product already on this branch's shelf that this row is, or null for a new one. */
   existing: Product | null;
   skip: boolean;
@@ -173,7 +187,7 @@ export function rupeeText(amount: string): string {
 const isNegative = (s: string) => /^-\s*\d/.test(s.trim());
 
 export function blankDraft(): ProductDraft {
-  return { row: 0, name: '', brand: '', size: '', colour: '', price: '', stock: '', barcode: '', sku: '', category: '', gst: '', hsn: '', cost: '', lowStock: '', existing: null, skip: false, skipReason: null };
+  return { row: 0, name: '', brand: '', size: '', colour: '', price: '', stock: '', barcode: '', sku: '', category: '', supplier: '', gst: '', hsn: '', cost: '', lowStock: '', expiry: '', batch: '', existing: null, skip: false, skipReason: null };
 }
 
 /** The shelf's own lookup: a barcode first (the surest), then a SKU, then the name. Retired products are found by name only — their codes are free. */
@@ -244,10 +258,13 @@ export function buildDrafts(rows: string[][], map: ColumnMap, shelf: readonly Pr
       barcode: plainCode(at(r, 'barcode')),
       sku: plainCode(at(r, 'sku')),
       category: at(r, 'category'),
+      supplier: at(r, 'supplier'),
       gst: plainPercent(at(r, 'gst')),
       hsn: plainCode(at(r, 'hsn')),
       cost: plainNumber(at(r, 'cost')),
       lowStock: plainNumber(at(r, 'lowStock')),
+      expiry: at(r, 'expiry'),
+      batch: at(r, 'batch'),
       existing: null,
       skip: false,
       skipReason: null,
@@ -307,7 +324,11 @@ export type ProductProblem =
   | 'twice'
   | 'barcodeTaken'
   | 'skuTaken'
-  | 'sizeRetired';
+  | 'sizeRetired'
+  | 'expiryNeeded'
+  | 'expiryNotDate'
+  | 'expiryPast'
+  | 'expiryTooFar';
 
 const isNumber = (s: string) => /^\d+(\.\d+)?$/.test(s);
 const isWhole = (s: string) => /^\d+$/.test(s);
@@ -327,10 +348,29 @@ export interface ReviewOptions {
   sizesOn?: boolean;
   /** QA 2026-12-01 bug 1 — the branch's sizes with their codes, retired ones too; absent while they load or on an older API. */
   sizes?: readonly ShelfSize[];
+  /** Jira GRW-783 — the business's own day (YYYY-MM-DD): a pack dated before it has already expired. '' = not checked here. */
+  today?: string;
 }
 
 const opts = (o: boolean | ReviewOptions | undefined): Required<ReviewOptions> =>
-  typeof o === 'boolean' ? { addStock: o, sizesOn: false, sizes: [] } : { addStock: o?.addStock ?? false, sizesOn: o?.sizesOn ?? false, sizes: o?.sizes ?? [] };
+  typeof o === 'boolean'
+    ? { addStock: o, sizesOn: false, sizes: [], today: '' }
+    : { addStock: o?.addStock ?? false, sizesOn: o?.sizesOn ?? false, sizes: o?.sizes ?? [], today: o?.today ?? '' };
+
+/**
+ * Jira GRW-783 FR-04 — what a row's Expiry cell says about the stock it adds. Asked only where the date is used: the owner chose to
+ * add the file's counts, the row adds some, and the product on the shelf keeps its stock by date. Anywhere else the cell is ignored.
+ */
+function expiryProblem(d: ProductDraft, addStock: boolean, today: string): ProductProblem | null {
+  if (!addStock || !d.existing?.hasExpiry || !(Number(d.stock) > 0)) return null;
+  if (d.expiry.trim() === '') return 'expiryNeeded';
+  const date = parsePackDate(d.expiry);
+  if (date === null) return 'expiryNotDate';
+  if (today && date < today) return 'expiryPast';
+  // QA fix pass 2 — "2100" for "2010": more than 10 years ahead is refused, as the API refuses it.
+  if (today && isTooFarDate(date, today)) return 'expiryTooFar';
+  return null;
+}
 
 /** QA 2026-12-01 D3 — the cell a problem is about, so it is said under that field; null for one that is about the whole row. */
 export function problemField(p: ProductProblem): Field | null {
@@ -360,6 +400,11 @@ export function problemField(p: ProductProblem): Field | null {
       return 'barcode';
     case 'skuTaken':
       return 'sku';
+    case 'expiryNeeded':
+    case 'expiryNotDate':
+    case 'expiryPast':
+    case 'expiryTooFar':
+      return 'expiry';
     case 'needsSize':
     case 'notSized':
     case 'sizeNewProduct':
@@ -390,7 +435,7 @@ const optionsKey = (productId: string, o1: string, o2: string | null) => `${prod
 
 /** What is wrong with one row on its own, or null. `addStock`: the owner chose to add the file's counts to the shelf's. */
 export function rowProblem(d: ProductDraft, options: boolean | ReviewOptions = false, priceOptional = false): ProductProblem | null {
-  const { addStock, sizesOn } = opts(options);
+  const { addStock, sizesOn, today } = opts(options);
   if (!d.existing && !d.name.trim()) return 'needsName';
   // Jira GRW-770 — a row that is one size of a product: a new product with sizes, or one already on the shelf.
   if (isSizeRow(d)) {
@@ -404,7 +449,7 @@ export function rowProblem(d: ProductDraft, options: boolean | ReviewOptions = f
     if (options === 2 && (!d.size.trim() || !d.colour.trim())) return 'needsBoth';
     if (options === 1 && d.size.trim() && d.colour.trim() && `${d.size.trim()} / ${d.colour.trim()}`.length > 40) return 'tooLong';
   } else if (addStock && isSized(d.existing) && Number(d.stock) > 0) return 'needsSize';
-  if (d.name.trim().length > 120 || d.category.trim().length > 60 || d.sku.trim().length > 40 || d.barcode.trim().length > 64 || d.brand.trim().length > 60) return 'tooLong';
+  if (d.name.trim().length > 120 || d.category.trim().length > 60 || d.sku.trim().length > 40 || d.barcode.trim().length > 64 || d.brand.trim().length > 60 || d.supplier.trim().length > 60) return 'tooLong';
   if ([d.price, d.stock, d.cost, d.lowStock, d.gst].some(isNegative)) return 'negative';
   if (d.price.trim() === '') {
     if (!d.existing && !priceOptional) return 'needsPrice';
@@ -421,11 +466,19 @@ export function rowProblem(d: ProductDraft, options: boolean | ReviewOptions = f
   if (d.hsn.trim() && !/^\d{4,8}$/.test(d.hsn.trim())) return 'hsnDigits';
   if (SCIENTIFIC.test(d.barcode.trim())) return 'barcodeScientific';
   if (d.barcode.trim() && !/^[!-~]+$/.test(d.barcode.trim())) return 'barcodeSpaces';
-  return null;
+  if (d.batch.trim().length > MAX_BATCH_NO) return 'tooLong';
+  return expiryProblem(d, addStock, today);
+}
+
+/** Jira GRW-783 — the dates a row's added stock carries to the API: the pack's date read to YYYY-MM-DD, and its batch number. */
+function datesOf(d: ProductDraft): { expiresOn?: string; batchNo?: string } {
+  if (!d.existing?.hasExpiry) return {};
+  const expiresOn = parsePackDate(d.expiry);
+  return { ...(expiresOn ? { expiresOn } : {}), ...(d.batch.trim() ? { batchNo: d.batch.trim() } : {}) };
 }
 
 /** The product-level cells a product's later rows must not contradict (FR-03): said once, on the first row that says it. */
-const PRODUCT_CELLS = ['brand', 'category', 'gst', 'hsn', 'lowStock'] as const;
+const PRODUCT_CELLS = ['brand', 'category', 'supplier', 'gst', 'hsn', 'lowStock'] as const;
 
 /**
  * QA 2026-12-01 D3 — for a "different from this product's first row" problem: which cell differs, so it is said under
@@ -601,12 +654,14 @@ export function toItems(drafts: readonly ProductDraft[], addStock = false, names
     const hasColour = sizeRows.some((d) => d.colour.trim());
     const brand = firstSaid(rows, 'brand');
     const category = firstSaid(rows, 'category');
+    const supplier = firstSaid(rows, 'supplier');
     const gst = firstSaid(rows, 'gst');
     const hsn = firstSaid(rows, 'hsn');
     const low = firstSaid(rows, 'lowStock');
     const common: Partial<ProductImportItem> = {};
     if (brand) common.brand = brand;
     if (category) common.categoryName = category;
+    if (supplier) common.supplierName = supplier;
     if (gst) common.gstRateBp = Math.round(Number(gst) * 100);
     if (hsn) common.hsn = hsn;
     if (low) common.lowStockAt = Number(low);
@@ -641,7 +696,7 @@ export function toItems(drafts: readonly ProductDraft[], addStock = false, names
       if (d.sku.trim()) size.sku = d.sku.trim();
       if (d.barcode.trim()) size.barcode = d.barcode.trim();
       if (d.stock.trim()) size.stock = Number(d.stock);
-      if (addStock && Number(d.stock) > 0) size.addStock = Number(d.stock);
+      if (addStock && Number(d.stock) > 0) Object.assign(size, { addStock: Number(d.stock) }, datesOf(d));
       return size;
     });
     items.push(item);
@@ -657,12 +712,13 @@ function plainItem(d: ProductDraft, addStock: boolean): ProductImportItem {
   if (d.lowStock.trim()) item.lowStockAt = Number(d.lowStock);
   if (d.category.trim()) item.categoryName = d.category.trim();
   if (d.brand.trim()) item.brand = d.brand.trim();
+  if (d.supplier.trim()) item.supplierName = d.supplier.trim();
   if (d.sku.trim()) item.sku = d.sku.trim();
   if (d.barcode.trim()) item.barcode = d.barcode.trim();
   if (d.gst.trim()) item.gstRateBp = Math.round(Number(d.gst) * 100);
   if (d.hsn.trim()) item.hsn = d.hsn.trim();
   if (!d.existing && d.stock.trim()) item.stock = Number(d.stock);
-  if (addStock && d.existing && Number(d.stock) > 0) item.addStock = Number(d.stock);
+  if (addStock && d.existing && Number(d.stock) > 0) Object.assign(item, { addStock: Number(d.stock) }, datesOf(d));
   return item;
 }
 
@@ -772,7 +828,7 @@ function csvCell(value: string): string {
  * language.
  */
 export function notImportedCsv(drafts: readonly ProductDraft[], labels: { columns: Record<'row' | Field | 'problem', string>; reason: (d: ProductDraft) => string }): string {
-  const cols: Array<'row' | Field> = ['row', 'name', 'brand', 'category', 'size', 'colour', 'barcode', 'sku', 'price', 'cost', 'stock', 'gst', 'hsn', 'lowStock'];
+  const cols: Array<'row' | Field> = ['row', 'name', 'brand', 'category', 'supplier', 'size', 'colour', 'barcode', 'sku', 'price', 'cost', 'stock', 'gst', 'hsn', 'lowStock', 'expiry', 'batch'];
   const head = [...cols.map((c) => labels.columns[c]), labels.columns.problem].map(csvCell).join(',');
   const lines = drafts
     .filter((d) => d.skip && d.skipReason)

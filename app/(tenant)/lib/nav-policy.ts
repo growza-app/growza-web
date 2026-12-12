@@ -132,7 +132,36 @@ const OWNER_ONLY_HREF: readonly string[] = ['/settings/billing', '/settings/bran
  * offered at all (Jira GRW-76). The till and a new booking take an order or a visit; there is no read-only version of either.
  */
 // Jira GRW-741 — Inventory › Suppliers: who the kitchen buys from and what they charged is the menu's to CHANGE (the API refuses even the read at See).
-const NEEDS_CHANGE_TO_OPEN: readonly string[] = ['/products/sell', '/orders/new', '/pos', '/appointments/new', '/try-whatsapp', '/inventory/suppliers'];
+// Jira GRW-775 — and a shop's Stock › Suppliers, for the same reason (the API's grid asks Change on Stock for the read).
+// Jira GRW-776 — and its Deliveries: what was paid for what came in.
+// Jira GRW-778 — and its Orders to suppliers (the API's grid asks Change on Stock for the read).
+const NEEDS_CHANGE_TO_OPEN: readonly string[] = ['/products/sell', '/orders/new', '/pos', '/appointments/new', '/try-whatsapp', '/inventory/suppliers', '/stock/suppliers', '/stock/deliveries', '/stock/orders', '/stock/to-pay'];
+
+/**
+ * Jira GRW-773 fix pass (D9) — screens that are nothing but what the shop paid: What I owe and one supplier's account (its bills and
+ * payments). The API refuses each read to a viewer who is not sent the cost (`viewerSeesCost`), so the dashboard does not offer them
+ * to that viewer: a link that opens on "Couldn't load" and a Try again that is refused every time is worse than no link. The
+ * suppliers LIST (`/stock/suppliers` itself) stays: it is names and phone numbers.
+ */
+const NEEDS_COST_TO_OPEN: readonly string[] = ['/stock/to-pay', '/stock/suppliers/'];
+const needsCost = (href: string) => NEEDS_COST_TO_OPEN.some((p) => (p.endsWith('/') ? href.startsWith(p) : href === p || href.startsWith(`${p}/`)));
+
+/**
+ * Jira GRW-788 fix pass — screens the API answers to the owner and a manager alone (by the role they work like), a role grid or not:
+ * Find a batch reads every bill and customer that got a batch.
+ */
+const OWNER_OR_MANAGER_HREF: readonly string[] = ['/stock/find-batch'];
+
+/**
+ * Jira GRW-773 fix pass (D9) — is this viewer sent what things cost? The API's `viewerSeesCost`, said from the session: the owner;
+ * a member who holds a role when the role opens Reports; a manager; anyone else only with the owner's `sales` tab.
+ */
+export function seesCost(role?: MemberRole | null, reportTabs?: readonly string[], areas?: Areas): boolean {
+  if (role == null || role === 'owner') return true;
+  if (areas?.pages) return (areas.pages.reports ?? 'none') !== 'none';
+  if (role === 'manager') return true;
+  return Boolean(reportTabs?.includes('sales'));
+}
 
 /** The page a destination belongs to, or undefined when it is open to every member. */
 export function pageOfHref(href: string): keyof PageGrid | undefined {
@@ -217,6 +246,10 @@ export function gridCanSee(rawHref: string, grid: PageGrid): boolean {
 export function canSee(href: string, role?: MemberRole | null, reportTabs?: readonly string[], live = true, areas?: Areas): boolean {
   if (ALWAYS_OPEN.has(href)) return true;
   if (!areaAllows(href, areas)) return false;
+  const bare = href.split('?')[0]!;
+  if (needsCost(bare) && !seesCost(role, reportTabs, areas)) return false;
+  // QA round 3 (#1) — the built-in owner or manager only: a member holding a custom role (one that works like Manager included) is not.
+  if (OWNER_OR_MANAGER_HREF.some((p) => bare === p || bare.startsWith(`${p}/`)) && (!(role == null || role === 'owner' || role === 'manager') || areas?.pages)) return false;
   // Jira GRW-741 FR-01 — Inventory is the staff's only once the owner has switched it on; the owner is offered it either way (the switch is there).
   if (!areas?.kitchenStock && role !== 'owner' && isInventoryRoute(href.split('?')[0]!)) return false;
   // Jira GRW-74 — a member who holds a role is offered what the role grants, and nothing is asked of the fixed role they work like.

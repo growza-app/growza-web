@@ -304,6 +304,13 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
     'DELETE /api/v1/products/:id/photo',
     'POST /api/v1/products/:id/movements',
     'POST /api/v1/products/:id/transfer',
+    // Jira GRW-782 — "Split by date" on the Stock tab.
+    'PUT /api/v1/products/:id/batches',
+    // Jira GRW-786 — "Warns 30 days before expiry · Change", over the shelf's Expired · This week · Soon list.
+    'PUT /api/v1/stock/batches/warn-days',
+    // Jira GRW-787 — "Throw away" on the Expired list and on the product sheet's expired batches, and the owner's same-day Undo.
+    'POST /api/v1/stock/batches/throw-away',
+    'POST /api/v1/stock/batches/throw-away/undo',
     'POST /api/v1/products/stock-take',
     // Jira GRW-602 — the numbers typed into a stock take are kept as the owner walks the shelf.
     'PUT /api/v1/products/stock-take/draft',
@@ -318,10 +325,40 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
     'DELETE /api/v1/product-categories/:id',
   ],
   // Jira GRW-633 — the reorder worklist: the owner's own numbers and each category's lead time, on a page of its own under Stock. Owner and manager only, closed whole by `guardScreen`.
-  '/stock/order': ['PUT /api/v1/reports/reorder/override', 'PUT /api/v1/reports/reorder/rules'],
+  // Jira GRW-778 — and Make orders: one draft per supplier from the ticked rows.
+  '/stock/order': ['PUT /api/v1/reports/reorder/override', 'PUT /api/v1/reports/reorder/rules', 'POST /api/v1/buying/orders'],
   // Owner, 2026-11-29 — barcodes made and prices changed many at a time, each on a page of its own under Stock, closed whole by `guardScreen`.
   '/stock/labels': ['POST /api/v1/products/barcodes'],
   '/stock/prices': ['POST /api/v1/products/prices', 'POST /api/v1/products/prices/undo'],
+  // Jira GRW-775 — a shop's suppliers: the kitchen's routes, on a page of their own under Stock, closed whole by `guardScreen`.
+  // Jira GRW-780 — and a supplier's own page under it: Pay, and the owner's Undo.
+  '/stock/suppliers': [
+    'POST /api/v1/stock/suppliers',
+    'PATCH /api/v1/stock/suppliers/:id',
+    'POST /api/v1/buying/suppliers/:id/payments',
+    'DELETE /api/v1/buying/suppliers/:id/payments/:paymentId',
+  ],
+  // Jira GRW-776 — a shop's deliveries (Stock came in): the list and a delivery's own page, closed whole by `guardScreen`.
+  // Jira GRW-778 — a shop's orders to its suppliers: the list and an order's own page, closed whole by `guardScreen`.
+  // Jira GRW-779 — and receiving against one: close it short, or (the owner, once) open a done one again.
+  '/stock/orders': [
+    'PATCH /api/v1/buying/orders/:id',
+    'POST /api/v1/buying/orders/:id/sent',
+    'POST /api/v1/buying/orders/:id/cancel',
+    'POST /api/v1/buying/orders/:id/close',
+    'POST /api/v1/buying/orders/:id/reopen',
+  ],
+  // Jira GRW-788 — Find a batch: Hold and Release, closed whole by `guardScreen`.
+  '/stock/find-batch': ['POST /api/v1/stock/batches/:id/hold', 'POST /api/v1/stock/batches/:id/release'],
+  '/stock/deliveries': [
+    'POST /api/v1/buying/deliveries',
+    'PATCH /api/v1/buying/deliveries/:id',
+    'DELETE /api/v1/buying/deliveries/:id',
+    'POST /api/v1/buying/deliveries/:id/photo',
+    // Jira GRW-781 — Send back from a delivery's page, and the owner's same-day Undo.
+    'POST /api/v1/buying/deliveries/:id/send-back',
+    'DELETE /api/v1/buying/deliveries/:id/send-back/:sendBackId',
+  ],
   // Jira GRW-737 — kitchen stock: items, the opening count and the owner's switch; the recipe is written from the dish sheet (`/stock`).
   // Jira GRW-741 — all of it is Inventory now, one screen per tab: Stock (items, opening, import, the switch, wastage and counts),
   // Buy (stock in and its bill's photo), Suppliers, and Recipes (the dish sheet's own recipe editor, opened from the list).
@@ -557,6 +594,17 @@ describe('4 — a screen a limited role is not offered is closed at the page', (
     '/stock/order': /await guardScreen\('\/stock\/order'\);/,
     '/stock/labels': /await guardScreen\('\/stock\/labels'\);/,
     '/stock/prices': /await guardScreen\('\/stock\/prices'\);/,
+    '/stock/suppliers': /await guardScreen\('\/stock\/suppliers'\);/,
+    // Jira GRW-776 — the list and a delivery's own page guard under the list's address.
+    '/stock/deliveries': /await guardScreen\('\/stock\/deliveries'\);/,
+    // Jira GRW-778 — the list and an order's own page guard under the list's address.
+    '/stock/orders': /await guardScreen\('\/stock\/orders'\);/,
+    // Jira GRW-780 — What I owe guards under its own address.
+    '/stock/to-pay': /await guardScreen\('\/stock\/to-pay'\);/,
+    // Fix pass (D9) — a supplier's account (bills and payments) guards under its OWN address, which needs the cost to open.
+    '/stock/suppliers/[id]': /await guardScreen\(`\/stock\/suppliers\/\$\{encodeURIComponent\(id\)\}`\);/,
+    // Jira GRW-788 — Find a batch guards under its own address.
+    '/stock/find-batch': /await guardScreen\('\/stock\/find-batch'\);/,
     // Jira GRW-737 — the kitchen's raw materials guard under their own address (a restaurant's, and the cook's too).
     // Jira GRW-741 — that address only sends you on to Inventory, whose screen is the one that guards.
     // Jira GRW-744 — it keeps `?show=to-buy` (Stock's To buy filter) as well as the branch.

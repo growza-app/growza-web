@@ -10,6 +10,7 @@ import { Pagination } from '../../components/Pagination';
 import { SearchClear } from '../../components/SearchClear';
 import { useBranch } from '../../components/BranchProvider';
 import { useSession } from '../../components/SessionProvider';
+import { ThrownAwayCard } from './ThrownAwayCard';
 
 const PAGE_SIZE = 20;
 type StockFilter = 'all' | 'missing_cost' | 'zero_or_neg';
@@ -149,6 +150,8 @@ export function StockReportClient() {
   return (
     <div className="srp srp-stock">
       {data ? <Totals data={data} money={money} count={count} /> : null}
+      {/* Jira GRW-787 (FR-04) — what left the shelf as a loss, by why, for its own chosen days. */}
+      <ThrownAwayCard branch={branch} ready={ready} />
 
       {/*
         Owner, 2026-11-28 — "taking too much space": search, filters, layout and export stood in a 280px card on a

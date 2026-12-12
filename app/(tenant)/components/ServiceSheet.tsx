@@ -19,6 +19,7 @@ import { useBranch } from './BranchProvider';
 import { extraSuggestions } from '../lib/service-suggest';
 import { useServiceSuggestions } from '../lib/useServiceSuggestions';
 import { useScrimDismiss } from '../../shared/a11y/scrim-dismiss';
+import { leftToSell } from '../lib/till-expiry';
 
 /**
  * "More…" — the whole menu, in the flow (owner, 2026-10-09: the tile used to leave for the full form).
@@ -296,7 +297,7 @@ export function ServiceSheet({
                       <span className="pf-client-match-name">{p.name}</span>
                       <span className="pf-client-match-sub">
                         {formatMoney(p.priceMinor)}
-                        {counted ? <> · {p.stock <= 0 ? t('outOfStock') : t('left', { n: p.stock })}</> : null}
+                        {counted ? <> · {p.stock <= 0 ? t('outOfStock') : t('left', { n: leftToSell(p) })}</> : null}
                       </span>
                       {n > 0 ? (
                         <span className="pf-menu-count" aria-label={t('onBill', { count: n })}>

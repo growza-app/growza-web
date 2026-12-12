@@ -72,6 +72,8 @@ export interface TokenCountsToday extends TokenFigures {
 export interface CashDrawerFigure {
   takenMinor: number;
   refundedMinor: number;
+  /** Owner decision D23 (Jira GRW-780 fix pass) — cash paid to suppliers today; it left the drawer. Absent from an older API. */
+  paidOutMinor?: number;
   inDrawerMinor: number;
 }
 

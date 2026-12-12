@@ -311,6 +311,11 @@ export interface Product {
   hsn: string | null;
   /** Jira GRW-770 (0223) — who makes it ("Yonex"). Null until said; absent on an API a deploy behind. */
   brand?: string | null;
+  /**
+   * Jira GRW-775 (0224) — who it usually comes from (a supplier of its branch). `archived`: no longer used, still named.
+   * Null until picked; absent on an API a deploy behind, and for a viewer who may not see what things cost.
+   */
+  usualSupplier?: { id: string; name: string; archived: boolean } | null;
   /** Jira GRW-595 — the options this product is sold in, in the owner's order ("Size", "Colour"). Empty for a product with no sizes. Absent on an API a deploy behind. */
   optionAxes?: SizeAxis[];
   /** How many sizes it has. For a product with sizes, `stock` is their total. */
@@ -326,6 +331,222 @@ export interface Product {
    * order with its count, price and codes, so tapping a product never costs a request to learn its sizes.
    */
   sizes?: TillSize[];
+  /** Jira GRW-782 (0231) — "Has an expiry date": its stock is kept in dated batches. Absent on an API a deploy behind. */
+  hasExpiry?: boolean;
+  /** Jira GRW-786 (0235) — its own "Warn me before expiry" in days; null = the business's window. Absent on an older API. */
+  expiryWarnDays?: number | null;
+  /**
+   * Jira GRW-785 — on the till's list: how many of `stock` are past their date (a product without sizes; a size carries its own).
+   * Absent when none is. The till sells the rest; the owner or a manager may "Sell anyway".
+   */
+  expired?: ExpiredOnShelf;
+}
+
+/**
+ * Jira GRW-785 — units past their date: how many, the newest such date (`on`) and the oldest (`since`), YYYY-MM-DD.
+ * Jira GRW-788 — `qty` also counts units on hold (`held`, absent when none); the dates are the expired units' alone, so both are
+ * null when every unit refused is on hold.
+ */
+export interface ExpiredOnShelf {
+  qty: number;
+  on: string | null;
+  since: string | null;
+  held?: number;
+}
+
+/** Jira GRW-788 — a delivery a batch came on: the supplier, their bill number, the day, how many of the batch. */
+export interface TraceSource {
+  deliveryId: string;
+  supplier: string | null;
+  billNo: string | null;
+  /** YYYY-MM-DD. */
+  boughtOn: string;
+  qty: number;
+}
+
+/** Jira GRW-788 — one batch with the searched number, at one branch: what is on the shelf, where it came from, whether it is held. */
+export interface TraceBatch {
+  id: string;
+  productId: string;
+  variantId: string | null;
+  locationId: string;
+  branch: string;
+  name: string;
+  size: string | null;
+  batchNo: string;
+  expiresOn: string | null;
+  onShelf: number;
+  /** ISO time it was put on hold; null = not held. */
+  heldAt: string | null;
+  heldBy: string | null;
+  /** The product was deleted since: shown, never held. */
+  productGone: boolean;
+  sources: TraceSource[];
+}
+
+/** Jira GRW-788 — one bill line that took units of the batch. `customer` null = a walk-in; the phone only for a role that sees clients. */
+export interface TraceSale {
+  id: string;
+  saleId: string;
+  batchId: string | null;
+  productId: string;
+  variantId: string | null;
+  name: string;
+  batchNo: string;
+  expiresOn: string | null;
+  qty: number;
+  /** Of `qty`, how many came back. */
+  back: number;
+  soldAt: string;
+  billNo: string | null;
+  tokenNo: number | null;
+  channel: string | null;
+  externalRef: string | null;
+  status: string | null;
+  expired: boolean;
+  held: boolean;
+  customer: { name: string | null; phone?: string | null } | null;
+  /** BR-03 — erased: "Customer removed". */
+  customerRemoved: boolean;
+}
+
+/** Jira GRW-788 — `GET /api/v1/stock/batches/trace`: the batches (all), and one page of the bills that took them. */
+export interface TraceResult {
+  q: string;
+  batches: TraceBatch[];
+  moreBatches: boolean;
+  sold: TraceSale[];
+  total: number;
+  page: number;
+  pageSize: number;
+  /** Pieces still out with customers (sold less what came back). */
+  outWithCustomers: number;
+}
+
+/** Jira GRW-788 — a hold or a release, as the API answers it. `changed` false = it was already so. */
+export interface BatchHold {
+  id: string;
+  productId: string;
+  variantId: string | null;
+  locationId: string;
+  name: string;
+  size: string | null;
+  batchNo: string | null;
+  expiresOn: string | null;
+  onShelf: number;
+  heldAt: string | null;
+  changed: boolean;
+}
+
+/** Jira GRW-782 — one dated batch on the shelf. `expiresOn` YYYY-MM-DD, null = "Date not known". */
+export interface StockBatch {
+  id: string;
+  batchNo: string | null;
+  expiresOn: string | null;
+  qty: number;
+}
+
+/** Jira GRW-782 — the batches of one size, or of the product itself when it has no sizes (`variantId` null). */
+export interface BatchGroup {
+  variantId: string | null;
+  label: string | null;
+  stock: number;
+  active: boolean;
+  batches: StockBatch[];
+}
+
+/** Jira GRW-782 — `GET /api/v1/products/:id/batches`: by date, "Date not known" last. */
+export interface ProductBatches {
+  productId: string;
+  name: string;
+  locationId: string;
+  hasExpiry: boolean;
+  stock: number;
+  groups: BatchGroup[];
+  /** Jira GRW-786 — the branch's today (YYYY-MM-DD, the server's day): what "Expires in 12 days" counts from. Absent on an older API. */
+  today?: string;
+  /** Jira GRW-786 (D5) — the window this product warns by, its own (null = the business's), and the business's. */
+  warnDays?: number;
+  ownWarnDays?: number | null;
+  businessWarnDays?: number;
+}
+
+/** Jira GRW-786 — the Stock list's date filters: past the date, within 7 days, within the product's window. */
+export type ExpiryFilter = 'expired' | 'week' | 'soon';
+
+/** Jira GRW-786 — one dated batch on the expiring list. `costMinor` absent for a role that cannot see cost. */
+export interface ExpiringBatch {
+  id: string;
+  productId: string;
+  variantId: string | null;
+  locationId: string;
+  name: string;
+  size: string | null;
+  batchNo: string | null;
+  expiresOn: string;
+  qty: number;
+  /** From the branch's today: 12 = in 12 days, 0 = today, −2 = 2 days ago. */
+  daysLeft: number;
+  warnDays: number;
+  costMinor?: number | null;
+  /** Jira GRW-787 — Expired list only: the supplier's delivery that brought this batch, so it may go back instead (GRW-781). */
+  sendBack?: { deliveryId: string; lineId: string } | null;
+}
+
+export interface ExpiringList {
+  batches: ExpiringBatch[];
+  total: number;
+  page: number;
+  pageSize: number;
+  today: string;
+  /** The business's "Warn me before expiry" (D5). */
+  warnDays: number;
+  /** Jira GRW-787 — units on every page of the list ("Throw away all expired (12 items)"). Absent from an older API. */
+  units?: number;
+}
+
+/** Jira GRW-787 — one batch a throw-away emptied (or part-emptied), or an undo put back. */
+export interface ThrownBatch {
+  batchId: string;
+  productId: string;
+  variantId: string | null;
+  locationId: string;
+  name: string;
+  size: string | null;
+  batchNo: string | null;
+  expiresOn: string;
+  qty: number;
+  /** Absent for a viewer who is not sent the cost. */
+  unitCostMinor?: number | null;
+}
+
+/** Jira GRW-787 — what a throw-away did. `units` 0 = nothing to do (nothing was written). Value keys absent for a no-cost viewer. */
+export interface ThrownAway {
+  throwAways: Array<{ id: string; locationId: string }>;
+  units: number;
+  valueMinor?: number;
+  unpricedUnits?: number;
+  batches: ThrownBatch[];
+}
+
+export type ThrownAwayReason = 'expired' | 'damaged' | 'returned';
+
+/** Jira GRW-787 (FR-04) — the Stock report's "Thrown away" for the chosen days, by reason. */
+export interface ThrownAwayReport {
+  from: string;
+  to: string;
+  units: number;
+  valueMinor?: number;
+  unpricedUnits?: number;
+  reasons: Array<{ reason: ThrownAwayReason; units: number; valueMinor?: number; unpricedUnits?: number }>;
+}
+
+/** Jira GRW-786 — Home's expiry counts: batches going off soon and expired, and (to whoever sees cost) what they cost. */
+export interface ExpiryShort {
+  soon: number;
+  expired: number;
+  soonCostMinor?: number;
+  expiredCostMinor?: number;
 }
 
 /** Jira GRW-599 — one size as the till holds it. `priceMinor` null = the product's own price. */
@@ -339,6 +560,8 @@ export interface TillSize {
   sku: string | null;
   barcode: string | null;
   stock: number;
+  /** Jira GRW-785 — how many of this size's `stock` are past their date. Absent when none is. */
+  expired?: ExpiredOnShelf;
 }
 
 /** Jira GRW-595 — one option of a product and its values, in the owner's order. */
@@ -407,10 +630,15 @@ export interface ProductImportItem {
   hsn?: string;
   /** Jira GRW-770 — who makes it. */
   brand?: string;
+  /** Jira GRW-775 — the Supplier column, by name: matched at the branch, or added to its supplier list. */
+  supplierName?: string;
   /** Jira GRW-770 — a NEW product with sizes: its options' names ("Size", "Colour"). */
   axes?: string[];
   /** Jira GRW-770 — the product's sizes from the file, a row each. A product with sizes sends no codes or count of its own. */
   sizes?: ProductImportSize[];
+  /** Jira GRW-783 — with `addStock`, on a product kept by date: the date on the pack (YYYY-MM-DD) and its batch number. */
+  expiresOn?: string;
+  batchNo?: string;
 }
 
 /** Jira GRW-770 — one row of the file that is a size of a product. */
@@ -426,6 +654,9 @@ export interface ProductImportSize {
   stock?: number;
   /** Units that arrived, when the owner chose to add the file's counts. */
   addStock?: number;
+  /** Jira GRW-783 — with `addStock`, on a product kept by date: the date on the pack (YYYY-MM-DD) and its batch number. */
+  expiresOn?: string;
+  batchNo?: string;
 }
 
 /** Jira GRW-715 — one dish read from a menu file: its portions (sizes) and extras ride with it. */
@@ -487,6 +718,8 @@ export interface ProductImportResult {
   categoriesCreated: number;
   /** The categories the file made, so the owner sees what appeared on their shelf. */
   categoryNames: string[];
+  /** Jira GRW-775 — the suppliers the file added to the branch's list. Absent when it added none. */
+  suppliersCreated?: string[];
   /** Jira GRW-770 — sizes made and corrected. Absent on an API a deploy behind. */
   sizesCreated?: number;
   sizesUpdated?: number;
@@ -530,11 +763,19 @@ export interface ProductInput {
   hsn?: string | null;
   /** Jira GRW-770 — null or blank clears it. */
   brand?: string | null;
+  /** Jira GRW-775 — an open supplier of the product's branch; null clears it. */
+  usualSupplierId?: string | null;
+  /** Jira GRW-782 — "Has an expiry date"; `forgetDates` confirms switching off a product whose batches have dates. */
+  hasExpiry?: boolean;
+  forgetDates?: boolean;
+  /** Jira GRW-786 — "Warn me before expiry" for this product, 1 to 365 days; null = the business's window. */
+  expiryWarnDays?: number | null;
 }
 
 /** 0116 · 0122 — why a product's count changed. */
-export type MovementKind = 'received' | 'sold' | 'adjusted' | 'damaged' | 'used' | 'returned' | 'transfer_out' | 'transfer_in' | 'exchange';
-export type ManualMovementKind = Exclude<MovementKind, 'sold' | 'transfer_out' | 'transfer_in' | 'exchange'>;
+/** Jira GRW-781 — `sent_back`: pieces sent back to the supplier from a delivery (its same-day undo is a `sent_back` the other way). */
+export type MovementKind = 'received' | 'sold' | 'adjusted' | 'damaged' | 'used' | 'returned' | 'transfer_out' | 'transfer_in' | 'exchange' | 'sent_back';
+export type ManualMovementKind = Exclude<MovementKind, 'sold' | 'transfer_out' | 'transfer_in' | 'exchange' | 'sent_back'>;
 
 export interface StockMovement {
   id: string;
@@ -549,6 +790,8 @@ export interface StockMovement {
   transferId?: string | null;
   /** 0123 — ties the `adjusted` lines written by one stock take pass. */
   stockTakeId?: string | null;
+  /** Jira GRW-787 (0236) — why a `damaged` row was written: 'expired', or (fix pass, 0239) 'recalled' / 'damaged' for a held batch. Absent from an older API. */
+  reason?: string | null;
   createdAt: string;
 }
 
@@ -1535,6 +1778,16 @@ export interface ShopHome {
   toSend: number;
   /** QA 13 Nov 2026, bug 2 — today's orders that came back, live (not the period picked). Absent from an older API. */
   cameBackToday?: number;
+  /**
+   * Jira GRW-785 (FR-04) — online orders are never refused, so expired units they had to take in the last 7 days are said here:
+   * how many, on how many orders, and the latest order. Owner and manager only; absent when there were none.
+   */
+  expiredOnline?: { units: number; orders: number; latestSaleId: string };
+  /**
+   * Jira GRW-786 (FR-02) — dated batches going off soon and expired, summed (BR-02), with one row per branch that has any so each Home
+   * row opens that branch's Stock list. Owner and manager only; absent when nothing is near, and on an older API.
+   */
+  expiry?: ExpiryShort & { branches: Array<ExpiryShort & { locationId: string; branch?: string }> };
   /** QA 13 Nov 2026, bug 4 — who came in today, counted by the API for every role. Absent from an older API. */
   customersToday?: number;
   running: {
@@ -1692,6 +1945,11 @@ export interface OrderDetail {
     kind?: 'item' | 'service_charge' | 'tax';
     sku: string | null;
     barcode: string | null;
+    /**
+     * Jira GRW-784 — the batches this line took, in the order taken ("Batch B-221 × 6"), from the bill's own copy. Only for the
+     * owner and a manager, and only on a line of a product with "Has an expiry date"; absent otherwise (and from an older API).
+     */
+    batches?: Array<{ batchNo: string | null; expiresOn: string | null; qty: number; back: number }>;
     priceMinor?: string;
     paidMinor?: string;
     returnedMinor?: string;
@@ -2088,6 +2346,14 @@ export interface ReorderRow {
   override: number | null;
   order: number | null;
   soldOutLastYear: boolean;
+  /**
+   * Jira GRW-778 — pieces already on this branch's open orders (drafts too); the suggestion is already lowered by it. The branch the row
+   * is at, and who the product usually comes from (null = ask "Who do you buy this from?"). Absent from an older API.
+   */
+  onOrder?: number;
+  locationId?: string;
+  supplierId?: string | null;
+  supplierName?: string | null;
   /** The days this order has to cover: what the owner's number is kept against. */
   from: string;
   to: string;
@@ -2397,6 +2663,8 @@ export interface PaymentsReportPage {
   /** Jira GRW-724 — of the money in, what was service charge. Absent from an older API. */
   serviceChargeMinor?: number;
   pending: { count: number; valueMinor: number; rows: Array<{ id: string; soldAtISO: string; tokenNo: number | null; valueMinor: number }> };
+  /** Jira GRW-780 FR-05 — money OUT: paid to suppliers on the period's days, by how. Never part of the money in. Absent from an older API. */
+  paidToSuppliers?: { totalMinor: number; modes: Array<{ mode: SupplierPayMode; amountMinor: number }>; byDay: Array<{ dateISO: string; amountMinor: number }> };
 }
 
 /** Jira GRW-713 — one KOT: what the kitchen was told, as it was told. `createdAt` is an ISO instant. */
@@ -2595,6 +2863,304 @@ export interface DishRecipe {
   sizes: Array<{ variantId: string | null; label: string | null; priceMinor: number; lines: RecipeLineDto[]; needsFixing: boolean }>;
 }
 
+/** Jira GRW-776 — one line of a shop's delivery: a product (and its size) that came in, how many, and the price a piece before GST. */
+export interface DeliveryLine {
+  id: string;
+  productId: string;
+  variantId: string | null;
+  name: string;
+  /** "30 / White"; null for a product with no sizes. */
+  sizeLabel: string | null;
+  qty: number;
+  /** Paise a piece, before GST. Absent for a viewer who may not see what things cost. */
+  priceMinor?: number | null;
+  totalMinor?: number | null;
+  /** The count on the shelf now (the size's, or the product's). */
+  stock: number;
+  /**
+   * Jira GRW-777 — the cost just before this line came in, and the average just after ("₹400 → ₹430"). Null before = no cost then;
+   * both null on a line saved before the API's migration 0226. Absent for a viewer who may not see what things cost.
+   */
+  costBeforeMinor?: number | null;
+  costAfterMinor?: number | null;
+  /** Jira GRW-781 — pieces of this line sent back to the supplier; up to `qty − sentBack` may still go back. Absent from an older API. */
+  sentBack?: number;
+  /** Jira GRW-783 — the dates on the packs this line brought (YYYY-MM-DD). Null = none said; absent from an older API. */
+  batches?: ReceivedDate[] | null;
+}
+
+/** Jira GRW-783 — one date of stock that came in: how many, the date on the pack, the batch number (or none). */
+export interface ReceivedDate {
+  qty: number;
+  expiresOn: string;
+  batchNo?: string | null;
+}
+
+/** Jira GRW-776 — a delivery in the list: who from, the bill, the day, and what it came to. Money is absent for a viewer who may not see it. */
+export interface DeliverySummary {
+  id: string;
+  locationId: string;
+  supplierId: string | null;
+  supplierName: string | null;
+  boughtOn: string;
+  billNo: string | null;
+  gstMinor?: number | null;
+  /** The lines before GST. */
+  goodsMinor?: number;
+  /** The bill: the lines plus GST. */
+  totalMinor?: number;
+  lineCount: number;
+  units: number;
+  hasPhoto: boolean;
+  createdAt: string;
+  createdBy: string | null;
+  /** Jira GRW-779 — the order it was received against ("From Order 3"); absent from an older API. */
+  orderId?: string | null;
+  orderNumber?: number | null;
+  /** Jira GRW-780 — when the bill is due; null with no supplier (the market). Absent from an older API. */
+  dueOn?: string | null;
+  /** Jira GRW-781 — what send-backs took off this bill (pieces at its price, plus their GST). Absent for a viewer sent no money. */
+  sentBackMinor?: number;
+}
+
+/** Jira GRW-781 — why goods went back to the supplier. */
+export type SendBackReason = 'damaged' | 'wrong_item' | 'expired' | 'other';
+
+/** Jira GRW-781 FR-05 — one send-back from a delivery: what went back, when, why, by whom, and what it took off the bill. */
+export interface SendBack {
+  id: string;
+  reason: SendBackReason;
+  note: string | null;
+  createdAt: string;
+  createdBy: string | null;
+  /** Sent back today: the owner may undo it (BR-04). */
+  today: boolean;
+  creditMinor?: number;
+  lines: Array<{ lineId: string; productId: string; variantId: string | null; name: string; sizeLabel: string | null; qty: number }>;
+}
+
+/** Jira GRW-776 — a delivery opened: its lines and its bill's photo. */
+export interface DeliveryDetail extends DeliverySummary {
+  photoUrl: string | null;
+  /** Jira GRW-780 — paid with this delivery ("Paid now?"). Absent for a viewer sent no money, and from an older API. */
+  paidWithMinor?: number;
+  lines: DeliveryLine[];
+  /** Jira GRW-781 FR-05 — its send-backs, newest first (at most 50; `sendBackCount` says how many). Absent from an older API. */
+  sendBacks?: SendBack[];
+  sendBackCount?: number;
+}
+
+/** Jira GRW-777 — one of a product's last deliveries, as its sheet's cost line shows it. */
+export interface CostHistoryLine {
+  deliveryId: string;
+  boughtOn: string;
+  supplierName: string | null;
+  sizeLabel: string | null;
+  qty: number;
+  priceMinor: number | null;
+  costBeforeMinor: number | null;
+  costAfterMinor: number | null;
+}
+
+/**
+ * Jira GRW-777 — "Cost ₹430 — average of what you paid": the product's cost, whether it is still what the last delivery left
+ * (`averaged`; false = none yet or typed by hand since), and its last three deliveries, newest first. A product with sizes
+ * (`sized`) keeps an average per size, so its own cost is not the headline.
+ */
+export interface CostHistory {
+  productId: string;
+  sized: boolean;
+  costMinor: number | null;
+  averaged: boolean;
+  lines: CostHistoryLine[];
+}
+
+/** Jira GRW-778 — an order to a supplier: draft → sent → (GRW-779: part → done) · cancelled. */
+export type SupplierOrderState = 'draft' | 'sent' | 'part' | 'done' | 'cancelled';
+export interface SupplierOrderSummary {
+  id: string;
+  locationId: string;
+  branchName: string;
+  /** "Order 3", per branch. */
+  number: number;
+  state: SupplierOrderState;
+  supplierId: string;
+  supplierName: string;
+  /** Ten digits, or null: Copy text and Print instead of Send. */
+  supplierPhone: string | null;
+  lineCount: number;
+  units: number;
+  createdAt: string;
+  createdBy: string | null;
+  sentAt: string | null;
+  changedAt: string;
+  /** Sent, then changed: "Send again so the supplier sees the change". */
+  changedSinceSent: boolean;
+  /** Jira GRW-779 — pieces still to come: each line's ordered less what came of it, never below 0. "Part came — 8 still to come". */
+  stillToCome: number;
+}
+export interface SupplierOrderLine {
+  id: string;
+  productId: string | null;
+  variantId: string | null;
+  name: string;
+  sizeLabel: string | null;
+  qty: number;
+  /** The price expected a piece; absent for a viewer who may not see the cost. Never in the supplier's message. */
+  priceMinor?: number | null;
+  /** False: off sale or the size no longer sold — "No longer sold", can be taken off. */
+  stillSold: boolean;
+  /** Jira GRW-779 — pieces of it that came on the order's deliveries (more than `qty` = extra, "+2"). Absent from an older API. */
+  came?: number;
+}
+/** Jira GRW-779 — what came on an order that was never asked for: "Not on the order". */
+export interface SupplierOrderExtra {
+  productId: string;
+  variantId: string | null;
+  name: string;
+  sizeLabel: string | null;
+  came: number;
+}
+/** Jira GRW-779 — a delivery made from the order. */
+export interface SupplierOrderDelivery {
+  id: string;
+  boughtOn: string;
+  billNo: string | null;
+  units: number;
+}
+export interface SupplierOrderDetail extends SupplierOrderSummary {
+  note: string | null;
+  supplierArchived: boolean;
+  cancelledAt: string | null;
+  hasDelivery: boolean;
+  lines: SupplierOrderLine[];
+  /** Jira GRW-779 — absent from an older API. */
+  extras?: SupplierOrderExtra[];
+  deliveries?: SupplierOrderDelivery[];
+  /** "Close — the rest won't come": when. Null = not closed by hand. */
+  closedAt?: string | null;
+  /** Opened again once already (BR-01): it cannot be opened again. */
+  reopenedAt?: string | null;
+  /** How many times what came changed: a delivery sends the count it saw (`orderSeen`). */
+  receipts?: number;
+}
+export interface SupplierOrderPage {
+  orders: SupplierOrderSummary[];
+  total: number;
+  page: number;
+}
+/** Jira GRW-778 — what an edit sends. A kept line carries its `id`; a line left off is taken off. */
+export interface SupplierOrderEdit {
+  note: string | null;
+  lines: Array<{ id?: string; productId: string; variantId: string | null; qty: number; priceMinor?: number | null }>;
+  idempotencyKey?: string;
+}
+
+/** Jira GRW-776 — one page of a branch's deliveries, newest first. */
+export interface DeliveryPage {
+  deliveries: DeliverySummary[];
+  total: number;
+  page: number;
+}
+
+/** Jira GRW-776 — what a save sends. A line kept from before carries its `id`; a line left off is taken off. */
+export interface DeliveryInput {
+  locationId?: string;
+  supplierId: string | null;
+  boughtOn: string;
+  billNo: string | null;
+  gstMinor: number | null;
+  /** `batches` — Jira GRW-783: the dates on the packs of a product kept by date, adding up to `qty`. */
+  lines: Array<{ id?: string; productId: string; variantId: string | null; qty: number; priceMinor: number; batches?: ReceivedDate[] }>;
+  /** "Save anyway" after the same bill was warned about. */
+  anyway?: boolean;
+  /** One per opened form: a double tap, or a resend, saves once. */
+  idempotencyKey?: string;
+  /** Jira GRW-779 — received against this order (a new delivery only). Lines at 0 = "didn't come". */
+  orderId?: string;
+  /** Jira GRW-779 — the order's `receipts` the lines were filled from: another phone received it since = 409 `order_moved` + `order`. */
+  orderSeen?: number;
+  /** Jira GRW-780 — when the bill is due (null = the supplier's "pays in N days" after the date). */
+  dueOn?: string | null;
+  /** Jira GRW-780 — "Paid now?" on a new delivery from a supplier; `paidMinor` with Part paid. */
+  paid?: 'full' | 'part' | 'none';
+  paidMinor?: number;
+  payMode?: SupplierPayMode;
+  /** QA round 3 (#3) — cash paid now came out of the till's cash (the drawer counts it). Cash only; absent = the API's default. */
+  payFromTill?: boolean;
+}
+
+/** Jira GRW-780 — how a supplier was paid. */
+export type SupplierPayMode = 'cash' | 'upi' | 'bank' | 'cheque';
+
+/** Jira GRW-780 — one of a supplier's bills on its page: Paid · Part paid · Due, and overdue after its due date. */
+export interface SupplierBill {
+  id: string;
+  boughtOn: string;
+  dueOn: string;
+  billNo: string | null;
+  /** The bill less what was sent back (Jira GRW-781). */
+  totalMinor: number;
+  /** Jira GRW-781 — what went back to the supplier from this bill. Absent from an older API. */
+  sentBackMinor?: number;
+  owedMinor: number;
+  state: 'paid' | 'part' | 'due';
+  overdue: boolean;
+  orderNumber: number | null;
+}
+
+/** Jira GRW-780 — a payment out to a supplier. `today`: recorded today, so the owner may undo it with no reason. */
+export interface SupplierPaymentRow {
+  id: string;
+  amountMinor: number;
+  mode: SupplierPayMode;
+  paidOn: string;
+  note: string | null;
+  createdAt: string;
+  createdBy: string | null;
+  purchaseId: string | null;
+  purchaseBillNo: string | null;
+  today: boolean;
+  /** QA fix pass 2 — cash that left the till (counted in the day's cash drawer); false = paid from elsewhere. Absent on old APIs. */
+  fromTill?: boolean;
+}
+
+/** Jira GRW-780 — a supplier's page: You owe (or credit, below 0), its bills and its payments, a page of each. */
+export interface SupplierAccount {
+  supplier: { id: string; locationId: string; name: string; phone: string | null; archived: boolean; paysInDays: number | null };
+  balanceMinor: number;
+  overdueMinor: number;
+  bills: SupplierBill[];
+  billCount: number;
+  payments: SupplierPaymentRow[];
+  paymentCount: number;
+}
+
+/** Jira GRW-780 — To pay: suppliers owed anything, most owed first. */
+export interface ToPayPage {
+  suppliers: Array<{ supplierId: string; name: string; phone: string | null; locationId: string; archived: boolean; owedMinor: number; overdueMinor: number; nextDueOn: string | null; openBills: number }>;
+  total: number;
+  owedMinor: number;
+  overdueMinor: number;
+  page: number;
+}
+
+/** Jira GRW-780 FR-02 — a bill a payment reached, and what it still owes after. */
+export interface ClearedBill {
+  id: string;
+  billNo: string | null;
+  boughtOn: string;
+  appliedMinor: number;
+  owedMinor: number;
+}
+
+/** Jira GRW-775 — one page of a branch's suppliers, searched on the server. */
+export interface SupplierPage {
+  suppliers: StockSupplier[];
+  total: number;
+  page: number;
+}
+
 /** Jira GRW-738 — who a branch buys from, and the pack an item last came in from them. */
 export interface StockSupplier {
   id: string;
@@ -2605,6 +3171,8 @@ export interface StockSupplier {
   notes: string | null;
   archived: boolean;
   lastUsedAt: string | null;
+  /** Jira GRW-780 — "Pays in N days"; null = on delivery. Absent from an older API. */
+  paysInDays?: number | null;
 }
 export interface RememberedPack {
   supplierId: string | null;
