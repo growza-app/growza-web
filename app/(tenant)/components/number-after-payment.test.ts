@@ -51,7 +51,7 @@ describe('L2 — Undo takes the number back off the bill', () => {
   });
   it('is offered only once the number is saved, and a refusal says to ask the owner', () => {
     expect(done).toMatch(/\{kept === 'done' \? \(\s*<button type="button" className="pf-kept-undo"/);
-    expect(done).toMatch(/e\.code === 'undo_not_allowed' \? 'tooLate' : 'failed'/);
+    expect(done).toMatch(/e\.code === 'undo_not_allowed' \? 'tooLate' :/);
   });
 });
 
@@ -78,5 +78,18 @@ describe('every new word is in English and Hindi', () => {
   it('newVisit.pointsSavedSendAgain', () => {
     expect(en.newVisit.pointsSavedSendAgain).toBeTruthy();
     expect(hi.newVisit.pointsSavedSendAgain).toBeTruthy();
+  });
+});
+
+describe('Owner, 2026-12-12 — L2: a manager with a home branch changes a paid bill there only', () => {
+  it('reads other_branch_after_payment on both the save and the undo, and says it in plain words', () => {
+    expect(done).toMatch(/e\.code === 'other_branch_after_payment' \? 'otherBranch' : 'failed'\);\n\s*return null;/);
+    expect(done).toMatch(/setUndo\([^;]*e\.code === 'other_branch_after_payment' \? 'otherBranch' : 'failed'\);/);
+    expect(done).toContain("t('clientOtherBranch')");
+    expect(done).toContain("t('undoOtherBranch')");
+    for (const m of [en, hi]) {
+      expect(m.payFlow.clientOtherBranch).toBeTruthy();
+      expect(m.payFlow.undoOtherBranch).toBeTruthy();
+    }
   });
 });

@@ -150,7 +150,7 @@ export function PaymentDone({
    * quietly rather than taking the screen.
    */
   const [phone, setPhone] = useState(givenPhone);
-  const [kept, setKept] = useState<'saving' | 'done' | 'failed' | 'notAllowed' | null>(null);
+  const [kept, setKept] = useState<'saving' | 'done' | 'failed' | 'notAllowed' | 'otherBranch' | null>(null);
   /*
    * QA 2026-12-12 — the bill as it stands, which a number typed here can change: the guest named now earns the bill's
    * points, and the bill they are sent says how many and what they have. The answer comes back to the Send tap, which
@@ -174,7 +174,8 @@ export function PaymentDone({
     } catch (e) {
       // Owner, 2026-12-12 (loophole L1) — after payment only the owner or a manager may name the bill's client: a
       // cashier typing their own number on every unnamed bill collected its points. The bill itself still went.
-      setKept(e instanceof ApiError && e.code === 'owner_only_after_payment' ? 'notAllowed' : 'failed');
+      // Owner, 2026-12-12 (loophole L2) — and a manager with a home branch only at that branch.
+      setKept(e instanceof ApiError && e.code === 'owner_only_after_payment' ? 'notAllowed' : e instanceof ApiError && e.code === 'other_branch_after_payment' ? 'otherBranch' : 'failed');
       return null;
     }
   };
@@ -184,7 +185,7 @@ export function PaymentDone({
    * bill's points. Undo puts the bill back as it was and takes those points off that number. The server decides who
    * may: whoever added it, for 10 minutes; the owner or a manager, the same day.
    */
-  const [undo, setUndo] = useState<'busy' | 'done' | 'tooLate' | 'failed' | null>(null);
+  const [undo, setUndo] = useState<'busy' | 'done' | 'tooLate' | 'otherBranch' | 'failed' | null>(null);
   const [takenBack, setTakenBack] = useState(0);
   const [round, setRound] = useState(0);
   const undoClient = async () => {
@@ -201,7 +202,7 @@ export function PaymentDone({
       setRound((n) => n + 1);
       router.refresh();
     } catch (e) {
-      setUndo(e instanceof ApiError && e.code === 'undo_not_allowed' ? 'tooLate' : 'failed');
+      setUndo(e instanceof ApiError && e.code === 'undo_not_allowed' ? 'tooLate' : e instanceof ApiError && e.code === 'other_branch_after_payment' ? 'otherBranch' : 'failed');
     }
   };
 
@@ -242,11 +243,13 @@ export function PaymentDone({
         afterSend={printSlot ? null : <DocumentAction visitKey={appointmentId} />}
       />
       {kept ? (
-        <p className={kept === 'failed' || kept === 'notAllowed' ? 'pf-error pf-kept' : 'pf-kept'} role="status">
+        <p className={kept === 'failed' || kept === 'notAllowed' || kept === 'otherBranch' ? 'pf-error pf-kept' : 'pf-kept'} role="status">
           {kept === 'failed'
             ? t('clientNotKept', { clients: pickNoun(locale, clientsNoun, tn('customersTitle')) })
             : kept === 'notAllowed'
               ? t('clientNotAllowed')
+              : kept === 'otherBranch'
+                ? t('clientOtherBranch')
               : kept === 'saving'
                 ? t('keepingClient')
                 : t('clientKept', { client: nounInSentence(clientNoun) })}
@@ -265,6 +268,8 @@ export function PaymentDone({
               : t('clientUndone')
             : undo === 'tooLate'
               ? t('undoTooLate')
+              : undo === 'otherBranch'
+                ? t('undoOtherBranch')
               : t('undoFailed')}
         </p>
       ) : null}
