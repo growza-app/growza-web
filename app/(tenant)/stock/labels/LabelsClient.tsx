@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { takeImportedIds } from '../../lib/labels-handoff';
@@ -11,7 +11,7 @@ import { asEan13, ean13Bars, isGuardModule } from '../../lib/ean13';
 import { useBranch } from '../../components/BranchProvider';
 import { useSession } from '../../components/SessionProvider';
 import { SearchClear } from '../../components/SearchClear';
-import { IconArrowLeft, IconMinus, IconPlus } from '../../components/icons';
+import { IconArrowLeft, IconChevronDown, IconMinus, IconPlus, IconPrint, IconTag } from '../../components/icons';
 
 /**
  * Owner, 2026-11-29 — "I want to generate the barcode for the product which I am going to upload". Make a code for every
@@ -37,10 +37,50 @@ export const PRESETS = {
   a4_cut: { page: 'A4', cols: 3, w: 64, h: 33, top: 9.5, left: 7, gap: 2, rowGap: 2, cut: true },
   roll_50x25: { page: '50mm 25mm', cols: 1, w: 50, h: 25, top: 0, left: 0, gap: 0, rowGap: 0, cut: false },
   roll_38x25: { page: '38mm 25mm', cols: 1, w: 38, h: 25, top: 0, left: 0, gap: 0, rowGap: 0, cut: false },
+  // Owner, 2026-12-12 — a tall tag roll, 30 mm wide and 55 mm long: the name gets four lines, the bars the rest.
+  roll_30x55: { page: '30mm 55mm', cols: 1, w: 30, h: 55, top: 0, left: 0, gap: 0, rowGap: 0, cut: false },
 } as const;
 export type Preset = keyof typeof PRESETS;
 /** Labels on one sheet of the paper: an A4 sheet's rows × columns, a roll one at a time. */
-export const PER_SHEET: Record<Preset, number> = { a4_65: 65, a4_24: 24, a4_cut: 24, roll_50x25: 1, roll_38x25: 1 };
+export const PER_SHEET: Record<Preset, number> = { a4_65: 65, a4_24: 24, a4_cut: 24, roll_50x25: 1, roll_38x25: 1, roll_30x55: 1 };
+
+/**
+ * Owner, 2026-12-12 — step 2 asks one question first, "How do you print?", then that kind's sizes: three A4 sheets or
+ * three label-printer rolls, never six cards in one list.
+ */
+export const KINDS = { sheet: ['a4_65', 'a4_24', 'a4_cut'], printer: ['roll_50x25', 'roll_38x25', 'roll_30x55'] } as const satisfies Record<string, readonly Preset[]>;
+export type Kind = keyof typeof KINDS;
+export const kindOf = (k: Preset): Kind => (PRESETS[k].cols > 1 ? 'sheet' : 'printer');
+/** A label's size as it is said: "38 × 21", whole millimetres. */
+export const sizeText = (k: Preset): string => `${Math.round(PRESETS[k].w)} × ${Math.round(PRESETS[k].h)}`;
+
+/**
+ * Owner, 2026-12-12 — the paper is remembered on this device, for this business: a shop with a label printer chooses its
+ * roll once, not on every visit. Each kind keeps its own last size, so switching A4 → printer → A4 comes back to it.
+ */
+interface PaperMemory {
+  last: Preset;
+  sheet: Preset;
+  printer: Preset;
+}
+const isPreset = (v: unknown): v is Preset => typeof v === 'string' && Object.hasOwn(PRESETS, v);
+export function readPaper(raw: string | null): PaperMemory | null {
+  if (!raw) return null;
+  try {
+    const m = JSON.parse(raw) as Partial<PaperMemory>;
+    if (!isPreset(m.last)) return null;
+    return {
+      last: m.last,
+      sheet: isPreset(m.sheet) && kindOf(m.sheet) === 'sheet' ? m.sheet : 'a4_65',
+      printer: isPreset(m.printer) && kindOf(m.printer) === 'printer' ? m.printer : 'roll_50x25',
+    };
+  } catch {
+    return null;
+  }
+}
+const paperKey = (tenantId: string | null | undefined) => `growza.labels.paper.${tenantId ?? ''}`;
+/** A drawable EAN-13 for the picture of a label whose code is not made yet: grey bars, no digits. */
+const SAMPLE_CODE = '2900000000001';
 
 /** One thing a label is printed for: a product with no sizes, or one size. */
 export interface LabelItem {
@@ -114,7 +154,6 @@ function LabelTop({ item, price }: { item: LabelItem; price: string | null }) {
   );
 }
 
-
 /** A label can be printed when it has a drawable EAN-13, or no code yet (Print makes one). A code that is not an EAN-13 cannot. */
 export const printableItem = (i: LabelItem): boolean => !i.code || asEan13(i.code) !== null;
 
@@ -168,6 +207,24 @@ export function LabelsClient() {
   // Owner, 2026-12-01 — a half-used A4 sheet: the first stickers are already gone, so printing starts further on.
   const [startAt, setStartAt] = useState(1);
   const [counts, setCounts] = useState<Record<string, number>>({});
+  // Owner, 2026-12-12 — "Fill all" opens its two choices under it, and says what it just did.
+  const [fillOpen, setFillOpen] = useState(false);
+  /** What the last bulk choice did. The key and the count, not the sentence, so it follows a change of language. */
+  const [filled, setFilled] = useState<{ key: 'filledOne' | 'filledStock' | 'cleared'; n: number } | null>(null);
+  const [memory, setMemory] = useState<PaperMemory>({ last: 'a4_65', sheet: 'a4_65', printer: 'roll_50x25' });
+  const tenantId = session?.tenantId;
+  useEffect(() => {
+    let saved: PaperMemory | null = null;
+    try {
+      saved = readPaper(window.localStorage.getItem(paperKey(tenantId)));
+    } catch {
+      saved = null;
+    }
+    if (!saved) return;
+    setMemory(saved);
+    setPreset(saved.last);
+    setStartAt((n) => Math.min(n, PER_SHEET[saved.last]));
+  }, [tenantId]);
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   // Set when the codes were just made: the print waits for the shelf to be read again, so the labels carry them.
@@ -217,11 +274,9 @@ export function LabelsClient() {
       setCounts(Object.fromEntries(mine.filter(printableItem).map((i) => [i.key, 1])));
       return;
     }
-    const none = items.filter((i) => !i.code);
-    if (none.length > 0) {
-      setFilter('missing');
-      setCounts(Object.fromEntries(none.map((i) => [i.key, 1])));
-    }
+    // Owner, 2026-12-12 — open with nothing ticked: the owner picks. The list still opens on the products with no
+    // barcode, the ones most likely to need a label.
+    if (items.some((i) => !i.code)) setFilter('missing');
   }, [only, fromImport, products, items]);
 
   const countOf = (i: LabelItem) => (printableItem(i) ? (counts[i.key] ?? 0) : 0);
@@ -233,17 +288,42 @@ export function LabelsClient() {
   const products_ = new Set(chosen.map((i) => i.productId)).size;
   const needCodes = chosen.filter((i) => !i.code).length;
   const money = (m: number) => formatMoney(m, 'INR', locale);
-  const setCount = (key: string, n: number) => setCounts((c) => ({ ...c, [key]: Math.max(0, Math.min(500, n)) }));
-  const fill = (how: 'one' | 'stock') =>
+  const setCount = (key: string, n: number) => {
+    setFilled(null);
+    setCounts((c) => ({ ...c, [key]: Math.max(0, Math.min(500, n)) }));
+  };
+  const fill = (how: 'one' | 'stock') => {
+    const rows = shown.filter(printableItem);
     setCounts((c) => {
       const next = { ...c };
-      for (const i of shown) if (printableItem(i)) next[i.key] = how === 'one' ? 1 : Math.max(0, Math.min(500, i.stock));
+      for (const i of rows) next[i.key] = how === 'one' ? 1 : Math.max(0, Math.min(500, i.stock));
       return next;
     });
+    setFillOpen(false);
+    setFilled({ key: how === 'one' ? 'filledOne' : 'filledStock', n: new Set(rows.map((i) => i.productId)).size });
+  };
+  /** Clear all: unselects what is on screen, so a search or a filter clears only the rows it shows. */
+  const shownChosen = shown.filter((i) => countOf(i) > 0);
+  const clearAll = () => {
+    const keys = new Set(shownChosen.map((i) => i.key));
+    setCounts((c) => Object.fromEntries(Object.entries(c).filter(([k]) => !keys.has(k))));
+    setFillOpen(false);
+    setFilled({ key: 'cleared', n: new Set(shownChosen.map((i) => i.productId)).size });
+  };
 
   const choosePaper = (k: Preset) => {
     setPreset(k);
     setStartAt((n) => Math.min(n, PER_SHEET[k]));
+    const next: PaperMemory = { ...memory, last: k, [kindOf(k)]: k };
+    setMemory(next);
+    try {
+      window.localStorage.setItem(paperKey(tenantId), JSON.stringify(next));
+    } catch {
+      // Private browsing or a full store: the choice still holds for this visit.
+    }
+  };
+  const chooseKind = (kind: Kind) => {
+    if (kindOf(preset) !== kind) choosePaper(memory[kind]);
   };
 
   // A step opens at its top: Next tapped at the foot of a long list must not land halfway down the paper choices.
@@ -309,11 +389,7 @@ export function LabelsClient() {
   const sheets = Math.ceil((skip + total) / perSheet);
   const sample = chosen[0] ?? null;
   const printSheet: LabelItem[] = chosen.filter((i) => asEan13(i.code)).flatMap((i) => Array.from({ length: Math.min(countOf(i), 500) }, () => i));
-  const chips: Array<{ key: Filter; n: number }> = [
-    ...(missing > 0 ? [{ key: 'missing' as const, n: missing }] : []),
-    { key: 'chosen', n: chosen.length },
-    { key: 'all', n: items.length },
-  ];
+  const chips: Array<{ key: Filter; n: number }> = [...(missing > 0 ? [{ key: 'missing' as const, n: missing }] : []), { key: 'chosen', n: chosen.length }, { key: 'all', n: items.length }];
 
   return (
     <div className="lbl">
@@ -331,12 +407,28 @@ export function LabelsClient() {
             ))}
           </div>
           <div className="lbl-fills">
-            <button type="button" className="btn btn-ghost" disabled={shown.length === 0} onClick={() => fill('one')}>
-              {t('fillOne')}
+            <button type="button" className="btn btn-ghost lbl-fill-btn" aria-expanded={fillOpen} aria-controls="lbl-fill-menu" disabled={shown.length === 0} onClick={() => setFillOpen((o) => !o)}>
+              {t('fillAll')}
+              <IconChevronDown />
             </button>
-            <button type="button" className="btn btn-ghost" disabled={shown.length === 0} onClick={() => fill('stock')}>
-              {t('fillStock')}
-            </button>
+            {fillOpen ? (
+              <div id="lbl-fill-menu" className="lbl-fill-menu" role="group" aria-label={t('fillAll')}>
+                <button type="button" className="btn btn-ghost" onClick={() => fill('one')}>
+                  {t('fillOne')}
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={() => fill('stock')}>
+                  {t('fillStock')}
+                </button>
+                <button type="button" className="btn btn-ghost" disabled={shownChosen.length === 0} onClick={clearAll}>
+                  {t('clearAll')}
+                </button>
+              </div>
+            ) : null}
+            {filled ? (
+              <p className="lbl-meta lbl-filled" role="status">
+                {t(filled.key, { n: filled.n })}
+              </p>
+            ) : null}
           </div>
           {shown.length === 0 ? (
             <p className="srp-hint">{filter === 'chosen' && !term ? t('noneChosen') : t('noMatch')}</p>
@@ -352,15 +444,19 @@ export function LabelsClient() {
                 const label = i.size ? `${i.name} · ${i.size}` : i.name;
                 return (
                   <li key={i.key} className={`lbl-row ${n > 0 ? 'is-on' : ''}`}>
-                    <div className="lbl-main">
-                      <span className="lbl-name">
-                        {i.name}
-                        {i.size ? <span className="lbl-size"> · {i.size}</span> : null}
+                    {/* The tick and the name are one label: a tap anywhere on them picks the product with 1 label, or drops it. */}
+                    <label className={`lbl-pick ${ok ? '' : 'is-off'}`}>
+                      {ok ? <input type="checkbox" checked={n > 0} onChange={(e) => setCount(i.key, e.target.checked ? 1 : 0)} /> : <span className="lbl-pick-gap" aria-hidden="true" />}
+                      <span className="lbl-main">
+                        <span className="lbl-name">
+                          {i.name}
+                          {i.size ? <span className="lbl-size"> · {i.size}</span> : null}
+                        </span>
+                        <span className="lbl-meta">
+                          {money(i.priceMinor)} · <span className={i.code && ok ? 'mono' : 'lbl-warn'}>{i.code ? (ok ? i.code : t('cannotDraw')) : t('noCode')}</span>
+                        </span>
                       </span>
-                      <span className="lbl-meta">
-                        {money(i.priceMinor)} · <span className={i.code && ok ? 'mono' : 'lbl-warn'}>{i.code ? (ok ? i.code : t('cannotDraw')) : t('noCode')}</span>
-                      </span>
-                    </div>
+                    </label>
                     {ok ? (
                       <div className="lbl-step" role="group" aria-label={t('countOf', { name: label })}>
                         <button type="button" className="lbl-step-btn" aria-label={t('less', { name: label })} disabled={n === 0} onClick={() => setCount(i.key, n - 1)}>
@@ -402,79 +498,111 @@ export function LabelsClient() {
             <IconArrowLeft />
             {t('backToProducts')}
           </button>
-          <section className="lbl-section" aria-labelledby="lbl-preview-h">
-            <h2 id="lbl-preview-h" className="lbl-h">
-              {t('yourLabel')}
-            </h2>
-            {sample ? (
-              <div className="lbl-preview">
-                <div className={`lbl-card ${PRESETS[preset].cut ? 'is-cut' : ''}`}>
-                  <LabelTop item={sample} price={showPrice ? money(sample.priceMinor) : null} />
-                  {sample.code ? <Barcode code={sample.code} /> : <span className="lbl-card-soon">{t('codeComing')}</span>}
+          <div className="lbl-print-step">
+            <div className="lbl-setup">
+              <fieldset className="lbl-section">
+                <legend className="lbl-h">{t('howPrint')}</legend>
+                <div className="lbl-kinds">
+                  {(Object.keys(KINDS) as Kind[]).map((kind) => (
+                    <label key={kind} className={`lbl-kind ${kindOf(preset) === kind ? 'is-on' : ''}`}>
+                      <input type="radio" name="lbl-kind" value={kind} checked={kindOf(preset) === kind} onChange={() => chooseKind(kind)} />
+                      <span className="lbl-kind-icon" aria-hidden="true">
+                        {kind === 'sheet' ? <IconPrint /> : <IconTag />}
+                      </span>
+                      <span className="lbl-paper-name">{t(`kinds.${kind}.name`)}</span>
+                      <span className="lbl-meta">{t(`kinds.${kind}.detail`)}</span>
+                    </label>
+                  ))}
                 </div>
-              </div>
-            ) : null}
-            <label className="switch lbl-switch">
-              <span className="lbl-switch-text">{t('showPrice')}</span>
-              <input type="checkbox" checked={showPrice} onChange={(e) => setShowPrice(e.target.checked)} />
-              <span className="switch-track" aria-hidden="true">
-                <span className="switch-thumb" />
-              </span>
-            </label>
-          </section>
-          <fieldset className="lbl-section lbl-papers">
-            <legend className="lbl-h">{t('paper')}</legend>
-            {(Object.keys(PRESETS) as Preset[]).map((k) => (
-              <label key={k} className={`lbl-paper ${preset === k ? 'is-on' : ''}`}>
-                <input type="radio" name="lbl-paper" value={k} checked={preset === k} onChange={() => choosePaper(k)} />
-                <span className="lbl-paper-text">
-                  <span className="lbl-paper-name">{t(`papers.${k}.name`)}</span>
-                  <span className="lbl-meta">{t(`papers.${k}.detail`)}</span>
+              </fieldset>
+              <fieldset className="lbl-section lbl-papers">
+                <legend className="lbl-h">{t('size')}</legend>
+                <div className="lbl-sizes">
+                  {KINDS[kindOf(preset)].map((k) => (
+                    <label key={k} className={`lbl-size-chip ${preset === k ? 'is-on' : ''}`}>
+                      <input type="radio" name="lbl-paper" value={k} checked={preset === k} onChange={() => choosePaper(k)} aria-describedby="lbl-paper-detail" />
+                      <span className="lbl-paper-name">{t(`papers.${k}.short`)}</span>
+                      <span className="lbl-meta">{sizeText(k)}</span>
+                    </label>
+                  ))}
+                </div>
+                <p id="lbl-paper-detail" className="lbl-meta lbl-paper-detail">
+                  {t(`papers.${preset}.name`)} · {t(`papers.${preset}.detail`)}
+                </p>
+              </fieldset>
+            </div>
+            <section className="lbl-section lbl-look" aria-labelledby="lbl-preview-h">
+              <h2 id="lbl-preview-h" className="lbl-h">
+                {t('yourLabel')}
+              </h2>
+              {sample ? (
+                <div className="lbl-preview">
+                  {/* Owner, 2026-12-12 — drawn to the paper's own width and height, one scale for every size, so 38 × 21 looks small and 30 × 55 tall. */}
+                  <div
+                    className={`lbl-card ${p.cut ? 'is-cut' : ''} ${p.h > p.w ? 'is-tall' : ''}`}
+                    role="img"
+                    aria-label={t('previewOf', { size: sizeText(preset) })}
+                    style={{ '--lw': p.w, '--lh': p.h } as CSSProperties}
+                  >
+                    <LabelTop item={sample} price={showPrice ? money(sample.priceMinor) : null} />
+                    {sample.code && asEan13(sample.code) ? (
+                      <Barcode code={sample.code} />
+                    ) : (
+                      <span className="lbl-sample">
+                        <Barcode code={SAMPLE_CODE} />
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ) : null}
+              <label className="switch lbl-switch">
+                <span className="lbl-switch-text">{t('showPrice')}</span>
+                <input type="checkbox" checked={showPrice} onChange={(e) => setShowPrice(e.target.checked)} />
+                <span className="switch-track" aria-hidden="true">
+                  <span className="switch-thumb" />
                 </span>
               </label>
-            ))}
-          </fieldset>
-          {perSheet > 1 ? (
-            <section className="lbl-section" aria-labelledby="lbl-start-h">
-              <div className="lbl-start">
-                <h2 id="lbl-start-h" className="lbl-h">
-                  {t('startAt')}
-                </h2>
-                <div className="lbl-step" role="group" aria-label={t('startAt')}>
-                  <button type="button" className="lbl-step-btn" aria-label={t('startLess')} disabled={startAt <= 1} onClick={() => setStartAt(Math.max(1, startAt - 1))}>
-                    <IconMinus />
-                  </button>
-                  <input
-                    className="lbl-step-n"
-                    type="text"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    aria-label={t('startAt')}
-                    aria-describedby="lbl-start-hint"
-                    value={String(startAt)}
-                    onFocus={(e) => e.target.select()}
-                    onChange={(e) => setStartAt(Math.max(1, Math.min(perSheet, clampCount(e.target.value))))}
-                  />
-                  <button type="button" className="lbl-step-btn" aria-label={t('startMore')} disabled={startAt >= perSheet} onClick={() => setStartAt(Math.min(perSheet, startAt + 1))}>
-                    <IconPlus />
-                  </button>
-                </div>
-              </div>
-              <p id="lbl-start-hint" className="lbl-meta lbl-start-hint">
-                {skip > 0 ? t('startSkipped', { n: skip }) : t('startHint')}
-              </p>
             </section>
-          ) : null}
-          {needCodes > 0 ? (
-            <p className="srp-hint">
-              {t('willMake', { n: needCodes })} {t('note')}
-            </p>
-          ) : null}
-          {notice ? (
-            <p className="srp-hint" role="status">
-              {notice}
-            </p>
-          ) : null}
+            <div className="lbl-extra">
+              {perSheet > 1 ? (
+                <section className="lbl-section" aria-labelledby="lbl-start-h">
+                  <div className="lbl-start">
+                    <h2 id="lbl-start-h" className="lbl-h">
+                      {t('startAt')}
+                    </h2>
+                    <div className="lbl-step" role="group" aria-label={t('startAt')}>
+                      <button type="button" className="lbl-step-btn" aria-label={t('startLess')} disabled={startAt <= 1} onClick={() => setStartAt(Math.max(1, startAt - 1))}>
+                        <IconMinus />
+                      </button>
+                      <input
+                        className="lbl-step-n"
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        aria-label={t('startAt')}
+                        aria-describedby="lbl-start-hint"
+                        value={String(startAt)}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => setStartAt(Math.max(1, Math.min(perSheet, clampCount(e.target.value))))}
+                      />
+                      <button type="button" className="lbl-step-btn" aria-label={t('startMore')} disabled={startAt >= perSheet} onClick={() => setStartAt(Math.min(perSheet, startAt + 1))}>
+                        <IconPlus />
+                      </button>
+                    </div>
+                  </div>
+                  <p id="lbl-start-hint" className="lbl-meta lbl-start-hint">
+                    {skip > 0 ? t('startSkipped', { n: skip }) : t('startHint')}
+                  </p>
+                </section>
+              ) : null}
+              {needCodes > 0 ? <p className="srp-hint lbl-will">{t('willMake', { n: needCodes })}</p> : null}
+              {notice ? (
+                <p className="srp-hint" role="status">
+                  {notice}
+                </p>
+              ) : null}
+            </div>
+          </div>
           <div className="ro-bar lbl-bar">
             <div className="lbl-bar-sum">
               <span className="lbl-bar-n">{t('labelsN', { n: total })}</span>
@@ -493,9 +621,15 @@ export function LabelsClient() {
         {`@media print { @page { size: ${p.page}; margin: 0; } }`}
       </style>
       <div
-        className={`lbl-print ${p.cols === 1 ? 'is-roll' : ''} ${p.cut ? 'is-cut' : ''}`}
+        className={`lbl-print ${p.cols === 1 ? 'is-roll' : ''} ${p.cut ? 'is-cut' : ''} ${p.h > p.w ? 'is-tall' : ''}`}
         aria-hidden="true"
-        style={{ paddingTop: `${p.top}mm`, paddingLeft: `${p.left}mm`, gridTemplateColumns: `repeat(${p.cols}, ${p.w}mm)`, columnGap: `${p.gap}mm`, rowGap: `${p.rowGap}mm` }}
+        style={{
+          paddingTop: `${p.top}mm`,
+          paddingLeft: `${p.left}mm`,
+          gridTemplateColumns: `repeat(${p.cols}, ${p.w}mm)`,
+          columnGap: `${p.gap}mm`,
+          rowGap: `${p.rowGap}mm`,
+        }}
       >
         {Array.from({ length: skip }, (_, n) => (
           <div key={`skip-${n}`} className="lbl-label is-skipped" style={{ width: `${p.w}mm`, height: `${p.h}mm` }} />
