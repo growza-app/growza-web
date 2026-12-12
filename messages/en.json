@@ -2406,6 +2406,8 @@
     }
   },
   "newVisit": {
+    "billShowWhole": "Show the whole bill",
+    "billShowLess": "Show less of the bill",
     "sendBillHeading": "Send the bill on WhatsApp",
     "sendShort": "Send",
     "title": "Walk-in",

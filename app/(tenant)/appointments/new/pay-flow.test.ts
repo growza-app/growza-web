@@ -461,12 +461,13 @@ describe('Record payment in three taps', () => {
     // Owner, 2026-12-12 (L2) — `key={round}`: after Undo the number box opens empty again.
     expect(done).toMatch(/<ReceiptShare\s+\/\/[^\n]*\n\s+key=\{round\}\s+bill=\{billNow\}\s+phone=\{phone\}\s+compactPreview/);
     // Owner, 2026-11-23 — capped on the salon's screen; on a till the whole bill shows (its total was hidden in the cap).
-    expect(receipt).toMatch(/compactPreview && !till \? 'wi-receipt-paper-short' : ''/);
-    expect(walkInCss).toMatch(/\.wi-receipt-paper-short \{[\s\S]{0,120}max-height: 12rem;[\s\S]{0,60}overflow-y: auto;/);
+    expect(receipt).toContain('const shortBill = compactPreview && !till;');
+    // Design review 2026-12-13 — cut off with a fade, not a scroll inside the scrolling page; one button opens the rest.
+    expect(walkInCss).toMatch(/\.wi-receipt-paper-short \{[\s\S]{0,40}max-height: 12rem;[\s\S]{0,300}overflow: hidden;/);
+    expect(walkInCss).not.toMatch(/\.wi-receipt-paper-short \{[^}]*overflow-y: auto/);
     // Still shown, never folded away: the desk reads the bill before it sends it.
     expect(receipt).not.toMatch(/<details/);
-    // A region a mouse can scroll is one a keyboard must reach.
-    expect(receipt).toMatch(/tabIndex=\{compactPreview && !till \? 0 : undefined\}/);
+    expect(receipt).toMatch(/aria-expanded=\{wholeBill\} aria-controls="wi-receipt-paper"/);
     // The tick sits beside the amount rather than on its own floor.
     expect(css).toMatch(/\.pf-done \{[\s\S]{0,420}grid-template-columns: auto minmax\(0, 1fr\);/);
     expect(css).toMatch(/\.pf-done-check \{[\s\S]{0,120}width: 3\.5rem;/);

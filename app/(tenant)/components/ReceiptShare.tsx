@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { createPortal } from 'react-dom';
 import { useLabel } from './LabelsProvider';
@@ -59,6 +59,7 @@ export function ReceiptShare({
   onSentElsewhere,
   compactPreview = false,
   afterSend,
+  notice,
   till = false,
 }: {
   /**
@@ -101,6 +102,11 @@ export function ReceiptShare({
    * desk's one column of "things you hand the customer" stays one column, in one order, above the fold.
    */
   afterSend?: ReactNode;
+  /**
+   * Design review 2026-12-13 — what happened to a number typed here ("Number saved … Undo", or why it was not), drawn
+   * right under Send, beside the field it is about. It was drawn under Print, a screen away from the number.
+   */
+  notice?: ReactNode;
 }) {
   const text = useMemo(() => (kind === 'bill' ? formatStructuredWhatsappText(bill) : rowsToText(bill)), [bill, kind]);
   const card = useMemo(() => (kind === 'bill' ? parseReceiptCard(bill) : null), [bill, kind]);
@@ -195,6 +201,33 @@ export function ReceiptShare({
     [elsewhere, kind, bill, text],
   );
   const shownProblem = touched ? problem : null;
+  /*
+   * Design review 2026-12-13 — once the number typed here is saved as the client's own (the screen above passes it
+   * back as `phone`), the box closes to "Sending to +91 98450 33002 · Change". Left open, it showed the bare digits
+   * and, under them, a "Use +91 98450 33002 again" button for the very number already in the box.
+   */
+  useEffect(() => {
+    if (editing && phone && digits && waDigits(phone) === digits) setEditing(false);
+    // Only when the client's own number changes: a Change typed afterwards must stay open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phone]);
+  /*
+   * Design review 2026-12-13 — the short bill no longer scrolls inside the scrolling page (two scrolls, one inside the
+   * other, the inner one catching the thumb). It is cut off with a fade, and one button shows the whole of it.
+   */
+  const shortBill = compactPreview && !till;
+  const paperRef = useRef<HTMLDivElement>(null);
+  const [wholeBill, setWholeBill] = useState(false);
+  const [billCut, setBillCut] = useState(false);
+  useLayoutEffect(() => {
+    const el = paperRef.current;
+    if (!shortBill || !el) return;
+    const measure = () => setBillCut(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [shortBill, wholeBill, bill]);
 
   /*
    * The number and Send. Bare on a salon's screen, exactly as they always were (the done screen's desk grid places
@@ -297,12 +330,16 @@ export function ReceiptShare({
         <>
           <h2 className="wi-section-label wi-send-label">{tv('sendBillHeading')}</h2>
           <div className="wi-receipt-sendrow">{sendBlock}</div>
+          {notice}
         </>
       ) : null}
       <h2 className="wi-section-label">{words.preview}</h2>
-      {/* `tabIndex` when it scrolls: a scrollable region a mouse can reach has to be reachable by keyboard too. */}
       {/* Owner, 2026-11-23 — on a till the whole bill shows (its total and how it was paid were hidden in a 190px box); the page scrolls instead. */}
-      <div className={`wi-receipt-paper ${compactPreview && !till ? 'wi-receipt-paper-short' : ''}${hasGraphicCard ? ' is-graphic-card' : ''}`} tabIndex={compactPreview && !till ? 0 : undefined} role={compactPreview && !till ? 'group' : undefined}>
+      <div
+        ref={paperRef}
+        id="wi-receipt-paper"
+        className={`wi-receipt-paper${shortBill && !wholeBill ? ' wi-receipt-paper-short' : ''}${shortBill && !wholeBill && billCut ? ' is-cut' : ''}${hasGraphicCard ? ' is-graphic-card' : ''}`}
+      >
         {hasGraphicCard && card ? (
           <div className="wi-rc-card">
             <div className="wi-rc-header">
@@ -429,6 +466,11 @@ export function ReceiptShare({
           bill.map((row, i) => <Row key={i} row={row} />)
         )}
       </div>
+      {shortBill && (billCut || wholeBill) ? (
+        <button type="button" className="wi-receipt-whole" aria-expanded={wholeBill} aria-controls="wi-receipt-paper" onClick={() => setWholeBill((w) => !w)}>
+          {wholeBill ? tv('billShowLess') : tv('billShowWhole')}
+        </button>
+      ) : null}
       {/*
         What Print prints: a copy of the bill as a direct child of <body>, so the print stylesheet can take every
         other child out of the page (`display: none`) rather than hide it — hidden content keeps its height, and a
@@ -446,6 +488,7 @@ export function ReceiptShare({
         : null}
 
       {till ? null : sendBlock}
+      {till ? null : notice}
       {till ? null : <p className="wi-receipt-hint">{words.hint}</p>}
       {afterSend}
 

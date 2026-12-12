@@ -2406,6 +2406,8 @@
     }
   },
   "newVisit": {
+    "billShowWhole": "पूरा बिल दिखाएँ",
+    "billShowLess": "बिल कम दिखाएँ",
     "sendBillHeading": "बिल WhatsApp पर भेजें",
     "sendShort": "भेजें",
     "title": "वॉक-इन",
