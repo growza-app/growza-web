@@ -227,3 +227,19 @@ describe('printing: the labels alone, no blank pages after them (QA 2026-12-12)'
     expect(css).not.toMatch(/\.lbl-print \{[^}]*position: absolute/);
   });
 });
+
+describe('QA 2026-12-12 — no branch chosen: the branches as buttons, not "at the top"', () => {
+  const prices = readFileSync(new URL('../prices/PricesClient.tsx', import.meta.url), 'utf8');
+  const here = readFileSync(new URL('../../components/ChooseBranchHere.tsx', import.meta.url), 'utf8');
+  it('labels and prices both offer the branches in place', () => {
+    expect(src).toMatch(/if \(!branch\) return <ChooseBranchHere text=\{t\('chooseBranch'\)\} \/>;/);
+    expect(prices).toMatch(/if \(!branch\) return <ChooseBranchHere text=\{t\('chooseBranch'\)\} \/>;/);
+    expect(here).toMatch(/branch\.branches\.map\(\(b\) => \(\s*<button key=\{b\.id\} type="button" className="btn" onClick=\{\(\) => go\(b\.id\)\}>/);
+    expect(css).toMatch(/\.choose-branch-list \.btn \{\s*min-height: 2\.75rem;/);
+  });
+  it('no longer sends anyone to "the top", in English or Hindi', () => {
+    expect(en.products.labels.chooseBranch).toBe('Choose a branch to print its labels.');
+    expect(JSON.stringify(en)).not.toMatch(/Choose a branch at the top/);
+    expect(JSON.stringify(hi)).not.toMatch(/ऊपर ब्रांच चुनें/);
+  });
+});

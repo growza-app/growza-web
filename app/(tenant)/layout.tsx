@@ -201,6 +201,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   let share: { tone: 'casual' | 'neutral'; businessPhone: string | null } = { tone: 'neutral', businessPhone: null };
   /** Jira GRW-377 — the member's own branch; fixes a receptionist or stylist to it everywhere. */
   let memberLocationId: string | null = null;
+  /** QA 2026-12-12 — the branch a non-owner works at: the desk's `locationId`, anyone else's `returnBranchId`. Null for the owner. */
+  let homeBranchId: string | null = null;
   /** Jira GRW-563 — the owner's approval queue, and whether a stylist is offered phone check-in. */
   let pendingAttendance = 0;
   let selfCheckIn = false;
@@ -221,6 +223,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     liveVersionAtRender = version;
     labels = me.labels;
     storedLang = me.member?.lang ?? null;
+    homeBranchId = me.member && me.member.role !== 'owner' ? (me.member.locationId ?? me.member.returnBranchId ?? null) : null;
     tenantName = me.tenant?.name ?? tenantName;
     tenantId = me.tenant?.id ?? null;
     timezone = me.tenant?.timezone ?? timezone;
@@ -345,6 +348,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             tenantId,
             locationName: role === 'owner' && branchCount > 1 ? null : locationName,
             branches,
+            homeBranchId,
             share,
             lang,
             sizes,

@@ -10,6 +10,7 @@ import type { Product } from '../../lib/api-types';
 import { formatMoney } from '../../lib/format';
 import { asEan13, ean13Bars, isGuardModule } from '../../lib/ean13';
 import { useBranch } from '../../components/BranchProvider';
+import { ChooseBranchHere } from '../../components/ChooseBranchHere';
 import { useSession } from '../../components/SessionProvider';
 import { SearchClear } from '../../components/SearchClear';
 import { IconArrowLeft, IconChevronDown, IconMinus, IconPlus, IconPrint, IconTag } from '../../components/icons';
@@ -379,7 +380,7 @@ export function LabelsClient() {
     }
   };
 
-  if (!branch) return <p className="srp-hint">{t('chooseBranch')}</p>;
+  if (!branch) return <ChooseBranchHere text={t('chooseBranch')} />;
   if (failed)
     return (
       <div className="ord-state" role="alert">

@@ -708,3 +708,14 @@
   margin: 0;
   accent-color: var(--accent);
 }
+
+/* QA 2026-12-12 — no branch chosen yet: the branches as buttons, under the line that asks for one. */
+.choose-branch-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+.choose-branch-list .btn {
+  min-height: 2.75rem;
+}
