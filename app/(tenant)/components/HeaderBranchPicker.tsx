@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect } from 'react';
 import { useBranch } from './BranchProvider';
+import { useSession } from './SessionProvider';
 import { IconChevronDown, IconMapPin } from './icons';
 import { branchInAddress, oneBranchOnly, wholeBusiness } from '../lib/branch-routes';
 import { ALL_BRANCHES_PARAM } from '../lib/branch-url-sync';
@@ -37,6 +38,7 @@ export function HeaderBranchPicker({ variant = 'pill' }: { variant?: 'pill' | 'l
   const pathname = usePathname();
   const params = useSearchParams();
   const { pickerOpen: open, setPickerOpen: setOpen } = branch;
+  const home = useSession()?.homeBranchId ?? null;
 
   /**
    * Back to the button, once the list has gone: whichever picker is on screen, found in the page rather than
@@ -156,7 +158,8 @@ export function HeaderBranchPicker({ variant = 'pill' }: { variant?: 'pill' | 'l
           {branch.branches.map((b) => (
             <button key={b.id} type="button" aria-current={shown?.id === b.id ? 'true' : undefined} onClick={() => go(b.id)}>
               <strong>{b.name}</strong>
-              <span>{t('thisBranch')}</span>
+              {/* QA 2026-12-12 — "This branch" sat under every branch and said nothing; only the one they work at is marked. */}
+              {b.id === home ? <span>{t('yourBranch')}</span> : null}
             </button>
           ))}
         </div>

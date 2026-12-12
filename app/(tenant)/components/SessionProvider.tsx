@@ -35,6 +35,8 @@ export interface SessionInfo {
   avatar?: string | null;
   /** Jira GRW-235 — open branches, main first; one or none means there is no branch to choose. */
   branches?: MeBranch[];
+  /** QA 2026-12-12 — the one branch a non-owner works at, marked "Your branch" in the picker; null for the owner or none. */
+  homeBranchId?: string | null;
   /**
    * Jira GRW-671 — what a shared WhatsApp message needs that `/me` already carried: the vertical's tone and the
    * business's own phone (the number its WhatsApp booking link opens). Absent reads as neutral, no phone.
