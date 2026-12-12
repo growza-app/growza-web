@@ -4209,11 +4209,13 @@
       "gst": "GST added on top"
     },
     "clientNotAllowed": "Bill sent. Only the owner or a manager can save a number after payment.",
+    "clientOtherBranch": "Bill sent. You can change a paid bill only at your own branch.",
     "undoClient": "Undo",
     "undoingClient": "Taking the number off…",
     "clientUndone": "Number taken off this bill.",
     "clientUndonePoints": "Number taken off this bill. {points, plural, one {# point} other {# points}} taken back.",
     "undoTooLate": "Too late to undo here. Ask the owner or a manager.",
+    "undoOtherBranch": "You can undo only at your own branch.",
     "undoFailed": "Could not undo. Try again.",
     "editName": "Edit name",
     "nameLabel": "Name",
