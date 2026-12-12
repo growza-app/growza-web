@@ -3,6 +3,8 @@
 import { useTranslations } from 'next-intl';
 import { api } from '../../lib/api';
 import type { ProfitReportPage } from '../../lib/api-types';
+import { useBranch } from '../../components/BranchProvider';
+import { useExpensesTotal } from './useExpensesTotal';
 import { MoneyEmpty, MoneyShell, useMoneyFormat, useMoneyReport } from './MoneyShell';
 
 /**
@@ -17,6 +19,9 @@ export function ProfitReport() {
   const p = useTranslations('moneyReports.profit');
   const f = useMoneyFormat();
   const report = useMoneyReport<ProfitReportPage>(api.profitReport);
+  const branchContext = useBranch();
+  const branch = branchContext.ready && branchContext.multi ? (branchContext.choice ?? '') : '';
+  const spent = useExpensesTotal(report.dates.fromISO, report.dates.toISO, branch);
 
   return (
     <MoneyShell report={report}>
@@ -39,6 +44,13 @@ export function ProfitReport() {
                   {r.totals.marginPct !== null ? <p className="srp-hint">{p('marginLine', { margin: r.totals.marginPct })}</p> : null}
                 </div>
               )}
+              {spent !== null && !(r.totals.costedSalesMinor === 0 && r.totals.costMinor === 0) ? (
+                <div className="srp-kpi-card">
+                  <p className="srp-worth-label">{p('afterExpensesLabel')}</p>
+                  <p className={`srp-kpi-num ${r.totals.profitMinor - spent < 0 ? 'mr-loss' : ''}`}>{f.money(r.totals.profitMinor - spent)}</p>
+                  <p className="srp-hint">{p('afterExpensesHint', { spent: f.money(spent) })}</p>
+                </div>
+              ) : null}
               <div className="srp-kpi-card">
                 <p className="srp-worth-label">{p('salesLabel')}</p>
                 <p className="srp-kpi-num">{f.money(r.totals.salesMinor)}</p>
@@ -55,7 +67,9 @@ export function ProfitReport() {
               ) : null}
             </section>
 
-            {r.totals.uncostedItems > 0 ? <p className="srp-warn">{p('uncosted', { count: r.totals.uncostedItems, value: f.money(r.totals.uncostedSalesMinor) })}</p> : null}
+            {r.totals.uncostedItems > 0 ? (
+              <p className="srp-warn">{p('uncosted', { count: r.totals.uncostedItems, value: f.money(r.totals.uncostedSalesMinor) })}</p>
+            ) : null}
             {/* Jira GRW-724 — service charge: income of its own, never in a dish's sales or profit. */}
             {(r.totals.serviceChargeMinor ?? 0) > 0 ? <p className="srp-hint">{p('serviceCharge', { value: f.money(r.totals.serviceChargeMinor!) })}</p> : null}
             {/* Jira GRW-753 — dishes cooked and then taken off: their food is part of the cost above, said once, only when there was some. */}
