@@ -50,8 +50,16 @@ describe('L2 — Undo takes the number back off the bill', () => {
     expect(done).toMatch(/setRound\(\(n\) => n \+ 1\)/);
   });
   it('is offered only once the number is saved, and a refusal says to ask the owner', () => {
-    expect(done).toMatch(/\{kept === 'done' \? \(\s*<button type="button" className="pf-kept-undo"/);
+    expect(done).toMatch(/\{kept === 'done' && undoable \? \(\s*<button type="button" className="pf-kept-undo"/);
     expect(done).toMatch(/e\.code === 'undo_not_allowed' \? 'tooLate' :/);
+  });
+});
+
+describe('QA 2026-12-13 — Undo only where the server can take the number back', () => {
+  it('reads `undoable` from the answer; an older API (absent) is read as yes', () => {
+    expect(done).toMatch(/const \[undoable, setUndoable\] = useState\(false\);/);
+    expect(done).toMatch(/const res = await api\.assignClientToSale\(appointmentId, \{ phone: typed \}\);\s*setUndoable\(res\.undoable !== false\);/);
+    expect(api).toMatch(/rewards\?: VisitRewards; undoable\?: boolean \}>/);
   });
 });
 

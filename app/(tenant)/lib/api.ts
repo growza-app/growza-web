@@ -1938,7 +1938,9 @@ export const api = {
   assignClientToSale: (appointmentId: string, input: { customerId?: string; phone?: string; name?: string }) =>
     // Jira GRW-747 — `customerId` is null when a name alone was given at a kitchen's till: it stays on the order.
     // QA 2026-12-12 — and the points the bill earned the guest, so the bill can say so. Absent from an older API.
-    post<{ appointmentIds: string[]; customerId: string | null; rewards?: VisitRewards }>(`/api/v1/counter-sales/${appointmentId}/assign-client`, input),
+    // QA 2026-12-13 — `undoable`: whether Undo can take this number back (a paid sale only, never a salon visit).
+    // Absent from an older API, which is read as "yes", as before.
+    post<{ appointmentIds: string[]; customerId: string | null; rewards?: VisitRewards; undoable?: boolean }>(`/api/v1/counter-sales/${appointmentId}/assign-client`, input),
   /**
    * Owner, 2026-12-12 (loophole L2) — take back a number given after payment: the bill goes back to who it was for, and
    * the points it earned come off that number. The one who added it may for 10 minutes; owner or manager the same day.
