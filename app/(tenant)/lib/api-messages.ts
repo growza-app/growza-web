@@ -30,6 +30,8 @@ export const API_MESSAGES_HI: Record<string, string> = {
   // Jira GRW-721 — a table's bill.
   'A table orders dishes at the table': 'टेबल पर सिर्फ़ डिश का ऑर्डर होता है',
   'Only the owner or a manager can take dishes off a table’s bill.': 'टेबल के बिल से डिश सिर्फ़ मालिक या मैनेजर हटा सकते हैं।',
+  // Owner, 2026-12-12 (loophole L1) — a number typed on a paid bill by someone who is not the owner or a manager.
+  'Only the owner or a manager can save a number after payment.': 'पैसे मिलने के बाद नंबर सिर्फ़ मालिक या मैनेजर सहेज सकते हैं।',
   'This bill is already paid. Take a return instead.': 'इस बिल का भुगतान हो चुका है। इसकी जगह वापसी लें।',
   'Those dishes are not on this bill.': 'ये डिश इस बिल पर नहीं हैं।',
   // Jira GRW-747 — some of a dish taken off an unpaid order.

@@ -9,7 +9,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useLabel } from './LabelsProvider';
 import { nounInSentence, pickNoun } from '../lib/nouns';
 import { useEffect, useRef, useState } from 'react';
-import { api, formatMoney } from '../lib/api';
+import { api, ApiError, formatMoney } from '../lib/api';
 import type { PaymentMode, VisitRewards } from '../lib/api-types';
 import type { ReceiptRow } from '../lib/receipt-text';
 import { BUZZ, buzz, chime, remember, SOUND_KEY, soundIsOn } from '../lib/pay-feedback';
@@ -150,7 +150,7 @@ export function PaymentDone({
    * quietly rather than taking the screen.
    */
   const [phone, setPhone] = useState(givenPhone);
-  const [kept, setKept] = useState<'saving' | 'done' | 'failed' | null>(null);
+  const [kept, setKept] = useState<'saving' | 'done' | 'failed' | 'notAllowed' | null>(null);
   /*
    * QA 2026-12-12 — the bill as it stands, which a number typed here can change: the guest named now earns the bill's
    * points, and the bill they are sent says how many and what they have. The answer comes back to the Send tap, which
@@ -171,9 +171,37 @@ export function PaymentDone({
       setBillNow(next);
       setEarnedLate(res.rewards.earnedPoints);
       return next;
-    } catch {
-      setKept('failed');
+    } catch (e) {
+      // Owner, 2026-12-12 (loophole L1) — after payment only the owner or a manager may name the bill's client: a
+      // cashier typing their own number on every unnamed bill collected its points. The bill itself still went.
+      setKept(e instanceof ApiError && e.code === 'owner_only_after_payment' ? 'notAllowed' : 'failed');
       return null;
+    }
+  };
+
+  /*
+   * Owner, 2026-12-12 (loophole L2) — a wrong number typed and sent could not be taken back, and the stranger kept the
+   * bill's points. Undo puts the bill back as it was and takes those points off that number. The server decides who
+   * may: whoever added it, for 10 minutes; the owner or a manager, the same day.
+   */
+  const [undo, setUndo] = useState<'busy' | 'done' | 'tooLate' | 'failed' | null>(null);
+  const [takenBack, setTakenBack] = useState(0);
+  const [round, setRound] = useState(0);
+  const undoClient = async () => {
+    if (undo === 'busy') return;
+    setUndo('busy');
+    try {
+      const res = await api.unassignClientFromSale(appointmentId);
+      setPhone(givenPhone);
+      setBillNow(bill);
+      setEarnedLate(0);
+      setKept(null);
+      setTakenBack(res.pointsTakenBack);
+      setUndo('done');
+      setRound((n) => n + 1);
+      router.refresh();
+    } catch (e) {
+      setUndo(e instanceof ApiError && e.code === 'undo_not_allowed' ? 'tooLate' : 'failed');
     }
   };
 
@@ -201,22 +229,43 @@ export function PaymentDone({
         that has never touched GST sees no change.
       */}
       <ReceiptShare
+        // A new round after Undo: the number box opens empty again, as it was before anything was typed.
+        key={round}
         bill={billNow}
         phone={phone}
         compactPreview
         till={Boolean(printSlot)}
         onNumberGiven={givenPhone ? undefined : keepClient}
+        onSentElsewhere={(to) => void api.billSentElsewhere(appointmentId, to).catch(() => undefined)}
         // Owner, 2026-11-16 — "remove make receipt": on a till that prints, Print bill IS the receipt (it issues the
         // invoice itself), so a second way to make one is not drawn. The salon keeps its button.
         afterSend={printSlot ? null : <DocumentAction visitKey={appointmentId} />}
       />
       {kept ? (
-        <p className={kept === 'failed' ? 'pf-error pf-kept' : 'pf-kept'} role="status">
+        <p className={kept === 'failed' || kept === 'notAllowed' ? 'pf-error pf-kept' : 'pf-kept'} role="status">
           {kept === 'failed'
             ? t('clientNotKept', { clients: pickNoun(locale, clientsNoun, tn('customersTitle')) })
-            : kept === 'saving'
-              ? t('keepingClient')
-              : t('clientKept', { client: nounInSentence(clientNoun) })}
+            : kept === 'notAllowed'
+              ? t('clientNotAllowed')
+              : kept === 'saving'
+                ? t('keepingClient')
+                : t('clientKept', { client: nounInSentence(clientNoun) })}
+          {kept === 'done' ? (
+            <button type="button" className="pf-kept-undo" onClick={() => void undoClient()} disabled={undo === 'busy'} aria-busy={undo === 'busy'}>
+              {undo === 'busy' ? t('undoingClient') : t('undoClient')}
+            </button>
+          ) : null}
+        </p>
+      ) : null}
+      {undo && undo !== 'busy' ? (
+        <p className={undo === 'done' ? 'pf-kept' : 'pf-error pf-kept'} role="status">
+          {undo === 'done'
+            ? takenBack > 0
+              ? t('clientUndonePoints', { points: takenBack })
+              : t('clientUndone')
+            : undo === 'tooLate'
+              ? t('undoTooLate')
+              : t('undoFailed')}
         </p>
       ) : null}
       <div className="pf-done-actions">

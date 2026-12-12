@@ -2595,7 +2595,8 @@
     "receiptBillNo": "Bill {no}",
     "returnLineExchange": "Exchange within {days, plural, one {# day} other {# days}} with this bill",
     "returnLineExchangeReturn": "Exchange or return within {days, plural, one {# day} other {# days}} with this bill",
-    "returnLineNone": "No exchange, no return"
+    "returnLineNone": "No exchange, no return",
+    "pointsSavedSendAgain": "Points saved. Send the bill again so they see their points."
   },
   "moveBooking": {
     "title": "Move this booking",
@@ -4206,7 +4207,19 @@
       "discountKept": "{name}: the discount is larger, so it is kept",
       "couponKept": "The coupon is larger than the discount, so the coupon is kept.",
       "gst": "GST added on top"
-    }
+    },
+    "clientNotAllowed": "Bill sent. Only the owner or a manager can save a number after payment.",
+    "undoClient": "Undo",
+    "undoingClient": "Taking the number off…",
+    "clientUndone": "Number taken off this bill.",
+    "clientUndonePoints": "Number taken off this bill. {points, plural, one {# point} other {# points}} taken back.",
+    "undoTooLate": "Too late to undo here. Ask the owner or a manager.",
+    "undoFailed": "Could not undo. Try again.",
+    "editName": "Edit name",
+    "nameLabel": "Name",
+    "saveName": "Save",
+    "cancelName": "Cancel",
+    "nameNotSaved": "Name not saved. Try again."
   },
   "help": {
     "title": "Help",
