@@ -1031,7 +1031,13 @@
     align-self: start;
   }
 
-  .pf-done-page .wi-receipt-share > :not(.wi-section-label):not(.wi-receipt-paper),
+  /* Design review 2026-12-13 — "Show the whole bill" stays under the bill, in its column, not atop the right one. */
+  .pf-done-page .wi-receipt-share > .wi-receipt-whole {
+    grid-column: 1;
+    grid-row: 15;
+  }
+
+  .pf-done-page .wi-receipt-share > :not(.wi-section-label):not(.wi-receipt-paper):not(.wi-receipt-whole),
   .pf-done-page > .pf-kept,
   .pf-done-page > .pf-done-actions {
     grid-column: 2;
@@ -1771,9 +1777,17 @@
 .pf-who-picked-name {
   font-size: 1rem;
   font-weight: 600;
-  white-space: nowrap;
+  /*
+   * Design review 2026-12-13 — at 344px the chip left the name 108px and "Meera Kapoor" read "Meera Kapo…". A name
+   * takes a second line before it is cut, and only a very long one is cut, after two.
+   */
+  line-height: 1.25;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 /* A client with no number on file has no second line; the name takes both rows rather than sitting high. */
@@ -2542,5 +2556,54 @@
 
 .pf-who-name .pf-miss {
   grid-column: auto;
+  margin: 0;
+}
+
+/*
+ * Design review 2026-12-13 — the salon's done screen (a till that prints has its own rows, 99-thermal-print.css).
+ * One filled button: Next client, pressed after every sale. Send on WhatsApp is the one tinted button; everything
+ * else — the receipt, Print, Done, Fix a mistake, the sound — is one outlined kind. Two text sizes, one height.
+ * It had four button looks, four text sizes (13, 14, 15, 18px) and two filled buttons asking to be pressed first.
+ */
+.pf-done-page:not(.is-till) .pf-done-actions > .pf-go {
+  min-height: 3rem;
+  font-size: 1rem;
+}
+
+.pf-done-page:not(.is-till) .wi-receipt-send {
+  min-height: 3rem;
+  font-size: 1rem;
+  border: 1px solid var(--accent-deep);
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+
+.pf-done-page:not(.is-till) a.wi-receipt-send:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-deep);
+  color: var(--accent-deep);
+  filter: brightness(0.97);
+}
+
+.pf-done-page:not(.is-till) .pf-done-minor .pf-go-alt,
+.pf-done-page:not(.is-till) .pf-doc .btn,
+.pf-done-page:not(.is-till) .wi-receipt-more .btn,
+.pf-done-page:not(.is-till) .pf-sound {
+  min-height: 3rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: none;
+}
+
+.pf-done-page:not(.is-till) .pf-done-minor .pf-go-alt:hover {
+  border-color: var(--accent-deep);
+  box-shadow: none;
+}
+
+/* "Number saved … Undo" now sits under Send (ReceiptShare's `notice`), not under the done screen's buttons. */
+.wi-receipt-share > .pf-kept {
   margin: 0;
 }

@@ -1769,8 +1769,32 @@ input.wi-search-input-plain {
  */
 .wi-receipt-paper-short {
   max-height: 12rem;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  /*
+   * Design review 2026-12-13 — cut off, not scrolled: a scroll inside the scrolling page caught the thumb meant for
+   * the page. A fade says there is more; "Show the whole bill" under it opens the rest.
+   */
+  overflow: hidden;
+}
+
+.wi-receipt-paper-short.is-cut {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 3rem), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 3rem), transparent);
+}
+
+.wi-receipt-whole {
+  justify-self: center;
+  align-self: center;
+  min-height: 2.75rem;
+  padding: 0 var(--sp-3);
+  border: none;
+  background: none;
+  color: var(--accent-deep);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
 }
 
 

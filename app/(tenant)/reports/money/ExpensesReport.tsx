@@ -9,7 +9,7 @@ import { intlLocale } from '../../lib/format';
 import { useBranch } from '../../components/BranchProvider';
 import { ExpenseSheet } from '../../components/ExpenseSheet';
 import { DeskLimit } from '../../components/DeskLimit';
-import { useMayUse } from '../../components/SessionProvider';
+import { useMayUse, useSession } from '../../components/SessionProvider';
 import { BarList } from '../charts/BarList';
 import { Bars } from '../RestaurantReports';
 import { MoneyShell, useMoneyFormat, useMoneyReport } from './MoneyShell';
@@ -61,6 +61,15 @@ export function ExpensesReport({ from, to, addSlot = null }: { from?: string; to
   const branch = branchContext.ready && branchContext.multi ? (branchContext.choice ?? '') : '';
   const mayManage = useMayUse('expense.manage');
   const mayAdd = useMayUse('expense.add');
+  /*
+   * QA 2026-12-12 — anyone but the owner sees and adds expenses at their own branch only (the API's BR-01). A manager
+   * may still pick another branch in the header (to sell there), and this tab then read "could not open — try again",
+   * which no retry fixes. Say why instead, and offer their own branch (`homeBranchId`, from the layout's `/me`).
+   */
+  const session = useSession();
+  const home = session?.homeBranchId ?? null;
+  const elsewhere = Boolean(home && branch && branch !== home);
+  const homeName = (home && session?.branches?.find((b) => b.id === home)?.name) || null;
   const read = useCallback((q: Parameters<typeof api.expensesReport>[0]) => api.expensesReport(q), []);
   const report = useMoneyReport<ExpensesReportPage>(read, from && to ? { dates: { fromISO: from, toISO: to } } : {});
   const [sheet, setSheet] = useState<{ expense?: Expense } | null>(null);
@@ -117,6 +126,17 @@ export function ExpensesReport({ from, to, addSlot = null }: { from?: string; to
     </button>
   );
   const added = (x: Expense) => (x.addedBy.name ? t('addedBy', { name: x.addedBy.name }) : t('addedBySomeone'));
+
+  if (elsewhere) {
+    return (
+      <div className="ord-state exp-empty exp-elsewhere" role="status">
+        <p>{homeName ? t('ownBranchOnly', { branch: homeName }) : t('ownBranchOnlyUnnamed')}</p>
+        <button type="button" className="btn btn-primary" onClick={() => branchContext.setBranch(home)}>
+          {homeName ? t('showOwnBranch', { branch: homeName }) : t('showOwnBranchUnnamed')}
+        </button>
+      </div>
+    );
+  }
 
   return (
     <>

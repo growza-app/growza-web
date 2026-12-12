@@ -50,8 +50,16 @@ describe('L2 — Undo takes the number back off the bill', () => {
     expect(done).toMatch(/setRound\(\(n\) => n \+ 1\)/);
   });
   it('is offered only once the number is saved, and a refusal says to ask the owner', () => {
-    expect(done).toMatch(/\{kept === 'done' \? \(\s*<button type="button" className="pf-kept-undo"/);
+    expect(done).toMatch(/\{kept === 'done' && undoable \? \(\s*<button type="button" className="pf-kept-undo"/);
     expect(done).toMatch(/e\.code === 'undo_not_allowed' \? 'tooLate' :/);
+  });
+});
+
+describe('QA 2026-12-13 — Undo only where the server can take the number back', () => {
+  it('reads `undoable` from the answer; an older API (absent) is read as yes', () => {
+    expect(done).toMatch(/const \[undoable, setUndoable\] = useState\(false\);/);
+    expect(done).toMatch(/const res = await api\.assignClientToSale\(appointmentId, \{ phone: typed \}\);\s*setUndoable\(res\.undoable !== false\);/);
+    expect(api).toMatch(/rewards\?: VisitRewards; undoable\?: boolean \}>/);
   });
 });
 
@@ -91,5 +99,38 @@ describe('Owner, 2026-12-12 — L2: a manager with a home branch changes a paid 
       expect(m.payFlow.clientOtherBranch).toBeTruthy();
       expect(m.payFlow.undoOtherBranch).toBeTruthy();
     }
+  });
+});
+
+describe('Design review 2026-12-13 — the salon done screen', () => {
+  const css = read('../styles/73-pay-flow.css');
+  const walkIn = read('../styles/72-walk-in-sheet.css');
+  it('D1 — one filled button: Next client; Send on WhatsApp is tinted, not filled', () => {
+    expect(css).toMatch(/\.pf-done-page:not\(\.is-till\) \.wi-receipt-send \{[\s\S]{0,120}background: var\(--accent-soft\);[\s\S]{0,40}color: var\(--accent-deep\);/);
+  });
+  it('D2 — the short bill is cut with a fade and opened by one button, never a scroll inside the page', () => {
+    expect(walkIn).toMatch(/\.wi-receipt-paper-short\.is-cut \{[\s\S]{0,120}mask-image: linear-gradient/);
+    expect(share).toContain("{wholeBill ? tv('billShowLess') : tv('billShowWhole')}");
+    for (const m of [en, hi]) {
+      expect(m.newVisit.billShowWhole).toBeTruthy();
+      expect(m.newVisit.billShowLess).toBeTruthy();
+    }
+    // On a desk the button stays under the bill, in the bill's column.
+    expect(css).toMatch(/\.pf-done-page \.wi-receipt-share > \.wi-receipt-whole \{\s*grid-column: 1;/);
+  });
+  it('D3 — the other buttons are one outlined kind: one height, one text size', () => {
+    expect(css).toMatch(/\.pf-done-page:not\(\.is-till\) \.pf-done-minor \.pf-go-alt,\n\.pf-done-page:not\(\.is-till\) \.pf-doc \.btn,\n\.pf-done-page:not\(\.is-till\) \.wi-receipt-more \.btn,\n\.pf-done-page:not\(\.is-till\) \.pf-sound \{\s*min-height: 3rem;\s*font-size: 0\.9375rem;/);
+  });
+  it('D4 — "Number saved … Undo" is drawn under Send, not under Print', () => {
+    expect(done).toMatch(/notice=\{\s*<>\s*\{kept \? \(/);
+    expect(share).toMatch(/\{till \? null : sendBlock\}\n\s*\{till \? null : notice\}/);
+    expect(share).toMatch(/<div className="wi-receipt-sendrow">\{sendBlock\}<\/div>\n\s*\{notice\}/);
+  });
+  it('D5 — the box closes to "Sending to" once the typed number is the client\'s own', () => {
+    expect(share).toContain('if (editing && phone && digits && waDigits(phone) === digits) setEditing(false);');
+  });
+  it('D7 — a long client name takes two lines before it is cut', () => {
+    expect(css).toMatch(/\.pf-who-picked-name \{[\s\S]{0,400}-webkit-line-clamp: 2;/);
+    expect(css).not.toMatch(/\.pf-who-picked-name \{[^}]*white-space: nowrap/);
   });
 });

@@ -156,3 +156,21 @@ describe('344px first', () => {
     expect(px).toEqual(['16']);
   });
 });
+
+describe('QA 2026-12-12 — another branch picked: say why, not "could not open"', () => {
+  const report = src('../reports/money/ExpensesReport.tsx');
+  const en = JSON.parse(src('../../../messages/en.json'));
+  const hi = JSON.parse(src('../../../messages/hi.json'));
+  it('a non-owner on a branch that is not theirs sees their own branch offered, before any report is drawn', () => {
+    expect(report).toMatch(/const elsewhere = Boolean\(home && branch && branch !== home\);/);
+    expect(report).toMatch(/if \(elsewhere\) \{[\s\S]*?t\('ownBranchOnly', \{ branch: homeName \}\)[\s\S]*?branchContext\.setBranch\(home\)[\s\S]*?\}\s*\n\s*return \(\s*<>\s*<MoneyShell/);
+  });
+  it('has the words in English and Hindi', () => {
+    for (const k of ['ownBranchOnly', 'ownBranchOnlyUnnamed', 'showOwnBranch', 'showOwnBranchUnnamed']) {
+      expect(en.expenses[k], k).toBeTruthy();
+      expect(hi.expenses[k], k).toBeTruthy();
+    }
+    expect(en.expenses.ownBranchOnly).toContain('{branch}');
+    expect(hi.expenses.showOwnBranch).toContain('{branch}');
+  });
+});

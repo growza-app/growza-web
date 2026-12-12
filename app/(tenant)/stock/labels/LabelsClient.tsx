@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { takeImportedIds } from '../../lib/labels-handoff';
@@ -9,6 +10,7 @@ import type { Product } from '../../lib/api-types';
 import { formatMoney } from '../../lib/format';
 import { asEan13, ean13Bars, isGuardModule } from '../../lib/ean13';
 import { useBranch } from '../../components/BranchProvider';
+import { ChooseBranchHere } from '../../components/ChooseBranchHere';
 import { useSession } from '../../components/SessionProvider';
 import { SearchClear } from '../../components/SearchClear';
 import { IconArrowLeft, IconChevronDown, IconMinus, IconPlus, IconPrint, IconTag } from '../../components/icons';
@@ -204,6 +206,14 @@ export function LabelsClient() {
   const [step, setStep] = useState<'pick' | 'print'>('pick');
   const [preset, setPreset] = useState<Preset>('a4_65');
   const [showPrice, setShowPrice] = useState(true);
+  /*
+   * The label sheet goes straight under <body>, so in print every other child leaves the page with `display: none`.
+   * `visibility: hidden` kept the app's height, and a roll printer fed one blank label for every page of it (QA
+   * 2026-12-12: 2 labels came out as 7 pages at 30 × 55). Same fix as the bill copy (72-walk-in-sheet.css). A portal is
+   * a child position the server never wrote, so it waits for mount.
+   */
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   // Owner, 2026-12-01 — a half-used A4 sheet: the first stickers are already gone, so printing starts further on.
   const [startAt, setStartAt] = useState(1);
   const [counts, setCounts] = useState<Record<string, number>>({});
@@ -370,7 +380,7 @@ export function LabelsClient() {
     }
   };
 
-  if (!branch) return <p className="srp-hint">{t('chooseBranch')}</p>;
+  if (!branch) return <ChooseBranchHere text={t('chooseBranch')} />;
   if (failed)
     return (
       <div className="ord-state" role="alert">
@@ -620,27 +630,32 @@ export function LabelsClient() {
         {/* i18n-ok: CSS for the printer, not words */}
         {`@media print { @page { size: ${p.page}; margin: 0; } }`}
       </style>
-      <div
-        className={`lbl-print ${p.cols === 1 ? 'is-roll' : ''} ${p.cut ? 'is-cut' : ''} ${p.h > p.w ? 'is-tall' : ''}`}
-        aria-hidden="true"
-        style={{
-          paddingTop: `${p.top}mm`,
-          paddingLeft: `${p.left}mm`,
-          gridTemplateColumns: `repeat(${p.cols}, ${p.w}mm)`,
-          columnGap: `${p.gap}mm`,
-          rowGap: `${p.rowGap}mm`,
-        }}
-      >
-        {Array.from({ length: skip }, (_, n) => (
-          <div key={`skip-${n}`} className="lbl-label is-skipped" style={{ width: `${p.w}mm`, height: `${p.h}mm` }} />
-        ))}
-        {printSheet.map((i, n) => (
-          <div key={`${i.key}-${n}`} className="lbl-label" style={{ width: `${p.w}mm`, height: `${p.h}mm` }}>
-            <LabelTop item={i} price={showPrice ? money(i.priceMinor) : null} />
-            <Barcode code={i.code!} />
-          </div>
-        ))}
-      </div>
+      {mounted
+        ? createPortal(
+            <div
+              className={`lbl-print ${p.cols === 1 ? 'is-roll' : ''} ${p.cut ? 'is-cut' : ''} ${p.h > p.w ? 'is-tall' : ''}`}
+              aria-hidden="true"
+              style={{
+                paddingTop: `${p.top}mm`,
+                paddingLeft: `${p.left}mm`,
+                gridTemplateColumns: `repeat(${p.cols}, ${p.w}mm)`,
+                columnGap: `${p.gap}mm`,
+                rowGap: `${p.rowGap}mm`,
+              }}
+            >
+              {Array.from({ length: skip }, (_, n) => (
+                <div key={`skip-${n}`} className="lbl-label is-skipped" style={{ width: `${p.w}mm`, height: `${p.h}mm` }} />
+              ))}
+              {printSheet.map((i, n) => (
+                <div key={`${i.key}-${n}`} className="lbl-label" style={{ width: `${p.w}mm`, height: `${p.h}mm` }}>
+                  <LabelTop item={i} price={showPrice ? money(i.priceMinor) : null} />
+                  <Barcode code={i.code!} />
+                </div>
+              ))}
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

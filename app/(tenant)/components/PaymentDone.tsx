@@ -152,6 +152,12 @@ export function PaymentDone({
   const [phone, setPhone] = useState(givenPhone);
   const [kept, setKept] = useState<'saving' | 'done' | 'failed' | 'notAllowed' | 'otherBranch' | null>(null);
   /*
+   * QA 2026-12-13 — Undo is offered only when the server says the number can be taken back. A salon visit's number
+   * never can (undo is for a paid sale), and the screen offered Undo there anyway: every tap said "Could not undo".
+   * An older API sends nothing, read as "yes", which is how this screen behaved before.
+   */
+  const [undoable, setUndoable] = useState(false);
+  /*
    * QA 2026-12-12 — the bill as it stands, which a number typed here can change: the guest named now earns the bill's
    * points, and the bill they are sent says how many and what they have. The answer comes back to the Send tap, which
    * waits a moment for it before WhatsApp opens (ReceiptShare), so the message carries the points too.
@@ -163,6 +169,7 @@ export function PaymentDone({
     setKept('saving');
     try {
       const res = await api.assignClientToSale(appointmentId, { phone: typed });
+      setUndoable(res.undoable !== false);
       setKept('done');
       setPhone(typed);
       router.refresh();
@@ -241,38 +248,43 @@ export function PaymentDone({
         // Owner, 2026-11-16 — "remove make receipt": on a till that prints, Print bill IS the receipt (it issues the
         // invoice itself), so a second way to make one is not drawn. The salon keeps its button.
         afterSend={printSlot ? null : <DocumentAction visitKey={appointmentId} />}
+        // Design review 2026-12-13 — under Send, beside the number it is about; it was drawn under Print.
+        notice={
+          <>
+            {kept ? (
+              <p className={kept === 'failed' || kept === 'notAllowed' || kept === 'otherBranch' ? 'pf-error pf-kept' : 'pf-kept'} role="status">
+                {kept === 'failed'
+                  ? t('clientNotKept', { clients: pickNoun(locale, clientsNoun, tn('customersTitle')) })
+                  : kept === 'notAllowed'
+                    ? t('clientNotAllowed')
+                    : kept === 'otherBranch'
+                      ? t('clientOtherBranch')
+                    : kept === 'saving'
+                      ? t('keepingClient')
+                      : t('clientKept', { client: nounInSentence(clientNoun) })}
+                {kept === 'done' && undoable ? (
+                  <button type="button" className="pf-kept-undo" onClick={() => void undoClient()} disabled={undo === 'busy'} aria-busy={undo === 'busy'}>
+                    {undo === 'busy' ? t('undoingClient') : t('undoClient')}
+                  </button>
+                ) : null}
+              </p>
+            ) : null}
+            {undo && undo !== 'busy' ? (
+              <p className={undo === 'done' ? 'pf-kept' : 'pf-error pf-kept'} role="status">
+                {undo === 'done'
+                  ? takenBack > 0
+                    ? t('clientUndonePoints', { points: takenBack })
+                    : t('clientUndone')
+                  : undo === 'tooLate'
+                    ? t('undoTooLate')
+                    : undo === 'otherBranch'
+                      ? t('undoOtherBranch')
+                    : t('undoFailed')}
+              </p>
+            ) : null}
+          </>
+        }
       />
-      {kept ? (
-        <p className={kept === 'failed' || kept === 'notAllowed' || kept === 'otherBranch' ? 'pf-error pf-kept' : 'pf-kept'} role="status">
-          {kept === 'failed'
-            ? t('clientNotKept', { clients: pickNoun(locale, clientsNoun, tn('customersTitle')) })
-            : kept === 'notAllowed'
-              ? t('clientNotAllowed')
-              : kept === 'otherBranch'
-                ? t('clientOtherBranch')
-              : kept === 'saving'
-                ? t('keepingClient')
-                : t('clientKept', { client: nounInSentence(clientNoun) })}
-          {kept === 'done' ? (
-            <button type="button" className="pf-kept-undo" onClick={() => void undoClient()} disabled={undo === 'busy'} aria-busy={undo === 'busy'}>
-              {undo === 'busy' ? t('undoingClient') : t('undoClient')}
-            </button>
-          ) : null}
-        </p>
-      ) : null}
-      {undo && undo !== 'busy' ? (
-        <p className={undo === 'done' ? 'pf-kept' : 'pf-error pf-kept'} role="status">
-          {undo === 'done'
-            ? takenBack > 0
-              ? t('clientUndonePoints', { points: takenBack })
-              : t('clientUndone')
-            : undo === 'tooLate'
-              ? t('undoTooLate')
-              : undo === 'otherBranch'
-                ? t('undoOtherBranch')
-              : t('undoFailed')}
-        </p>
-      ) : null}
       <div className="pf-done-actions">
         <button type="button" className="btn pf-go" onClick={onNextCustomer}>
           {nextLabel ?? t('nextCustomer', { client: nounInSentence(clientNoun) })}

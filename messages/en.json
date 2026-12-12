@@ -2292,7 +2292,7 @@
       "label": "Branch",
       "all": "All branches",
       "allHint": "Every branch together",
-      "thisBranch": "This branch"
+      "yourBranch": "Your branch"
     },
     "yourBusiness": "Your business",
     "savedToast": "Saved",
@@ -2406,6 +2406,8 @@
     }
   },
   "newVisit": {
+    "billShowWhole": "Show the whole bill",
+    "billShowLess": "Show less of the bill",
     "sendBillHeading": "Send the bill on WhatsApp",
     "sendShort": "Send",
     "title": "Walk-in",
@@ -5475,7 +5477,7 @@
       "noCode": "No barcode",
       "cannotDraw": "This code is not an EAN-13 barcode, so it cannot be printed. Remove it and make a new one.",
       "empty": "No products at this branch yet.",
-      "chooseBranch": "Choose a branch at the top to print its labels.",
+      "chooseBranch": "Choose a branch to print its labels.",
       "failed": "This did not load. Try again.",
       "retry": "Try again",
       "fillOne": "Select all · 1 label each",
@@ -5603,7 +5605,7 @@
       "by": "by {name}",
       "wasUndone": "Put back",
       "empty": "No products at this branch yet.",
-      "chooseBranch": "Choose a branch at the top to change its prices.",
+      "chooseBranch": "Choose a branch to change its prices.",
       "failed": "This did not load. Try again.",
       "retry": "Try again",
       "mrpNote": "On packed goods the price may not be more than the MRP printed on the pack.",
@@ -7849,6 +7851,10 @@
     },
     "branch": "Branch",
     "pickBranch": "Pick a branch",
+    "ownBranchOnly": "You see the expenses of your own branch, {branch}, only.",
+    "ownBranchOnlyUnnamed": "You see the expenses of your own branch only.",
+    "showOwnBranch": "Show {branch}",
+    "showOwnBranchUnnamed": "Show my branch",
     "saved": "Expense saved.",
     "close": "Close"
   }
