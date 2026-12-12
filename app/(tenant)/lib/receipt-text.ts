@@ -166,7 +166,7 @@ export interface ReceiptSeg {
    * from the WhatsApp receipt — the points were earned, the screen showed them, and the customer's message
    * did not. Found while printing a sample of the new format.
    */
-  kind?: 'rewards-heading' | 'size' | 'bill-no' | 'return-line';
+  kind?: 'rewards-heading' | 'rewards-balance' | 'size' | 'bill-no' | 'return-line';
 }
 export type ReceiptRow = ReceiptSeg[];
 
@@ -279,7 +279,7 @@ export function receiptRows(input: ReceiptInput, copy: ReceiptCopy, money: (mino
       const spendable = rw.spendableAfter ?? rw.balancePoints;
       const usable = rw.pointValueMinor !== undefined && spendable > 0 && spendable >= (rw.minRedeemPoints ?? 0);
       const worth = usable ? money(spendable * rw.pointValueMinor!) : null;
-      line({ t: copy.rewardBalance ? copy.rewardBalance(rw.balancePoints, worth) : `Available balance: ${rw.balancePoints} pts` });
+      line({ t: copy.rewardBalance ? copy.rewardBalance(rw.balancePoints, worth) : `Available balance: ${rw.balancePoints} pts`, kind: 'rewards-balance' });
     }
     // The date on the promise. Printed under the balance and only when there is one, so a business whose
     // points never die prints nothing extra (QA 2026-10-27, loophole L4).
@@ -288,6 +288,7 @@ export function receiptRows(input: ReceiptInput, copy: ReceiptCopy, money: (mino
         t: copy.rewardExpiry
           ? copy.rewardExpiry(rw.expiringPoints, rw.expiringOn)
           : `${rw.expiringPoints} pts expire on ${rw.expiringOn}`,
+        kind: 'rewards-balance',
       });
     }
   }
@@ -366,6 +367,16 @@ export function receiptText(input: ReceiptInput, copy: ReceiptCopy, money: (mino
 }
 
 /** A `wa.me` link to that number with the bill typed out; the desk presses send. Digits only, country code first. */
+/**
+ * The bill as it goes to somebody ELSE's number (Change) — owner, 2026-12-12 (loophole L3).
+ *
+ * What this visit earned stays; what the guest HAS (their balance, and when it runs out) is theirs alone, and does not
+ * go to whoever the desk typed in.
+ */
+export function withoutBalance(rows: ReceiptRow[]): ReceiptRow[] {
+  return rows.filter((row) => !row.some((seg) => seg.kind === 'rewards-balance'));
+}
+
 export function whatsappHref(digits: string, text: string): string {
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
 }

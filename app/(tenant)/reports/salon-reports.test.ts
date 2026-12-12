@@ -322,14 +322,17 @@ describe('the screen', () => {
   const page = readFileSync(new URL('./page.tsx', import.meta.url), 'utf8');
   const screen = readFileSync(new URL('./SalonReports.tsx', import.meta.url), 'utf8');
   it('a salon owner opens the six tabs; a plan with no team leaderboard has no Team tab', () => {
-    expect(SALON_TABS).toEqual(['overview', 'sales', 'services', 'team', 'chairs', 'clients', 'loyalty', 'tips']);
+    // Jira GRW-789 — Expenses last, for whoever may open /reports/expenses.
+    expect(SALON_TABS).toEqual(['overview', 'sales', 'services', 'team', 'chairs', 'clients', 'loyalty', 'tips', 'expenses']);
     expect(page).toContain('hasTeam={staffTabAvailable}');
-    expect(screen).toContain("SALON_TABS.filter((k) => (k !== 'team' && k !== 'chairs') || hasTeam)");
+    expect(screen).toContain("SALON_TABS.filter((k) => ((k !== 'team' && k !== 'chairs') || hasTeam) && (k !== 'expenses' || mayOpen('/reports/expenses')))");
     // Owner, 2026-11-25 — the older tabs (CSV, Filters, What to do) stay one tap away under "More reports".
     expect(page).toContain("<h2 className=\"cr-more\">{t('counterMore')}</h2>");
     expect(page).toContain('href={`/reports?tab=${key}`}');
     // Loyalty and Tips read their own fixed windows: no date picker on either.
+    // Expenses reads the same dates as the tabs beside it, from the same picker (design review 2026-12-12).
     expect(screen).toContain('hidden={FIXED_WINDOW_TABS.includes(tab)}');
+    expect(screen).toContain('<ExpensesReport from={dates.fromISO} to={dates.toISO} addSlot={expSlot} />');
   });
   it('every tab has its words in English and Hindi, key for key', () => {
     const keys = (o: object, p = ''): string[] => Object.entries(o).flatMap(([k, v]) => (typeof v === 'object' ? keys(v, `${p}${k}.`) : [`${p}${k}`]));

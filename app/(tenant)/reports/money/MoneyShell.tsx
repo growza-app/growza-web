@@ -15,7 +15,7 @@ import { type ChangedEnd, clampReportRange, defaultReportRange, todayInZone } fr
  * days to start, the same two date fields), the branch from the header, one read per change, and the loading and
  * failed states. Each screen is then only what it shows.
  */
-export function useMoneyReport<T>(read: (q: MoneyReportQuery) => Promise<T>, opts: { maxDays?: number } = {}) {
+export function useMoneyReport<T>(read: (q: MoneyReportQuery) => Promise<T>, opts: { maxDays?: number; dates?: { fromISO: string; toISO: string } } = {}) {
   const session = useSession();
   const branches = session?.branches ?? [];
   const branchContext = useBranch();
@@ -24,11 +24,13 @@ export function useMoneyReport<T>(read: (q: MoneyReportQuery) => Promise<T>, opt
   const todayISO = useMemo(() => todayInZone(session?.timezone), [session?.timezone]);
   // QA of GRW-741 — a saved link's days (`?from=…&to=…`, which /reports/food-cost passes on) open those days, held to what the report answers.
   const params = useSearchParams();
-  const [dates, setDates] = useState(() => {
+  const [ownDates, setDates] = useState(() => {
     const from = params?.get('from');
     const to = params?.get('to');
     return from && to ? clampReportRange(from, to, todayISO, 'to', opts.maxDays) : defaultReportRange(todayISO);
   });
+  // Design review 2026-12-12 — a tab inside a report with its own date picker (Expenses) reads that picker's days.
+  const dates = opts.dates ?? ownDates;
   const [data, setData] = useState<T | null>(null);
   const [failed, setFailed] = useState(false);
   const seq = useRef(0);
@@ -76,11 +78,14 @@ export function MoneyShell<T>({
   report,
   children,
   toolbar = true,
+  head,
 }: {
   report: ReturnType<typeof useMoneyReport<T>>;
   children: (data: T) => ReactNode;
   /** False where the report draws its own period control (Inventory › Reports' one period menu, 2026-11-21). */
   toolbar?: boolean;
+  /** What sits under the period and above the numbers — Expenses' Add button (design review 2026-12-12: the period stays where every other tab has it). */
+  head?: ReactNode;
 }) {
   const t = useTranslations('moneyReports');
   return (
@@ -91,6 +96,7 @@ export function MoneyShell<T>({
         <ReportPeriod from={report.dates.fromISO} to={report.dates.toISO} today={report.todayISO} onChange={report.onDates} />
       </div>
       ) : null}
+      {head}
       {report.failed ? (
         <div className="ord-state" role="alert">
           <p>{t('loadError')}</p>

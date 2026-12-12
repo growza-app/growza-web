@@ -126,6 +126,11 @@ import type {
   DiscountReportPage,
   PaymentsReportPage,
   ProfitReportPage,
+  Expense,
+  ExpenseInput,
+  ExpensePayees,
+  ExpenseSettings,
+  ExpensesReportPage,
   ReturnsReportPage,
   RefundsReportPage,
   SellersRange,
@@ -1167,6 +1172,24 @@ export const api = {
   salonReport: <T>(tab: 'overview' | 'sales' | 'services' | 'team' | 'chairs' | 'clients' | 'loyalty' | 'tips', q: { from: string; to: string; location?: string | null }) =>
     get<T>(`/api/v1/reports/salon/${tab}?${new URLSearchParams({ range: 'custom', from: q.from, to: q.to, ...(q.location ? { location: q.location } : {}) }).toString()}`),
   /** Owner, 2026-11-14 — a counter business's profit, discounts and payments, over the same range as the counter report. */
+  /*
+   * Jira GRW-789 — Expenses. The report reads the same dates and branch as the money reports; a bill photo goes up after
+   * the save (as a stock-in's does), so a failed upload never costs the expense.
+   */
+  expensesReport: (q: MoneyReportQuery & { deleted?: boolean }) => {
+    const p = new URLSearchParams({ from: q.from, to: q.to });
+    if (q.location) p.set('locationId', q.location);
+    if (q.deleted) p.set('deleted', '1');
+    return get<ExpensesReportPage>(`/api/v1/expenses?${p.toString()}`);
+  },
+  createExpense: (body: ExpenseInput) => post<Expense>('/api/v1/expenses', body),
+  updateExpense: (id: string, body: Partial<ExpenseInput>) => patch<Expense>(`/api/v1/expenses/${encodeURIComponent(id)}`, body),
+  deleteExpense: (id: string) => del<void>(`/api/v1/expenses/${encodeURIComponent(id)}`),
+  restoreExpense: (id: string) => post<Expense>(`/api/v1/expenses/${encodeURIComponent(id)}/restore`, {}),
+  uploadExpensePhoto: (id: string, file: File) => uploadFile<Expense>(`/api/v1/expenses/${encodeURIComponent(id)}/photo`, 'photo', file),
+  expensePayees: (location: string) => get<ExpensePayees>(`/api/v1/expenses/payees?locationId=${encodeURIComponent(location)}`),
+  expenseSettings: () => get<ExpenseSettings>('/api/v1/settings/expenses'),
+  setExpenseSettings: (body: ExpenseSettings) => put<ExpenseSettings>('/api/v1/settings/expenses', body),
   profitReport: (q: MoneyReportQuery) => get<ProfitReportPage>(`/api/v1/reports/profit?${moneyParams(q)}`),
   discountReport: (q: MoneyReportQuery) => get<DiscountReportPage>(`/api/v1/reports/discounts?${moneyParams(q)}`),
   paymentsReport: (q: MoneyReportQuery) => get<PaymentsReportPage>(`/api/v1/reports/payments?${moneyParams(q)}`),
@@ -1914,7 +1937,16 @@ export const api = {
   documentTicket: (id: string) => get<DocumentTicket>(`/api/v1/documents/${encodeURIComponent(id)}/ticket`),
   assignClientToSale: (appointmentId: string, input: { customerId?: string; phone?: string; name?: string }) =>
     // Jira GRW-747 — `customerId` is null when a name alone was given at a kitchen's till: it stays on the order.
-    post<{ appointmentIds: string[]; customerId: string | null }>(`/api/v1/counter-sales/${appointmentId}/assign-client`, input),
+    // QA 2026-12-12 — and the points the bill earned the guest, so the bill can say so. Absent from an older API.
+    post<{ appointmentIds: string[]; customerId: string | null; rewards?: VisitRewards }>(`/api/v1/counter-sales/${appointmentId}/assign-client`, input),
+  /**
+   * Owner, 2026-12-12 (loophole L2) — take back a number given after payment: the bill goes back to who it was for, and
+   * the points it earned come off that number. The one who added it may for 10 minutes; owner or manager the same day.
+   */
+  unassignClientFromSale: (appointmentId: string) =>
+    post<{ appointmentIds: string[]; customerId: string | null; pointsTakenBack: number }>(`/api/v1/counter-sales/${appointmentId}/unassign-client`, {}),
+  /** Owner, 2026-12-12 (loophole L3) — a bill sent to somebody else's number is recorded (the server keeps the last 4 digits). */
+  billSentElsewhere: (appointmentId: string, phone: string) => post<void>(`/api/v1/counter-sales/${appointmentId}/sent-elsewhere`, { phone }),
   /**
    * Jira GRW-199 — an advance booking, in one request.
    *

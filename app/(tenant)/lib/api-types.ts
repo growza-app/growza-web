@@ -3174,3 +3174,59 @@ export interface PriceBatch {
   count: number;
   undone: boolean;
 }
+
+/* ───────────── Jira GRW-789 — Expenses: what the business spends, salary included ───────────── */
+
+/** The fixed list, the same words in every kind of business (owner, 2026-12-12). Order = the order on screen. */
+export const EXPENSE_CATEGORIES = ['rent', 'salary', 'utilities', 'supplies', 'repairs', 'refreshments', 'transport', 'other'] as const;
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+
+/** Who a salary went to: somebody in the app, or a name typed for somebody who is not (a cleaner, a helper). */
+export type ExpensePayee = { kind: 'staff'; id: string; name: string } | { kind: 'name'; id: null; name: string };
+
+export interface Expense {
+  id: string;
+  locationId: string;
+  category: ExpenseCategory;
+  amountMinor: number;
+  /** The business's own day, `YYYY-MM-DD`. */
+  spentOn: string;
+  /** Salary only: the month it is for, `YYYY-MM`. */
+  salaryMonth: string | null;
+  payee: ExpensePayee | null;
+  photoUrl: string | null;
+  /** Copied when the row was written; the API falls back to the role's word. */
+  addedBy: { id: string | null; name: string };
+  createdAt: string;
+  deletedAt: string | null;
+}
+
+/** `GET /api/v1/expenses` — the totals count live expenses only; `deleted=1` lists the deleted ones, to restore. */
+export interface ExpensesReportPage {
+  totalMinor: number;
+  byCategory: Array<{ category: ExpenseCategory; amountMinor: number; count: number }>;
+  byDay: Array<{ date: string; amountMinor: number }>;
+  salaryByPayee: Array<{ payeeName: string; amountMinor: number }>;
+  rows: Expense[];
+}
+
+export interface ExpenseInput {
+  /** Absent: the business has one branch, and the API takes it. */
+  locationId?: string;
+  category: ExpenseCategory;
+  amountMinor: number;
+  spentOn: string;
+  salaryMonth?: string | null;
+  payee?: { kind: 'staff'; id: string } | { kind: 'name'; name: string } | null;
+}
+
+/** `GET /api/v1/expenses/payees` — the branch's people, and names typed before for people not in the app. */
+export interface ExpensePayees {
+  staff: Array<{ id: string; name: string }>;
+  typed: string[];
+}
+
+/** `GET|PUT /api/v1/settings/expenses` — the most the desk may add in one expense. 0 = the desk adds none. */
+export interface ExpenseSettings {
+  deskLimitMinor: number;
+}

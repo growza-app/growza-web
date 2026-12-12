@@ -2595,7 +2595,8 @@
     "receiptBillNo": "Bill {no}",
     "returnLineExchange": "Exchange within {days, plural, one {# day} other {# days}} with this bill",
     "returnLineExchangeReturn": "Exchange or return within {days, plural, one {# day} other {# days}} with this bill",
-    "returnLineNone": "No exchange, no return"
+    "returnLineNone": "No exchange, no return",
+    "pointsSavedSendAgain": "Points saved. Send the bill again so they see their points."
   },
   "moveBooking": {
     "title": "Move this booking",
@@ -3096,7 +3097,8 @@
       "items": "Items",
       "inventory": "Inventory",
       "customers": "Guests",
-      "tips": "Tips"
+      "tips": "Tips",
+      "expenses": "Expenses"
     },
     "rangeLabel": "Dates",
     "from": "From",
@@ -3490,7 +3492,8 @@
       "chairs": "Chairs",
       "clients": "{customers}",
       "loyalty": "Loyalty",
-      "tips": "Tips"
+      "tips": "Tips",
+      "expenses": "Expenses"
     },
     "delta": {
       "up": "↑ {pct}% vs the days before",
@@ -4204,7 +4207,19 @@
       "discountKept": "{name}: the discount is larger, so it is kept",
       "couponKept": "The coupon is larger than the discount, so the coupon is kept.",
       "gst": "GST added on top"
-    }
+    },
+    "clientNotAllowed": "Bill sent. Only the owner or a manager can save a number after payment.",
+    "undoClient": "Undo",
+    "undoingClient": "Taking the number off…",
+    "clientUndone": "Number taken off this bill.",
+    "clientUndonePoints": "Number taken off this bill. {points, plural, one {# point} other {# points}} taken back.",
+    "undoTooLate": "Too late to undo here. Ask the owner or a manager.",
+    "undoFailed": "Could not undo. Try again.",
+    "editName": "Edit name",
+    "nameLabel": "Name",
+    "saveName": "Save",
+    "cancelName": "Cancel",
+    "nameNotSaved": "Name not saved. Try again."
   },
   "help": {
     "title": "Help",
@@ -5448,7 +5463,7 @@
     },
     "labels": {
       "title": "Print labels",
-      "subtitle": "Barcode labels for the shelf: name, size, price and barcode.",
+      "subtitle": "Barcode labels for the shelf: name, size, price and barcode. Barcodes made here start with 29 and work in your shop only; Flipkart and Amazon need a GS1 barcode.",
       "search": "Search products",
       "showPrice": "Show the price",
       "making": "Making barcodes…",
@@ -5461,17 +5476,17 @@
       "chooseBranch": "Choose a branch at the top to print its labels.",
       "failed": "This did not load. Try again.",
       "retry": "Try again",
-      "note": "Codes made here start with 29 and work in your shop only. Flipkart and Amazon need a GS1 barcode.",
-      "fillOne": "1 of each",
-      "fillStock": "As many as in stock",
-      "howManyHint": "Tap + on a product to choose how many.",
+      "fillOne": "Select all · 1 label each",
+      "fillStock": "Select all · as many as in stock",
+      "clearAll": "Clear all",
+      "howManyHint": "Tick a product, or tap + for more labels.",
       "show": "Show",
       "filters": {
         "missing": "No barcode",
         "chosen": "Chosen",
         "all": "All"
       },
-      "noneChosen": "Nothing chosen yet. Tap + on a product.",
+      "noneChosen": "Nothing chosen yet. Tick a product.",
       "noMatch": "No product matches.",
       "listLabel": "Products and how many labels",
       "colProduct": "Product",
@@ -5483,38 +5498,64 @@
       "next": "Next",
       "backToProducts": "Products",
       "yourLabel": "Your label",
-      "codeComing": "The barcode is made when you print",
       "paper": "Paper",
       "papers": {
         "a4_65": {
           "name": "Small stickers on A4",
-          "detail": "65 on a sheet · 38 × 21 mm"
+          "detail": "65 on a sheet · 38 × 21 mm",
+          "short": "Small"
         },
         "a4_24": {
           "name": "Big stickers on A4",
-          "detail": "24 on a sheet · 64 × 34 mm"
+          "detail": "24 on a sheet · 64 × 34 mm",
+          "short": "Big"
         },
         "a4_cut": {
           "name": "A4 paper or uncut sticker sheet",
-          "detail": "24 on a sheet · 64 × 33 mm · cut with scissors along the dashed lines"
+          "detail": "24 on a sheet · 64 × 33 mm · cut with scissors along the dashed lines",
+          "short": "Plain paper"
         },
         "roll_50x25": {
           "name": "Label printer, wide roll",
-          "detail": "One at a time · 50 × 25 mm"
+          "detail": "One at a time · 50 × 25 mm",
+          "short": "Wide"
         },
         "roll_38x25": {
           "name": "Label printer, narrow roll",
-          "detail": "One at a time · 38 × 25 mm"
+          "detail": "One at a time · 38 × 25 mm",
+          "short": "Narrow"
+        },
+        "roll_30x55": {
+          "name": "Label printer, tall tags",
+          "detail": "One at a time · 30 × 55 mm",
+          "short": "Tall"
         }
       },
-      "willMake": "{n, plural, one {# product gets its barcode first. It is saved, then printed.} other {# products get their barcodes first. They are saved, then printed.}}",
+      "willMake": "{n, plural, one {# product gets a barcode when you print. It works in your shop only.} other {# products get barcodes when you print. They work in your shop only.}}",
       "sheetsN": "{n, plural, one {# sheet} other {# sheets}}",
       "rollN": "{n, plural, one {# on the roll} other {# on the roll}}",
       "startAt": "Start at sticker",
       "startLess": "Start one sticker earlier",
       "startMore": "Start one sticker later",
       "startHint": "Using a sheet that is partly used? Skip the stickers already gone.",
-      "startSkipped": "{n, plural, one {Sticker 1 is left empty: it is already used.} =2 {Stickers 1 and 2 are left empty: they are already used.} other {Stickers 1 to # are left empty: they are already used.}}"
+      "startSkipped": "{n, plural, one {Sticker 1 is left empty: it is already used.} =2 {Stickers 1 and 2 are left empty: they are already used.} other {Stickers 1 to # are left empty: they are already used.}}",
+      "howPrint": "How do you print?",
+      "kinds": {
+        "sheet": {
+          "name": "A4 sheet",
+          "detail": "On your usual printer"
+        },
+        "printer": {
+          "name": "Label printer",
+          "detail": "A roll, one label at a time"
+        }
+      },
+      "size": "Size",
+      "previewOf": "Your label, {size} mm",
+      "fillAll": "All products",
+      "filledOne": "{n, plural, one {1 label for # product.} other {1 label each for # products.}}",
+      "filledStock": "{n, plural, one {As many labels as in stock, for # product.} other {As many labels as in stock, for # products.}}",
+      "cleared": "{n, plural, one {Cleared # product.} other {Cleared # products.}}"
     },
     "prices": {
       "title": "Change prices",
@@ -6841,6 +6882,8 @@
       "thrownAway": "Food thrown away from cancelled dishes: {value}",
       "title": "Profit",
       "profitLabel": "Profit",
+      "afterExpensesLabel": "Profit after expenses",
+      "afterExpensesHint": "Expenses in these days: {spent}",
       "marginLine": "{margin}% of sales",
       "salesLabel": "Sales",
       "costLabel": "Cost",
@@ -7594,7 +7637,8 @@
       "products": "Products",
       "stock": "Stock",
       "returns": "Returns",
-      "reorder": "To buy"
+      "reorder": "To buy",
+      "expenses": "Expenses"
     },
     "rangeLabel": "Dates",
     "from": "From",
@@ -7728,5 +7772,82 @@
       "failed": "The camera did not start. Try again.",
       "insecure": "The camera needs a secure (https) address. Here, use a USB or Bluetooth barcode scanner: it types the code for you."
     }
+  },
+  "expenses": {
+    "title": "Expenses",
+    "add": "Add expense",
+    "addTitle": "Add expense",
+    "editTitle": "Change expense",
+    "amount": "Amount (₹)",
+    "category": "What for",
+    "categories": {
+      "rent": "Rent",
+      "salary": "Salary",
+      "utilities": "Electricity & water",
+      "supplies": "Supplies",
+      "repairs": "Repairs",
+      "refreshments": "Tea & snacks",
+      "transport": "Transport",
+      "other": "Other"
+    },
+    "paidTo": "Paid to",
+    "pickPerson": "Pick a person",
+    "someoneElse": "Someone not in the app",
+    "theirName": "Their name",
+    "month": "For the month",
+    "date": "Date",
+    "photo": "Bill photo",
+    "photoAdd": "Add a photo of the bill",
+    "photoChange": "Change the photo",
+    "photoView": "See the bill",
+    "photoFailed": "Saved, but the photo did not upload. Add it again.",
+    "save": "Save",
+    "saving": "Saving…",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "deleteTitle": "Delete this expense?",
+    "deleteBody": "It leaves the totals. You can bring it back from Deleted expenses.",
+    "deleteKeep": "Keep it",
+    "restore": "Bring back",
+    "deletedShow": "Deleted expenses",
+    "deletedHide": "Hide deleted",
+    "deletedNone": "Nothing deleted in these dates.",
+    "none": "No expenses in these dates.",
+    "noneHint": "Rent, salary, tea — note each one, and see where the money went.",
+    "total": "Spent",
+    "count": "{count, plural, one {# expense} other {# expenses}}",
+    "byDayTitle": "By day",
+    "salaryTitle": "Salary by person",
+    "listTitle": "Every expense",
+    "addedBy": "Added by {name}",
+    "addedBySomeone": "Added by someone no longer here",
+    "salaryFor": "Salary for {month}",
+    "deskLimit": "The desk can add up to {amount} at a time.",
+    "deskLimitNone": "The desk cannot add expenses.",
+    "deskLimitChange": "Change",
+    "deskLimitLabel": "Most the desk can add at a time (₹). 0 = none.",
+    "afterExpenses": "After expenses: {amount}",
+    "deskLimitSave": "Save",
+    "deskToday": "The desk adds today's small spends only, up to {amount} each.",
+    "addedToday": "Added today",
+    "errors": {
+      "amountMissing": "Type the amount.",
+      "amountTooBig": "That is more than ₹10,00,000.",
+      "futureDate": "The date cannot be after today.",
+      "needPayee": "Pick who was paid.",
+      "needName": "Type their name.",
+      "needMonth": "Pick the month.",
+      "overDeskLimit": "The desk can add up to {amount}. Ask the owner or a manager.",
+      "deskTodayOnly": "The desk can add today's expenses only.",
+      "deskNoSalary": "Only the owner or a manager can add salary.",
+      "saveFailed": "Not saved. Try again.",
+      "loadFailed": "Could not load. Try again.",
+      "limitFailed": "Limit not saved. Try again.",
+      "needBranch": "Pick the branch."
+    },
+    "branch": "Branch",
+    "pickBranch": "Pick a branch",
+    "saved": "Expense saved.",
+    "close": "Close"
   }
 }

@@ -11,7 +11,8 @@ import { HeaderBranchPicker } from '../components/HeaderBranchPicker';
 import { useBranch } from '../components/BranchProvider';
 import { useLabel } from '../components/LabelsProvider';
 import { PrinterButton, PrinterSheet, TillPrintActions, useTicketPrinter, type OrderRef } from '../components/TicketPrinter';
-import type { KitchenSlips } from '../lib/api-types';
+import type { KitchenSlips, VisitRewards } from '../lib/api-types';
+import { receiptRewardsFrom } from '../lib/receipt-rewards';
 import { slipsOf } from '../lib/print/from-api';
 import { PaymentDone } from '../components/PaymentDone';
 import { DiscountSheet } from '../appointments/new/DiscountSheet';
@@ -21,6 +22,7 @@ import { RedeemRow } from '../components/RedeemRow';
 import { useAreas, useSession } from '../components/SessionProvider';
 import { hasOrderQueue } from '../lib/areas';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { useQuickExpense } from '../components/QuickExpense';
 import { IconCheck, IconArrowLeft, IconFlame, IconClose, IconPayCard, IconPayCash, IconPayOther, IconPayUpi, IconPlus, IconSearch } from '../components/icons';
 import PickupCardEdit from './PickupCardEdit';
 import { remember, SOUND_KEY, soundIsOn } from '../lib/pay-feedback';
@@ -723,6 +725,8 @@ export function PosClient({
     modeLabel: string;
     summary: string;
     bill: ReceiptRow[];
+    /** QA 2026-12-12 — the same bill with the points a number typed after payment earned. */
+    billWith?: (rewards: VisitRewards) => ReceiptRow[];
     phone: string | null;
   } | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -739,6 +743,8 @@ export function PosClient({
   const homeRef = useRef<(() => number) | null>(null);
   const [leaveAsk, setLeaveAsk] = useState<number | null>(null);
   const router = useRouter();
+  const expense = useQuickExpense();
+  const tx = useTranslations('expenses');
   const backToHome = () => {
     const n = homeRef.current?.() ?? 0;
     if (n > 0) setLeaveAsk(n);
@@ -1096,7 +1102,9 @@ export function PosClient({
           session?.branches?.find((b) => b.id === location)?.googleReviewUrl ??
           null;
         const returnLine = branch.branches.find((b) => b.id === location)?.returnLine ?? session?.branches?.find((b) => b.id === location)?.returnLine ?? null;
-        const bill = receiptRows(
+        // QA 2026-12-12 — kept as a function: a number typed on the bill after payment earns its points, and the bill is built again.
+        const billOf = (rewardsNow: VisitRewards | null | undefined) =>
+          receiptRows(
           {
             businessName: session?.businessName ?? null,
             branchName,
@@ -1119,25 +1127,7 @@ export function PosClient({
             // Owner, 2026-11-15 — the discount given at the Queue, named as the till names one: "Discount (10%): −₹36".
             adjustMinor: -billOff.offMinor,
             discountPct: billOff.offMinor > 0 ? billOff.pct : null,
-            ...(settled.rewards
-              ? {
-                  rewards: {
-                    earnedPoints: settled.rewards.earnedPoints,
-                    redeemedPoints: settled.rewards.redeemedPoints,
-                    redeemedMinor: settled.rewards.discountMinor,
-                    ...(settled.rewards.balanceAfter !== null ? { balancePoints: settled.rewards.balanceAfter } : {}),
-                    ...(settled.rewards.pointValueMinor ? { pointValueMinor: settled.rewards.pointValueMinor } : {}),
-                    ...(settled.rewards.spendableAfter !== undefined ? { spendableAfter: settled.rewards.spendableAfter } : {}),
-                    ...(settled.rewards.minRedeemPoints !== undefined ? { minRedeemPoints: settled.rewards.minRedeemPoints } : {}),
-                    ...(settled.rewards.expiring
-                      ? {
-                          expiringPoints: settled.rewards.expiring.points,
-                          expiringOn: formatDate(settled.rewards.expiring.atISO, timezone, locale),
-                        }
-                      : {}),
-                  },
-                }
-              : {}),
+            ...(rewardsNow ? { rewards: receiptRewardsFrom(rewardsNow, timezone, locale) } : {}),
             paidBy,
             googleReviewUrl,
             billNo,
@@ -1169,6 +1159,7 @@ export function PosClient({
           },
           (minor) => formatMoney(String(minor)),
         );
+        const bill = billOf(settled.rewards);
         setSettledReceipt({
           appointmentId: tk.id,
           totalMinor: paidMinor,
@@ -1186,6 +1177,7 @@ export function PosClient({
             .filter(Boolean)
             .join(' · '),
           bill,
+          billWith: (r: VisitRewards) => billOf(r),
           phone: tk.customerPhone,
         });
       } catch (e) {
@@ -1688,6 +1680,8 @@ export function PosClient({
             items={[
               ...(narrow ? [{ label: t('backToHome'), onSelect: backToHome }] : []),
               ...(canReturn ? [{ label: t('returnBill'), onSelect: () => void openReturn() }] : []),
+              // Jira GRW-789 — the counter's small cash spends (tea, a courier), without leaving the till.
+              ...(expense.mayAdd ? [{ label: tx('add'), onSelect: expense.open }] : []),
               ...(narrow ? [{ label: t('printerMenu'), onSelect: () => setPrinterOpen(true) }] : []),
               {
                 label: soundOn ? t('soundWhenPaidOn') : t('soundWhenPaidOff'),
@@ -1699,6 +1693,7 @@ export function PosClient({
             ]}
           />
           {printerOpen ? <PrinterSheet printer={printer} onClose={() => setPrinterOpen(false)} /> : null}
+          {expense.node}
           {leaveAsk !== null ? (
             <ConfirmDialog
               title={t('leaveOrderTitle')}
@@ -1956,6 +1951,7 @@ export function PosClient({
             modeLabel={settledReceipt.modeLabel}
             summary={settledReceipt.summary}
             bill={settledReceipt.bill}
+            billWith={settledReceipt.billWith}
             phone={settledReceipt.phone}
             nextLabel={
               payingTable !== null

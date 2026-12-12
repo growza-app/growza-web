@@ -141,7 +141,8 @@ describe('Record payment in three taps', () => {
     // A picked client is a card with the way back to a walk-in on it.
     expect(flow).toMatch(/className="pf-who-clear"[\s\S]{0,120}setClient\(\{ kind: 'none' \}\)/);
     // The plus opens the same sheet with its add row already expanded; it is not a second screen.
-    expect(client).toMatch(/const \[adding, setAdding\] = useState\(startAdding\);/);
+    // …or with a contact picked from the phone book on the guest bar that needs a look (owner, 2026-12-12).
+    expect(client).toMatch(/const \[adding, setAdding\] = useState\(startAdding \|\| Boolean\(prefill\)\);/);
     expect(css).toMatch(/\.pf-who-add \{[^}]*width: 3rem;[^}]*height: 3rem;/);
   });
 
@@ -456,7 +457,9 @@ describe('Record payment in three taps', () => {
   it('fits the done screen on one phone: the bill is shown, capped, and scrolls in place', () => {
     // 232px of tick-above-amount plus 284px of bill put Next customer — pressed after every sale — below the fold.
     // Multi-line since GRW-582 added a slot (`afterSend`) to the call; what is pinned is unchanged: the bill is capped.
-    expect(done).toMatch(/<ReceiptShare\s+bill=\{bill\}\s+phone=\{phone\}\s+compactPreview/);
+    // QA 2026-12-12 — `billNow`: the same bill, rebuilt with points when a number typed after payment earns them.
+    // Owner, 2026-12-12 (L2) — `key={round}`: after Undo the number box opens empty again.
+    expect(done).toMatch(/<ReceiptShare\s+\/\/[^\n]*\n\s+key=\{round\}\s+bill=\{billNow\}\s+phone=\{phone\}\s+compactPreview/);
     // Owner, 2026-11-23 — capped on the salon's screen; on a till the whole bill shows (its total was hidden in the cap).
     expect(receipt).toMatch(/compactPreview && !till \? 'wi-receipt-paper-short' : ''/);
     expect(walkInCss).toMatch(/\.wi-receipt-paper-short \{[\s\S]{0,120}max-height: 12rem;[\s\S]{0,60}overflow-y: auto;/);
@@ -493,7 +496,7 @@ describe('Record payment in three taps', () => {
     // …and it stops the moment either field is touched by hand, or filled from the phone's contacts.
     expect(client).toMatch(/ownFields\.current = true;\s*setNewName\(e\.target\.value\)/);
     expect(client).toMatch(/ownFields\.current = true;\s*setNewPhone\(digits\);/);
-    expect(client).toMatch(/ownFields\.current = true;\s*setAdding\(true\)/);
+    expect(client).toMatch(/ownFields\.current = true;\s*setNewName\(out\.check\.name \?\? ''\);\s*setNewPhone\(out\.check\.digits\);\s*setError\(out\.check\.error\);\s*setAdding\(true\)/);
     // Normalised by the app's own `toNationalDigits`, not a second copy of that rule living in this sheet.
     expect(client).toMatch(/if \(typedIsNumber\) setNewPhone\(toNationalDigits\(typed\)\);/);
     expect(toNationalDigits('98765 43210')).toBe('9876543210');
@@ -556,9 +559,19 @@ describe('Record payment in three taps', () => {
     );
     expect(receipt).toMatch(/const \[editing, setEditing\] = useState\(!phone\)/);
     // "Change" on a client's own bill sends THIS bill elsewhere; it must never re-point their record.
-    expect(receipt).toMatch(/if \(onNumberGiven && !phone\) onNumberGiven\(toStoredPhone\(typed\)!\);/);
-    // The bill never waits on it, and a failure says so without taking the screen.
-    expect(done).toMatch(/\.catch\(\(\) => setKept\('failed'\)\)/);
+    expect(receipt).toMatch(/if \(!onNumberGiven \|\| phone\) return;/);
+    // QA 2026-12-12 — Send waits for the save, but never longer than SAVE_WAIT_MS; a failure still says so quietly.
+    expect(receipt).toMatch(/Promise\.race\(\[safe, new Promise<typeof late>\(\(r\) => setTimeout\(\(\) => r\(late\), SAVE_WAIT_MS\)\)\]\)/);
+    // Owner, 2026-12-12 (L5) — a save that answers after WhatsApp opened says so: send again.
+    expect(receipt).toMatch(/if \(first === late\) void safe\.then\(\(r\) => r && setLateSave\(true\)\);/);
+    expect(receipt).toContain("tv('pointsSavedSendAgain')");
+    expect(receipt).toMatch(/export const SAVE_WAIT_MS = 3000;/);
+    // Owner, 2026-12-12 (L1) — after payment only an owner or a manager may name the client; a refusal says so.
+    expect(done).toMatch(/setKept\(e instanceof ApiError && e\.code === 'owner_only_after_payment' \? 'notAllowed' : 'failed'\);\s*return null;/);
+    // And the points it earned are on the bill and the line under the amount.
+    expect(done).toMatch(/const next = billWith\(res\.rewards\);\s*setBillNow\(next\);\s*setEarnedLate\(res\.rewards\.earnedPoints\);/);
+    expect(flow).toMatch(/billWith: \(r: VisitRewards\) => billOf\(r\),/);
+    expect(flow).toMatch(/billWith=\{sale\.billWith\}/);
     expect(done).toMatch(/kept === 'failed'\s*\n?\s*\? t\('clientNotKept', \{ clients:/);
     // Each sale's screen is a fresh mount, so its kept state cannot carry into the next sale.
     expect(flow).toMatch(/appointmentId=\{sale\.appointmentId\}/);

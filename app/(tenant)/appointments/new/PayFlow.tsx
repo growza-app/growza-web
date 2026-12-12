@@ -27,12 +27,14 @@ import { useLabel } from '../../components/LabelsProvider';
 import { nounInSentence, pickNoun } from '../../lib/nouns';
 import { useNouns } from '../../lib/use-nouns';
 import { LargeAmountDeclined, useLargeAmountGuard } from '../../components/LargeAmountConfirm';
-import { useAreas, useSession } from '../../components/SessionProvider';
-import { IconArrowLeft, IconCheck, IconClose, IconDelivery, IconDineIn, IconEdit, IconLock, IconMinus, IconPayCard, IconPayCash, IconPayOther, IconPayUpi, IconPlus, IconSearch, IconTakeaway, IconUserPlus } from '../../components/icons';
+import { useAreas, useMayUse, useSession } from '../../components/SessionProvider';
+import { GuestNameForm } from './GuestNameForm';
+import { IconArrowLeft, IconCheck, IconClose, IconDelivery, IconDineIn, IconEdit, IconLock, IconMinus, IconPayCard, IconPayCash, IconPayOther, IconPayUpi, IconPlus, IconSearch, IconTakeaway, IconUserPlus, IconContacts } from '../../components/icons';
 import { orderTypeFromUrl, writeOrderTypeToUrl } from '../../lib/order-type-url';
 import { barTabShown, usePosTypeBar } from '../../pos/pos-type-bar';
 import { FormModeSwitch } from './FormModeSwitch';
 import { ClientSheet } from './ClientSheet';
+import { guestFromPhoneBook, hasPhoneBook, type PhoneBookOutcome } from '../../lib/phone-book';
 import { Keypad } from './Keypad';
 import { ServiceSheet } from '../../components/ServiceSheet';
 import { BillCard, BillRows, lineKey, lineMinor, type BillLine as Line } from './BillCard';
@@ -59,7 +61,8 @@ import { TableMap } from '../../pos/TableMap';
 import { TableBillSheet } from '../../pos/TableBillSheet';
 import { useWaiter } from '../../pos/waiter';
 import type { DiningTable } from '../../lib/api';
-import type { KitchenSlips, KitchenTicketDto } from '../../lib/api-types';
+import type { KitchenSlips, KitchenTicketDto, VisitRewards } from '../../lib/api-types';
+import { receiptRewardsFrom } from '../../lib/receipt-rewards';
 import { slipsOf } from '../../lib/print/from-api';
 import type { BillData } from '../../lib/print/ticket';
 import { keepOfflineOrder, neverArrived, nextOfflineCount, offlineTokenOf, tillLetter, deviceKey, useOfflineTill, type OfflineOrderBody } from '../../lib/offline-till';
@@ -97,6 +100,8 @@ interface Sale {
   /** Owner, 2026-10-24 — an app's order took no money here: "₹300 order from Swiggy", not "₹300 received". */
   title?: string;
   bill: ReceiptRow[];
+  /** QA 2026-12-12 — the same bill with the points a number typed after payment earned. */
+  billWith?: (rewards: VisitRewards) => ReceiptRow[];
   phone: string | null;
   summary: string;
   /** The visit's own day in the salon's zone — what "Fix a mistake" needs to find it in the list. */
@@ -440,6 +445,26 @@ export function PayFlow({
   const [productCategories, setProductCategories] = useState<ProductCategory[]>([]);
   const [productCategory, setProductCategory] = useState<string>(ALL_CATEGORIES);
   const [client, setClient] = useState<Client>({ kind: 'none' });
+  /*
+   * Owner, 2026-12-12 (loophole L4) — a guest picked from the phone book is saved under the phone's own name for them
+   * ("Bhavna Didi", "Sharma Plumber"), and that name then goes on Guests, Reports and the bill. The pick stays one
+   * tap; the chip gets a way to put the name right, there and then.
+   */
+  const mayEditClient = useMayUse('client.edit');
+  const [nameEdit, setNameEdit] = useState<{ value: string; busy: boolean; failed: boolean } | null>(null);
+  const saveName = async () => {
+    if (!nameEdit || nameEdit.busy || client.kind !== 'existing') return;
+    const name = nameEdit.value.trim();
+    if (!name || name === (client.name ?? '')) return setNameEdit(null);
+    setNameEdit({ ...nameEdit, busy: true, failed: false });
+    try {
+      await api.updateCustomer(client.id, { name });
+      setClient({ ...client, name });
+      setNameEdit(null);
+    } catch {
+      setNameEdit({ value: nameEdit.value, busy: false, failed: true });
+    }
+  };
   /**
    * Owner, 2026-11-22 (Jira GRW-747) — "Take payment now" at a kitchen's till: the desk chose to be paid there and then
    * with nobody named (the bill goes on the branch's Walk-in). Keep payment pending stays the first choice.
@@ -474,6 +499,32 @@ export function PayFlow({
   /** Owner, 2026-10-14 — the bill row the keypad is pricing; null means it is pricing the whole total. */
   const [keypadFor, setKeypadFor] = useState<{ key: string; name: string; list: number } | null>(null);
   const [whoOpen, setWhoOpen] = useState<false | 'find' | 'add'>(false);
+  /*
+   * Owner, 2026-12-12 (option A) — sell to somebody in the phone book. A contacts button sits in the guest bar where the
+   * phone can open its contacts (Android Chrome); one tap there and one tap on a person puts them on the bill: found by
+   * their number if they are already a guest, added if not. Only a contact that needs a look opens the guest sheet, with
+   * the contact already in its fields (`bookCheck`).
+   */
+  const [bookReady, setBookReady] = useState(false);
+  const [bookBusy, setBookBusy] = useState(false);
+  const [bookCheck, setBookCheck] = useState<Extract<PhoneBookOutcome, { check: unknown }>['check'] | null>(null);
+  useEffect(() => setBookReady(hasPhoneBook()), []);
+  const closeWho = () => {
+    setWhoOpen(false);
+    setBookCheck(null);
+  };
+  const fromPhoneBook = async () => {
+    const out = await guestFromPhoneBook(location, () => setBookBusy(true));
+    setBookBusy(false);
+    if (!out) return;
+    if ('picked' in out) {
+      const c = out.picked;
+      setClient(c.id === null ? { kind: 'named', name: c.name ?? '', phone: c.waPhone } : { kind: 'existing', id: c.id, name: c.name, phone: c.waPhone });
+      return;
+    }
+    setBookCheck(out.check);
+    setWhoOpen('add');
+  };
   const [menuOpen, setMenuOpen] = useState(initialTab === 'products' && !wide && !productsOnly);
   const [billOpen, setBillOpen] = useState(false);
   const [saving, setSaving] = useState<PaymentMode | null>(null);
@@ -1499,7 +1550,9 @@ export function PayFlow({
       if (receipt) printer.autoReceipt(receipt);
       else if (productsOnly && channel === 'counter') printer.autoBill(result.appointmentId);
       const here = branch.branches.find((b) => b.id === location) ?? session?.branches?.find((b) => b.id === location);
-      const bill = receiptRows(
+      // QA 2026-12-12 — kept as a function: a number typed on the bill after payment earns its points, and the bill is built again.
+      const billOf = (rewardsNow: VisitRewards | null | undefined) =>
+        receiptRows(
         {
           businessName: session?.businessName ?? null,
           branchName,
@@ -1532,34 +1585,7 @@ export function PayFlow({
            * no answer on the one piece of paper they keep. `rewards` carries the balance as well, and the
            * builder prints the three together under a heading of their own.
            */
-          ...(result.rewards
-            ? {
-                rewards: {
-                  earnedPoints: result.rewards.earnedPoints,
-                  redeemedPoints: result.rewards.redeemedPoints,
-                  redeemedMinor: result.rewards.discountMinor,
-                  ...(result.rewards.balanceAfter !== null ? { balancePoints: result.rewards.balanceAfter } : {}),
-                  // What one point is worth here, so the balance line can price itself. Absent from an API a
-                  // deploy behind, and then the sentence simply says the points, as it always did.
-                  ...(result.rewards.pointValueMinor ? { pointValueMinor: result.rewards.pointValueMinor } : {}),
-                  // And what the till would actually honour next time, so the line cannot promise more (QA 2026-10-28).
-                  ...(result.rewards.spendableAfter !== undefined ? { spendableAfter: result.rewards.spendableAfter } : {}),
-                  ...(result.rewards.minRedeemPoints !== undefined ? { minRedeemPoints: result.rewards.minRedeemPoints } : {}),
-                  /*
-                   * And the date on that promise — QA 2026-10-27 (loophole L4). The receipt said "you now
-                   * have 420 points" and never that points die; a number with no date on it is a promise
-                   * the business has not made. Formatted here, where the salon's zone and the reader's
-                   * language are: the builder does no dates.
-                   */
-                  ...(result.rewards.expiring
-                    ? {
-                        expiringPoints: result.rewards.expiring.points,
-                        expiringOn: formatDate(result.rewards.expiring.atISO, timezone, locale),
-                      }
-                    : {}),
-                },
-              }
-            : {}),
+          ...(rewardsNow ? { rewards: receiptRewardsFrom(rewardsNow, timezone, locale) } : {}),
           paidBy,
           googleReviewUrl,
           billNo,
@@ -1592,6 +1618,7 @@ export function PayFlow({
         },
         money,
       );
+      const bill = billOf(result.rewards);
       const names = [...new Set(lines.map((l) => l.pkg?.title ?? l.name))].join(' + ');
       setSale({
         appointmentId: result.appointmentId,
@@ -1605,6 +1632,7 @@ export function PayFlow({
         mode: mainMode,
         paidBy,
         bill,
+        billWith: (r: VisitRewards) => billOf(r),
         /*
          * Whose number the receipt is sent to.
          *
@@ -1959,6 +1987,7 @@ export function PayFlow({
         title={sale.title}
         summary={sale.summary}
         bill={sale.bill}
+        billWith={sale.billWith}
         phone={sale.phone}
         onNextCustomer={nextCustomer}
         onDone={leave}
@@ -2349,11 +2378,12 @@ export function PayFlow({
             location={location}
             nameStaysOnBill={guestOptional}
             startAdding={whoOpen === 'add'}
+            prefill={bookCheck}
             onPick={(c) => {
               setClient(c.id === null ? { kind: 'named', name: c.name ?? '', phone: c.waPhone } : { kind: 'existing', id: c.id, name: c.name, phone: c.waPhone });
-              setWhoOpen(false);
+              closeWho();
             }}
-            onClose={() => setWhoOpen(false)}
+            onClose={closeWho}
           />
         ) : null}
         {discountSheet}
@@ -2550,15 +2580,46 @@ export function PayFlow({
   ) : (
     <div className="pf-row" role="group" aria-label={t('who', { client: clientNoun })}>
       <span className="pf-row-label">{t('who', { client: clientNoun })}</span>
-      {client.kind !== 'none' ? (
+      {client.kind === 'existing' && nameEdit ? (
+        /* Loophole L4 — the name put right in place: the chip becomes the box, Save or Cancel, and back. */
+        <GuestNameForm
+          value={nameEdit.value}
+          busy={nameEdit.busy}
+          failed={nameEdit.failed}
+          onChange={(value) => setNameEdit({ ...nameEdit, value, failed: false })}
+          onSave={() => void saveName()}
+          onCancel={() => setNameEdit(null)}
+        />
+      ) : client.kind !== 'none' ? (
         /* Who it is, and the way to change it. A client on file shows their number; a name typed just now has none. */
         <div className="pf-who-picked">
           <span className="pf-face" aria-hidden="true">
             {(client.kind === 'existing' ? (client.name ?? '') : client.name).trim().charAt(0).toUpperCase() || '?'}
           </span>
-          <span className="pf-who-picked-name">{client.kind === 'existing' ? (client.name ?? nv.noName) : client.name}</span>
-          {client.kind === 'existing' && client.phone ? <span className="pf-who-picked-sub">{displayPhone(client.phone)}</span> : null}
-          <button type="button" className="pf-who-clear" aria-label={nv.close} onClick={() => setClient({ kind: 'none' })}>
+          {client.kind === 'existing' && mayEditClient ? (
+            /*
+             * Loophole L4 — the name IS the Edit name button, with a small pencil after it. A third round button
+             * squeezed the chip at 344px: the name shortened to four letters and the number broke over two lines.
+             */
+            <button
+              type="button"
+              className="pf-who-picked-main"
+              aria-label={`${t('editName')}: ${client.name ?? nv.noName}`}
+              onClick={() => setNameEdit({ value: client.name ?? '', busy: false, failed: false })}
+            >
+              <span className="pf-who-picked-line">
+                <span className="pf-who-picked-name">{client.name ?? nv.noName}</span>
+                <IconEdit />
+              </span>
+              {client.phone ? <span className="pf-who-picked-sub">{displayPhone(client.phone)}</span> : null}
+            </button>
+          ) : (
+            <>
+              <span className="pf-who-picked-name">{client.kind === 'existing' ? (client.name ?? nv.noName) : client.name}</span>
+              {client.kind === 'existing' && client.phone ? <span className="pf-who-picked-sub">{displayPhone(client.phone)}</span> : null}
+            </>
+          )}
+          <button type="button" className="pf-who-clear" aria-label={nv.close} onClick={() => { setNameEdit(null); setClient({ kind: 'none' }); }}>
             <IconClose />
           </button>
         </div>
@@ -2569,10 +2630,17 @@ export function PayFlow({
          * is the one thing it cannot say — adding somebody who is not in the list yet. Both open the same sheet.
          */
         <div className={`pf-who-bar ${badClient ? 'pf-bad' : ''}`} data-step={guideClient ? 'next' : undefined} ref={whoChips}>
-          <button type="button" className="pf-who-search" onClick={() => setWhoOpen('find')}>
-            <IconSearch />
-            <span className="pf-who-search-text">{t('nameOrNumber')}</span>
-          </button>
+          <span className={`pf-who-field ${bookReady ? 'pf-who-field-book' : ''}`}>
+            <button type="button" className="pf-who-search" onClick={() => setWhoOpen('find')}>
+              <IconSearch />
+              <span className="pf-who-search-text">{t('nameOrNumber')}</span>
+            </button>
+            {bookReady ? (
+              <button type="button" className="pf-who-book" aria-label={t('fromContacts')} title={t('fromContacts')} onClick={() => void fromPhoneBook()} disabled={bookBusy} aria-busy={bookBusy}>
+                <IconContacts />
+              </button>
+            ) : null}
+          </span>
           <button type="button" className="pf-who-add" aria-label={t('addClient', { client: nounInSentence(clientNoun) })} onClick={() => setWhoOpen('add')}>
             <IconPlus />
           </button>
@@ -3104,11 +3172,12 @@ export function PayFlow({
             location={location}
             nameStaysOnBill={guestOptional}
             startAdding={whoOpen === 'add'}
+            prefill={bookCheck}
             onPick={(c) => {
               setClient(c.id === null ? { kind: 'named', name: c.name ?? '', phone: c.waPhone } : { kind: 'existing', id: c.id, name: c.name, phone: c.waPhone });
-              setWhoOpen(false);
+              closeWho();
             }}
-            onClose={() => setWhoOpen(false)}
+            onClose={closeWho}
           />
         ) : null}
         {discountSheet}
@@ -3525,12 +3594,13 @@ export function PayFlow({
           location={location}
           nameStaysOnBill={guestOptional}
           startAdding={whoOpen === 'add'}
+          prefill={bookCheck}
           onPick={(c) => {
             // No id means a name and nothing else: there is no client row yet, and the sale is what writes it.
             setClient(c.id === null ? { kind: 'named', name: c.name ?? '', phone: c.waPhone } : { kind: 'existing', id: c.id, name: c.name, phone: c.waPhone });
-            setWhoOpen(false);
+            closeWho();
           }}
-          onClose={() => setWhoOpen(false)}
+          onClose={closeWho}
         />
       ) : null}
       {discountSheet}

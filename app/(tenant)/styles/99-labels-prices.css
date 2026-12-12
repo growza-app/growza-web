@@ -198,25 +198,47 @@
   font-size: 1rem;
   font-weight: 600;
 }
+/*
+ * Owner, 2026-12-12 — the label is drawn to its paper's real width and height on ONE scale (--mm, at most 0.3rem a
+ * millimetre, less when the widest label would not fit), with the printer's own millimetre sizes inside, so a
+ * 38 × 21 sticker looks small, a 30 × 55 tag tall, and the words wrap where they will on paper.
+ */
+.lbl-look {
+  container-type: inline-size;
+}
 .lbl-preview {
+  --mm: min(0.3rem, calc((100cqi - 2 * var(--sp-4)) / 66));
   display: flex;
   justify-content: center;
+  align-items: center;
   padding: var(--sp-4);
   background: var(--slate-soft);
   border-radius: var(--radius);
 }
 /* The label on screen: always black on white, as the sticker will be. */
 .lbl-card {
-  width: 13.5rem;
-  max-width: 100%;
+  box-sizing: border-box;
+  width: calc(var(--lw) * var(--mm));
+  height: calc(var(--lh) * var(--mm));
+  flex: none;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
-  padding: var(--sp-2) var(--sp-3);
+  gap: calc(0.6 * var(--mm));
+  padding: var(--mm) calc(1.5 * var(--mm));
+  overflow: hidden;
   background: #fff;
   color: #000;
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: calc(0.6 * var(--mm));
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+  transition:
+    width 0.18s ease,
+    height 0.18s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lbl-card {
+    transition: none;
+  }
 }
 /*
  * Owner, 2026-12-01 — one label, on screen and on paper: the name (its size in bold) and the price on one line, and the
@@ -274,13 +296,59 @@
   text-align: center;
 }
 .lbl-card .lbl-l-top {
-  font-size: 0.8125rem;
+  flex: none;
+  gap: var(--mm);
+  font-size: calc(2.4 * var(--mm));
+  line-height: calc(2.9 * var(--mm));
 }
-.lbl-card .lbl-bars {
-  height: 3.5rem;
+.lbl-card .lbl-l-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  max-height: calc(5.8 * var(--mm));
+  overflow: hidden;
+}
+.lbl-card.is-tall .lbl-l-name {
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  max-height: calc(11.6 * var(--mm));
+}
+.lbl-card .lbl-l-size {
+  font-size: 1.1em;
+}
+/* A tall tag: the name, then the price under it, and the barcode at the foot at a usual height — not 45 mm of bars. */
+.lbl-card.is-tall .lbl-l-top {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.lbl-card.is-tall .lbl-sample,
+.lbl-card.is-tall .lbl-code {
+  flex: none;
+  margin-top: auto;
+  height: calc(22 * var(--mm));
+}
+.lbl-card .lbl-l-price {
+  font-size: calc(3 * var(--mm));
+}
+.lbl-card .lbl-sample,
+.lbl-card .lbl-code {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 .lbl-card .lbl-digits {
-  font-size: 0.75rem;
+  flex: none;
+  font-size: calc(2.2 * var(--mm));
+  padding-top: calc(0.3 * var(--mm));
+}
+/* A code not made yet: the bars in grey, no digits — Print makes the real one. */
+.lbl-sample {
+  opacity: 0.28;
+}
+.lbl-sample .lbl-digits {
+  visibility: hidden;
 }
 .lbl-start {
   display: flex;
@@ -295,46 +363,119 @@
 .lbl-card.is-cut {
   border: 1px dashed #888;
 }
-.lbl-card-soon {
-  padding: var(--sp-3) 0;
-  text-align: center;
-  font-size: 0.8125rem;
-  color: #444;
-  border: 1px dashed #999;
-  border-radius: var(--radius-sm);
-}
 .lbl-switch {
   justify-content: space-between;
   min-height: 2.75rem;
 }
-.lbl-paper {
+.lbl-paper-name {
+  font-weight: 600;
+}
+/* Owner, 2026-12-12 — "How do you print?": two big choices side by side, then that kind's three sizes as chips. */
+.lbl-kinds {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+.lbl-kind,
+.lbl-size-chip {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  min-height: 3.25rem;
-  padding: var(--sp-2) var(--sp-3);
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: var(--sp-3);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
   cursor: pointer;
+  overflow-wrap: anywhere;
 }
-.lbl-paper.is-on {
+.lbl-kind.is-on,
+.lbl-size-chip.is-on {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--accent-soft);
 }
-.lbl-paper input {
-  width: 1.25rem;
-  height: 1.25rem;
-  flex: none;
-  accent-color: var(--accent-deep);
+/* The radio stays for the keyboard and the screen reader; the card is what you see and tap. */
+.lbl-kind input,
+.lbl-size-chip input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
 }
-.lbl-paper-text {
+.lbl-kind:has(input:focus-visible),
+.lbl-size-chip:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.lbl-kind-icon {
+  display: inline-flex;
+  color: var(--accent-deep);
+}
+.lbl-kind-icon svg {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.lbl-sizes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+.lbl-size-chip {
+  align-items: center;
+  text-align: center;
+  padding: var(--sp-2);
+  gap: 0;
+}
+.lbl-size-chip .lbl-meta {
+  font-variant-numeric: tabular-nums;
+}
+.lbl-paper-detail {
+  margin: 0;
+}
+.lbl-print-step,
+.lbl-setup,
+.lbl-extra {
   display: flex;
   flex-direction: column;
+  gap: var(--sp-4);
   min-width: 0;
 }
-.lbl-paper-name {
-  font-weight: 600;
+.lbl-will {
+  margin: 0;
+}
+/* Fill all: its two choices open under it, in the page, not floating over the list. */
+.lbl-fill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.lbl-fill-btn svg {
+  width: 1rem;
+  height: 1rem;
+  transition: transform 0.15s ease;
+}
+.lbl-fill-btn[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.lbl-fill-menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  flex-basis: 100%;
+}
+.lbl-fill-menu .btn {
+  min-height: 2.75rem;
+}
+.lbl-filled {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--accent-deep);
 }
 /* The bar rests on the screen's foot, as the To buy list's does. */
 .page-body:has(.lbl-bar) {
@@ -343,6 +484,33 @@
 @media (min-width: 861px) {
   .lbl {
     max-width: 44rem;
+  }
+  /* Step 2 on a laptop: the label on the left stays in view, the choices on the right. */
+  .lbl:has(.lbl-print-step) {
+    max-width: 62rem;
+  }
+  .lbl-print-step {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      'look setup'
+      'look extra';
+    align-items: start;
+    column-gap: var(--sp-6);
+  }
+  .lbl-setup {
+    grid-area: setup;
+  }
+  .lbl-extra {
+    grid-area: extra;
+  }
+  .lbl-look {
+    grid-area: look;
+    position: sticky;
+    top: var(--sp-4);
+  }
+  .lbl-preview {
+    min-height: calc(55 * var(--mm) + 2 * var(--sp-4));
   }
 }
 
@@ -482,6 +650,21 @@
     max-height: 5.8mm;
     overflow: hidden;
   }
+  /* A tall tag (30 × 55 mm): the narrow width wraps a name sooner, and the height has room for four lines. */
+  .lbl-print.is-tall .lbl-l-name {
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    max-height: 11.6mm;
+  }
+  .lbl-print.is-tall .lbl-l-top {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .lbl-print.is-tall .lbl-code {
+    flex: none;
+    margin-top: auto;
+    height: 22mm;
+  }
   .lbl-print .lbl-l-size {
     font-size: 1.1em;
   }
@@ -497,4 +680,26 @@
     font-size: 2.2mm;
     padding-top: 0.3mm;
   }
+}
+
+/* Owner, 2026-12-12 — a tick on every row. The tick and the name are one tap target; the − n + stays for how many. */
+.lbl-pick {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+.lbl-pick.is-off {
+  cursor: default;
+}
+.lbl-pick input,
+.lbl-pick-gap {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
 }

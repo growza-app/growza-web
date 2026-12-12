@@ -11,6 +11,7 @@ import { putAvatar, putName, saveLang, type Lang } from '../lib/lang';
 import { useLabels } from './LabelsProvider';
 import { useSession } from './SessionProvider';
 import { SignOutButton } from './SignOutButton';
+import { useQuickExpense } from './QuickExpense';
 import { AVATAR_KEYS, ClientCartoon } from './ClientCartoon';
 import { IconClose, IconHelp, IconLogout } from './icons';
 
@@ -90,6 +91,10 @@ export function AccountMenu() {
     if (changing && !done) document.getElementById('acct-current')?.focus();
     else dialogRef.current?.focus();
   }, [open, changing, done, busy]);
+
+  // Jira GRW-789 — Add expense, for whoever may (owner, manager, desk), in every kind of business.
+  const expense = useQuickExpense();
+  const tx = useTranslations('expenses');
 
   const close = () => {
     setOpen(false);
@@ -233,6 +238,22 @@ export function AccountMenu() {
                   <IconHelp />
                   {t('help')}
                 </Link>
+                {expense.mayAdd ? (
+                  <button
+                    type="button"
+                    className="acct-item acct-expense"
+                    onClick={() => {
+                      close();
+                      expense.open();
+                    }}
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" />
+                      <path d="M9 8h6M9 12h6" />
+                    </svg>
+                    {tx('add')}
+                  </button>
+                ) : null}
                 <div className="acct-lang" role="group" aria-label={home.langToggleLabel}>
                   <button type="button" lang="en" aria-pressed={lang === 'en'} onClick={() => chooseLang('en')}>
                     {/* i18n-ok: a language is named in its own language */}
@@ -364,6 +385,7 @@ export function AccountMenu() {
           </div>
         </>
       )}
+      {expense.node}
     </div>
   );
 }

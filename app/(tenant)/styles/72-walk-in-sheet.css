@@ -2172,16 +2172,22 @@ input.wi-search-input-plain {
   padding-top: 0;
 }
 
-/* "Sending to" over the number, and Change at the end of the number's line: at 344px the three on one line wrap. */
+/*
+ * "Sending to" over the number, and Change at the end of the number's line: at 344px the three on one line wrap.
+ *
+ * QA 2026-12-12 (finding 2) — the number is never broken over two lines. On a till at 344px Send sits beside this
+ * block, and the number's column was narrower than "+91 98450 33001", so it wrapped after "98450". The number now keeps
+ * its one line, and Change moves under it when the two do not fit side by side.
+ */
 .wi-receipt-to {
-  display: grid;
-  grid-template-columns: 1fr auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   column-gap: var(--sp-2);
 }
 
 .wi-receipt-to-label {
-  grid-column: 1 / -1;
+  flex: 1 0 100%;
 }
 
 .wi-receipt-to-label {
@@ -2193,8 +2199,10 @@ input.wi-search-input-plain {
 }
 
 .wi-receipt-to-number {
+  flex: 1 0 auto;
   font-weight: 600;
   color: var(--text);
+  white-space: nowrap;
 }
 
 .wi-receipt-change {

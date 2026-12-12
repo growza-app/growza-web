@@ -13,6 +13,7 @@ import {
   renderReceiptCardBlob,
   rowsToText,
   whatsappHref,
+  withoutBalance,
   type ReceiptRow,
 } from '../lib/receipt-text';
 import { waDigits } from './BookingSheet';
@@ -47,11 +48,15 @@ function Row({ row }: { row: ReceiptRow }) {
  * somewhere else (a parent's phone) without touching the client's record. Share hands the same text to any app on a
  * phone; Print prints the bill alone, which is also how it becomes a PDF (the print dialog's Save as PDF).
  */
+/** How long Send waits for a typed number to be saved before WhatsApp opens anyway (QA 2026-12-12). */
+export const SAVE_WAIT_MS = 3000;
+
 export function ReceiptShare({
   bill,
   phone,
   kind = 'bill',
   onNumberGiven,
+  onSentElsewhere,
   compactPreview = false,
   afterSend,
   till = false,
@@ -76,7 +81,12 @@ export function ReceiptShare({
    * ever passed when `phone` is null: a Change on a client's own bill sends THIS bill somewhere else — a parent's
    * phone — and must not touch their record, which is the rule this component already held.
    */
-  onNumberGiven?: (storedPhone: string) => void;
+  onNumberGiven?: (storedPhone: string) => void | Promise<ReceiptRow[] | null>;
+  /**
+   * Owner, 2026-12-12 (loophole L3) — the bill went to a number that is not the client's own (Change). Told so the
+   * sale can record it; the bill that goes there already leaves out the client's points balance.
+   */
+  onSentElsewhere?: (storedPhone: string) => void;
   /**
    * Cap the bill's height and let it scroll (owner, 2026-10-10).
    *
@@ -153,8 +163,37 @@ export function ReceiptShare({
     await navigator.share({ text }).catch(() => undefined);
   };
 
+  /*
+   * Owner, 2026-12-12 (loophole L5) — the save answered after WhatsApp had already opened (a weak signal), so the
+   * message that went has no points in it. The points ARE saved; this says so and asks for one more Send.
+   */
+  const [lateSave, setLateSave] = useState(false);
+  const sendWhenSaved = async (saving: Promise<ReceiptRow[] | null>, tab: Window | null, to: string) => {
+    const safe = saving.catch(() => null);
+    const late = Symbol('late');
+    const first = await Promise.race([safe, new Promise<typeof late>((r) => setTimeout(() => r(late), SAVE_WAIT_MS))]);
+    const rows = first === late ? null : first;
+    if (first === late) void safe.then((r) => r && setLateSave(true));
+    const href = whatsappHref(to, rows ? formatStructuredWhatsappText(rows) : text);
+    if (tab) {
+      tab.opener = null;
+      tab.location.href = href;
+    } else {
+      window.location.href = href;
+    }
+  };
+
   const problem = checkPhone(typed, { required: true });
   const digits = problem ? '' : waDigits(toStoredPhone(typed));
+  /*
+   * Owner, 2026-12-12 (loophole L3) — Change sends the bill to somebody else's number. What this visit earned stays on
+   * it; what the client HAS (their balance, when it runs out) is theirs and does not go to whoever was typed in.
+   */
+  const elsewhere = Boolean(phone && digits && digits !== waDigits(phone));
+  const sentText = useMemo(
+    () => (elsewhere && kind === 'bill' ? formatStructuredWhatsappText(withoutBalance(bill)) : text),
+    [elsewhere, kind, bill, text],
+  );
   const shownProblem = touched ? problem : null;
 
   /*
@@ -196,16 +235,25 @@ export function ReceiptShare({
       {digits ? (
         <a
           className="btn wi-receipt-send"
-          href={whatsappHref(digits, text)}
+          href={whatsappHref(digits, sentText)}
           target="_blank"
           rel="noopener noreferrer"
           /*
-           * Pressing Send is when a typed number becomes real: the client asked for their bill on it. Fired
-           * alongside the link rather than before it — WhatsApp opens in its own tab either way, and keeping a
-           * client must never be something the bill waits on.
+           * Pressing Send is when a typed number becomes real: the client asked for their bill on it.
+           *
+           * QA 2026-12-12 — and naming them can earn them this bill's points, which the message has to carry. So where
+           * the caller answers with the rebuilt bill, Send waits for it, but never long: the tab is opened now (inside
+           * the tap, so no browser calls it a pop-up) and pointed at WhatsApp when the save answers or after
+           * SAVE_WAIT_MS, whichever is first. A slow or failed save sends the bill as it was, as before.
            */
-          onClick={() => {
-            if (onNumberGiven && !phone) onNumberGiven(toStoredPhone(typed)!);
+          onClick={(e) => {
+            setLateSave(false);
+            if (elsewhere) onSentElsewhere?.(toStoredPhone(typed)!);
+            if (!onNumberGiven || phone) return;
+            const saving: unknown = onNumberGiven(toStoredPhone(typed)!);
+            if (!(saving instanceof Promise)) return;
+            e.preventDefault();
+            void sendWhenSaved(saving as Promise<ReceiptRow[] | null>, window.open('', '_blank'), digits);
           }}
         >
           <IconWhatsApp />
@@ -231,6 +279,11 @@ export function ReceiptShare({
           {till ? tv('sendShort') : words.send}
         </button>
       )}
+      {lateSave ? (
+        <p className="pf-kept wi-receipt-late" role="status">
+          {tv('pointsSavedSendAgain')}
+        </p>
+      ) : null}
     </>
   );
 
