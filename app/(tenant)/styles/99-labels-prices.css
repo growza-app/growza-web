@@ -597,19 +597,24 @@
 .lbl-print {
   display: none;
 }
+/*
+ * Print: the labels alone. The sheet is a direct child of <body> (LabelsClient's portal), so every other child leaves
+ * the page with `display: none`. This used to be `body * { visibility: hidden }`: the hidden app kept its height, so a
+ * roll printer fed blank labels after the real ones — and the rule held on every screen's print, not only this one.
+ */
 @media print {
-  body * {
-    visibility: hidden;
+  body:has(> .lbl-print) > *:not(.lbl-print) {
+    display: none !important;
   }
-  .lbl-print,
-  .lbl-print * {
-    visibility: visible;
+  /* 00-base.css holds html and body to one screen with overflow hidden; in print that is one page, the rest cut off. */
+  html:has(> body > .lbl-print),
+  body:has(> .lbl-print) {
+    height: auto;
+    overflow: visible;
+    background: white;
   }
   .lbl-print {
     display: grid;
-    position: absolute;
-    left: 0;
-    top: 0;
     background: white;
   }
   .lbl-label {

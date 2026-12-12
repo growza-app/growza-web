@@ -211,3 +211,19 @@ describe('Owner, 2026-12-12 — pick a product with a tick, and clear them all',
     expect(en.products.labels.fillStock).toMatch(/^Select all/);
   });
 });
+
+describe('printing: the labels alone, no blank pages after them (QA 2026-12-12)', () => {
+  // 2 labels on a 30 × 55 roll came out as 7 pages: the app was only made invisible, so it kept its height.
+  it('the sheet is portalled straight under <body>, after mount', () => {
+    expect(src).toMatch(/import \{ createPortal \} from 'react-dom';/);
+    expect(src).toMatch(/\{mounted\s*\?\s*createPortal\(\s*<div\s+className=\{`lbl-print /);
+    expect(src).toMatch(/<\/div>,\s*document\.body,\s*\)\s*: null\}/);
+  });
+  it('in print every other child of <body> is display: none, never visibility: hidden', () => {
+    expect(css).toMatch(/body:has\(> \.lbl-print\) > \*:not\(\.lbl-print\) \{\s*display: none !important;/);
+    expect(css).not.toMatch(/body \* \{\s*visibility: hidden;/);
+    // 00-base.css: html, body { height: 100%; overflow: hidden } — in print that clipped every label after the first page.
+    expect(css).toMatch(/html:has\(> body > \.lbl-print\),\s*body:has\(> \.lbl-print\) \{\s*height: auto;\s*overflow: visible;/);
+    expect(css).not.toMatch(/\.lbl-print \{[^}]*position: absolute/);
+  });
+});
