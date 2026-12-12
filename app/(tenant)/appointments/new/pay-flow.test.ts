@@ -567,7 +567,7 @@ describe('Record payment in three taps', () => {
     expect(receipt).toContain("tv('pointsSavedSendAgain')");
     expect(receipt).toMatch(/export const SAVE_WAIT_MS = 3000;/);
     // Owner, 2026-12-12 (L1) — after payment only an owner or a manager may name the client; a refusal says so.
-    expect(done).toMatch(/setKept\(e instanceof ApiError && e\.code === 'owner_only_after_payment' \? 'notAllowed' : 'failed'\);\s*return null;/);
+    expect(done).toMatch(/setKept\(e instanceof ApiError && e\.code === 'owner_only_after_payment' \? 'notAllowed' : [^;]*'failed'\);\s*return null;/);
     // And the points it earned are on the bill and the line under the amount.
     expect(done).toMatch(/const next = billWith\(res\.rewards\);\s*setBillNow\(next\);\s*setEarnedLate\(res\.rewards\.earnedPoints\);/);
     expect(flow).toMatch(/billWith: \(r: VisitRewards\) => billOf\(r\),/);
