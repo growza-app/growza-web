@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Product } from '../../lib/api-types';
-import { PER_SHEET, PRESETS, clampCount, labelItems, printableItem, toMake } from './LabelsClient';
+import { KINDS, PER_SHEET, PRESETS, clampCount, kindOf, labelItems, printableItem, readPaper, sizeText, toMake } from './LabelsClient';
 
 /**
  * Owner, 2026-12-01 — Print labels in two steps: products and how many, then paper, price and a picture of the label.
@@ -12,15 +12,10 @@ const css = readFileSync(new URL('../../styles/99-labels-prices.css', import.met
 const en = JSON.parse(readFileSync(new URL('../../../../messages/en.json', import.meta.url), 'utf8'));
 const hi = JSON.parse(readFileSync(new URL('../../../../messages/hi.json', import.meta.url), 'utf8'));
 
-const product = (over: Partial<Product>): Product =>
-  ({ id: 'p', name: 'Ball', active: true, priceMinor: 79900, barcode: null, stock: 3, sizes: [], variantCount: 0, ...over }) as unknown as Product;
+const product = (over: Partial<Product>): Product => ({ id: 'p', name: 'Ball', active: true, priceMinor: 79900, barcode: null, stock: 3, sizes: [], variantCount: 0, ...over }) as unknown as Product;
 
 describe('which labels can be printed', () => {
-  const items = labelItems([
-    product({ id: 'a', name: 'Ball', barcode: null }),
-    product({ id: 'b', name: 'Bat', barcode: '8901234567890' }),
-    product({ id: 'c', name: 'Cap', barcode: 'ABC-1' }),
-  ]);
+  const items = labelItems([product({ id: 'a', name: 'Ball', barcode: null }), product({ id: 'b', name: 'Bat', barcode: '8901234567890' }), product({ id: 'c', name: 'Cap', barcode: 'ABC-1' })]);
   it('a product with no code can be chosen (its code is made at Print), a drawable EAN-13 can, any other code cannot', () => {
     expect(items.map((i) => [i.name, printableItem(i)])).toEqual([
       ['Ball', true],
@@ -54,19 +49,25 @@ describe('the count box', () => {
 });
 
 describe('making codes before printing', () => {
-  const all = labelItems([
-    product({ id: 'a', name: 'Ball', barcode: null }),
-    product({ id: 'b', name: 'Bat', barcode: null }),
-    product({ id: 'c', name: 'Cap', barcode: '8901234567890' }),
-  ]);
+  const all = labelItems([product({ id: 'a', name: 'Ball', barcode: null }), product({ id: 'b', name: 'Bat', barcode: null }), product({ id: 'c', name: 'Cap', barcode: '8901234567890' })]);
   it('makes every code at the branch in one request when every product missing one is chosen', () => {
     expect(toMake(all, all)).toEqual({ all: true, productIds: ['a', 'b'] });
   });
   it('makes only the chosen products’ codes otherwise', () => {
-    expect(toMake(all.filter((i) => i.productId !== 'b'), all)).toEqual({ all: false, productIds: ['a'] });
+    expect(
+      toMake(
+        all.filter((i) => i.productId !== 'b'),
+        all,
+      ),
+    ).toEqual({ all: false, productIds: ['a'] });
   });
   it('makes nothing when every chosen product has a code', () => {
-    expect(toMake(all.filter((i) => i.productId === 'c'), all)).toEqual({ all: false, productIds: [] });
+    expect(
+      toMake(
+        all.filter((i) => i.productId === 'c'),
+        all,
+      ),
+    ).toEqual({ all: false, productIds: [] });
   });
   it('prints only once the shelf is read again, so the labels carry the new codes', () => {
     expect(src).toMatch(/await load\(\);\s*setPrintWhenLoaded\(true\);/);
@@ -75,15 +76,16 @@ describe('making codes before printing', () => {
 });
 
 describe('the two steps', () => {
-  it('opens on the products with no code, one label each, when there are any', () => {
-    expect(src).toMatch(/setFilter\('missing'\);\s*setCounts\(Object\.fromEntries\(none\.map\(\(i\) => \[i\.key, 1\]\)\)\);/);
+  it('opens on the products with no code, with nothing ticked (owner, 2026-12-12)', () => {
+    expect(src).toContain("if (items.some((i) => !i.code)) setFilter('missing');");
+    expect(src).not.toMatch(/setCounts\(Object\.fromEntries\(none\.map/);
   });
   it('keeps the count and its button in a bar at the screen’s foot on both steps', () => {
     expect((src.match(/className="ro-bar lbl-bar"/g) ?? []).length).toBe(2);
     expect(src).toContain("{t('next')}");
   });
   it('says how many sheets before printing: 65 or 24 on an A4 sheet, one at a time on a roll', () => {
-    expect(PER_SHEET).toEqual({ a4_65: 65, a4_24: 24, a4_cut: 24, roll_50x25: 1, roll_38x25: 1 });
+    expect(PER_SHEET).toEqual({ a4_65: 65, a4_24: 24, a4_cut: 24, roll_50x25: 1, roll_38x25: 1, roll_30x55: 1 });
     expect(Object.keys(PER_SHEET).sort()).toEqual(Object.keys(PRESETS).sort());
   });
   it('names each paper in plain words, in English and Hindi', () => {
@@ -138,11 +140,74 @@ describe('Owner, 2026-12-01 — plain paper, cut with scissors', () => {
   });
   it('draws a dashed line in the middle of the gap, and only on that paper — a pre-cut sticker sheet gets none', () => {
     expect(css).toMatch(/\.lbl-print\.is-cut \.lbl-label:not\(\.is-skipped\) \{[^}]*outline: 0\.2mm dashed #888;[^}]*outline-offset: 1mm;/);
-    for (const k of ['a4_65', 'a4_24', 'roll_50x25', 'roll_38x25'] as const) expect(PRESETS[k].cut, k).toBe(false);
+    for (const k of ['a4_65', 'a4_24', 'roll_50x25', 'roll_38x25', 'roll_30x55'] as const) expect(PRESETS[k].cut, k).toBe(false);
     expect(src).toContain("${p.cut ? 'is-cut' : ''}");
   });
   it('says it is for plain paper or an uncut sticker sheet, in both languages', () => {
     expect(en.products.labels.papers.a4_cut.name).toBe('A4 paper or uncut sticker sheet');
     expect(hi.products.labels.papers.a4_cut.name).toBeTruthy();
+  });
+});
+
+describe('Owner, 2026-12-12 — step 2: how you print, then the size, with the label drawn to its real shape', () => {
+  it('splits the six papers into two kinds of three, every paper in exactly one', () => {
+    expect([...KINDS.sheet, ...KINDS.printer].sort()).toEqual(Object.keys(PRESETS).sort());
+    for (const k of KINDS.sheet) expect(kindOf(k), k).toBe('sheet');
+    for (const k of KINDS.printer) expect(kindOf(k), k).toBe('printer');
+  });
+  it('says each size in whole millimetres, and gives each a short name in both languages', () => {
+    expect(sizeText('a4_65')).toBe('38 × 21');
+    expect(sizeText('roll_30x55')).toBe('30 × 55');
+    for (const m of [en, hi]) for (const k of Object.keys(PRESETS)) expect(m.products.labels.papers[k].short, k).toBeTruthy();
+  });
+  it('draws the picture from the paper’s own width and height, on one scale', () => {
+    expect(src).toContain("style={{ '--lw': p.w, '--lh': p.h } as CSSProperties}");
+    expect(css).toMatch(/\.lbl-card \{[^}]*width: calc\(var\(--lw\) \* var\(--mm\)\);[^}]*height: calc\(var\(--lh\) \* var\(--mm\)\);/);
+  });
+  it('remembers the paper for the business, and ignores a saved value it does not know', () => {
+    expect(readPaper(JSON.stringify({ last: 'roll_30x55', sheet: 'a4_24', printer: 'roll_30x55' }))).toEqual({ last: 'roll_30x55', sheet: 'a4_24', printer: 'roll_30x55' });
+    // A size saved under the wrong kind falls back to that kind's first size.
+    expect(readPaper(JSON.stringify({ last: 'a4_24', sheet: 'roll_50x25', printer: 'a4_65' }))).toEqual({ last: 'a4_24', sheet: 'a4_65', printer: 'roll_50x25' });
+    expect(readPaper(JSON.stringify({ last: 'roll_99' }))).toBeNull();
+    expect(readPaper('not json')).toBeNull();
+    expect(readPaper(null)).toBeNull();
+    expect(src).toContain("const paperKey = (tenantId: string | null | undefined) => `growza.labels.paper.${tenantId ?? ''}`;");
+  });
+  it('puts the two Fill all choices behind one button, and says what they did', () => {
+    expect(src).toContain('aria-expanded={fillOpen}');
+    expect(src).toMatch(/<p className="lbl-meta lbl-filled" role="status">/);
+    // The key and the count are kept, never the sentence, so the line changes language with the page.
+    expect(src).toContain('{t(filled.key, { n: filled.n })}');
+    for (const m of [en, hi]) {
+      expect(m.products.labels.filledOne, 'filledOne').toMatch(/\{n, plural/);
+      expect(m.products.labels.filledStock, 'filledStock').toMatch(/\{n, plural/);
+    }
+  });
+  it('keeps the barcode note to one sentence beside the count, and the GS1 detail in the page’s information', () => {
+    expect(en.products.labels.note).toBeUndefined();
+    expect(en.products.labels.subtitle).toContain('GS1');
+    expect(hi.products.labels.subtitle).toContain('GS1');
+  });
+});
+
+describe('Owner, 2026-12-12 — pick a product with a tick, and clear them all', () => {
+  it('puts a tick and the name in one label: ticked is 1 label, unticked is none, and the − n + still sets how many', () => {
+    expect(src).toMatch(/<label className=\{`lbl-pick \$\{ok \? '' : 'is-off'\}`\}>/);
+    expect(src).toContain('<input type="checkbox" checked={n > 0} onChange={(e) => setCount(i.key, e.target.checked ? 1 : 0)} />');
+    expect(src).toContain("aria-label={t('more', { name: label })}");
+    expect(css).toMatch(/\.lbl-pick \{[^}]*min-height: 2\.75rem;/);
+  });
+  it('gives a product that cannot be drawn no tick, only a space, so the names stay in one line', () => {
+    expect(src).toContain('<span className="lbl-pick-gap" aria-hidden="true" />');
+  });
+  it('clears only the products on screen, is off when none of them is chosen, and says how many it cleared', () => {
+    expect(src).toContain('const shownChosen = shown.filter((i) => countOf(i) > 0);');
+    expect(src).toContain('disabled={shownChosen.length === 0} onClick={clearAll}');
+    for (const m of [en, hi]) {
+      expect(m.products.labels.cleared, 'cleared').toMatch(/\{n, plural/);
+      expect(m.products.labels.clearAll, 'clearAll').toBeTruthy();
+    }
+    expect(en.products.labels.fillOne).toMatch(/^Select all/);
+    expect(en.products.labels.fillStock).toMatch(/^Select all/);
   });
 });
