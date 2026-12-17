@@ -24,10 +24,11 @@ import { IconChevronRight, IconClock, IconCutlery, IconLightbulb, IconStar, Icon
 import { whatsappHref } from '../lib/receipt-text';
 import { Avatar } from '../components/home/parts';
 import { useBranch } from '../components/BranchProvider';
-import { useMayOpen, useSession } from '../components/SessionProvider';
+import { useAreas, useMayOpen, useSession } from '../components/SessionProvider';
 import { ReportDates } from './ReportDates';
 import { RESTAURANT_TABS, type RestaurantTab } from './restaurant-tabs';
 import { ExpensesReport } from './money/ExpensesReport';
+import { DeliveryPayoutReport } from './DeliveryPayoutReport';
 import { useExpensesTotal } from './money/useExpensesTotal';
 import { MissYouSheet } from './MissYouSheet';
 import { GrowthLists } from './GrowthLists';
@@ -1296,7 +1297,11 @@ export function RestaurantReports({ initialTab = 'overview' }: { initialTab?: Re
   const branchContext = useBranch();
   const branch = branchContext.ready && branchContext.multi ? (branchContext.choice ?? '') : '';
   const ready = branchContext.ready || branches.length <= 1;
-  const tabs = RESTAURANT_TABS.filter((k) => (k !== 'inventory' || mayOpen('/inventory/reports')) && (k !== 'expenses' || mayOpen('/reports/expenses')));
+  const areas = useAreas();
+  const takesDelivery = (areas.deliveryApps ?? []).length > 0;
+  const tabs = RESTAURANT_TABS.filter(
+    (k) => (k !== 'inventory' || mayOpen('/inventory/reports')) && (k !== 'expenses' || mayOpen('/reports/expenses')) && (k !== 'delivery' || takesDelivery),
+  );
   const [tab, setTab] = useState<RestaurantTab>(tabs.includes(initialTab) ? initialTab : 'overview');
   const [dates, setDates] = useState(() => defaultReportRange(todayISO));
   const [expSlot, setExpSlot] = useState<HTMLElement | null>(null);
@@ -1323,8 +1328,8 @@ export function RestaurantReports({ initialTab = 'overview' }: { initialTab?: Re
   const who = `${session?.phone ?? ''}|${session?.businessName ?? ''}|${session?.role ?? ''}|${branches.map((b) => b.id).sort().join(',')}`;
   const load = useCallback(
     async (force = false) => {
-      // Expenses reads its own days and branch (ExpensesReport): nothing to read here.
-      if (!ready || tab === 'expenses') return;
+      // Expenses and Delivery apps read their own days and branch: nothing to read here.
+      if (!ready || tab === 'expenses' || tab === 'delivery') return;
       const mine = ++seq.current;
       const forKey = key;
       const cacheKey = `${who}|${forKey}`;
@@ -1430,13 +1435,16 @@ export function RestaurantReports({ initialTab = 'overview' }: { initialTab?: Re
         ))}
       </nav>
       {/* Tips are always the last 7 finished days against the 7 before: no dates to pick. */}
-      <div className="cr-toolbar" hidden={tab === 'tips'}>
+      {/* Jira GRW-794 — Delivery apps picks a checked file's week instead of typed dates. */}
+      <div className="cr-toolbar" hidden={tab === 'tips' || tab === 'delivery'}>
         <ReportDates from={dates.fromISO} to={dates.toISO} today={todayISO} labels={{ group: t('rangeLabel'), from: t('from'), to: t('to') }} onChange={changeDates} />
         {/* Owner, 2026-12-12 — Expenses' Add button sits beside the dates (ExpensesReport puts it here). */}
         {tab === 'expenses' ? <span ref={setExpSlot} className="exp-slot" /> : null}
       </div>
       {tab === 'expenses' ? (
         <ExpensesReport from={dates.fromISO} to={dates.toISO} addSlot={expSlot} />
+      ) : tab === 'delivery' ? (
+        <DeliveryPayoutReport />
       ) : failed ? (
         <div className="ord-state" role="alert">
           <p>{t('error')}</p>
