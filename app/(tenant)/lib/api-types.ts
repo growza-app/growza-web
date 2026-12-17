@@ -3306,6 +3306,8 @@ export interface PayoutUploadResult {
   fileId: string;
   alreadyChecked: boolean;
   replacedFileId: string | null;
+  /** Review 2026-12-17 — every live file this one replaced (the same days here, and the same file checked for another branch or app). */
+  replacedFileIds: string[];
   periodFrom: string;
   periodTo: string;
   app: PayoutApp;

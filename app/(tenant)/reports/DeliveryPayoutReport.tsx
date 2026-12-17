@@ -37,6 +37,12 @@ export function DeliveryPayoutReport() {
   const branches = session?.branches ?? [];
   const branch = branchContext.ready && branchContext.multi ? (branchContext.choice ?? '') : (branches[0]?.id ?? '');
   const ready = branchContext.ready || branches.length <= 1;
+  /*
+   * Review 2026-12-17 — only someone the API lets upload is offered "Check a file": the owner, a manager, or a role that MANAGES Reports.
+   * One that may only view Reports reads the checks and is never handed a button that ends in "Only the owner or a manager can do this".
+   */
+  const grid = session?.areas?.pages;
+  const mayCheck = session?.role === 'owner' || (grid ? grid.reports === 'manage' : session?.role === 'manager');
   const money = (minor: number) => formatMoney(minor, 'INR', locale);
   const n = (v: number) => v.toLocaleString(intlLocale(locale));
 
@@ -83,13 +89,15 @@ export function DeliveryPayoutReport() {
             ))}
           </div>
         ) : null}
-        <button type="button" className="btn btn-primary dp-check" onClick={() => setUploading(true)} disabled={!onlyBranch} aria-describedby={onlyBranch ? undefined : 'dp-pick-branch'}>
-          <IconUpload />
-          <span>{t('check')}</span>
-        </button>
+        {mayCheck ? (
+          <button type="button" className="btn btn-primary dp-check" onClick={() => setUploading(true)} disabled={!onlyBranch} aria-describedby={onlyBranch ? undefined : 'dp-pick-branch'}>
+            <IconUpload />
+            <span>{t('check')}</span>
+          </button>
+        ) : null}
       </div>
       {/* QA 2026-12-12 — no branch chosen: the branches as buttons in place, never "at the top". */}
-      {onlyBranch ? null : (
+      {onlyBranch || !mayCheck ? null : (
         <div id="dp-pick-branch">
           <ChooseBranchHere text={t('pickBranch')} />
         </div>
@@ -119,14 +127,14 @@ export function DeliveryPayoutReport() {
       ) : page === null ? (
         <div className="cr-card cr-skeleton" aria-busy="true" />
       ) : page.files.length === 0 ? (
-        <FirstVisit onCheck={() => setUploading(true)} disabled={!onlyBranch} />
+        <FirstVisit onCheck={mayCheck ? () => setUploading(true) : undefined} disabled={!onlyBranch} />
       ) : !anyFileCovers(page.files, app, page.from, page.to) ? (
-        <NotChecked app={app} days={dayRange(page.from, page.to, locale)} onCheck={() => setUploading(true)} disabled={!onlyBranch} />
+        <NotChecked app={app} days={dayRange(page.from, page.to, locale)} onCheck={mayCheck ? () => setUploading(true) : undefined} disabled={!onlyBranch} />
       ) : (
         <Answer page={page} money={money} n={n} branch={branch || null} app={app} />
       )}
 
-      {uploading && branch ? (
+      {uploading && branch && mayCheck ? (
         <UploadSheet apps={apps} first={app === 'all' ? undefined : app} branch={branch} onClose={() => setUploading(false)} onDone={afterUpload} />
       ) : null}
     </div>
@@ -155,7 +163,7 @@ function dayRange(from: string, to: string, locale: string): string {
 
 /* ───────────────────────────── First visit ───────────────────────────── */
 
-function FirstVisit({ onCheck, disabled }: { onCheck: () => void; disabled: boolean }) {
+function FirstVisit({ onCheck, disabled }: { onCheck?: () => void; disabled: boolean }) {
   const t = useTranslations('deliveryPayout');
   return (
     <section className="cr-card dp-first" aria-labelledby="dp-first-h">
@@ -168,10 +176,12 @@ function FirstVisit({ onCheck, disabled }: { onCheck: () => void; disabled: bool
         <li>{t('first.step2')}</li>
         <li>{t('first.step3')}</li>
       </ol>
-      <button type="button" className="btn btn-primary" onClick={onCheck} disabled={disabled}>
-        <IconUpload />
-        <span>{t('check')}</span>
-      </button>
+      {onCheck ? (
+        <button type="button" className="btn btn-primary" onClick={onCheck} disabled={disabled}>
+          <IconUpload />
+          <span>{t('check')}</span>
+        </button>
+      ) : null}
     </section>
   );
 }
@@ -179,7 +189,7 @@ function FirstVisit({ onCheck, disabled }: { onCheck: () => void; disabled: bool
 /* ───────────────────────────── Not checked ───────────────────────────── */
 
 /** QA 2026-12-15 #2 — files exist, but none of the chosen app covers these days: say so, never "All paid". */
-function NotChecked({ app, days, onCheck, disabled }: { app: AppChoice; days: string; onCheck: () => void; disabled: boolean }) {
+function NotChecked({ app, days, onCheck, disabled }: { app: AppChoice; days: string; onCheck?: () => void; disabled: boolean }) {
   const t = useTranslations('deliveryPayout');
   return (
     <section className="cr-card dp-first" aria-labelledby="dp-unchecked-h">
@@ -187,10 +197,12 @@ function NotChecked({ app, days, onCheck, disabled }: { app: AppChoice; days: st
         {app === 'all' ? t('unchecked.titleAny', { days }) : t('unchecked.title', { app: t(`app.${app}`), days })}
       </h2>
       <p className="dp-first-why">{t('unchecked.why')}</p>
-      <button type="button" className="btn btn-primary" onClick={onCheck} disabled={disabled}>
-        <IconUpload />
-        <span>{t('check')}</span>
-      </button>
+      {onCheck ? (
+        <button type="button" className="btn btn-primary" onClick={onCheck} disabled={disabled}>
+          <IconUpload />
+          <span>{t('check')}</span>
+        </button>
+      ) : null}
     </section>
   );
 }
