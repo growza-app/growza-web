@@ -228,6 +228,9 @@ const ACTION_LABELS: Record<string, string> = {
   'expense.deleted': 'Expense deleted',
   'expense.restored': 'Expense restored',
   'business.expense_desk_limit_set': 'Desk expense limit set',
+  'delivery_payout.file_checked': 'Payout file checked',
+  'delivery_payout.file_replaced': 'Payout file replaced',
+  'delivery_payout.outlet_moved': 'Delivery outlet moved',
 };
 
 /**

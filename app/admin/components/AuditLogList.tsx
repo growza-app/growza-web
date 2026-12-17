@@ -194,6 +194,10 @@ export const KNOWN_ACTIONS = [
   'expense.deleted',
   'expense.restored',
   'business.expense_desk_limit_set',
+  // Jira GRW-794 — a delivery app's payout file checked or replaced, and an outlet moved to another branch.
+  'delivery_payout.file_checked',
+  'delivery_payout.file_replaced',
+  'delivery_payout.outlet_moved',
 ] as const;
 
 interface AuditLogRow {

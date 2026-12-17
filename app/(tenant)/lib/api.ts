@@ -121,6 +121,10 @@ import type {
   StockReportPage,
   ByChannelPage,
   DeliveryAppTally,
+  PayoutCheckPage,
+  PayoutOrdersPage,
+  PayoutUploadResult,
+  PayoutApp,
   DeliveryTallyRange,
   CounterReportPage,
   DiscountReportPage,
@@ -369,6 +373,13 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   const res = await apiFetch(`${API_URL}${path}`, { cache: 'no-store', headers: await authHeaders(), signal });
   if (!res.ok) throw await apiError(res, path);
   return res.json() as Promise<T>;
+}
+
+/** Jira GRW-794 — a download the API writes itself (a .csv): the body as text, for a Blob. */
+async function getText(path: string): Promise<string> {
+  const res = await apiFetch(`${API_URL}${path}`, { cache: 'no-store', headers: await authHeaders() });
+  if (!res.ok) throw await apiError(res, path);
+  return res.text();
 }
 
 /** The one place an error response becomes an ApiError, so `code` can never be dropped by one call site. */
@@ -711,6 +722,16 @@ export interface RewardSettings {
 export interface AlertPrefs {
   prefs: Array<{ kind: AlertKind; enabled: boolean }>;
   devices: number;
+}
+
+/** Jira GRW-794 — the payout check's query: empty values are left out, so "every branch" and "both apps" are the API's own default. */
+function payoutParams(q: Record<string, string | number | null | undefined>): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) {
+    if (v === null || v === undefined || v === '' || (k === 'app' && v === 'all')) continue;
+    p.set(k === 'location' ? 'locationId' : k, String(v));
+  }
+  return p.toString();
 }
 
 export const api = {
@@ -1205,6 +1226,18 @@ export const api = {
   /** Jira GRW-658 — the owner's commission for one app, in percent to two places (null clears it). */
   setDeliveryAppCommission: (app: 'swiggy' | 'zomato', percent: number | null) =>
     put<{ app: string; commissionBp: number | null }>(`/api/v1/delivery-apps/${app}/commission`, { percent }),
+  /** Jira GRW-794 — check one weekly payout file from an app, for one branch. Refusals come back as ApiError with the plain reason. */
+  uploadPayoutFile: (app: PayoutApp, locationId: string, file: File) =>
+    uploadFile<PayoutUploadResult>(`/api/v1/delivery-apps/${app}/payout-files?${new URLSearchParams({ locationId }).toString()}`, 'file', file),
+  /** Jira GRW-794 — the payout check for a period (the latest checked file's, when none is named). */
+  payoutCheck: (q: { from?: string; to?: string; location?: string | null; app?: PayoutApp | 'all' }) =>
+    get<PayoutCheckPage>(`/api/v1/delivery-apps/payout-check?${payoutParams(q)}`),
+  /** Jira GRW-794 — a page of orders in one group, or in Needs a look. */
+  payoutOrders: (q: { from: string; to: string; location?: string | null; app?: PayoutApp | 'all'; group: string; page: number }) =>
+    get<PayoutOrdersPage>(`/api/v1/delivery-apps/payout-check/orders?${payoutParams(q)}`),
+  /** Jira GRW-794 — the same orders as a spreadsheet the owner can send the app. */
+  payoutOrdersCsv: (q: { from: string; to: string; location?: string | null; app?: PayoutApp | 'all'; group: string }) =>
+    getText(`/api/v1/delivery-apps/payout-check/orders.csv?${payoutParams(q)}`),
   /** Jira GRW-633 — what to order before the season, size by size: last year's sales in the same days, less the shelf. */
   reorder: (q: ReorderQuery) => get<ReorderPage>(`/api/v1/reports/reorder?${reorderParams(q)}`),
   /** Jira GRW-633 — the owner's own number over a suggestion (null clears it). */

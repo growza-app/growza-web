@@ -1,0 +1,474 @@
+/*
+ * Jira GRW-794 — Reports › Delivery apps (reports/DeliveryPayoutReport.tsx).
+ *
+ * Laid out at 344px first, then widened. Tokens only; `rem` type. One accent (the green of "paid right" and the primary button);
+ * red only for money the apps are short by; the money bar's six parts are the accent and the forest greens, never a third brand colour.
+ */
+
+.dp {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-3);
+}
+
+/*
+ * UI 2026-12-17 — one bar: the apps on their own row on a phone, then the checked weeks beside the button. On a laptop all three share
+ * one row. The weeks take what the button leaves and scroll inside it; the button keeps its own width and sits on the right edge.
+ */
+.dp-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'apps apps'
+    'weeks check';
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.dp-bar .page-tabs {
+  margin-bottom: 0;
+}
+
+.dp-apps {
+  grid-area: apps;
+}
+
+.dp-bar .dp-weeks {
+  grid-area: weeks;
+}
+
+.dp-check {
+  grid-area: check;
+  justify-self: end;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  white-space: nowrap;
+}
+
+.dp-hint {
+  margin: 0;
+  font-size: var(--fs-2);
+  color: var(--muted);
+}
+
+/* The weeks strip: one tap per checked week; scrolls sideways on a phone rather than wrapping into rows. */
+.dp-weeks {
+  display: flex;
+  gap: var(--sp-2);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.dp-weeks::-webkit-scrollbar {
+  display: none;
+}
+
+.dp-week {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 44px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dp-week.is-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.dp-week-days {
+  font-size: var(--fs-3);
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.dp-week-apps {
+  font-size: var(--fs-1);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* A phone has room beside the button for the days only; the app names come back on a laptop. */
+@media (max-width: 860px) {
+  .dp-week-apps {
+    display: none;
+  }
+}
+
+/* The answer. */
+.cr-hero.dp-short {
+  color: var(--danger-deep);
+}
+
+.cr-hero.dp-right {
+  color: var(--accent-deep);
+}
+
+.dp-smalls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-2);
+  margin: 0;
+}
+
+.dp-smalls > div {
+  padding-top: var(--sp-2);
+  border-top: 1px solid var(--border);
+}
+
+.dp-smalls dt {
+  font-size: var(--fs-1);
+  color: var(--muted);
+}
+
+.dp-smalls dd {
+  margin: 2px 0 0;
+  font-size: var(--fs-6);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.dp-was {
+  display: block;
+  font-size: var(--fs-1);
+  font-weight: 500;
+}
+
+.dp-was.is-worse {
+  color: var(--danger-deep);
+}
+
+.dp-was.is-better {
+  color: var(--accent-deep);
+}
+
+/* Where the food money went: one bar, six parts, and a legend that always has the same six rows. */
+.dp-moneybar {
+  display: flex;
+  height: 14px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--border);
+}
+
+.dp-part {
+  flex-basis: 0;
+  min-width: 2px;
+}
+
+.dp-part-bank { background: var(--accent); }
+.dp-part-commission { background: var(--forest); }
+.dp-part-gst { background: var(--forest-2); }
+.dp-part-ads { background: var(--muted); }
+.dp-part-tds { background: var(--mint); }
+.dp-part-other { background: var(--canvas-line); }
+
+.dp-legend {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dp-legend li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-2);
+}
+
+.dp-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.dp-legend-name {
+  color: var(--muted);
+}
+
+.dp-legend-value {
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+/* Why orders were cancelled. */
+.dp-reasons {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dp-reasons li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-2) 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-3);
+}
+
+.dp-reasons li:last-child {
+  border-bottom: 0;
+}
+
+.dp-reason-n {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The orders. */
+.dp-orders-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.dp-download {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.dp-orders-tabs {
+  margin-bottom: 0;
+}
+
+/* Where the money went, then why orders were cancelled: one column on a phone. */
+.dp-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-3);
+}
+
+.dp-pair:empty {
+  display: none;
+}
+
+.dp-list-skeleton {
+  min-height: 8rem;
+}
+
+.dp-empty {
+  margin: 0;
+  padding: var(--sp-4) 0;
+  font-size: var(--fs-3);
+  color: var(--muted);
+  text-align: center;
+}
+
+.dp-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dp-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-1);
+  padding: var(--sp-3) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.dp-row:last-child {
+  border-bottom: 0;
+}
+
+.dp-row-main,
+.dp-row-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-2);
+  min-width: 0;
+}
+
+.dp-row-ref {
+  font-size: var(--fs-4);
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.dp-row-meta,
+.dp-row-why {
+  font-size: var(--fs-2);
+  color: var(--muted);
+}
+
+.dp-row-short {
+  font-size: var(--fs-3);
+  font-weight: 600;
+  color: var(--danger-deep);
+  font-variant-numeric: tabular-nums;
+}
+
+.dp-chip {
+  display: inline-block;
+  padding: 2px var(--sp-2);
+  border-radius: 999px;
+  font-size: var(--fs-1);
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--slate-soft);
+  color: var(--text);
+}
+
+.dp-chip-paid_right { background: var(--accent-soft); color: var(--accent-ink); }
+.dp-chip-charged_more,
+.dp-chip-not_in_file { background: var(--danger-soft); color: var(--danger-deep); }
+.dp-chip-not_at_till,
+.dp-chip-check_number,
+.dp-chip-sold_but_cancelled { background: var(--amber-soft); color: var(--amber-ink); }
+
+/* First visit. */
+.dp-first {
+  display: grid;
+  gap: var(--sp-3);
+  justify-items: start;
+}
+
+.dp-first-title {
+  margin: 0;
+  font-size: var(--fs-7);
+  font-weight: 600;
+}
+
+.dp-first-why {
+  margin: 0;
+  font-size: var(--fs-3);
+  color: var(--muted);
+}
+
+.dp-steps {
+  margin: 0;
+  padding-left: var(--sp-5);
+  display: grid;
+  gap: var(--sp-1);
+  font-size: var(--fs-3);
+}
+
+.dp-first .btn {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* Upload sheet. */
+.dp-sheet-body {
+  display: grid;
+  gap: var(--sp-3);
+  padding: 0 var(--sp-4) var(--sp-4);
+}
+
+.dp-field {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.dp-field legend {
+  font-size: var(--fs-3);
+  font-weight: 600;
+  margin-bottom: var(--sp-2);
+}
+
+.dp-field .page-tabs {
+  margin-bottom: 0;
+}
+
+.dp-file {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  padding: var(--sp-3);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  background: var(--page-bg);
+  cursor: pointer;
+}
+
+.dp-file input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.dp-file:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.dp-file-name {
+  font-size: var(--fs-3);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.dp-send {
+  min-height: 48px;
+  width: 100%;
+}
+
+@media (min-width: 861px) {
+  .dp-bar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'apps weeks check';
+  }
+
+  /* UI 2026-12-17 — the two order tabs hug their labels, as the apps filter does; stretched, they left a long empty grey track. */
+  .dp-orders-tabs {
+    justify-self: start;
+  }
+
+  /* The order on the left, what is wrong with it right beside it — not pushed to the far edge of a wide card. */
+  .dp-row {
+    grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--sp-5);
+  }
+
+  /* Each name sits near its amount: three columns of a set width, not three thirds of the card. */
+  .dp-legend {
+    grid-template-columns: repeat(3, minmax(0, 15rem));
+    column-gap: var(--sp-7);
+  }
+
+  .dp-smalls {
+    grid-template-columns: repeat(3, minmax(0, 12rem));
+    column-gap: var(--sp-5);
+  }
+}
+
+@media (min-width: 1100px) {
+  .dp-pair:has(> .dp-money + .dp-why) {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  .dp-pair:has(> .dp-money + .dp-why) .dp-legend {
+    grid-template-columns: repeat(2, minmax(0, 15rem));
+  }
+}
