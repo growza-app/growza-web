@@ -1303,6 +1303,20 @@ export function RestaurantReports({ initialTab = 'overview' }: { initialTab?: Re
     (k) => (k !== 'inventory' || mayOpen('/inventory/reports')) && (k !== 'expenses' || mayOpen('/reports/expenses')) && (k !== 'delivery' || takesDelivery),
   );
   const [tab, setTab] = useState<RestaurantTab>(tabs.includes(initialTab) ? initialTab : 'overview');
+  /*
+   * UI 2026-12-17 — on a phone the tabs scroll sideways, and a tab opened by its link (Delivery apps, Expenses) sat past the right
+   * edge: the screen named nothing the owner could see. The chosen tab is brought into the strip — sideways only, the page stays put.
+   */
+  const tabsRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const strip = tabsRef.current;
+    const on = strip?.querySelector<HTMLElement>('.srp-nav-tab.is-active');
+    if (!strip || !on || strip.scrollWidth <= strip.clientWidth) return;
+    const left = on.offsetLeft - strip.offsetLeft;
+    if (left < strip.scrollLeft || left + on.offsetWidth > strip.scrollLeft + strip.clientWidth) {
+      strip.scrollLeft = Math.max(0, left - (strip.clientWidth - on.offsetWidth) / 2);
+    }
+  }, [tab]);
   const [dates, setDates] = useState(() => defaultReportRange(todayISO));
   const [expSlot, setExpSlot] = useState<HTMLElement | null>(null);
   const spentMinor = useExpensesTotal(dates.fromISO, dates.toISO, branch, tab === 'overview');
@@ -1427,7 +1441,7 @@ export function RestaurantReports({ initialTab = 'overview' }: { initialTab?: Re
 
   return (
     <div className="cr rr">
-      <nav className="srp-nav srp-nav-links rr-tabs" aria-label={t('tabsLabel')}>
+      <nav ref={tabsRef} className="srp-nav srp-nav-links rr-tabs" aria-label={t('tabsLabel')}>
         {tabs.map((k) => (
           <button key={k} type="button" className={`srp-nav-tab ${k === tab ? 'is-active' : ''}`} aria-current={k === tab ? 'page' : undefined} onClick={() => choose(k)}>
             {t(`tabs.${k}`)}

@@ -11,9 +11,16 @@
   gap: var(--sp-3);
 }
 
+/*
+ * UI 2026-12-17 — one bar: the apps on their own row on a phone, then the checked weeks beside the button. On a laptop all three share
+ * one row. The weeks take what the button leaves and scroll inside it; the button keeps its own width and sits on the right edge.
+ */
 .dp-bar {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'apps apps'
+    'weeks check';
   align-items: center;
   gap: var(--sp-2);
 }
@@ -22,12 +29,22 @@
   margin-bottom: 0;
 }
 
+.dp-apps {
+  grid-area: apps;
+}
+
+.dp-bar .dp-weeks {
+  grid-area: weeks;
+}
+
 .dp-check {
+  grid-area: check;
+  justify-self: end;
   min-height: 44px;
-  margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
+  white-space: nowrap;
 }
 
 .dp-hint {
@@ -42,7 +59,6 @@
   gap: var(--sp-2);
   overflow-x: auto;
   scrollbar-width: none;
-  padding-bottom: var(--sp-1);
 }
 
 .dp-weeks::-webkit-scrollbar {
@@ -51,10 +67,11 @@
 
 .dp-week {
   flex: none;
-  display: grid;
-  gap: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
   min-height: 44px;
-  padding: var(--sp-2) var(--sp-3);
+  padding: 0 var(--sp-3);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
@@ -79,6 +96,13 @@
   font-size: var(--fs-1);
   color: var(--muted);
   white-space: nowrap;
+}
+
+/* A phone has room beside the button for the days only; the app names come back on a laptop. */
+@media (max-width: 860px) {
+  .dp-week-apps {
+    display: none;
+  }
 }
 
 /* The answer. */
@@ -224,6 +248,17 @@
 
 .dp-orders-tabs {
   margin-bottom: 0;
+}
+
+/* Where the money went, then why orders were cancelled: one column on a phone. */
+.dp-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-3);
+}
+
+.dp-pair:empty {
+  display: none;
 }
 
 .dp-list-skeleton {
@@ -398,17 +433,42 @@
 }
 
 @media (min-width: 861px) {
+  .dp-bar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'apps weeks check';
+  }
+
+  /* UI 2026-12-17 — the two order tabs hug their labels, as the apps filter does; stretched, they left a long empty grey track. */
+  .dp-orders-tabs {
+    justify-self: start;
+  }
+
+  /* The order on the left, what is wrong with it right beside it — not pushed to the far edge of a wide card. */
   .dp-row {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr);
     align-items: center;
-  }
-
-  .dp-row-end {
-    justify-content: flex-end;
-  }
-
-  .dp-legend {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
     column-gap: var(--sp-5);
+  }
+
+  /* Each name sits near its amount: three columns of a set width, not three thirds of the card. */
+  .dp-legend {
+    grid-template-columns: repeat(3, minmax(0, 15rem));
+    column-gap: var(--sp-7);
+  }
+
+  .dp-smalls {
+    grid-template-columns: repeat(3, minmax(0, 12rem));
+    column-gap: var(--sp-5);
+  }
+}
+
+@media (min-width: 1100px) {
+  .dp-pair:has(> .dp-money + .dp-why) {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  .dp-pair:has(> .dp-money + .dp-why) .dp-legend {
+    grid-template-columns: repeat(2, minmax(0, 15rem));
   }
 }

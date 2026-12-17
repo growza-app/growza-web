@@ -89,6 +89,20 @@ export function DeliveryPayoutReport() {
             ))}
           </div>
         ) : null}
+        {/* UI 2026-12-17 — the checked weeks share the bar's row with the button, never a row of their own. One line each; the app is named only under "Both". */}
+        {weeks.length > 0 ? (
+          <div className="dp-weeks" role="group" aria-label={t('weeksLabel')}>
+            {weeks.map((w) => {
+              const on = page && page !== 'failed' && page.from === w.from && page.to === w.to;
+              return (
+                <button key={`${w.from}|${w.to}`} type="button" className={`dp-week${on ? ' is-on' : ''}`} aria-pressed={!!on} onClick={() => setPeriod(w)}>
+                  <span className="dp-week-days">{dayRange(w.from, w.to, locale)}</span>
+                  {app === 'all' ? <span className="dp-week-apps">{w.apps.map((a) => t(`app.${a}`)).join(' · ')}</span> : null}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
         {mayCheck ? (
           <button type="button" className="btn btn-primary dp-check" onClick={() => setUploading(true)} disabled={!onlyBranch} aria-describedby={onlyBranch ? undefined : 'dp-pick-branch'}>
             <IconUpload />
@@ -103,19 +117,6 @@ export function DeliveryPayoutReport() {
         </div>
       )}
 
-      {weeks.length > 0 ? (
-        <div className="dp-weeks" role="group" aria-label={t('weeksLabel')}>
-          {weeks.map((w) => {
-            const on = page && page !== 'failed' && page.from === w.from && page.to === w.to;
-            return (
-              <button key={`${w.from}|${w.to}`} type="button" className={`dp-week${on ? ' is-on' : ''}`} aria-pressed={!!on} onClick={() => setPeriod(w)}>
-                <span className="dp-week-days">{dayRange(w.from, w.to, locale)}</span>
-                <span className="dp-week-apps">{w.apps.map((a) => t(`app.${a}`)).join(' · ')}</span>
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
 
       {page === 'failed' ? (
         <div className="ord-state" role="alert">
@@ -256,8 +257,10 @@ function Answer({ page, money, n, branch, app }: { page: PayoutCheckPage; money:
         {unrated > 0 ? <p className="dp-hint">{t('answer.unrated', { n: unrated })}</p> : null}
       </section>
 
+      {/* UI 2026-12-17 — where the money went and why orders were cancelled sit side by side on a laptop: the second is short. */}
+      <div className="dp-pair">
       {food > 0 ? (
-        <section className="cr-card rr-card" aria-labelledby="dp-money-h">
+        <section className="cr-card rr-card dp-money" aria-labelledby="dp-money-h">
           <h2 className="cr-label" id="dp-money-h">
             {t('money.title', { amount: money(food) })}
           </h2>
@@ -283,7 +286,7 @@ function Answer({ page, money, n, branch, app }: { page: PayoutCheckPage; money:
       ) : null}
 
       {page.reasons.length > 0 ? (
-        <section className="cr-card rr-card" aria-labelledby="dp-why-h">
+        <section className="cr-card rr-card dp-why" aria-labelledby="dp-why-h">
           <h2 className="cr-label" id="dp-why-h">
             {t('why.title', { n: cancelled })}
           </h2>
@@ -297,6 +300,7 @@ function Answer({ page, money, n, branch, app }: { page: PayoutCheckPage; money:
           </ul>
         </section>
       ) : null}
+      </div>
 
       <Orders page={page} money={money} branch={branch} app={app} />
     </>
