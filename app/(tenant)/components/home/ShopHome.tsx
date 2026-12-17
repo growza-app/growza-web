@@ -43,7 +43,9 @@ import {
   IconReceipt,
   IconReports,
   IconTable,
+  IconExpense,
 } from '../icons';
+import { useTranslations } from 'next-intl';
 import { Avatar, Card, CardError, DarkStatCard, HomeHeader, PageHead, PayGaugeCard, QuickTiles, Segmented, WeekBarsCard, exactRupees, paySlicesOf, rupees, shortRupees } from './parts';
 import { CheckInCard } from './CheckInCard';
 import { PaymentBar, PaymentLine } from './MoneyHero';
@@ -454,6 +456,7 @@ export function ShopHome({
    * with the "not yet" sentence (Jira GRW-610) whose only two buttons are Orders and Stock — two of these tiles. A
    * door onto that is a door onto nothing; it opens when a shop has reports of its own, Jira GRW-591.
    */
+  const tx = useTranslations('expenses');
   const stockBranch = branch ? `?branch=${encodeURIComponent(branch)}` : '';
   /*
    * The salon's Quick links are eight tiles, four across, two rows — enough that the grid reads as a
@@ -484,7 +487,11 @@ export function ShopHome({
       ? [
           tablesOn && canReports
             ? { href: '/pos', label: s.tablesTitle, icon: <IconTable />, tone: 'blue' }
-            : { href: '/pos?mode=queue', label: tablesOn ? s.pickupTitle : s.queueTitle, icon: <IconNavOrders />, tone: 'blue' },
+            : /*
+               * Owner, 2026-12-17 — Expenses, not the Queue: the Queue is already the phone bar's own button, and rent,
+               * salary and the day's tea are noted from Home without going through Reports (Jira GRW-789).
+               */
+              { href: '/reports/expenses', label: tx('title'), icon: <IconExpense />, tone: 'blue' },
         ]
       : []),
     // Owner, 2026-11-24 — the same picture as the phone bar's Menu: fork and knife for a kitchen, a box for a shop.
