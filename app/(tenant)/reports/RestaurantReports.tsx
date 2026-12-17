@@ -307,9 +307,27 @@ export function OverviewTab({
   onOpen?: (tab: RestaurantTab) => void;
 }) {
   const t = useReportT();
+  const pr = useTranslations('moneyReports.profit');
   const locale = useLocale();
   const money: Money = (m) => rupees(m, locale);
-  if (data.sales.value === 0 && data.bills.value === 0) return <p className="rr-empty">{t('empty')}</p>;
+  if (data.sales.value === 0 && data.bills.value === 0) {
+    // Develop QA 2026-12-16 — a week with rent paid and nothing sold is a loss, not an empty page: what was spent, and
+    // what is left after it (below zero), stay on screen. Nothing spent either: the plain empty line.
+    if (spentMinor === null || spentMinor <= 0) return <p className="rr-empty">{t('empty')}</p>;
+    return (
+      <section className="cr-card rr-card" aria-labelledby="rr-sales-h">
+        <div className="rr-lead">
+          <h2 className="cr-label" id="rr-sales-h">{t('overview.sales')}</h2>
+          <p className="cr-hero">{money(0)}</p>
+          <p className="rr-empty">{t('empty')}</p>
+        </div>
+        <div className="rr-smalls">
+          <SpentFigure minor={spentMinor} money={money} onOpen={onOpen ? () => onOpen('expenses') : undefined} />
+          <Small label={pr('afterExpensesLabel')} value={<span className="rr-loss">{money(-spentMinor)}</span>} />
+        </div>
+      </section>
+    );
+  }
   const day = new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'short', timeZone: 'UTC' });
   const weekday = new Intl.DateTimeFormat(intlLocale(locale), { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   const dateOnly = new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', timeZone: 'UTC' });

@@ -27,7 +27,19 @@ export function ProfitReport() {
     <MoneyShell report={report}>
       {(r) =>
         !r.anySales ? (
-          <MoneyEmpty text={t('nothing')} />
+          <>
+            <MoneyEmpty text={t('nothing')} />
+            {/* Develop QA 2026-12-16 — nothing sold, money spent: the loss is still said, not hidden behind the empty line. */}
+            {spent !== null && spent > 0 ? (
+              <section className="srp-totals srp-kpi-grid" aria-label={p('title')}>
+                <div className="srp-kpi-card">
+                  <p className="srp-worth-label">{p('afterExpensesLabel')}</p>
+                  <p className="srp-kpi-num mr-loss">{f.money(-spent)}</p>
+                  <p className="srp-hint">{p('afterExpensesHint', { spent: f.money(spent) })}</p>
+                </div>
+              </section>
+            ) : null}
+          </>
         ) : (
           <>
             <section className="srp-totals srp-kpi-grid" aria-label={p('title')}>
