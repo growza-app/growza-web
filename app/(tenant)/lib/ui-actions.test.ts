@@ -239,7 +239,7 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
   // Jira GRW-714 — Ready, Undo and a dish ticked, on the kitchen screen.
   '/kitchen': ['POST /api/v1/kitchen/:saleId/ready', 'POST /api/v1/kitchen/lines/:lineId/done'],
   /*
-   * Jira GRW-794 — Check a payout file, on Reports › Delivery apps. Gated by the screen: the tab is Reports', and the API refuses the
+   * Jira GRW-794 — Import payout file (was "Check a payout file" until 2026-12-17), on Reports › Delivery apps. Gated by the screen: the tab is Reports', and the API refuses the
    * desk, a stylist and the kitchen even on that screen (owner, manager, or a role with Reports to manage). Needs shared ≥ 1.0.74,
    * where the route is in the Reports page's list.
    */

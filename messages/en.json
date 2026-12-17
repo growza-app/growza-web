@@ -7867,8 +7867,8 @@
       "swiggy": "Swiggy",
       "zomato": "Zomato"
     },
-    "check": "Check a payout file",
-    "pickBranch": "Choose one branch to check its payout file.",
+    "check": "Import payout file",
+    "pickBranch": "Choose one branch to import its payout file.",
     "error": "This could not be loaded.",
     "retry": "Try again",
     "first": {
@@ -7876,12 +7876,12 @@
       "why": "Each week the app sends a payout file. Growza reads it and matches every order to your till.",
       "step1": "In the Swiggy or Zomato Partner app, open Payouts.",
       "step2": "Download the weekly payout file (.xlsx or .csv).",
-      "step3": "Tap Check a payout file and choose it."
+      "step3": "Tap Import payout file and choose it."
     },
     "unchecked": {
-      "title": "No {app} file checked for {days}",
-      "titleAny": "No payout file checked for {days}",
-      "why": "Check a payout file for these days to see if the app paid you right."
+      "title": "No {app} file imported for {days}",
+      "titleAny": "No payout file imported for {days}",
+      "why": "Import the payout file for these days to see if the app paid you right."
     },
     "answer": {
       "short": "The apps are short by",
@@ -7936,13 +7936,13 @@
       "cancelled": "Cancelled"
     },
     "upload": {
-      "title": "Check a payout file",
+      "title": "Import payout file",
       "close": "Close",
       "which": "Which app sent it",
       "where": "Use the weekly file from Payouts in the {app} Partner app.",
       "pick": "Choose the file (.xlsx or .csv)",
       "chooseFile": "Choose the payout file first.",
-      "send": "Check this file",
+      "send": "Import this file",
       "reading": "Reading the file…"
     }
   }
