@@ -3100,7 +3100,8 @@
       "inventory": "Inventory",
       "customers": "Guests",
       "tips": "Tips",
-      "expenses": "Expenses"
+      "expenses": "Expenses",
+      "delivery": "Delivery apps"
     },
     "rangeLabel": "Dates",
     "from": "From",
@@ -7857,5 +7858,140 @@
     "showOwnBranchUnnamed": "Show my branch",
     "saved": "Expense saved.",
     "close": "Close"
+  },
+  "deliveryPayout": {
+    "appLabel": "Which app",
+    "weeksLabel": "Which week",
+    "app": {
+      "all": "Both",
+      "swiggy": "Swiggy",
+      "zomato": "Zomato"
+    },
+    "check": "Import payout file",
+    "pickBranch": "Choose one branch to import its payout file.",
+    "error": "This could not be loaded.",
+    "retry": "Try again",
+    "first": {
+      "title": "Check what Swiggy and Zomato paid you",
+      "why": "Each week the app sends a payout file. Growza reads it and matches every order to your till.",
+      "step1": "In the Swiggy or Zomato Partner app, open Payouts.",
+      "step2": "Download the weekly payout file (.xlsx or .csv).",
+      "step3": "Tap Import payout file and choose it."
+    },
+    "unchecked": {
+      "title": "No {app} file imported for {days}",
+      "titleAny": "No payout file imported for {days}",
+      "why": "Import the payout file for these days to see if the app paid you right."
+    },
+    "answer": {
+      "short": "The apps are short by",
+      "right": "Paid right",
+      "allPaid": "All paid",
+      "bank": "Reached your bank: {amount}",
+      "orders": "Orders",
+      "cancelled": "Cancelled",
+      "was": "was {pct}%",
+      "needs": "Need a look",
+      "unrated": "{n, plural, one {# order has} other {# orders have}} no commission at the till, so the commission on {n, plural, one {it} other {them}} could not be checked."
+    },
+    "money": {
+      "title": "Where the food money went ({amount})",
+      "bank": "Reached your bank",
+      "commission": "Commission",
+      "gst": "GST on commission",
+      "ads": "Ads",
+      "tds": "TDS",
+      "other": "Other fees"
+    },
+    "why": {
+      "title": "Why orders were cancelled ({n})",
+      "customer": "Customer cancelled",
+      "restaurant": "Kitchen could not take it",
+      "item_issue": "Item problem",
+      "rider": "Rider problem",
+      "other": "Other reason"
+    },
+    "orders": {
+      "title": "Orders",
+      "needs_a_look": "Need a look",
+      "all": "All orders",
+      "download": "Download",
+      "noun": "orders",
+      "noneToLook": "Nothing needs a look. Every order was paid right.",
+      "none": "No orders in this week.",
+      "noNumber": "No app number",
+      "shortBy": "Short by {amount}",
+      "rate": "Took {charged}%, agreed {agreed}%",
+      "typeNumber": "Type the app’s order number on this order at your till.",
+      "usedTwice": "Another order at your till has this number too.",
+      "soldButCancelled": "The app cancelled this order, but your till still has it as a sale."
+    },
+    "group": {
+      "paid_right": "Paid right",
+      "charged_more": "Charged more",
+      "not_at_till": "Not rung up at your till",
+      "not_in_file": "Not in the app’s file",
+      "check_number": "Check the order number",
+      "sold_but_cancelled": "Cancelled, but billed",
+      "cancelled": "Cancelled"
+    },
+    "upload": {
+      "title": "Import payout file",
+      "close": "Close",
+      "which": "Which app sent it",
+      "where": "Use the weekly file from Payouts in the {app} Partner app.",
+      "pick": "Choose the file (.xlsx or .csv)",
+      "chooseFile": "Choose the payout file first.",
+      "send": "Import this file",
+      "reading": "Reading the file…",
+      "importing": "Importing…",
+      "importN": "Import {count, plural, one {# order} other {# orders}}"
+    },
+    "preview": {
+      "title": "How your file was read",
+      "summary": "{orders, plural, one {# order} other {# orders}} · {days} · paid {amount}",
+      "cancelled": "{n} cancelled",
+      "sheet": "From the tab “{name}”.",
+      "columns": "Your column, and what it is read as",
+      "missing": "Not in this file: {names}.",
+      "unused": "Not read: {names}.",
+      "first": "First {n, plural, one {order} other {# orders}}",
+      "cancelledTag": "Cancelled",
+      "bill": "Bill {bill}",
+      "paid": "Paid {paid}",
+      "already": "This file is already imported. Nothing will change.",
+      "replaces": "A file for these days is already imported. This one takes its place.",
+      "open": "Show these days",
+      "field": {
+        "orderId": "Order number",
+        "date": "Order date",
+        "bill": "Bill",
+        "net": "Paid to you",
+        "status": "Delivered or cancelled",
+        "commission": "Commission",
+        "commissionGst": "GST on commission",
+        "ads": "Ads",
+        "tds": "TDS",
+        "outlet": "Outlet",
+        "reason": "Cancel reason"
+      }
+    },
+    "commission": {
+      "title": "Commission",
+      "which": "Which app",
+      "label": "{app} commission (%)",
+      "hint": "The percentage in your contract with the app. Leave it empty to clear it.",
+      "invalid": "Enter a percentage between 0 and 50.",
+      "save": "Save",
+      "open": "Set commission",
+      "change": "Change",
+      "line": "Commission: {list}",
+      "notSet": "not set",
+      "pastTitle": "Past orders",
+      "pastBody": "{n, plural, one {# past {app} order has} other {# past {app} orders have}} no commission. Use {percent}% for {n, plural, one {it} other {them}} too?",
+      "pastKeep": "Orders that already have a commission keep it.",
+      "pastYes": "Yes, use {percent}% for {n, plural, one {# order} other {# orders}}",
+      "pastNo": "No, only new orders"
+    }
   }
 }

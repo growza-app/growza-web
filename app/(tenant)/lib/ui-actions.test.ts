@@ -238,6 +238,12 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
   // redirects a role that types the address, and both routes are `owner` in shared's route table.
   // Jira GRW-714 — Ready, Undo and a dish ticked, on the kitchen screen.
   '/kitchen': ['POST /api/v1/kitchen/:saleId/ready', 'POST /api/v1/kitchen/lines/:lineId/done'],
+  /*
+   * Jira GRW-794 — Import payout file (was "Check a payout file" until 2026-12-17), on Reports › Delivery apps. Gated by the screen: the tab is Reports', and the API refuses the
+   * desk, a stylist and the kitchen even on that screen (owner, manager, or a role with Reports to manage). Needs shared ≥ 1.0.74,
+   * where the route is in the Reports page's list.
+   */
+  '/reports': ['POST /api/v1/delivery-apps/:app/payout-files'],
   // Jira GRW-712 — an item's add-on groups, and the groups themselves, on its Choices screen (the menu's).
   '/products/[id]/choices': ['POST /api/v1/addon-groups', 'PATCH /api/v1/addon-groups/:id', 'DELETE /api/v1/addon-groups/:id', 'PUT /api/v1/products/:id/addon-groups'],
   // Jira GRW-724 — and the service charge it offers, on the same owner-only screen.

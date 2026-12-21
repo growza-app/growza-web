@@ -3230,3 +3230,111 @@ export interface ExpensePayees {
 export interface ExpenseSettings {
   deskLimitMinor: number;
 }
+
+/* ───────────── Jira GRW-794 — Reports › Delivery apps: the weekly payout file checked against the till ───────────── */
+
+export type PayoutApp = 'swiggy' | 'zomato';
+export type PayoutGroup = 'paid_right' | 'charged_more' | 'not_at_till' | 'not_in_file' | 'check_number' | 'sold_but_cancelled' | 'cancelled';
+
+export interface PayoutAppSummary {
+  app: PayoutApp;
+  orders: number;
+  delivered: number;
+  cancelled: number;
+  paidRight: number;
+  chargedMore: { orders: number; shortMinor: number; chargedBp: number | null; agreedBp: number | null };
+  notInFile: { orders: number; shortMinor: number };
+  notAtTill: number;
+  /** Till orders with no app number, or one another till order already answers for — never counted as missing. */
+  checkNumber: number;
+  /** Cancelled in the app's file but still a sale at the till. */
+  soldButCancelled: number;
+  unrated: number;
+  money: { foodMinor: number; commissionMinor: number; commissionGstMinor: number; adsMinor: number; tdsMinor: number; otherMinor: number; bankMinor: number };
+  cancelledPaidMinor: number;
+}
+
+export interface PayoutCheckFile {
+  app: PayoutApp;
+  locationId: string;
+  from: string;
+  to: string;
+  uploadedAt: string;
+  rows: number;
+}
+
+export interface PayoutCheckPage {
+  from: string;
+  to: string;
+  branch: string | null;
+  apps: PayoutAppSummary[];
+  agreedBp: Partial<Record<PayoutApp, number>>;
+  reasons: Array<{ reason: 'customer' | 'restaurant' | 'item_issue' | 'rider' | 'other'; orders: number }>;
+  weekly: Array<{ weekFrom: string; orders: number; cancelled: number }>;
+  previous: { from: string; to: string; orders: number; cancelled: number };
+  files: PayoutCheckFile[];
+}
+
+export interface PayoutOrderLine {
+  kind: 'row' | 'till';
+  app: PayoutApp;
+  orderRef: string;
+  day: string;
+  atISO: string | null;
+  saleId: string | null;
+  group: PayoutGroup;
+  billMinor: number;
+  expectedMinor: number;
+  paidMinor: number;
+  shortMinor: number;
+  agreedBp: number | null;
+  chargedBp: number | null;
+  cancelReason: string | null;
+  cancelWords: string | null;
+}
+
+export interface PayoutOrdersPage {
+  from: string;
+  to: string;
+  page: number;
+  pageSize: number;
+  total: number;
+  orders: PayoutOrderLine[];
+}
+
+/** Owner, 2026-12-17 — how a payout file was read, before anything is kept (`?preview=1`). */
+export type PayoutField = 'orderId' | 'date' | 'bill' | 'net' | 'status' | 'commission' | 'commissionGst' | 'ads' | 'tds' | 'outlet' | 'reason';
+export interface PayoutPreview {
+  preview: true;
+  app: PayoutApp;
+  locationId: string;
+  fileName: string | null;
+  sheetName: string;
+  /** Every field, in the order shown; `heading` is the file's own column name, null when the file has no such column. */
+  columns: Array<{ field: PayoutField; heading: string | null }>;
+  /** The file's headings nothing was read from (a customer's name, say). Headings only, never a value. */
+  unusedHeadings: string[];
+  sample: Array<{ orderRef: string; day: string; status: 'delivered' | 'cancelled'; billMinor: number; netPayoutMinor: number }>;
+  orders: number;
+  cancelled: number;
+  netPayoutMinor: number;
+  statedTotalMinor: number | null;
+  periodFrom: string;
+  periodTo: string;
+  outletRef: string | null;
+  alreadyImported: boolean;
+  replacesSameDays: boolean;
+}
+
+export interface PayoutUploadResult {
+  fileId: string;
+  alreadyChecked: boolean;
+  replacedFileId: string | null;
+  /** Review 2026-12-17 — every live file this one replaced (the same days here, and the same file checked for another branch or app). */
+  replacedFileIds: string[];
+  periodFrom: string;
+  periodTo: string;
+  app: PayoutApp;
+  locationId: string;
+  summary: PayoutAppSummary;
+}
