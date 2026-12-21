@@ -376,7 +376,8 @@
 .dp-sheet-body {
   display: grid;
   gap: var(--sp-3);
-  padding: 0 var(--sp-4) var(--sp-4);
+  /* A gap under the header line, so the first label does not touch it. */
+  padding: var(--sp-3) var(--sp-4) var(--sp-4);
 }
 
 .dp-field {
@@ -430,6 +431,102 @@
 .dp-send {
   min-height: 48px;
   width: 100%;
+}
+
+/* Owner, 2026-12-17 — the commission the check uses, and the owner's way to set it, under the answer. */
+.dp-commission {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-3);
+  margin-top: var(--sp-3);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border);
+}
+
+.dp-commission-text {
+  display: grid;
+  gap: var(--sp-1);
+  min-width: 0;
+  flex: 1 1 14rem;
+}
+
+.dp-commission-text .dp-hint {
+  margin: 0;
+}
+
+.dp-commission-btn {
+  min-height: 44px;
+  flex: none;
+}
+
+.dp-percent {
+  font-size: 16px;
+  min-height: 44px;
+  max-width: 10rem;
+}
+
+/* Owner, 2026-12-17 — the import reads the file first and shows how. The column list is the price-list import's own
+   (.import-matched in 47-price-list-import.css), so both imports read the same way. */
+.dp-preview {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.dp-preview-h {
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-3);
+  font-weight: 600;
+}
+
+.dp-preview-sum {
+  margin: 0;
+  font-size: var(--fs-3);
+  color: var(--text);
+}
+
+.dp-preview .import-matched {
+  margin-top: 0;
+}
+
+.dp-preview-day {
+  display: block;
+  font-weight: 400;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+/* Bill and Paid on their own lines, each kept whole: on one line they broke mid-amount at 344px. */
+.dp-preview-money {
+  display: grid;
+  justify-items: end;
+}
+
+.dp-preview-money > span {
+  white-space: nowrap;
+}
+
+.dp-preview-note {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--page-bg);
+  font-size: var(--fs-3);
+}
+
+/* A long preview scrolls inside the sheet; the Import button stays in reach at the bottom. */
+.dp-sheet .dp-sheet-body {
+  max-height: min(80dvh, 46rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dp-sheet .dp-send {
+  position: sticky;
+  bottom: 0;
+  /* The sheet's own grey around the button, so the list scrolling under it does not show through. */
+  box-shadow: 0 0 0 var(--sp-3) var(--page-bg);
 }
 
 @media (min-width: 861px) {

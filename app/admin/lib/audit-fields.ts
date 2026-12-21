@@ -231,6 +231,7 @@ const ACTION_LABELS: Record<string, string> = {
   'delivery_payout.file_checked': 'Payout file checked',
   'delivery_payout.file_replaced': 'Payout file replaced',
   'delivery_payout.outlet_moved': 'Delivery outlet moved',
+  'delivery_app.commission_filled': 'Commission given to past orders',
 };
 
 /**

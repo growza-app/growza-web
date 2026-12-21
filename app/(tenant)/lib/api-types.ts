@@ -3302,6 +3302,30 @@ export interface PayoutOrdersPage {
   orders: PayoutOrderLine[];
 }
 
+/** Owner, 2026-12-17 — how a payout file was read, before anything is kept (`?preview=1`). */
+export type PayoutField = 'orderId' | 'date' | 'bill' | 'net' | 'status' | 'commission' | 'commissionGst' | 'ads' | 'tds' | 'outlet' | 'reason';
+export interface PayoutPreview {
+  preview: true;
+  app: PayoutApp;
+  locationId: string;
+  fileName: string | null;
+  sheetName: string;
+  /** Every field, in the order shown; `heading` is the file's own column name, null when the file has no such column. */
+  columns: Array<{ field: PayoutField; heading: string | null }>;
+  /** The file's headings nothing was read from (a customer's name, say). Headings only, never a value. */
+  unusedHeadings: string[];
+  sample: Array<{ orderRef: string; day: string; status: 'delivered' | 'cancelled'; billMinor: number; netPayoutMinor: number }>;
+  orders: number;
+  cancelled: number;
+  netPayoutMinor: number;
+  statedTotalMinor: number | null;
+  periodFrom: string;
+  periodTo: string;
+  outletRef: string | null;
+  alreadyImported: boolean;
+  replacesSameDays: boolean;
+}
+
 export interface PayoutUploadResult {
   fileId: string;
   alreadyChecked: boolean;

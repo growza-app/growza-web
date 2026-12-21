@@ -123,6 +123,7 @@ import type {
   DeliveryAppTally,
   PayoutCheckPage,
   PayoutOrdersPage,
+  PayoutPreview,
   PayoutUploadResult,
   PayoutApp,
   DeliveryTallyRange,
@@ -1224,9 +1225,13 @@ export const api = {
   deliveryAppTally: (q: { range: DeliveryTallyRange; location?: string | null }) =>
     get<DeliveryAppTally>(`/api/v1/delivery-apps/tally?${new URLSearchParams({ range: q.range, ...(q.location ? { location: q.location } : {}) }).toString()}`),
   /** Jira GRW-658 — the owner's commission for one app, in percent to two places (null clears it). */
-  setDeliveryAppCommission: (app: 'swiggy' | 'zomato', percent: number | null) =>
-    put<{ app: string; commissionBp: number | null }>(`/api/v1/delivery-apps/${app}/commission`, { percent }),
+  /** Owner, 2026-12-17 — `fillPast` also gives it to this app's past orders that have none; `withoutCommission` is how many are left. */
+  setDeliveryAppCommission: (app: 'swiggy' | 'zomato', percent: number | null, fillPast?: boolean) =>
+    put<{ app: string; commissionBp: number | null; filled: number; withoutCommission: number }>(`/api/v1/delivery-apps/${app}/commission`, fillPast ? { percent, fillPast } : { percent }),
   /** Jira GRW-794 — check one weekly payout file from an app, for one branch. Refusals come back as ApiError with the plain reason. */
+  /** Owner, 2026-12-17 — read a payout file and say how it was read; nothing is kept. */
+  previewPayoutFile: (app: PayoutApp, locationId: string, file: File) =>
+    uploadFile<PayoutPreview>(`/api/v1/delivery-apps/${app}/payout-files?${new URLSearchParams({ locationId, preview: '1' }).toString()}`, 'file', file),
   uploadPayoutFile: (app: PayoutApp, locationId: string, file: File) =>
     uploadFile<PayoutUploadResult>(`/api/v1/delivery-apps/${app}/payout-files?${new URLSearchParams({ locationId }).toString()}`, 'file', file),
   /** Jira GRW-794 — the payout check for a period (the latest checked file's, when none is named). */

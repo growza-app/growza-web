@@ -198,6 +198,7 @@ export const KNOWN_ACTIONS = [
   'delivery_payout.file_checked',
   'delivery_payout.file_replaced',
   'delivery_payout.outlet_moved',
+  'delivery_app.commission_filled',
 ] as const;
 
 interface AuditLogRow {

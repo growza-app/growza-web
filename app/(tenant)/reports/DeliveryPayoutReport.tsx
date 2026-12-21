@@ -11,6 +11,9 @@ import { useAreas, useSession } from '../components/SessionProvider';
 import { useBranch } from '../components/BranchProvider';
 import { Pagination } from '../components/Pagination';
 import { ChooseBranchHere } from '../components/ChooseBranchHere';
+import { UploadSheet } from './DeliveryPayoutUpload';
+import { CommissionSheet } from './DeliveryPayoutCommission';
+import { percentText } from '../lib/delivery-payout';
 import { anyFileCovers, cancelledPercent, moneyParts, shortByMinor, type MoneyPartKey } from './delivery-payout-sums';
 
 /**
@@ -50,6 +53,9 @@ export function DeliveryPayoutReport() {
   const [period, setPeriod] = useState<{ from: string; to: string } | null>(null);
   const [page, setPage] = useState<PayoutCheckPage | 'failed' | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [commission, setCommission] = useState(false);
+  // The commission is the owner's own deal with the app (Jira GRW-658): the API refuses anyone else, so nobody else gets the button.
+  const mayCommission = session?.role === 'owner';
   const seq = useRef(0);
 
   const load = useCallback(async () => {
@@ -132,8 +138,21 @@ export function DeliveryPayoutReport() {
       ) : !anyFileCovers(page.files, app, page.from, page.to) ? (
         <NotChecked app={app} days={dayRange(page.from, page.to, locale)} onCheck={mayCheck ? () => setUploading(true) : undefined} disabled={!onlyBranch} />
       ) : (
-        <Answer page={page} money={money} n={n} branch={branch || null} app={app} />
+        <Answer page={page} money={money} n={n} branch={branch || null} app={app} viewApps={app === 'all' ? apps : [app]} onCommission={mayCommission ? () => setCommission(true) : undefined} />
       )}
+
+      {commission && mayCommission && page && page !== 'failed' ? (
+        <CommissionSheet
+          apps={app === 'all' ? apps : [app]}
+          first={app === 'all' ? undefined : app}
+          agreed={page.agreedBp}
+          onClose={() => setCommission(false)}
+          onSaved={() => {
+            setCommission(false);
+            void load();
+          }}
+        />
+      ) : null}
 
       {uploading && branch && mayCheck ? (
         <UploadSheet apps={apps} first={app === 'all' ? undefined : app} branch={branch} onClose={() => setUploading(false)} onDone={afterUpload} />
@@ -212,7 +231,10 @@ function NotChecked({ app, days, onCheck, disabled }: { app: AppChoice; days: st
 
 const PART_ORDER: readonly MoneyPartKey[] = ['bank', 'commission', 'gst', 'ads', 'tds', 'other'];
 
-function Answer({ page, money, n, branch, app }: { page: PayoutCheckPage; money: (m: number) => string; n: (v: number) => string; branch: string | null; app: AppChoice }) {
+function Answer({ page, money, n, branch, app, viewApps, onCommission }: {
+  page: PayoutCheckPage; money: (m: number) => string; n: (v: number) => string; branch: string | null; app: AppChoice;
+  viewApps: PayoutApp[]; onCommission?: () => void;
+}) {
   const t = useTranslations('deliveryPayout');
   const short = shortByMinor(page.apps);
   const orders = page.apps.reduce((a, x) => a + x.orders, 0);
@@ -254,7 +276,19 @@ function Answer({ page, money, n, branch, app }: { page: PayoutCheckPage; money:
             <dd>{n(needs)}</dd>
           </div>
         </dl>
-        {unrated > 0 ? <p className="dp-hint">{t('answer.unrated', { n: unrated })}</p> : null}
+        <div className="dp-commission">
+          <div className="dp-commission-text">
+            <p className="dp-hint">
+              {t('commission.line', { list: viewApps.map((a) => `${t(`app.${a}`)} ${page.agreedBp[a] === undefined ? t('commission.notSet') : `${percentText(page.agreedBp[a]!)}%`}`).join(' · ') })}
+            </p>
+            {unrated > 0 ? <p className="dp-hint">{t('answer.unrated', { n: unrated })}</p> : null}
+          </div>
+          {onCommission ? (
+            <button type="button" className="btn btn-ghost dp-commission-btn" onClick={onCommission}>
+              {unrated > 0 || viewApps.some((a) => page.agreedBp[a] === undefined) ? t('commission.open') : t('commission.change')}
+            </button>
+          ) : null}
+        </div>
       </section>
 
       {/* UI 2026-12-17 — where the money went and why orders were cancelled sit side by side on a laptop: the second is short. */}
@@ -403,81 +437,5 @@ function Orders({ page, money, branch, app }: { page: PayoutCheckPage; money: (m
         </>
       )}
     </section>
-  );
-}
-
-/* ───────────────────────────── Upload ───────────────────────────── */
-
-function UploadSheet({ apps, first, branch, onClose, onDone }: { apps: PayoutApp[]; first?: PayoutApp; branch: string; onClose: () => void; onDone: (from: string, to: string) => void }) {
-  const t = useTranslations('deliveryPayout');
-  const panel = useRef<HTMLDivElement>(null);
-  useDialog(panel, { onClose, initialFocus: 'container' });
-  const [app, setApp] = useState<PayoutApp>(first && apps.includes(first) ? first : (apps[0] ?? 'swiggy'));
-  const [file, setFile] = useState<File | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const send = async () => {
-    if (!file) return setError(t('upload.chooseFile'));
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await api.uploadPayoutFile(app, branch, file);
-      onDone(res.periodFrom, res.periodTo);
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : t('error'));
-      setBusy(false);
-    }
-  };
-
-  return (
-    <>
-      <div className="sheet-backdrop" onClick={busy ? undefined : onClose} />
-      <div className="sheet td-sheet dp-sheet" role="dialog" aria-modal="true" aria-labelledby="dp-up-h" ref={panel} tabIndex={-1}>
-        <div className="sheet-grab" />
-        <div className="sheet-head">
-          <h2 className="sheet-title" id="dp-up-h">
-            {t('upload.title')}
-          </h2>
-          <button type="button" className="td-sheet-close" onClick={onClose} aria-label={t('upload.close')} disabled={busy}>
-            <IconClose />
-          </button>
-        </div>
-        <div className="dp-sheet-body">
-          {apps.length > 1 ? (
-            <fieldset className="dp-field">
-              <legend>{t('upload.which')}</legend>
-              <div className="page-tabs">
-                {apps.map((a) => (
-                  <button key={a} type="button" className={`page-tab${a === app ? ' active' : ''}`} aria-pressed={a === app} onClick={() => setApp(a)}>
-                    {t(`app.${a}`)}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
-          ) : null}
-          <p className="dp-hint">{t('upload.where', { app: t(`app.${app}`) })}</p>
-          <label className="dp-file">
-            <input
-              type="file"
-              accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
-              onChange={(e) => {
-                setFile(e.target.files?.[0] ?? null);
-                setError(null);
-              }}
-            />
-            <span className="dp-file-name">{file ? file.name : t('upload.pick')}</span>
-          </label>
-          {error ? (
-            <p className="field-error" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <button type="button" className="btn btn-primary dp-send" onClick={() => void send()} disabled={busy || !file} aria-busy={busy}>
-            {busy ? t('upload.reading') : t('upload.send')}
-          </button>
-        </div>
-      </div>
-    </>
   );
 }

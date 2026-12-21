@@ -7943,7 +7943,55 @@
       "pick": "Choose the file (.xlsx or .csv)",
       "chooseFile": "Choose the payout file first.",
       "send": "Import this file",
-      "reading": "Reading the file…"
+      "reading": "Reading the file…",
+      "importing": "Importing…",
+      "importN": "Import {count, plural, one {# order} other {# orders}}"
+    },
+    "preview": {
+      "title": "How your file was read",
+      "summary": "{orders, plural, one {# order} other {# orders}} · {days} · paid {amount}",
+      "cancelled": "{n} cancelled",
+      "sheet": "From the tab “{name}”.",
+      "columns": "Your column, and what it is read as",
+      "missing": "Not in this file: {names}.",
+      "unused": "Not read: {names}.",
+      "first": "First {n, plural, one {order} other {# orders}}",
+      "cancelledTag": "Cancelled",
+      "bill": "Bill {bill}",
+      "paid": "Paid {paid}",
+      "already": "This file is already imported. Nothing will change.",
+      "replaces": "A file for these days is already imported. This one takes its place.",
+      "open": "Show these days",
+      "field": {
+        "orderId": "Order number",
+        "date": "Order date",
+        "bill": "Bill",
+        "net": "Paid to you",
+        "status": "Delivered or cancelled",
+        "commission": "Commission",
+        "commissionGst": "GST on commission",
+        "ads": "Ads",
+        "tds": "TDS",
+        "outlet": "Outlet",
+        "reason": "Cancel reason"
+      }
+    },
+    "commission": {
+      "title": "Commission",
+      "which": "Which app",
+      "label": "{app} commission (%)",
+      "hint": "The percentage in your contract with the app. Leave it empty to clear it.",
+      "invalid": "Enter a percentage between 0 and 50.",
+      "save": "Save",
+      "open": "Set commission",
+      "change": "Change",
+      "line": "Commission: {list}",
+      "notSet": "not set",
+      "pastTitle": "Past orders",
+      "pastBody": "{n, plural, one {# past {app} order has} other {# past {app} orders have}} no commission. Use {percent}% for {n, plural, one {it} other {them}} too?",
+      "pastKeep": "Orders that already have a commission keep it.",
+      "pastYes": "Yes, use {percent}% for {n, plural, one {# order} other {# orders}}",
+      "pastNo": "No, only new orders"
     }
   }
 }
