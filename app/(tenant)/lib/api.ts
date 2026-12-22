@@ -121,11 +121,21 @@ import type {
   StockReportPage,
   ByChannelPage,
   DeliveryAppTally,
+  PayoutCheckPage,
+  PayoutOrdersPage,
+  PayoutPreview,
+  PayoutUploadResult,
+  PayoutApp,
   DeliveryTallyRange,
   CounterReportPage,
   DiscountReportPage,
   PaymentsReportPage,
   ProfitReportPage,
+  Expense,
+  ExpenseInput,
+  ExpensePayees,
+  ExpenseSettings,
+  ExpensesReportPage,
   ReturnsReportPage,
   RefundsReportPage,
   SellersRange,
@@ -371,6 +381,13 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   const res = await apiFetch(`${API_URL}${path}`, { cache: 'no-store', headers: await authHeaders(), signal });
   if (!res.ok) throw await apiError(res, path);
   return res.json() as Promise<T>;
+}
+
+/** Jira GRW-794 — a download the API writes itself (a .csv): the body as text, for a Blob. */
+async function getText(path: string): Promise<string> {
+  const res = await apiFetch(`${API_URL}${path}`, { cache: 'no-store', headers: await authHeaders() });
+  if (!res.ok) throw await apiError(res, path);
+  return res.text();
 }
 
 /** The one place an error response becomes an ApiError, so `code` can never be dropped by one call site. */
@@ -713,6 +730,16 @@ export interface RewardSettings {
 export interface AlertPrefs {
   prefs: Array<{ kind: AlertKind; enabled: boolean }>;
   devices: number;
+}
+
+/** Jira GRW-794 — the payout check's query: empty values are left out, so "every branch" and "both apps" are the API's own default. */
+function payoutParams(q: Record<string, string | number | null | undefined>): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) {
+    if (v === null || v === undefined || v === '' || (k === 'app' && v === 'all')) continue;
+    p.set(k === 'location' ? 'locationId' : k, String(v));
+  }
+  return p.toString();
 }
 
 export const api = {
@@ -1299,6 +1326,24 @@ export const api = {
   salonReport: <T>(tab: 'overview' | 'sales' | 'services' | 'team' | 'chairs' | 'clients' | 'loyalty' | 'tips', q: { from: string; to: string; location?: string | null }) =>
     get<T>(`/api/v1/reports/salon/${tab}?${new URLSearchParams({ range: 'custom', from: q.from, to: q.to, ...(q.location ? { location: q.location } : {}) }).toString()}`),
   /** Owner, 2026-11-14 — a counter business's profit, discounts and payments, over the same range as the counter report. */
+  /*
+   * Jira GRW-789 — Expenses. The report reads the same dates and branch as the money reports; a bill photo goes up after
+   * the save (as a stock-in's does), so a failed upload never costs the expense.
+   */
+  expensesReport: (q: MoneyReportQuery & { deleted?: boolean }) => {
+    const p = new URLSearchParams({ from: q.from, to: q.to });
+    if (q.location) p.set('locationId', q.location);
+    if (q.deleted) p.set('deleted', '1');
+    return get<ExpensesReportPage>(`/api/v1/expenses?${p.toString()}`);
+  },
+  createExpense: (body: ExpenseInput) => post<Expense>('/api/v1/expenses', body),
+  updateExpense: (id: string, body: Partial<ExpenseInput>) => patch<Expense>(`/api/v1/expenses/${encodeURIComponent(id)}`, body),
+  deleteExpense: (id: string) => del<void>(`/api/v1/expenses/${encodeURIComponent(id)}`),
+  restoreExpense: (id: string) => post<Expense>(`/api/v1/expenses/${encodeURIComponent(id)}/restore`, {}),
+  uploadExpensePhoto: (id: string, file: File) => uploadFile<Expense>(`/api/v1/expenses/${encodeURIComponent(id)}/photo`, 'photo', file),
+  expensePayees: (location: string) => get<ExpensePayees>(`/api/v1/expenses/payees?locationId=${encodeURIComponent(location)}`),
+  expenseSettings: () => get<ExpenseSettings>('/api/v1/settings/expenses'),
+  setExpenseSettings: (body: ExpenseSettings) => put<ExpenseSettings>('/api/v1/settings/expenses', body),
   profitReport: (q: MoneyReportQuery) => get<ProfitReportPage>(`/api/v1/reports/profit?${moneyParams(q)}`),
   discountReport: (q: MoneyReportQuery) => get<DiscountReportPage>(`/api/v1/reports/discounts?${moneyParams(q)}`),
   paymentsReport: (q: MoneyReportQuery) => get<PaymentsReportPage>(`/api/v1/reports/payments?${moneyParams(q)}`),
@@ -1312,8 +1357,24 @@ export const api = {
   deliveryAppTally: (q: { range: DeliveryTallyRange; location?: string | null }) =>
     get<DeliveryAppTally>(`/api/v1/delivery-apps/tally?${new URLSearchParams({ range: q.range, ...(q.location ? { location: q.location } : {}) }).toString()}`),
   /** Jira GRW-658 — the owner's commission for one app, in percent to two places (null clears it). */
-  setDeliveryAppCommission: (app: 'swiggy' | 'zomato', percent: number | null) =>
-    put<{ app: string; commissionBp: number | null }>(`/api/v1/delivery-apps/${app}/commission`, { percent }),
+  /** Owner, 2026-12-17 — `fillPast` also gives it to this app's past orders that have none; `withoutCommission` is how many are left. */
+  setDeliveryAppCommission: (app: 'swiggy' | 'zomato', percent: number | null, fillPast?: boolean) =>
+    put<{ app: string; commissionBp: number | null; filled: number; withoutCommission: number }>(`/api/v1/delivery-apps/${app}/commission`, fillPast ? { percent, fillPast } : { percent }),
+  /** Jira GRW-794 — check one weekly payout file from an app, for one branch. Refusals come back as ApiError with the plain reason. */
+  /** Owner, 2026-12-17 — read a payout file and say how it was read; nothing is kept. */
+  previewPayoutFile: (app: PayoutApp, locationId: string, file: File) =>
+    uploadFile<PayoutPreview>(`/api/v1/delivery-apps/${app}/payout-files?${new URLSearchParams({ locationId, preview: '1' }).toString()}`, 'file', file),
+  uploadPayoutFile: (app: PayoutApp, locationId: string, file: File) =>
+    uploadFile<PayoutUploadResult>(`/api/v1/delivery-apps/${app}/payout-files?${new URLSearchParams({ locationId }).toString()}`, 'file', file),
+  /** Jira GRW-794 — the payout check for a period (the latest checked file's, when none is named). */
+  payoutCheck: (q: { from?: string; to?: string; location?: string | null; app?: PayoutApp | 'all' }) =>
+    get<PayoutCheckPage>(`/api/v1/delivery-apps/payout-check?${payoutParams(q)}`),
+  /** Jira GRW-794 — a page of orders in one group, or in Needs a look. */
+  payoutOrders: (q: { from: string; to: string; location?: string | null; app?: PayoutApp | 'all'; group: string; page: number }) =>
+    get<PayoutOrdersPage>(`/api/v1/delivery-apps/payout-check/orders?${payoutParams(q)}`),
+  /** Jira GRW-794 — the same orders as a spreadsheet the owner can send the app. */
+  payoutOrdersCsv: (q: { from: string; to: string; location?: string | null; app?: PayoutApp | 'all'; group: string }) =>
+    getText(`/api/v1/delivery-apps/payout-check/orders.csv?${payoutParams(q)}`),
   /** Jira GRW-633 — what to order before the season, size by size: last year's sales in the same days, less the shelf. */
   reorder: (q: ReorderQuery) => get<ReorderPage>(`/api/v1/reports/reorder?${reorderParams(q)}`),
   /** Jira GRW-633 — the owner's own number over a suggestion (null clears it). */
@@ -2046,7 +2107,18 @@ export const api = {
   documentTicket: (id: string) => get<DocumentTicket>(`/api/v1/documents/${encodeURIComponent(id)}/ticket`),
   assignClientToSale: (appointmentId: string, input: { customerId?: string; phone?: string; name?: string }) =>
     // Jira GRW-747 — `customerId` is null when a name alone was given at a kitchen's till: it stays on the order.
-    post<{ appointmentIds: string[]; customerId: string | null }>(`/api/v1/counter-sales/${appointmentId}/assign-client`, input),
+    // QA 2026-12-12 — and the points the bill earned the guest, so the bill can say so. Absent from an older API.
+    // QA 2026-12-13 — `undoable`: whether Undo can take this number back (a paid sale only, never a salon visit).
+    // Absent from an older API, which is read as "yes", as before.
+    post<{ appointmentIds: string[]; customerId: string | null; rewards?: VisitRewards; undoable?: boolean }>(`/api/v1/counter-sales/${appointmentId}/assign-client`, input),
+  /**
+   * Owner, 2026-12-12 (loophole L2) — take back a number given after payment: the bill goes back to who it was for, and
+   * the points it earned come off that number. The one who added it may for 10 minutes; owner or manager the same day.
+   */
+  unassignClientFromSale: (appointmentId: string) =>
+    post<{ appointmentIds: string[]; customerId: string | null; pointsTakenBack: number }>(`/api/v1/counter-sales/${appointmentId}/unassign-client`, {}),
+  /** Owner, 2026-12-12 (loophole L3) — a bill sent to somebody else's number is recorded (the server keeps the last 4 digits). */
+  billSentElsewhere: (appointmentId: string, phone: string) => post<void>(`/api/v1/counter-sales/${appointmentId}/sent-elsewhere`, { phone }),
   /**
    * Jira GRW-199 — an advance booking, in one request.
    *

@@ -25,10 +25,11 @@ import { useLabel } from '../components/LabelsProvider';
 import { nounInSentence, pickNoun } from '../lib/nouns';
 import { Avatar } from '../components/home/parts';
 import { useBranch } from '../components/BranchProvider';
-import { useSession } from '../components/SessionProvider';
+import { useMayOpen, useSession } from '../components/SessionProvider';
 import { ReportDates } from './ReportDates';
 import { Bars, List, namedHour, rupees, Small } from './RestaurantReports';
 import { FIXED_WINDOW_TABS, SALON_TABS, type SalonTab } from './salon-tabs';
+import { ExpensesReport } from './money/ExpensesReport';
 import { Heatmap } from './charts/Heatmap';
 import { fetchOnce, freshFor, isFresh, peek } from './report-cache';
 import { type ChangedEnd, clampReportRange, defaultReportRange, todayInZone } from '../lib/report-dates';
@@ -940,7 +941,8 @@ export function SalonReports({ initialTab = 'overview', hasTeam = true }: { init
   const ready = branchContext.ready || branches.length <= 1;
   // A clinic ranks no doctor (`dashboard.staff_leaderboard`): no Team tab, not an empty one.
   // Team and Chairs both read each person's hours and takings; a clinic ranks no doctor, so it has neither.
-  const tabs = SALON_TABS.filter((k) => (k !== 'team' && k !== 'chairs') || hasTeam);
+  const mayOpen = useMayOpen();
+  const tabs = SALON_TABS.filter((k) => ((k !== 'team' && k !== 'chairs') || hasTeam) && (k !== 'expenses' || mayOpen('/reports/expenses')));
   const [tab, setTab] = useState<SalonTab>(tabs.includes(initialTab) ? initialTab : 'overview');
   const [dates, setDates] = useState(() => defaultReportRange(todayISO));
   // Data is kept WITH the tab, dates and branch it was read for: a tab never draws another tab's payload (restaurant, d60ef035).
@@ -955,7 +957,8 @@ export function SalonReports({ initialTab = 'overview', hasTeam = true }: { init
 
   const load = useCallback(
     async (force = false) => {
-      if (!ready) return;
+      // Expenses reads its own days and branch (ExpensesReport): nothing to read here.
+      if (!ready || tab === 'expenses') return;
       const mine = ++seq.current;
       const forKey = key;
       const cacheKey = `${who}|${forKey}`;
@@ -1011,6 +1014,7 @@ export function SalonReports({ initialTab = 'overview', hasTeam = true }: { init
     }
   };
 
+  const [expSlot, setExpSlot] = useState<HTMLElement | null>(null);
   const changeDates = (fromISO: string, toISO: string, changed: ChangedEnd) => {
     const iso = /^\d{4}-\d{2}-\d{2}$/;
     if (!iso.test(fromISO) || !iso.test(toISO)) return;
@@ -1029,8 +1033,12 @@ export function SalonReports({ initialTab = 'overview', hasTeam = true }: { init
       {/* Tips and Loyalty read fixed windows of their own (a visit's rebooking is judged once its 7 days are over): no dates to pick. */}
       <div className="cr-toolbar" hidden={FIXED_WINDOW_TABS.includes(tab)}>
         <ReportDates from={dates.fromISO} to={dates.toISO} today={todayISO} labels={{ group: t('rangeLabel'), from: t('from'), to: t('to') }} onChange={changeDates} />
+        {/* Owner, 2026-12-12 — Expenses' Add button sits beside the dates (ExpensesReport puts it here). */}
+        {tab === 'expenses' ? <span ref={setExpSlot} className="exp-slot" /> : null}
       </div>
-      {failed ? (
+      {tab === 'expenses' ? (
+        <ExpensesReport from={dates.fromISO} to={dates.toISO} addSlot={expSlot} />
+      ) : failed ? (
         <div className="ord-state" role="alert">
           <p>{t('error')}</p>
           <button type="button" className="btn" onClick={() => void load(true)}>

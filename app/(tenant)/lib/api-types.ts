@@ -3742,3 +3742,167 @@ export interface PriceBatch {
   count: number;
   undone: boolean;
 }
+
+/* ───────────── Jira GRW-789 — Expenses: what the business spends, salary included ───────────── */
+
+/** The fixed list, the same words in every kind of business (owner, 2026-12-12). Order = the order on screen. */
+export const EXPENSE_CATEGORIES = ['rent', 'salary', 'utilities', 'supplies', 'repairs', 'refreshments', 'transport', 'other'] as const;
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+
+/** Who a salary went to: somebody in the app, or a name typed for somebody who is not (a cleaner, a helper). */
+export type ExpensePayee = { kind: 'staff'; id: string; name: string } | { kind: 'name'; id: null; name: string };
+
+export interface Expense {
+  id: string;
+  locationId: string;
+  category: ExpenseCategory;
+  amountMinor: number;
+  /** The business's own day, `YYYY-MM-DD`. */
+  spentOn: string;
+  /** Salary only: the month it is for, `YYYY-MM`. */
+  salaryMonth: string | null;
+  payee: ExpensePayee | null;
+  photoUrl: string | null;
+  /** Copied when the row was written; the API falls back to the role's word. */
+  addedBy: { id: string | null; name: string };
+  createdAt: string;
+  deletedAt: string | null;
+}
+
+/** `GET /api/v1/expenses` — the totals count live expenses only; `deleted=1` lists the deleted ones, to restore. */
+export interface ExpensesReportPage {
+  totalMinor: number;
+  byCategory: Array<{ category: ExpenseCategory; amountMinor: number; count: number }>;
+  byDay: Array<{ date: string; amountMinor: number }>;
+  salaryByPayee: Array<{ payeeName: string; amountMinor: number }>;
+  rows: Expense[];
+}
+
+export interface ExpenseInput {
+  /** Absent: the business has one branch, and the API takes it. */
+  locationId?: string;
+  category: ExpenseCategory;
+  amountMinor: number;
+  spentOn: string;
+  salaryMonth?: string | null;
+  payee?: { kind: 'staff'; id: string } | { kind: 'name'; name: string } | null;
+}
+
+/** `GET /api/v1/expenses/payees` — the branch's people, and names typed before for people not in the app. */
+export interface ExpensePayees {
+  staff: Array<{ id: string; name: string }>;
+  typed: string[];
+}
+
+/** `GET|PUT /api/v1/settings/expenses` — the most the desk may add in one expense. 0 = the desk adds none. */
+export interface ExpenseSettings {
+  deskLimitMinor: number;
+}
+
+/* ───────────── Jira GRW-794 — Reports › Delivery apps: the weekly payout file checked against the till ───────────── */
+
+export type PayoutApp = 'swiggy' | 'zomato';
+export type PayoutGroup = 'paid_right' | 'charged_more' | 'not_at_till' | 'not_in_file' | 'check_number' | 'sold_but_cancelled' | 'cancelled';
+
+export interface PayoutAppSummary {
+  app: PayoutApp;
+  orders: number;
+  delivered: number;
+  cancelled: number;
+  paidRight: number;
+  chargedMore: { orders: number; shortMinor: number; chargedBp: number | null; agreedBp: number | null };
+  notInFile: { orders: number; shortMinor: number };
+  notAtTill: number;
+  /** Till orders with no app number, or one another till order already answers for — never counted as missing. */
+  checkNumber: number;
+  /** Cancelled in the app's file but still a sale at the till. */
+  soldButCancelled: number;
+  unrated: number;
+  money: { foodMinor: number; commissionMinor: number; commissionGstMinor: number; adsMinor: number; tdsMinor: number; otherMinor: number; bankMinor: number };
+  cancelledPaidMinor: number;
+}
+
+export interface PayoutCheckFile {
+  app: PayoutApp;
+  locationId: string;
+  from: string;
+  to: string;
+  uploadedAt: string;
+  rows: number;
+}
+
+export interface PayoutCheckPage {
+  from: string;
+  to: string;
+  branch: string | null;
+  apps: PayoutAppSummary[];
+  agreedBp: Partial<Record<PayoutApp, number>>;
+  reasons: Array<{ reason: 'customer' | 'restaurant' | 'item_issue' | 'rider' | 'other'; orders: number }>;
+  weekly: Array<{ weekFrom: string; orders: number; cancelled: number }>;
+  previous: { from: string; to: string; orders: number; cancelled: number };
+  files: PayoutCheckFile[];
+}
+
+export interface PayoutOrderLine {
+  kind: 'row' | 'till';
+  app: PayoutApp;
+  orderRef: string;
+  day: string;
+  atISO: string | null;
+  saleId: string | null;
+  group: PayoutGroup;
+  billMinor: number;
+  expectedMinor: number;
+  paidMinor: number;
+  shortMinor: number;
+  agreedBp: number | null;
+  chargedBp: number | null;
+  cancelReason: string | null;
+  cancelWords: string | null;
+}
+
+export interface PayoutOrdersPage {
+  from: string;
+  to: string;
+  page: number;
+  pageSize: number;
+  total: number;
+  orders: PayoutOrderLine[];
+}
+
+/** Owner, 2026-12-17 — how a payout file was read, before anything is kept (`?preview=1`). */
+export type PayoutField = 'orderId' | 'date' | 'bill' | 'net' | 'status' | 'commission' | 'commissionGst' | 'ads' | 'tds' | 'outlet' | 'reason';
+export interface PayoutPreview {
+  preview: true;
+  app: PayoutApp;
+  locationId: string;
+  fileName: string | null;
+  sheetName: string;
+  /** Every field, in the order shown; `heading` is the file's own column name, null when the file has no such column. */
+  columns: Array<{ field: PayoutField; heading: string | null }>;
+  /** The file's headings nothing was read from (a customer's name, say). Headings only, never a value. */
+  unusedHeadings: string[];
+  sample: Array<{ orderRef: string; day: string; status: 'delivered' | 'cancelled'; billMinor: number; netPayoutMinor: number }>;
+  orders: number;
+  cancelled: number;
+  netPayoutMinor: number;
+  statedTotalMinor: number | null;
+  periodFrom: string;
+  periodTo: string;
+  outletRef: string | null;
+  alreadyImported: boolean;
+  replacesSameDays: boolean;
+}
+
+export interface PayoutUploadResult {
+  fileId: string;
+  alreadyChecked: boolean;
+  replacedFileId: string | null;
+  /** Review 2026-12-17 — every live file this one replaced (the same days here, and the same file checked for another branch or app). */
+  replacedFileIds: string[];
+  periodFrom: string;
+  periodTo: string;
+  app: PayoutApp;
+  locationId: string;
+  summary: PayoutAppSummary;
+}

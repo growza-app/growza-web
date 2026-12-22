@@ -232,6 +232,17 @@ export const KNOWN_ACTIONS = [
   'stock.throw_away_undone',
   // Owner decision D44 (fix pass) — the business's expiry warning window changed.
   'stock.warn_days_set',
+  'bill.sent_elsewhere',
+  'expense.created',
+  'expense.updated',
+  'expense.deleted',
+  'expense.restored',
+  'business.expense_desk_limit_set',
+  // Jira GRW-794 — a delivery app's payout file checked or replaced, and an outlet moved to another branch.
+  'delivery_payout.file_checked',
+  'delivery_payout.file_replaced',
+  'delivery_payout.outlet_moved',
+  'delivery_app.commission_filled',
 ] as const;
 
 interface AuditLogRow {

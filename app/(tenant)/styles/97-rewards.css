@@ -415,6 +415,13 @@
 .pf-redeem.is-ready {
   border-color: rgba(22, 101, 52, 0.25);
   background: rgba(220, 245, 230, 0.28);
+  /* QA 2026-12-12 — the row is the switch's label: a tap on the words turns the points on too. */
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pf-redeem.is-ready:has(input:disabled) {
+  cursor: default;
 }
 
 .pf-redeem.is-locked {

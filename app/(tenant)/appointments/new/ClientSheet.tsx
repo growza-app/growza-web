@@ -13,10 +13,11 @@ import { nounInSentence, pickNoun } from '../../lib/nouns';
 import { usePhoneProblem } from '../../lib/use-phone-problem';
 import { opensSoftKeyboard } from '../../../shared/a11y/soft-keyboard';
 import { useDialog } from '../../../shared/a11y/useDialog';
-import { IconSearch, IconUserPlus } from '../../components/icons';
+import { IconContacts, IconSearch, IconUserPlus } from '../../components/icons';
 import { PhoneField } from '../../components/PhoneField';
 import { SearchClear } from '../../components/SearchClear';
 import { useScrimDismiss } from '../../../shared/a11y/scrim-dismiss';
+import { guestFromPhoneBook, hasPhoneBook, type PhoneBookOutcome } from '../../lib/phone-book';
 
 /** What the sheet hands back: a client on file, or the one it just created. */
 export type PickedClient = {
@@ -49,6 +50,7 @@ export function ClientSheet({
   startAdding = false,
   nameStaysOnBill = false,
   onSkip,
+  prefill,
 }: {
   location: string | null;
   onPick: (c: PickedClient) => void;
@@ -62,6 +64,11 @@ export function ClientSheet({
   nameStaysOnBill?: boolean;
   /** Owner, 2026-11-22 — Pickup's "Who is paying?" may be skipped at a kitchen: the order is paid as Walk-in. */
   onSkip?: () => void;
+  /**
+   * Owner, 2026-12-12 — a contact picked from the phone book on the guest bar that needs a look before it is saved (a
+   * landline, no name, or a refusal). The add row opens with it already in the fields, and the reason under them.
+   */
+  prefill?: Extract<PhoneBookOutcome, { check: unknown }>['check'] | null;
 }) {
   const t = useTranslations('payFlow');
   const tNouns = useTranslations('nouns');
@@ -84,14 +91,14 @@ export function ClientSheet({
 
   const [term, setTerm] = useState('');
   const [matches, setMatches] = useState<Customer[] | null>(null);
-  const [adding, setAdding] = useState(startAdding);
-  const [newName, setNewName] = useState('');
-  const [newPhone, setNewPhone] = useState('');
+  const [adding, setAdding] = useState(startAdding || Boolean(prefill));
+  const [newName, setNewName] = useState(prefill?.name ?? '');
+  const [newPhone, setNewPhone] = useState(prefill?.digits ?? '');
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(prefill?.error ?? null);
   const [hasPicker, setHasPicker] = useState(false);
   /** Set the first time either field is edited by hand: after that the search box stops writing into them. */
-  const ownFields = useRef(false);
+  const ownFields = useRef(Boolean(prefill));
 
   /*
    * The search box takes focus, because tapping a search bar IS asking for the keyboard.
@@ -101,6 +108,7 @@ export function ClientSheet({
    * number field still takes it.
    */
   useEffect(() => {
+    if (prefill) return;
     if (!startAdding) box.current?.focus({ preventScroll: true });
     else if (!opensSoftKeyboard()) focusPhone();
   }, [startAdding]);
@@ -151,7 +159,7 @@ export function ClientSheet({
   }, [adding]);
 
   useEffect(() => {
-    setHasPicker(typeof navigator !== 'undefined' && 'contacts' in navigator && typeof (navigator as ContactsNavigator).contacts?.select === 'function');
+    setHasPicker(hasPhoneBook());
   }, []);
 
   const typed = term.trim();
@@ -209,20 +217,22 @@ export function ClientSheet({
     if (!opensSoftKeyboard()) setTimeout(focusPhone, 0);
   };
 
+  /*
+   * Picked out of the phone's own contacts (owner, 2026-12-12). Somebody already on the list is chosen, not added a
+   * second time — Save used to refuse them with "That number is already saved for …". Anything that needs a look
+   * lands in the two fields, as deliberate as typing it, so the search box stops writing there.
+   */
+  const [fromBook, setFromBook] = useState(false);
   const fromContacts = async () => {
-    try {
-      const picked = await (navigator as ContactsNavigator).contacts!.select(['name', 'tel'], { multiple: false });
-      const c = picked[0];
-      if (!c) return;
-      const tel = (c.tel?.[0] ?? '').replace(/\D/g, '');
-      if (tel) setNewPhone(tel.slice(-10));
-      if (c.name?.[0]) setNewName(c.name[0]);
-      // Picked out of the phone's own contacts: as deliberate as typing it, so the search box stops writing here.
-      ownFields.current = true;
-      setAdding(true);
-    } catch {
-      /* dismissed, or not allowed: the fields are still there */
-    }
+    const out = await guestFromPhoneBook(location, () => setFromBook(true));
+    setFromBook(false);
+    if (!out) return;
+    if ('picked' in out) return onPick(out.picked);
+    ownFields.current = true;
+    setNewName(out.check.name ?? '');
+    setNewPhone(out.check.digits);
+    setError(out.check.error);
+    setAdding(true);
   };
 
   /*
@@ -366,7 +376,7 @@ export function ClientSheet({
             ) : null}
             <div className="pf-client-links">
               {hasPicker ? (
-                <button type="button" className="pf-mistake" onClick={() => void fromContacts()}>
+                <button type="button" className="pf-mistake" onClick={() => void fromContacts()} disabled={fromBook}>
                   {t('fromContacts')}
                 </button>
               ) : null}
@@ -376,10 +386,18 @@ export function ClientSheet({
             </div>
           </div>
         ) : (
-          <button type="button" className={nobody ? 'btn pf-go pf-client-add' : 'pf-mistake pf-client-add'} onClick={openAdd}>
-            <IconUserPlus />
-            {nobody && typed ? t('addTyped', { what: typed }) : t('addClient', { client: clientNoun })}
-          </button>
+          <>
+            <button type="button" className={nobody ? 'btn pf-go pf-client-add' : 'pf-mistake pf-client-add'} onClick={openAdd}>
+              <IconUserPlus />
+              {nobody && typed ? t('addTyped', { what: typed }) : t('addClient', { client: clientNoun })}
+            </button>
+            {hasPicker ? (
+              <button type="button" className="pf-mistake pf-client-add" onClick={() => void fromContacts()} disabled={fromBook}>
+                <IconContacts />
+                {t('fromContacts')}
+              </button>
+            ) : null}
+          </>
         )}
         {onSkip && !adding ? (
           <button type="button" className="btn btn-ghost pf-client-skip" onClick={onSkip}>
@@ -389,9 +407,4 @@ export function ClientSheet({
       </div>
     </div>
   );
-}
-
-/** The Contact Picker API (Android Chrome, Samsung Internet): not in TypeScript's DOM types yet. */
-interface ContactsNavigator extends Navigator {
-  contacts?: { select: (props: string[], opts?: { multiple?: boolean }) => Promise<Array<{ name?: string[]; tel?: string[] }>> };
 }

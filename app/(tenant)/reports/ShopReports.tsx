@@ -29,6 +29,8 @@ const OrderClient = dynamic(() => import('../stock/order/OrderClient').then((m) 
 import { CustomersTab, ItemsTab, List, OverviewTab, ReportWordsContext, rupees, SalesTab, Small } from './RestaurantReports';
 import type { RestaurantTab } from './restaurant-tabs';
 import { SHOP_TABS, type ShopTab } from './shop-tabs';
+import { ExpensesReport } from './money/ExpensesReport';
+import { useExpensesTotal } from './money/useExpensesTotal';
 import { fetchOnce, freshFor, isFresh, peek } from './report-cache';
 import { type ChangedEnd, clampReportRange, defaultReportRange, todayInZone } from '../lib/report-dates';
 
@@ -68,14 +70,18 @@ export function ShopReports({ initialTab = 'overview', from, to }: { initialTab?
     (k) =>
       (k !== 'stock' || (areas.stock && mayOpen('/stock/report'))) &&
       (k !== 'reorder' || (areas.stock && mayOpen('/stock/order'))) &&
-      (k !== 'returns' || mayOpen('/orders/returns')),
+      (k !== 'returns' || mayOpen('/orders/returns')) &&
+      (k !== 'expenses' || mayOpen('/reports/expenses')),
   );
   const [tab, setTab] = useState<ShopTab>(tabs.includes(initialTab) ? initialTab : 'overview');
   // A link may carry its days (`?from=…&to=…`, as the old report addresses did), held to what the reports answer.
   const [dates, setDates] = useState(() => (from && to ? clampReportRange(from, to, todayISO, 'to') : defaultReportRange(todayISO)));
+  const [expSlot, setExpSlot] = useState<HTMLElement | null>(null);
+  const spentMinor = useExpensesTotal(dates.fromISO, dates.toISO, branch, tab === 'overview');
   // The Stock report and the Reorder list read their own data, and a shelf is counted now: no dates for either.
-  const own = tab === 'stock' || tab === 'reorder';
-  const dated = !own;
+  // Expenses reads its own data, but on the same dates as the tabs beside it (design review 2026-12-12).
+  const own = tab === 'stock' || tab === 'reorder' || tab === 'expenses';
+  const dated = tab !== 'stock' && tab !== 'reorder';
   const key = `${tab}|${dated ? `${dates.fromISO}|${dates.toISO}` : 'now'}|${branch}`;
   const [loaded, setLoaded] = useState<{ key: string; value: unknown } | null>(null);
   const data = loaded?.key === key ? loaded.value : null;
@@ -143,7 +149,7 @@ export function ShopReports({ initialTab = 'overview', from, to }: { initialTab?
     }
   };
   // The Overview's "Worth a look" rows name the restaurant's tabs: its Items is a shop's Products.
-  const openFromOverview = (k: RestaurantTab) => choose(k === 'items' ? 'products' : k === 'sales' ? 'sales' : k === 'customers' ? 'customers' : 'overview');
+  const openFromOverview = (k: RestaurantTab) => choose(k === 'items' ? 'products' : k === 'sales' ? 'sales' : k === 'customers' ? 'customers' : k === 'expenses' ? 'expenses' : 'overview');
 
   const openCancelled = async () => {
     if (cancelled !== null && cancelled !== 'failed') return;
@@ -174,8 +180,12 @@ export function ShopReports({ initialTab = 'overview', from, to }: { initialTab?
         {/* A shelf is counted now: the Stock tab has no dates to pick. */}
         <div className="cr-toolbar" hidden={!dated}>
           <ReportPeriod from={dates.fromISO} to={dates.toISO} today={todayISO} onChange={changeDates} />
+          {/* Owner, 2026-12-12 — Expenses' Add button sits beside the dates (ExpensesReport puts it here). */}
+          {tab === 'expenses' ? <span ref={setExpSlot} className="exp-slot" /> : null}
         </div>
-        {tab === 'stock' ? (
+        {tab === 'expenses' ? (
+          <ExpensesReport from={dates.fromISO} to={dates.toISO} addSlot={expSlot} />
+        ) : tab === 'stock' ? (
           <StockReportClient />
         ) : tab === 'reorder' ? (
           <div className="ro-page">
@@ -191,7 +201,7 @@ export function ShopReports({ initialTab = 'overview', from, to }: { initialTab?
         ) : data === null ? (
           <div className="cr-card cr-skeleton" aria-busy="true" />
         ) : tab === 'overview' ? (
-          <OverviewTab data={data as RestaurantOverviewPage} todayISO={todayISO} onOpen={openFromOverview} />
+          <OverviewTab data={data as RestaurantOverviewPage} todayISO={todayISO} onOpen={openFromOverview} spentMinor={spentMinor} />
         ) : tab === 'sales' ? (
           <SalesTab data={data as RestaurantSalesPage} />
         ) : tab === 'customers' ? (

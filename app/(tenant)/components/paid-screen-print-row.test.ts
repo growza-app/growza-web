@@ -95,7 +95,8 @@ describe('the paid screen on a phone (owner, 2026-11-23)', () => {
   const done = read2('./PaymentDone.tsx');
   const share = read2('./ReceiptShare.tsx');
   it('shows the whole bill on a till, asks the number as optional, and has no lone printer icon or unnamed sound icon', () => {
-    expect(share).toContain("compactPreview && !till ? 'wi-receipt-paper-short' : ''");
+    // Design review 2026-12-13 — the cap is the salon's only (`shortBill`); a till shows the whole bill.
+    expect(share).toContain('const shortBill = compactPreview && !till;');
     expect(share).not.toMatch(/label=\{nv\.clientWhatsapp\(clientNoun\)\}\s+required/);
     expect(thermal).toMatch(/@media \(max-width: 759px\) \{\s*\.pf-done-print \.tp-actions-row > \.tp-open \{\s*display: none;/);
     expect(done).toContain('{printSlot ? null : (');

@@ -1,0 +1,438 @@
+/* Jira GRW-789 — Expenses: the add/change sheet, Reports › Expenses, the desk limit line and the saved note. 344px first. */
+
+.exp-input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  /* 16px stops iOS zooming the field on focus. */
+  font-size: 16px;
+}
+
+.exp-amount {
+  font-size: var(--fs-10);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.exp-input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.exp-error {
+  margin: var(--sp-1) 0 0;
+  color: var(--danger-deep);
+  font-size: var(--fs-3);
+}
+
+.exp-hint {
+  margin: 0 0 var(--sp-3);
+  color: var(--muted);
+  font-size: var(--fs-3);
+}
+
+.exp-cats {
+  border: 0;
+  padding: 0;
+  margin-inline: 0;
+  min-width: 0;
+}
+
+.exp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.exp-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-4);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.exp-chip.is-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.exp-chip:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Reports › Expenses */
+
+.exp-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-4);
+}
+
+.exp-add {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 2.75rem;
+}
+
+.exp-add svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.exp-empty-hint {
+  margin-top: var(--sp-1);
+  color: var(--muted);
+  font-size: var(--fs-3);
+}
+
+/* Design review 2026-12-12 — the desk limit (a setting) and Deleted expenses (rarely used) are quiet lines under the report. */
+.exp-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-top: var(--sp-6);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border);
+}
+
+.exp-limit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-3);
+}
+
+.exp-link {
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-deep);
+  font: inherit;
+  font-size: var(--fs-3);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.exp-limit-form {
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+}
+
+.exp-limit-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.exp-limit-row .exp-input {
+  flex: 1 1 8rem;
+  width: auto;
+}
+
+.exp-note {
+  margin: 0 0 var(--sp-3);
+  color: var(--text);
+  font-size: var(--fs-3);
+}
+
+/* Design review 2026-12-12 — what was spent (with a bar per category) and the days it was spent on: one column on a
+   phone, side by side from 861px. */
+.exp-top {
+  display: grid;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-5);
+}
+
+.exp-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+.exp-card .cr-label,
+.exp-card .cr-hero,
+.exp-card .srp-hint {
+  margin: 0;
+}
+
+.exp-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+.exp-card .rr-chart {
+  margin-top: 0;
+}
+
+.exp-sub {
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-4);
+  font-weight: 600;
+}
+
+.exp-mini {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.exp-mini li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-2) 0;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-4);
+}
+
+.exp-amt {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Every expense: the same left edge as every other card (the button carries the card's own padding). */
+.srp-card.exp-row {
+  padding: 0;
+  gap: 0;
+}
+
+.exp-open {
+  display: block;
+  width: 100%;
+  padding: var(--sp-4);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  border-radius: inherit;
+}
+
+button.exp-open {
+  cursor: pointer;
+}
+
+.exp-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'what amt'
+    'meta meta';
+  gap: var(--sp-1) var(--sp-3);
+  align-items: baseline;
+}
+
+.exp-what {
+  grid-area: what;
+  font-weight: 600;
+}
+
+.exp-meta {
+  grid-area: meta;
+  color: var(--muted);
+  font-size: var(--fs-3);
+}
+
+.exp-line .exp-amt {
+  grid-area: amt;
+  color: var(--accent-deep);
+}
+
+.exp-empty .exp-add {
+  margin-top: var(--sp-3);
+}
+
+@media (min-width: 861px) {
+  .exp-top {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    /* Both cards end on one line (owner, 2026-12-12); the chart sits at the foot of the taller day card. */
+    align-items: stretch;
+  }
+
+  .exp-card .rr-chart {
+    margin-top: auto;
+  }
+
+  /* One line a row on a wide screen: what, when and who, how much. */
+  .exp-line {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-areas: 'what meta amt';
+  }
+}
+
+.exp-photo {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 var(--sp-4) var(--sp-2);
+}
+
+.exp-deleted {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-2);
+  width: 100%;
+}
+
+.exp-deleted > .exp-link {
+  align-self: flex-start;
+}
+
+.exp-gone .srp-name,
+.exp-gone .srp-value {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.exp-gone .btn {
+  margin-top: var(--sp-2);
+  min-height: 2.75rem;
+}
+
+/* Owner, 2026-12-12 — Add expense beside the dates: on the same row, at its far end on a phone; under the two date
+   fields when they take the row (salon, restaurant). */
+.cr-toolbar:has(.exp-slot) {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+}
+
+.exp-slot {
+  display: contents;
+}
+
+@media (max-width: 860px) {
+  .cr-toolbar .exp-add {
+    flex: none;
+    margin-inline-start: auto;
+  }
+
+  /* Owner, 2026-12-12 — the period dropdown gives up width so Add expense fits on its row at 344px. It still wraps
+     the button under it when the reader's larger text would squeeze it below 8rem. */
+  .cr-toolbar:has(.exp-slot) > .rp-period {
+    flex: 1 1 8rem;
+    min-width: 8rem;
+  }
+
+  .cr-toolbar:has(.exp-slot) > .rp-period .rp-select {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+/* Owner, 2026-12-12 — Overview's Expenses figure: a Small figure that opens the Expenses tab. */
+.rr-spent {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 2.75rem;
+  text-align: start;
+}
+
+button.rr-spent {
+  /* A button shrinks to its words; the phone's figure rows run the card's full width. */
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.rr-spent .rr-small-value {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-1);
+}
+
+.rr-spent-go {
+  width: 1rem;
+  height: 1rem;
+  color: var(--accent-deep);
+}
+
+button.rr-spent:hover .rr-small-label {
+  color: var(--accent-deep);
+}
+
+button.rr-spent:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: var(--radius-sm);
+}
+
+/* The note after a save from the account menu or the till: the menu that opened the sheet is gone by then. */
+.exp-toast {
+  position: fixed;
+  inset-inline: var(--sp-3);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 5rem);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: 28rem;
+  margin: 0 auto;
+  padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4);
+  border-radius: var(--radius);
+  background: var(--text);
+  color: var(--surface);
+  font-size: var(--fs-4);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+}
+
+.exp-toast span {
+  flex: 1;
+}
+
+.exp-toast-close {
+  display: inline-grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.exp-toast-close svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+@media (min-width: 861px) {
+  .exp-toast {
+    bottom: var(--sp-5);
+  }
+}

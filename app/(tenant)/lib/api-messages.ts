@@ -30,6 +30,8 @@ export const API_MESSAGES_HI: Record<string, string> = {
   // Jira GRW-721 — a table's bill.
   'A table orders dishes at the table': 'टेबल पर सिर्फ़ डिश का ऑर्डर होता है',
   'Only the owner or a manager can take dishes off a table’s bill.': 'टेबल के बिल से डिश सिर्फ़ मालिक या मैनेजर हटा सकते हैं।',
+  // Owner, 2026-12-12 (loophole L1) — a number typed on a paid bill by someone who is not the owner or a manager.
+  'Only the owner or a manager can save a number after payment.': 'पैसे मिलने के बाद नंबर सिर्फ़ मालिक या मैनेजर सहेज सकते हैं।',
   'This bill is already paid. Take a return instead.': 'इस बिल का भुगतान हो चुका है। इसकी जगह वापसी लें।',
   'Those dishes are not on this bill.': 'ये डिश इस बिल पर नहीं हैं।',
   // Jira GRW-747 — some of a dish taken off an unpaid order.
@@ -738,6 +740,33 @@ export const API_MESSAGES_HI: Record<string, string> = {
   'Write how much you paid, like 2000': 'कितने दिए, लिखें — जैसे 2000',
   'Pick a due date': 'देने की तारीख चुनें',
   'Keep the reason to 200 characters': 'वजह 200 अक्षरों तक रखें',
+  // Jira GRW-789 — Expenses.
+  'An expense cannot be on a future date.': 'खर्च आज के बाद की तारीख़ का नहीं हो सकता।',
+  'Only a salary has a month.': 'महीना सिर्फ़ तनख़्वाह का होता है।',
+  'Only a salary is paid to someone.': 'किसी व्यक्ति को सिर्फ़ तनख़्वाह दी जाती है।',
+  'Only the owner or a manager can do this.': 'यह सिर्फ़ मालिक या मैनेजर कर सकते हैं।',
+  'Pick a start date.': 'शुरू की तारीख़ चुनें।',
+  'Pick an end date.': 'आख़िरी तारीख़ चुनें।',
+  'Pick at most one year.': 'ज़्यादा से ज़्यादा एक साल चुनें।',
+  'Pick someone from this branch.': 'इस शाखा का कोई व्यक्ति चुनें।',
+  'Pick the month this salary is for.': 'चुनें कि यह तनख़्वाह किस महीने की है।',
+  'Pick this month or an earlier one.': 'यह महीना या इससे पहले का चुनें।',
+  'Pick who was paid.': 'चुनें कि किसे दिया।',
+  'That branch is not here.': 'यह शाखा यहाँ नहीं है।',
+  'That expense is not here.': 'यह खर्च यहाँ नहीं है।',
+  'The desk cannot add a salary. Ask the owner or a manager.': 'काउंटर तनख़्वाह नहीं जोड़ सकता। मालिक या मैनेजर से कहें।',
+  'The desk cannot add expenses. Ask the owner or a manager.': 'काउंटर खर्च नहीं जोड़ सकता। मालिक या मैनेजर से कहें।',
+  'The end date is before the start date.': 'आख़िरी तारीख़ शुरू की तारीख़ से पहले है।',
+  'Type the name of who was paid.': 'जिसे दिया उसका नाम लिखें।',
+  // Jira GRW-794 — the payout check's refusals.
+  'Attach the payout file (.xlsx or .csv).': 'पेआउट फ़ाइल लगाएँ (.xlsx या .csv)।',
+  'Choose Swiggy, Zomato or both.': 'Swiggy, Zomato या दोनों चुनें।',
+  'Choose a start day before the end day.': 'शुरू का दिन आख़िरी दिन से पहले चुनें।',
+  'Choose the branch this file is for.': 'चुनें कि यह फ़ाइल किस ब्रांच की है।',
+  'No file has named that outlet yet.': 'अभी तक किसी फ़ाइल में यह आउटलेट नहीं आया।',
+  'Only the owner can do this.': 'यह सिर्फ़ मालिक कर सकते हैं।',
+  'That file is over 10 MB. Download one week at a time.': 'यह फ़ाइल 10 MB से बड़ी है। एक बार में एक हफ़्ते की फ़ाइल डाउनलोड करें।',
+  'Unknown group.': 'यह समूह नहीं पहचाना।',
 };
 
 /**

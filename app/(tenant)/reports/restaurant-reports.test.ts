@@ -596,9 +596,16 @@ describe('QA 2026-11-24', () => {
 
 /** Owner, 2026-11-26 — "move the guest to the third tab instead of at the second last". */
 describe('the restaurant Reports tab order', () => {
-  it('is Overview · Sales · Guests · Items · Inventory · Tips', async () => {
+  it('is Overview · Sales · Guests · Items · Inventory · Delivery apps · Tips', async () => {
     const { RESTAURANT_TABS } = await import('./restaurant-tabs');
-    expect([...RESTAURANT_TABS]).toEqual(['overview', 'sales', 'customers', 'items', 'inventory', 'tips']);
+    // Jira GRW-789 — Expenses last, in every kind of business. Jira GRW-794 — Delivery apps after Inventory.
+    expect([...RESTAURANT_TABS]).toEqual(['overview', 'sales', 'customers', 'items', 'inventory', 'delivery', 'tips', 'expenses']);
+  });
+
+  it('Jira GRW-794 — Delivery apps is offered only to a business that takes Swiggy or Zomato orders', () => {
+    const src = readFileSync(new URL('./RestaurantReports.tsx', import.meta.url), 'utf8');
+    expect(src).toContain("(k !== 'delivery' || takesDelivery)");
+    expect(src).toContain('const takesDelivery = (areas.deliveryApps ?? []).length > 0;');
   });
 });
 

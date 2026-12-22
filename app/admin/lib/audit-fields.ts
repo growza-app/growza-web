@@ -243,6 +243,16 @@ const ACTION_LABELS: Record<string, string> = {
   'stock.thrown_away': 'Expired stock thrown away',
   'stock.throw_away_undone': 'Throw-away undone',
   'stock.warn_days_set': 'Expiry warning days changed',
+  'bill.sent_elsewhere': 'Bill sent to another number',
+  'expense.created': 'Expense added',
+  'expense.updated': 'Expense changed',
+  'expense.deleted': 'Expense deleted',
+  'expense.restored': 'Expense restored',
+  'business.expense_desk_limit_set': 'Desk expense limit set',
+  'delivery_payout.file_checked': 'Payout file checked',
+  'delivery_payout.file_replaced': 'Payout file replaced',
+  'delivery_payout.outlet_moved': 'Delivery outlet moved',
+  'delivery_app.commission_filled': 'Commission given to past orders',
 };
 
 /**

@@ -244,7 +244,9 @@ export function ShopHome({
         .catch(() => {});
     }
 
-    if (isKitchen && can('/customers')) {
+    // The Customers card shows on every business's laptop Home, so its figure is read for every business: a shop
+    // asked for it only on the phone and showed "—" here while "came in today" beside it had a number.
+    if (can('/customers')) {
       api
         .customerStats(loc)
         .then((res) => {

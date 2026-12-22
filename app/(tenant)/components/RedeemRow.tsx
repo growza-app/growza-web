@@ -71,30 +71,36 @@ export function RedeemRow({
         ? t('needMore', { points: shortBy })
         : t('needBill', { amount: money(rewards.minBillMinor) });
 
-  return (
-    <div className={`pf-redeem ${rewards.maxRedeemable > 0 ? 'is-ready' : 'is-locked'}`}>
-      {rewards.maxRedeemable > 0 ? (
-        <>
-          <label className="switch">
-            <input type="checkbox" aria-labelledby="pf-redeem-label" checked={usePoints} disabled={disabled} onChange={onToggle} />
-            <span className="switch-track">
-              <span className="switch-thumb" />
-            </span>
-          </label>
-          <span id="pf-redeem-label" className="pf-redeem-label">
-            <span className="pf-redeem-offer">{t('offer', { points: rewards.maxRedeemable })}</span>
-            <span className="pf-redeem-have">· {have} ({worth})</span>
+  /*
+   * QA 2026-12-12 — the whole row is the switch. Only the 44px switch at its left end answered a tap, so an owner who
+   * tapped the words "Use 96 points" (what a person reads, and so what they press) saw nothing happen and the total
+   * stay as it was. The row is the <label> now; the switch inside it is a plain span, because labels do not nest.
+   */
+  if (rewards.maxRedeemable > 0) {
+    return (
+      <label className="pf-redeem is-ready">
+        <span className="switch">
+          <input type="checkbox" aria-labelledby="pf-redeem-label" checked={usePoints} disabled={disabled} onChange={onToggle} />
+          <span className="switch-track">
+            <span className="switch-thumb" />
           </span>
-          <strong className="pf-redeem-off" aria-live="polite">{checking ? t('checking') : t('off', { amount: money(rewards.discountMinor) })}</strong>
-        </>
-      ) : (
-        <span className="pf-redeem-label pf-redeem-quiet">
-          <span className="pf-redeem-bal">
-            {have} <span className="pf-redeem-worth">({worth})</span>
-          </span>
-          <span className="pf-redeem-have">{why}</span>
         </span>
-      )}
+        <span id="pf-redeem-label" className="pf-redeem-label">
+          <span className="pf-redeem-offer">{t('offer', { points: rewards.maxRedeemable })}</span>
+          <span className="pf-redeem-have">· {have} ({worth})</span>
+        </span>
+        <strong className="pf-redeem-off" aria-live="polite">{checking ? t('checking') : t('off', { amount: money(rewards.discountMinor) })}</strong>
+      </label>
+    );
+  }
+  return (
+    <div className="pf-redeem is-locked">
+      <span className="pf-redeem-label pf-redeem-quiet">
+        <span className="pf-redeem-bal">
+          {have} <span className="pf-redeem-worth">({worth})</span>
+        </span>
+        <span className="pf-redeem-have">{why}</span>
+      </span>
     </div>
   );
 }

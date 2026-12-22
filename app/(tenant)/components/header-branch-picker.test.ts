@@ -267,3 +267,28 @@ describe('the header and the screen agree', () => {
     expect(picker).toMatch(/const shownId =\s*addressed \?\?/);
   });
 });
+
+describe('QA 2026-12-12 — "Your branch", not "This branch" under every branch', () => {
+  const picker = src('./HeaderBranchPicker.tsx');
+  const en = JSON.parse(src('../../../messages/en.json'));
+  const hi = JSON.parse(src('../../../messages/hi.json'));
+  it('marks only the branch the person works at', () => {
+    expect(picker).toMatch(/const home = useSession\(\)\?\.homeBranchId \?\? null;/);
+    expect(picker).toMatch(/\{b\.id === home \? <span>\{t\('yourBranch'\)\}<\/span> : null\}/);
+    expect(picker).not.toMatch(/t\('thisBranch'\)/);
+  });
+  it('a one-line row is still 44px tall', () => {
+    expect(src('../styles/85-settings-fit.css')).toMatch(/\.sbp-menu button \{[^}]*min-height: 2\.75rem;/);
+  });
+  it('says it in English and Hindi, and the old line is gone', () => {
+    expect(en.chrome.branchPicker.yourBranch).toBe('Your branch');
+    expect(hi.chrome.branchPicker.yourBranch).toBe('आपकी ब्रांच');
+    expect(en.chrome.branchPicker.thisBranch).toBeUndefined();
+    expect(hi.chrome.branchPicker.thisBranch).toBeUndefined();
+  });
+  it('the layout fills homeBranchId from /me: the desk\'s locationId, anyone else\'s returnBranchId, never the owner\'s', () => {
+    const layout = src('../layout.tsx');
+    expect(layout).toMatch(/homeBranchId = me\.member && me\.member\.role !== 'owner' \? \(me\.member\.locationId \?\? me\.member\.returnBranchId \?\? null\) : null;/);
+    expect(layout).toMatch(/branches,\s*homeBranchId,/);
+  });
+});

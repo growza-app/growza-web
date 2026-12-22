@@ -6,6 +6,7 @@ import { api, ApiError } from '../../lib/api';
 import type { PriceBatch, Product } from '../../lib/api-types';
 import { formatMoney, intlLocale } from '../../lib/format';
 import { useBranch } from '../../components/BranchProvider';
+import { ChooseBranchHere } from '../../components/ChooseBranchHere';
 import { useSession } from '../../components/SessionProvider';
 import { SearchClear } from '../../components/SearchClear';
 import { changesFor, marginPct, newPrice, priceRows, type PriceRule, type Rounding, type RuleKind } from './price-math';
@@ -119,7 +120,7 @@ export function PricesClient() {
     }
   };
 
-  if (!branch) return <p className="srp-hint">{t('chooseBranch')}</p>;
+  if (!branch) return <ChooseBranchHere text={t('chooseBranch')} />;
   if (failed)
     return (
       <div className="ord-state" role="alert">
