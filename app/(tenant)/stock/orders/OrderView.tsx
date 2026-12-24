@@ -669,6 +669,10 @@ export function OrderView({ id }: { id: string }) {
       ) : null}
 
       {/* FR-04 — the printed order: the same content as the message, 40 lines a page, no price (BR-05). */}
+      <style>
+        {/* i18n-ok: CSS for the printer, not words. Here, not in the sheet: an @page there would set every screen's paper. */}
+        {'@media print { @page { size: A4; margin: 15mm; } }'}
+      </style>
       <div className="sor-print" aria-hidden="true">
         {pages.map((page, i) => (
           <section key={i} className="sor-print-page">

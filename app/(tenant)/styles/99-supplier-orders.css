@@ -240,20 +240,23 @@
   font-weight: 600;
 }
 
-/* FR-04 — the printed order: nothing of the screen, an A4 page of 40 lines at a time. Hidden on the screen. */
+/*
+ * FR-04 — the printed order: nothing of the screen, an A4 page of 40 lines at a time. Hidden on the screen.
+ *
+ * Every sheet loads on every screen, so the hiding is held to a page that HAS an order to print (`body:has(.sor-print)`).
+ * It used to be a bare `body * { visibility: hidden }`, which blanked every other print in the dashboard — the shelf labels
+ * came out as empty pages (retail QA, 25 Dec 2026). The A4 page size is OrderView's own <style>, for the same reason.
+ */
 .sor-print {
   display: none;
 }
 @media print {
-  @page {
-    size: A4;
-    margin: 15mm;
-  }
-  body * {
+  body:has(.sor-print) * {
     visibility: hidden;
   }
-  .sor-print,
-  .sor-print * {
+  /* The same prefix, so it outranks the line above (:has counts its class): the order itself is shown again. */
+  body:has(.sor-print) .sor-print,
+  body:has(.sor-print) .sor-print * {
     visibility: visible;
   }
   .sor-print {
