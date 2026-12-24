@@ -4662,7 +4662,11 @@
       "scanBarcode": "Scan",
       "scanReplaced": "Scanned {code}. It replaces {old} when you save.",
       "brand": "Brand",
-      "brandPlaceholder": "Yonex, Nivia, Adidas"
+      "brandPlaceholder": "Yonex, Nivia, Adidas",
+      "belowCostTitle": "Sell below cost?",
+      "belowCostBody": "You will sell this for {price}. You paid {cost}, so you lose {loss} on every one sold.",
+      "belowCostSave": "Save anyway",
+      "belowCostChange": "Change the price"
     },
     "searchPlaceholder": "Name, SKU, barcode",
     "noMatch": "Nothing on the shelf is called \"{q}\".",

@@ -4662,7 +4662,11 @@
       "scanBarcode": "स्कैन",
       "scanReplaced": "{code} स्कैन हुआ। सेव करने पर यह {old} की जगह लेगा।",
       "brand": "ब्रांड",
-      "brandPlaceholder": "Yonex, Nivia, Adidas"
+      "brandPlaceholder": "Yonex, Nivia, Adidas",
+      "belowCostTitle": "लागत से कम में बेचें?",
+      "belowCostBody": "आप इसे {price} में बेचेंगे। आपने {cost} दिए थे, यानी हर एक पर {loss} का नुकसान।",
+      "belowCostSave": "फिर भी सेव करें",
+      "belowCostChange": "दाम बदलें"
     },
     "searchPlaceholder": "नाम, SKU या बारकोड",
     "noMatch": "शेल्फ़ पर \"{q}\" नाम का कुछ नहीं है।",

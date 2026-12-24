@@ -1,7 +1,7 @@
 'use client';
 
 import AppLink from '../../shared/AppLink';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../lib/api';
@@ -15,6 +15,9 @@ import { UsualSupplierField, type UsualSupplier } from './UsualSupplierField';
 import { CostFromDeliveries } from './CostFromDeliveries';
 import { GstInPrice, TaxFields } from '../components/TaxFields';
 import { ProductPhoto } from '../components/ProductPhoto';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { formatMoney } from '../lib/format';
+import { belowCost } from './below-cost';
 import { codeHolder } from '../lib/product-match';
 import { useNouns } from '../lib/use-nouns';
 import { MoveSizesEntry } from './MoveSizesEntry';
@@ -70,6 +73,7 @@ export function ProductSheet({
   // Develop QA 2026-11-21, finding 6 — a kitchen's dish is "Taken off" / "Put back on the menu" here as on the Menu; a shop keeps "Retired".
   const tm = useTranslations('products.menu');
   const tc = useTranslations('common');
+  const locale = useLocale();
   const ts = useTranslations('products.sizes');
   const nouns = useNouns();
   const router = useRouter();
@@ -168,6 +172,8 @@ export function ProductSheet({
   const [busy, setBusy] = useState(false);
   const [justSaved, setJustSaved] = useState(initialSaved);
   const [error, setError] = useState<string | null>(null);
+  // Retail QA, 25 Dec 2026 — the below-cost question, open with the Save the owner pressed (true: Save & add sizes).
+  const [lossAsk, setLossAsk] = useState<{ sizes: boolean } | null>(null);
   /**
    * Review, 2026-10-15 — a save that made the product but could not upload its photo. The product now exists, so a
    * second Save updates it (never a second create, which would meet the duplicate-name 409), and closing the sheet
@@ -308,6 +314,23 @@ export function ProductSheet({
     } finally {
       setBusy(false);
     }
+  };
+  const priceMinorNow = Math.round(rupees * 100);
+  const costMinorNow = seesCost && costRupees !== null && Number.isFinite(costRupees) ? Math.round(costRupees * 100) : null;
+  const loss = seesCost
+    ? belowCost({
+        priceMinor: priceMinorNow,
+        costMinor: costMinorNow,
+        saved: target ? { priceMinor: Number(target.priceMinor), costMinor: target.costMinor != null ? Number(target.costMinor) : null } : null,
+      })
+    : null;
+  const trySubmit = (openSizesAfter = false) => {
+    if (!canSave || busy) return;
+    if (loss) {
+      setLossAsk({ sizes: openSizesAfter });
+      return;
+    }
+    void submit(openSizesAfter);
   };
   const toggleActive = async () => {
     if (!product || busy) return;
@@ -694,7 +717,7 @@ export function ProductSheet({
                     type="button"
                     className="btn btn-ghost prd-save-sizes-btn"
                     disabled={busy || !canSave}
-                    onClick={() => void submit(true)}
+                    onClick={() => trySubmit(true)}
                   >
                     {t('saveAndSizes')}
                   </button>
@@ -867,7 +890,7 @@ export function ProductSheet({
               className={`btn prd-footer-save ${showSaved ? 'is-saved' : ''}`}
               disabled={busy || !canSave}
               aria-live="polite"
-              onClick={() => void submit()}
+              onClick={() => trySubmit()}
             >
               {busy ? (
                 t('saving')
@@ -884,10 +907,43 @@ export function ProductSheet({
       )}
     </div>
   );
-  if (inline) return sheet;
+  const lossDialog =
+    lossAsk && loss ? (
+      <ConfirmDialog
+        tone="danger"
+        title={t('belowCostTitle')}
+        body={t('belowCostBody', {
+          price: formatMoney(priceMinorNow, 'INR', locale),
+          cost: formatMoney(costMinorNow, 'INR', locale),
+          loss: formatMoney(loss.lossMinor, 'INR', locale),
+        })}
+        confirmLabel={t('belowCostSave')}
+        cancelLabel={t('belowCostChange')}
+        onConfirm={() => {
+          const sizes = lossAsk.sizes;
+          setLossAsk(null);
+          void submit(sizes);
+        }}
+        onCancel={() => {
+          setLossAsk(null);
+          // After the dialog has handed focus back to where it was opened from, so the price box is where the owner lands.
+          window.setTimeout(() => document.getElementById('prd-price')?.focus(), 0);
+        }}
+      />
+    ) : null;
+  if (inline)
+    return (
+      <>
+        {sheet}
+        {lossDialog}
+      </>
+    );
   return (
-    <div className="modal-backdrop" onClick={busy ? undefined : close}>
-      {sheet}
-    </div>
+    <>
+      <div className="modal-backdrop" onClick={busy ? undefined : close}>
+        {sheet}
+      </div>
+      {lossDialog}
+    </>
   );
 }
