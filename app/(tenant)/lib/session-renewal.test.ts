@@ -135,7 +135,7 @@ describe('api.ts sends every request through the renewal, and keeps sign-in wher
   const src = readFileSync(new URL('./api.ts', import.meta.url), 'utf8');
   it('no request calls fetch directly any more', () => {
     expect(src).not.toMatch(/await fetch\(`\$\{API_URL\}/);
-    expect(src.match(/await apiFetch\(`\$\{API_URL\}/g)?.length).toBe(6);
+    expect(src.match(/await apiFetch\(`\$\{API_URL\}/g)?.length).toBe(7); // Jira GRW-794 added getText (the payout orders as a spreadsheet), through apiFetch like the rest.
   });
   it('renewal only in the browser, off the sign-in page, never for the /auth/ routes', () => {
     expect(src).toContain("typeof window !== 'undefined' && window.location.pathname !== '/login' && !input.includes('/api/v1/auth/')");

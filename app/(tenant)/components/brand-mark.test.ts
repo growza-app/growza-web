@@ -33,10 +33,10 @@ describe("the mark beside the business's name", () => {
 
 /** Owner, 2026-11-26 ("do both") — one POS icon everywhere, and the current page's icon filled in. */
 describe('the menu icons', () => {
-  it('draws POS as the cash register, the same one the bottom bar shows', () => {
+  it('draws POS as the card machine (owner, 2026-12-17), the same one the bottom bar shows', () => {
     const icons = readFileSync(resolve(__dirname, 'icons.tsx'), 'utf8');
     const pos = icons.slice(icons.indexOf('export const IconPos'), icons.indexOf(');', icons.indexOf('export const IconPos')));
-    expect(pos).toContain('<path d="M5.5 10h13l1.5 7H4Z" />');
+    expect(pos).toContain('<rect x="6" y="2.5" width="12" height="19" rx="2.5" />');
     expect(icons).not.toContain('IconCashRegister');
     expect(code('BottomNav.tsx')).toMatch(/<span className="bn-pos-btn" aria-hidden="true">\s*<IconPos \/>/);
   });

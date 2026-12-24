@@ -125,7 +125,17 @@ export function ExpensesReport({ from, to, addSlot = null }: { from?: string; to
       {t('add')}
     </button>
   );
-  const added = (x: Expense) => (x.addedBy.name ? t('addedBy', { name: x.addedBy.name }) : t('addedBySomeone'));
+  // Develop QA 2026-12-16 — a nameless login is said by its role, in the page's language ("मालिक ने जोड़ा", never "Owner ने जोड़ा").
+  // Develop QA 2026-12-24 — by the business's own role name first ("Counter", "Waiter"), as Settings › Roles shows it: a
+  // restaurant's counter read "Added by Desk". The API leaves `roleName` out when it is only the code's word ("Manager").
+  const added = (x: Expense) =>
+    x.addedBy.name
+      ? t('addedBy', { name: x.addedBy.name })
+      : x.addedBy.roleName
+        ? t('addedBy', { name: x.addedBy.roleName })
+        : x.addedBy.role
+          ? t('addedBy', { name: t(`addedByRole.${x.addedBy.role}`) })
+          : t('addedBySomeone');
 
   if (elsewhere) {
     return (

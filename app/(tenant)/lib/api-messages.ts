@@ -661,6 +661,15 @@ export const API_MESSAGES_HI: Record<string, string> = {
   'The desk cannot add expenses. Ask the owner or a manager.': 'काउंटर खर्च नहीं जोड़ सकता। मालिक या मैनेजर से कहें।',
   'The end date is before the start date.': 'आख़िरी तारीख़ शुरू की तारीख़ से पहले है।',
   'Type the name of who was paid.': 'जिसे दिया उसका नाम लिखें।',
+  // Jira GRW-794 — the payout check's refusals.
+  'Attach the payout file (.xlsx or .csv).': 'पेआउट फ़ाइल लगाएँ (.xlsx या .csv)।',
+  'Choose Swiggy, Zomato or both.': 'Swiggy, Zomato या दोनों चुनें।',
+  'Choose a start day before the end day.': 'शुरू का दिन आख़िरी दिन से पहले चुनें।',
+  'Choose the branch this file is for.': 'चुनें कि यह फ़ाइल किस ब्रांच की है।',
+  'No file has named that outlet yet.': 'अभी तक किसी फ़ाइल में यह आउटलेट नहीं आया।',
+  'Only the owner can do this.': 'यह सिर्फ़ मालिक कर सकते हैं।',
+  'That file is over 10 MB. Download one week at a time.': 'यह फ़ाइल 10 MB से बड़ी है। एक बार में एक हफ़्ते की फ़ाइल डाउनलोड करें।',
+  'Unknown group.': 'यह समूह नहीं पहचाना।',
 };
 
 /**

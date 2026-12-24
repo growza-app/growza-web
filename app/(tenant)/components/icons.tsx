@@ -709,6 +709,13 @@ export const IconMapPin = () => (
   </svg>
 );
 
+/** Owner, 2026-12-17 — Expenses: a bill with ₹ on it, so it never reads as the POS card machine beside it. */
+export const IconExpense = () => (
+  <svg {...base}>
+    <path d="M6 3v18l2-1.2 2 1.2 2-1.2 2 1.2 2-1.2 2 1.2V3l-2 1.2L14 3l-2 1.2L10 3 8 4.2Z" />
+    <path d="M9 7h6M9 9.5h6M10.75 16 9 12h1.5a2.5 2.5 0 0 0 0-5" />
+  </svg>
+);
 export const IconReceipt = () => (
   <svg {...base}>
     <path d="M6 3v18l2-1.2 2 1.2 2-1.2 2 1.2 2-1.2 2 1.2V3l-2 1.2L14 3l-2 1.2L10 3 8 4.2Z" />
@@ -721,13 +728,15 @@ export const IconReceipt = () => (
  * its stand, the keys, the cash drawer under them — everywhere POS is drawn: the bottom bar's circle, the menu, More,
  * Home's quick links. Drawn at Feather's weight like the rest.
  */
+/*
+ * Owner, 2026-12-17 — a card machine, not a cash register: it is what an owner in India calls "the POS", and its outline
+ * stays clear at the bar's size where the register's drawer, keys and stand did not.
+ */
 export const IconPos = () => (
   <svg {...base}>
-    <rect x="7" y="3" width="10" height="4" rx="1" />
-    <path d="M12 7v3" />
-    <path d="M5.5 10h13l1.5 7H4Z" />
-    <rect x="3" y="17" width="18" height="4" rx="1" />
-    <path d="M8.5 12.5h.01M12 12.5h.01M15.5 12.5h.01M8 15h.01M12 15h.01M16 15h.01" />
+    <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
+    <rect x="8.5" y="5" width="7" height="4" rx="0.8" />
+    <path d="M9 12.5h.01M12 12.5h.01M15 12.5h.01M9 15.5h.01M12 15.5h.01M15 15.5h.01M9 18.5h.01M12 18.5h.01M15 18.5h.01" />
   </svg>
 );
 
