@@ -44,6 +44,8 @@ export const PRESETS = {
   roll_30x55: { page: '30mm 55mm', cols: 1, w: 30, h: 55, top: 0, left: 0, gap: 0, rowGap: 0, cut: false },
 } as const;
 export type Preset = keyof typeof PRESETS;
+/** The most labels one PDF holds: past this a phone runs out of memory drawing them. */
+export const MAX_PDF_LABELS = 2000;
 /** What step 2's buttons do with the labels: the browser's print, a PDF saved, or a PDF handed to another app. */
 export type Deliver = 'print' | 'download' | 'share';
 /** Labels on one sheet of the paper: an A4 sheet's rows × columns, a roll one at a time. */
@@ -420,6 +422,11 @@ export function LabelsClient() {
   const deliver = async (how: Deliver, afterCodes: boolean) => {
     if (how === 'print') {
       window.print();
+      return;
+    }
+    // Security review, 25 Dec 2026 — 500 copies each was capped, the total was not: a whole shelf × 500 hung the tab.
+    if (printSheet.length > MAX_PDF_LABELS) {
+      setNotice(t('tooManyForPdf', { max: MAX_PDF_LABELS.toLocaleString(locale) }));
       return;
     }
     setWorking(true);

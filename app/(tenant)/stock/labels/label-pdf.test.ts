@@ -115,3 +115,14 @@ describe('label PDF — the file', () => {
     expect(pdfFileName(PRESETS.a4_65, day)).toBe('labels-a4-38x21-2026-12-25.pdf');
   });
 });
+
+describe('a PDF has a ceiling (security review, 25 Dec 2026)', () => {
+  it('refuses more than 2,000 labels in one PDF, before drawing any', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const src = readFileSync(join(__dirname, 'LabelsClient.tsx'), 'utf8');
+    expect(src).toContain('export const MAX_PDF_LABELS = 2000;');
+    const deliver = src.slice(src.indexOf('const deliver = async'));
+    expect(deliver.indexOf('printSheet.length > MAX_PDF_LABELS')).toBeLessThan(deliver.indexOf('labelsPdf('));
+  });
+});

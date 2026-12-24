@@ -5636,7 +5636,8 @@
       "printShort": "Print",
       "downloaded": "Saved {name}. Open it in your printer's app.",
       "pdfFailed": "Could not make the PDF. Try again.",
-      "shareAgain": "Barcodes made. Tap Share again."
+      "shareAgain": "Barcodes made. Tap Share again.",
+      "tooManyForPdf": "One PDF holds up to {max} labels. Choose fewer products or copies."
     },
     "prices": {
       "title": "Change prices",
