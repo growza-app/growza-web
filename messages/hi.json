@@ -4124,7 +4124,8 @@
       "addToOrder": "{token} में जोड़ें · {amount}",
       "addToOrderShort": "{token} में जोड़ें",
       "addingBusy": "जोड़ रहे हैं…",
-      "addToOrderFailed": "ऑर्डर में नहीं जुड़ सका। फिर से कोशिश करें।"
+      "addToOrderFailed": "ऑर्डर में नहीं जुड़ सका। फिर से कोशिश करें।",
+      "scanPlusOne": "+1"
     },
     "sellTitle": "{product} बेचें",
     "pickProduct": "एक सामान चुनें",

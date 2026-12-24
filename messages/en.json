@@ -4124,7 +4124,8 @@
       "addToOrder": "Add to {token} · {amount}",
       "addToOrderShort": "Add to {token}",
       "addingBusy": "Adding…",
-      "addToOrderFailed": "Could not add these to the order. Please try again."
+      "addToOrderFailed": "Could not add these to the order. Please try again.",
+      "scanPlusOne": "+1"
     },
     "sellTitle": "Sell {product}",
     "pickProduct": "Select a product",
