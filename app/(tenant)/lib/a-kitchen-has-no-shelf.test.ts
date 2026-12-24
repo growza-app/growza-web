@@ -132,7 +132,7 @@ describe('the dish sheet has no Stock tab (Jira GRW-737: a kitchen keeping kitch
     const block = sheet.slice(sheet.indexOf('const stockBlock = counted ? ('), sheet.indexOf('const sheet = ('));
     expect(block).toContain('htmlFor="prd-stock"');
     expect(block).toContain('htmlFor="prd-low"');
-    expect(block).toMatch(/\{!product \? \(\s*<div className="prd-field">\s*<label className="prd-field-label" htmlFor="prd-stock">/);
+    expect(block).toMatch(/\) : !product \? \(\s*<div className="prd-field">\s*<label className="prd-field-label" htmlFor="prd-stock">/);
   });
 });
 

@@ -3,6 +3,8 @@
 import AppLink from '../../shared/AppLink';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
+import { addTyped, has, newSizeGrid, NEW_SIZE_CHOICES, toggleValue } from './new-sizes';
+import { COLOUR_PRESETS } from './[id]/sizes/grid-model';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../lib/api';
 import { ScanBarcodeButton } from '../components/ScanBarcode';
@@ -79,6 +81,11 @@ export function ProductSheet({
   const router = useRouter();
   /** Jira GRW-598 — sizes are a switch, off for every business until it is turned on; nothing below is drawn while it is off. */
   const sizesOn = useSizesOn();
+  /** Retail QA, 25 Dec 2026 — sizes and colours picked on the add form itself, sent as one grid right after the product is made. */
+  const [newSizes, setNewSizes] = useState<string[]>([]);
+  const [newColours, setNewColours] = useState<string[]>([]);
+  const [sizeTyped, setSizeTyped] = useState('');
+  const [colourTyped, setColourTyped] = useState('');
   // Jira GRW-712 — an item's add-on groups (Extras, Spice), on their own page like its sizes.
   const addonsOn = useAddonsOn();
   const recipesAllowed = useRecipesOn();
@@ -273,12 +280,22 @@ export function ProductSheet({
         ...(counted ? { brand: brand.trim() || null } : {}),
         ...(suppliersOn ? { usualSupplierId: usual?.id ?? null } : {}),
       };
+      const grid = !target ? newSizeGrid(newSizes, newColours) : null;
       let saved = target
         ? await api.updateProduct(target.id, body)
         : await api.createProduct(branchId, {
             ...body,
-            stock: Math.max(0, Math.trunc(Number(stock)) || 0),
+            stock: grid ? 0 : Math.max(0, Math.trunc(Number(stock)) || 0),
           });
+      if (grid) {
+        // The sizes screen opens next either way: with its sizes in place, or empty to add them there if this failed.
+        openSizesAfter = true;
+        try {
+          await api.saveSizeGrid(saved.id, grid);
+        } catch {
+          /* the product is made; its sizes are added on the screen that opens */
+        }
+      }
       if (photo) {
         try {
           saved = await api.uploadProductPhoto(saved.id, photo);
@@ -350,9 +367,16 @@ export function ProductSheet({
 
   const title = product ? t('titleEdit', { product: nouns.product }) : t('titleAdd', { product: nouns.product });
   /** The opening count and the low-stock line: first in the section for a new product, after the prices when editing. */
+  const picked = !product && newSizes.length + newColours.length > 0;
   const stockBlock = counted ? (
     <div className={!product ? 'prd-field-grid-2' : 'prd-field-stack'}>
-      {!product ? (
+      {picked ? (
+        <div className="prd-field">
+          <span className="prd-field-label">{t('stock')}</span>
+          {/* A product with sizes is counted size by size, on the screen Save opens. */}
+          <span className="field-hint prd-count-on-next">{t('countOnNext')}</span>
+        </div>
+      ) : !product ? (
         <div className="prd-field">
           <label className="prd-field-label" htmlFor="prd-stock">
             {t('stock')}
@@ -717,7 +741,96 @@ export function ProductSheet({
                   </AppLink>
                 </div>
               ) : null}
-              {!product && sizesOn ? (
+              {!product && sizesOn && counted ? (
+                <div className="prd-size-pick" role="group" aria-labelledby="prd-size-pick-title">
+                  <div className="prd-sizes-new-copy">
+                    <strong id="prd-size-pick-title">{t('sizePickTitle')}</strong>
+                    <span>{t('sizePickHint')}</span>
+                  </div>
+                  <div className="szg-presets">
+                    <span className="szg-presets-label">{t('sizeLabel')}</span>
+                    <div className="szg-presets-row">
+                      {[...NEW_SIZE_CHOICES, ...newSizes.filter((v) => !has(NEW_SIZE_CHOICES, v))].map((v) => (
+                        <button key={v} type="button" className="szg-preset-chip" aria-pressed={has(newSizes, v)} disabled={busy} onClick={() => setNewSizes((l) => toggleValue(l, v))}>
+                          {v}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="prd-size-own">
+                      <input
+                        className="prd-input"
+                        type="text"
+                        value={sizeTyped}
+                        placeholder={t('ownSizePlaceholder')}
+                        aria-label={t('ownSizePlaceholder')}
+                        maxLength={60}
+                        onChange={(e) => setSizeTyped(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key !== 'Enter') return;
+                          e.preventDefault();
+                          setNewSizes((l) => addTyped(l, sizeTyped));
+                          setSizeTyped('');
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy || sizeTyped.trim() === ''}
+                        onClick={() => {
+                          setNewSizes((l) => addTyped(l, sizeTyped));
+                          setSizeTyped('');
+                        }}
+                      >
+                        {t('addOwn')}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="szg-presets">
+                    <span className="szg-presets-label">{t('colourLabel')}</span>
+                    <div className="szg-presets-row">
+                      {[...COLOUR_PRESETS, ...newColours.filter((v) => !has(COLOUR_PRESETS, v))].map((c) => (
+                        <button key={c} type="button" className="szg-preset-chip" aria-pressed={has(newColours, c)} disabled={busy} onClick={() => setNewColours((l) => toggleValue(l, c))}>
+                          {has(COLOUR_PRESETS, c) ? <span className="szg-swatch" data-colour={c.toLowerCase()} aria-hidden="true" /> : null}
+                          <span>{c}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <div className="prd-size-own">
+                      <input
+                        className="prd-input"
+                        type="text"
+                        value={colourTyped}
+                        placeholder={t('ownColourPlaceholder')}
+                        aria-label={t('ownColourPlaceholder')}
+                        maxLength={60}
+                        onChange={(e) => setColourTyped(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key !== 'Enter') return;
+                          e.preventDefault();
+                          setNewColours((l) => addTyped(l, colourTyped));
+                          setColourTyped('');
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy || colourTyped.trim() === ''}
+                        onClick={() => {
+                          setNewColours((l) => addTyped(l, colourTyped));
+                          setColourTyped('');
+                        }}
+                      >
+                        {t('addOwn')}
+                      </button>
+                    </div>
+                  </div>
+                  {picked ? (
+                    <p className="field-hint" role="status">
+                      {t('sizePickCount', { count: Math.max(newSizes.length, 1) * Math.max(newColours.length, 1) })}
+                    </p>
+                  ) : null}
+                </div>
+              ) : !product && sizesOn ? (
                 <div className="prd-sizes-new-card">
                   <div className="prd-sizes-new-copy">
                     <strong>{ts(counted ? 'openRow' : 'portionsTitle')}</strong>
@@ -912,6 +1025,8 @@ export function ProductSheet({
                 <>
                   <IconCheck /> {t('saved')}
                 </>
+              ) : picked ? (
+                t('saveAndCount')
               ) : (
                 t('save')
               )}

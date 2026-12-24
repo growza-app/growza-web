@@ -4667,7 +4667,17 @@
       "belowCostTitle": "लागत से कम में बेचें?",
       "belowCostBody": "आप इसे {price} में बेचेंगे। आपने {cost} दिए थे, यानी हर एक पर {loss} का नुकसान।",
       "belowCostSave": "फिर भी सेव करें",
-      "belowCostChange": "दाम बदलें"
+      "belowCostChange": "दाम बदलें",
+      "sizePickTitle": "साइज़ और रंग",
+      "sizePickHint": "जिन साइज़ और रंगों में यह आता है, उन्हें दबाएँ। अगर यह एक ही तरह का है तो कुछ न चुनें।",
+      "sizeLabel": "साइज़",
+      "colourLabel": "रंग",
+      "ownSizePlaceholder": "दूसरा साइज़",
+      "ownColourPlaceholder": "दूसरा रंग",
+      "addOwn": "जोड़ें",
+      "countOnNext": "सेव करने के बाद अगली स्क्रीन पर हर साइज़ की गिनती अलग से भरें।",
+      "sizePickCount": "{count, plural, one {# साइज़} other {# साइज़}} बनेंगे। गिनती अगली स्क्रीन पर।",
+      "saveAndCount": "सेव करें और साइज़ गिनें"
     },
     "searchPlaceholder": "नाम, SKU या बारकोड",
     "noMatch": "शेल्फ़ पर \"{q}\" नाम का कुछ नहीं है।",

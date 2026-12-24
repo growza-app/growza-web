@@ -4667,7 +4667,17 @@
       "belowCostTitle": "Sell below cost?",
       "belowCostBody": "You will sell this for {price}. You paid {cost}, so you lose {loss} on every one sold.",
       "belowCostSave": "Save anyway",
-      "belowCostChange": "Change the price"
+      "belowCostChange": "Change the price",
+      "sizePickTitle": "Sizes and colours",
+      "sizePickHint": "Tap the sizes and colours it comes in. Leave them all off if it comes in one kind only.",
+      "sizeLabel": "Size",
+      "colourLabel": "Colour",
+      "ownSizePlaceholder": "Other size",
+      "ownColourPlaceholder": "Other colour",
+      "addOwn": "Add",
+      "countOnNext": "Each size gets its own count on the next screen, after you save.",
+      "sizePickCount": "{count, plural, one {# size} other {# sizes}} will be made. You count them next.",
+      "saveAndCount": "Save & count sizes"
     },
     "searchPlaceholder": "Name, SKU, barcode",
     "noMatch": "Nothing on the shelf is called \"{q}\".",
