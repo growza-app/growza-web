@@ -4616,7 +4616,7 @@
       "stockHint": "How many are on the shelf today. Later changes go on the Stock tab, with a reason.",
       "addPhoto": "Add a photo",
       "changePhoto": "Change photo",
-      "photoHint": "Optional. Shown on the till's tile.",
+      "photoHint": "Optional. Shown on the Sell screen.",
       "remove": "Remove",
       "cancel": "Cancel",
       "save": "Save",
@@ -5802,7 +5802,8 @@
       "whyHeld": "Why",
       "whyRecalled": "Recalled by the supplier or brand",
       "whyDamaged": "Damaged"
-    }
+    },
+    "addedNotice": "Added {name}."
   },
   "kitchen": {
     "title": "Kitchen",
@@ -8002,7 +8003,7 @@
       "label": "Supplier",
       "from": "Usually from {name}",
       "noLongerUsed": "(no longer used)",
-      "none": "Not said",
+      "none": "None picked",
       "pick": "Pick",
       "change": "Change",
       "clear": "Clear",

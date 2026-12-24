@@ -241,6 +241,8 @@ export function ProductSheet({
       photo !== null
     : true;
   const canSave = valid && dirty;
+  // Retail QA, 25 Dec 2026 — Save was grey with no word of why. The two boxes it needs say so beside it.
+  const whyNot = busy || valid ? null : name.trim() === '' ? t('needName') : price.trim() === '' ? t('needPrice') : null;
   useEffect(() => {
     if (dirty && justSaved) setJustSaved(false);
   }, [dirty, justSaved]);
@@ -348,48 +350,42 @@ export function ProductSheet({
 
   const title = product ? t('titleEdit', { product: nouns.product }) : t('titleAdd', { product: nouns.product });
   /** The opening count and the low-stock line: first in the section for a new product, after the prices when editing. */
-  const stockBlock = (
-    <>
-        <div className={!product && counted ? 'prd-field-grid-2' : 'prd-field-stack'}>
-          {!product && counted ? (
-            <div className="prd-field">
-              <label className="prd-field-label" htmlFor="prd-stock">
-                {t('stock')}
-              </label>
-              <input
-                id="prd-stock"
-                className="prd-input"
-                type="number"
-                inputMode="numeric"
-                min={0}
-                step={1}
-                value={stock}
-                onChange={(e) => setStock(e.target.value)}
-              />
-            </div>
-          ) : null}
-          {counted ? (
-            <div className="prd-field">
-              <label className="prd-field-label" htmlFor="prd-low">
-                {t('lowAt')}
-              </label>
-              <input
-                id="prd-low"
-                className="prd-input"
-                type="number"
-                inputMode="numeric"
-                min={0}
-                step={1}
-                value={lowAt}
-                placeholder={t('lowAtOff')}
-                onChange={(e) => setLowAt(e.target.value)}
-              />
-            </div>
-          ) : null}
+  const stockBlock = counted ? (
+    <div className={!product ? 'prd-field-grid-2' : 'prd-field-stack'}>
+      {!product ? (
+        <div className="prd-field">
+          <label className="prd-field-label" htmlFor="prd-stock">
+            {t('stock')}
+          </label>
+          <input id="prd-stock" className="prd-input" type="number" inputMode="numeric" min={0} step={1} value={stock} aria-describedby="prd-stock-hint" onChange={(e) => setStock(e.target.value)} />
+          {/* Retail QA, 25 Dec 2026 — each hint under its own box: this one sat under "Warn me at". */}
+          <span id="prd-stock-hint" className="field-hint">
+            {t('stockHint')}
+          </span>
         </div>
-        {counted ? <div className="sheet-foot">{product ? t('lowAtHint') : t('stockHint')}</div> : null}
-    </>
-  );
+      ) : null}
+      <div className="prd-field">
+        <label className="prd-field-label" htmlFor="prd-low">
+          {t('lowAt')}
+        </label>
+        <input
+          id="prd-low"
+          className="prd-input"
+          type="number"
+          inputMode="numeric"
+          min={0}
+          step={1}
+          value={lowAt}
+          placeholder={t('lowAtOff')}
+          aria-describedby="prd-low-hint"
+          onChange={(e) => setLowAt(e.target.value)}
+        />
+        <span id="prd-low-hint" className="field-hint">
+          {t('lowAtHint')}
+        </span>
+      </div>
+    </div>
+  ) : null;
   const sheet = (
     <div
       className={inline ? 'sheet sheet-inline prd-sheet' : 'modal sheet prd-sheet'}
@@ -503,7 +499,7 @@ export function ProductSheet({
                 ) : imageUrl ? (
                   <img className="sheet-photo-img" src={imageUrl} alt="" />
                 ) : (
-                  <span className="sheet-photo-img sheet-photo-empty" aria-hidden="true" />
+                  <span className="sheet-photo-img sheet-photo-empty prd-photo-empty" aria-hidden="true" />
                 )}
                 <input
                   ref={photoRef}
@@ -569,6 +565,7 @@ export function ProductSheet({
                     value={name}
                     placeholder={t(counted ? 'namePlaceholder' : 'namePlaceholderUncounted')}
                     maxLength={120}
+                    aria-required="true"
                     onChange={(e) => setName(e.target.value)}
                     autoFocus={autoFocusField(!product)}
                   />
@@ -620,9 +617,9 @@ export function ProductSheet({
                       id="prd-cost"
                       className="prd-input"
                       type="number"
-                      inputMode="numeric"
+                      inputMode="decimal"
                       min={0}
-                      step={1}
+                      step="any"
                       value={cost}
                       placeholder={tc('optional')}
                       aria-describedby="prd-cost-hint"
@@ -672,11 +669,11 @@ export function ProductSheet({
                     id="prd-price"
                     className="prd-input"
                     type="number"
-                    inputMode="numeric"
+                    inputMode="decimal"
                     min={0}
-                    step={1}
+                    step="any"
                     value={price}
-                    placeholder="0"
+                    aria-required="true"
                     onChange={(e) => setPrice(e.target.value)}
                   />
                 </div>
@@ -894,14 +891,18 @@ export function ProductSheet({
               </div>
             ) : null}
           </div>
+          {/* Retail QA, 25 Dec 2026 — one Cancel, in the header: two of them on one sheet read as two different things. */}
           <div className="prd-sheet-footer">
-            <button type="button" className="btn btn-ghost" disabled={busy} onClick={close}>
-              {t('cancel')}
-            </button>
+            {whyNot ? (
+              <span id="prd-save-why" className="prd-save-why">
+                {whyNot}
+              </span>
+            ) : null}
             <button
               type="button"
               className={`btn prd-footer-save ${showSaved ? 'is-saved' : ''}`}
               disabled={busy || !canSave}
+              aria-describedby={whyNot ? 'prd-save-why' : undefined}
               aria-live="polite"
               onClick={() => trySubmit()}
             >

@@ -354,6 +354,8 @@ export function ProductsList({
     for (const id of ids) if (sizeCache.has(id)) loadSizes(id);
   };
   const [savedId, setSavedId] = useState<string | null>(null);
+  /** A product just added: once the list holds it, the page turns to it. */
+  const [jumpTo, setJumpTo] = useState<string | null>(null);
   const [stockTakeOpen, setStockTakeOpen] = useState(false);
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -481,6 +483,12 @@ export function ProductsList({
   const noneCount = live.filter((p) => p.categoryId === null).length;
   const effectivePageSize = !counted ? 24 : PAGE_SIZE;
   const pageCount = Math.max(1, Math.ceil(shown.length / effectivePageSize));
+  useEffect(() => {
+    if (!jumpTo) return;
+    const at = ordered.findIndex((x) => x.id === jumpTo);
+    if (at >= 0) setPage(Math.floor(at / effectivePageSize) + 1);
+    setJumpTo(null);
+  }, [jumpTo, ordered, effectivePageSize]);
   const pageRows = ordered.slice((Math.min(page, pageCount) - 1) * effectivePageSize, Math.min(page, pageCount) * effectivePageSize);
   // QA of the overnight stack (item 12) — no top seller until something has sold: a new menu said "Top seller: Butter Naan · 0 sold".
   const topSeller = useMemo(() => {
@@ -535,6 +543,11 @@ export function ProductsList({
       return [...next].sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
     });
     setSavedId(editing === 'new' ? p.id : null);
+    // Retail QA, 25 Dec 2026 — the sheet closes after a new product is saved; say so, and turn to the page it landed on.
+    if (editing === 'new') {
+      setNotice({ text: t('addedNotice', { name: p.name }) });
+      setJumpTo(p.id);
+    }
     refreshSizes([p.id]);
     setEditing((cur) => (cur && cur !== 'new' && cur.id === p.id ? p : cur === 'new' ? p : cur));
     void refreshCategories();
