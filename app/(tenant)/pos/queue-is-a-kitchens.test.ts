@@ -34,7 +34,11 @@ describe('the till without one', () => {
   });
 
   it("a shop's Home links to no queue", () => {
-    expect(home).toMatch(/\.\.\.\(isKitchen\n      \? \[\n[\s\S]{0,200}href: '\/pos\?mode=queue'/);
+    // Owner, 2026-12-17 — the kitchen's Quick tile is Expenses now, so no Quick tile opens the Queue for anyone.
+    expect(home).toMatch(/\.\.\.\(isKitchen\n      \? \[\n[\s\S]{0,500}href: '\/reports\/expenses'/);
+    expect(home).not.toMatch(/\{ href: '\/pos\?mode=queue', label: [^}]*icon:/);
+    expect(home).toContain("action={can('/pos') ? { href: '/pos?mode=queue'");
+    expect(home).toMatch(/\{isKitchen \? \(\n\s*<DarkStatCard\n\s*title=\{q\.title\}/);
     expect(home).toContain("data.anyOrders && isKitchen && can('/pos') ? (");
     expect(home).toContain("isKitchen && can('/pos')\n                                    ? `/pos?mode=queue&token=");
   });

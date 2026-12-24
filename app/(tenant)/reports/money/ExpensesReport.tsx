@@ -125,7 +125,13 @@ export function ExpensesReport({ from, to, addSlot = null }: { from?: string; to
       {t('add')}
     </button>
   );
-  const added = (x: Expense) => (x.addedBy.name ? t('addedBy', { name: x.addedBy.name }) : t('addedBySomeone'));
+  // Develop QA 2026-12-16 — a nameless login is said by its role, in the page's language ("मालिक ने जोड़ा", never "Owner ने जोड़ा").
+  const added = (x: Expense) =>
+    x.addedBy.name
+      ? t('addedBy', { name: x.addedBy.name })
+      : x.addedBy.role
+        ? t('addedBy', { name: t(`addedByRole.${x.addedBy.role}`) })
+        : t('addedBySomeone');
 
   if (elsewhere) {
     return (

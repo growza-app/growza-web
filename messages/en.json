@@ -7826,6 +7826,12 @@
     "listTitle": "Every expense",
     "addedBy": "Added by {name}",
     "addedBySomeone": "Added by someone no longer here",
+    "addedByRole": {
+      "owner": "Owner",
+      "manager": "Manager",
+      "desk": "Desk",
+      "staff": "Staff"
+    },
     "salaryFor": "Salary for {month}",
     "deskLimit": "The desk can add up to {amount} at a time.",
     "deskLimitNone": "The desk cannot add expenses.",

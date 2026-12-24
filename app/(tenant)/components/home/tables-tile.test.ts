@@ -13,8 +13,10 @@ describe('Home Quick links at a restaurant with tables', () => {
   it('owner and manager: Tables, opening the till on the room', () => {
     expect(home).toContain("tablesOn && canReports\n            ? { href: '/pos', label: s.tablesTitle, icon: <IconTable />, tone: 'blue' }");
   });
-  it('the counter: Pickup with tables on, Queue with them off', () => {
-    expect(home).toContain("{ href: '/pos?mode=queue', label: tablesOn ? s.pickupTitle : s.queueTitle, icon: <IconNavOrders />, tone: 'blue' }");
+  it('everyone else: Expenses, not the Queue — the Queue is the phone bar’s own button (owner, 2026-12-17)', () => {
+    expect(home).toContain("{ href: '/reports/expenses', label: tx('title'), icon: <IconExpense />, tone: 'blue' }");
+    const tiles = home.slice(home.indexOf('const tiles = ['), home.indexOf('].filter((l) => canSee(l.href, role, reportTabs, true, areas));'));
+    expect(tiles).not.toContain("'/pos?mode=queue'");
   });
   it('tables on means the picked branch, or any branch on All branches', () => {
     expect(home).toContain('(session?.branches ?? []).some((b) => b.tableOrders && (branch === null || b.id === branch))');

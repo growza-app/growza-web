@@ -3196,7 +3196,8 @@ export interface Expense {
   payee: ExpensePayee | null;
   photoUrl: string | null;
   /** Copied when the row was written; the API falls back to the role's word. */
-  addedBy: { id: string | null; name: string };
+  /** `name` as they were named then; null when their login had no name — then `role` says who, in the reader's language (develop QA 2026-12-16). Older API: no `role`. */
+  addedBy: { id: string | null; name: string | null; role?: 'owner' | 'manager' | 'desk' | 'staff' | null };
   createdAt: string;
   deletedAt: string | null;
 }

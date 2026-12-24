@@ -436,3 +436,9 @@ button.rr-spent:focus-visible {
     bottom: var(--sp-5);
   }
 }
+
+/* Develop QA 2026-12-16 — Overview with nothing sold and money spent: what is left after expenses is below zero. */
+.rr-loss,
+.srp-kpi-num.mr-loss {
+  color: var(--danger);
+}

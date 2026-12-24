@@ -7826,6 +7826,12 @@
     "listTitle": "सारे खर्च",
     "addedBy": "{name} ने जोड़ा",
     "addedBySomeone": "किसी ऐसे व्यक्ति ने जोड़ा जो अब यहाँ नहीं है",
+    "addedByRole": {
+      "owner": "मालिक",
+      "manager": "मैनेजर",
+      "desk": "काउंटर",
+      "staff": "स्टाफ़"
+    },
     "salaryFor": "{month} की तनख़्वाह",
     "deskLimit": "काउंटर एक बार में {amount} तक जोड़ सकता है।",
     "deskLimitNone": "काउंटर खर्च नहीं जोड़ सकता।",
