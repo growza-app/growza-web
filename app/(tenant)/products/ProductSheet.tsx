@@ -3,7 +3,7 @@
 import AppLink from '../../shared/AppLink';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
-import { addTyped, has, newSizeGrid, NEW_SIZE_CHOICES, toggleValue } from './new-sizes';
+import { addTyped, addTypedSizes, enterAction, has, MANY_SIZES, newSizeGrid, NEW_SIZE_CHOICES, toggleSize, toggleValue } from './new-sizes';
 import { COLOUR_PRESETS } from './[id]/sizes/grid-model';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../lib/api';
@@ -61,7 +61,8 @@ export function ProductSheet({
   branchId: string;
   /** 0117 — the branch's own categories, for the Details part's picker. */
   categories: readonly ProductCategory[];
-  onSaved: (p: Product) => void;
+  /** `next`: Save & add next — the list keeps the sheet on a new product rather than turning it into this one. */
+  onSaved: (p: Product, opts?: { next?: boolean }) => void;
   onDelete: (p: Product) => void;
   onClose: () => void;
   /** The wide desk draws the sheet in its right panel: no backdrop, no dialog, and a save keeps it open. */
@@ -178,14 +179,21 @@ export function ProductSheet({
       live = false;
     };
   }, [counted, product?.locationId, branchId]);
-  const [stock, setStock] = useState('0');
+  // UX review, 25 Dec 2026 — empty, with 0 as its placeholder: a "0" to delete first read as "012" when typed after.
+  const [stock, setStock] = useState('');
   const [photo, setPhoto] = useState<File | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(product?.imageUrl ?? null);
   const [busy, setBusy] = useState(false);
   const [justSaved, setJustSaved] = useState(initialSaved);
   const [error, setError] = useState<string | null>(null);
   // Retail QA, 25 Dec 2026 — the below-cost question, open with the Save the owner pressed (true: Save & add sizes).
-  const [lossAsk, setLossAsk] = useState<{ sizes: boolean } | null>(null);
+  const [lossAsk, setLossAsk] = useState<{ sizes: boolean; next?: boolean } | null>(null);
+  const [addedNote, setAddedNote] = useState<string | null>(null);
+  /** What Save & add next keeps for the next product: not "typed" on it, so a Cancel there does not ask (code review). */
+  const keptForNext = useRef({ lowAt: '', brand: '', hsn: '' });
+  useEffect(() => {
+    if (name.trim() !== '') setAddedNote(null);
+  }, [name]);
   /**
    * Review, 2026-10-15 — a save that made the product but could not upload its photo. The product now exists, so a
    * second Save updates it (never a second create, which would meet the duplicate-name 409), and closing the sheet
@@ -193,9 +201,15 @@ export function ProductSheet({
    */
   const [pending, setPending] = useState<Product | null>(null);
   const target = pending ?? product;
-  const close = () => {
+  const leave = () => {
     if (pending) onSaved(pending);
     onClose();
+  };
+  /** UX review, 25 Dec 2026 — Esc, a tap beside the sheet or Cancel threw away a typed product without a word. */
+  const [discardAsk, setDiscardAsk] = useState(false);
+  const close = () => {
+    if (typedSomething()) setDiscardAsk(true);
+    else leave();
   };
   useDialog(sheetRef, { onClose: busy || inline ? undefined : close, active: !inline });
 
@@ -252,9 +266,38 @@ export function ProductSheet({
       (suppliersOn && (usual?.id ?? null) !== (target.usualSupplier?.id ?? null)) ||
       photo !== null
     : true;
-  const canSave = valid && dirty;
+  const canSave = valid && dirty && !marginBad;
+  function typedSomething(): boolean {
+    if (busy) return false;
+    if (target && !(product === null && pending)) return dirty;
+    const k = keptForNext.current;
+    return (
+      [name, price, cost, stock, sku, barcode, sizeTyped, colourTyped].some((v) => v.trim() !== '') ||
+      lowAt.trim() !== k.lowAt ||
+      brand.trim() !== k.brand ||
+      hsn.trim() !== k.hsn ||
+      newSizes.length + newColours.length > 0 ||
+      photo !== null
+    );
+  }
   // Retail QA, 25 Dec 2026 — Save was grey with no word of why. The two boxes it needs say so beside it.
-  const whyNot = busy || valid ? null : name.trim() === '' ? t('needName') : price.trim() === '' ? t('needPrice') : null;
+  // UX review, 25 Dec 2026 — and every other thing that keeps Save grey, not only the two empty boxes.
+  const whyNot =
+    busy || (valid && !marginBad)
+      ? null
+      : name.trim() === ''
+        ? t('needName')
+        : price.trim() === ''
+          ? t('needPrice')
+          : belowZero
+            ? t('belowZero')
+            : barcodeBad
+              ? t('barcodeSpaces')
+              : marginBad
+                ? t('marginTooHigh', { max: MAX_MARGIN })
+                : !product && stock.trim() !== '' && !Number.isFinite(Number(stock))
+                  ? t('needWholeCount')
+                  : null;
   useEffect(() => {
     if (dirty && justSaved) setJustSaved(false);
   }, [dirty, justSaved]);
@@ -267,7 +310,7 @@ export function ProductSheet({
     else setError(err instanceof ApiError && err.status < 500 ? err.message : tc('actionFailed'));
   };
 
-  const submit = async (openSizesAfter = false) => {
+  const submit = async (openSizesAfter = false, addNext = false) => {
     if (!canSave || busy) return;
     setBusy(true);
     setError(null);
@@ -285,7 +328,8 @@ export function ProductSheet({
         ...(counted ? { brand: brand.trim() || null } : {}),
         ...(suppliersOn ? { usualSupplierId: usual?.id ?? null } : {}),
       };
-      const grid = !target ? newSizeGrid(newSizes, newColours) : null;
+      // A size typed in "Other size" without its Add still counts (UX review: it was dropped and saved with no sizes).
+      const grid = !target ? newSizeGrid(addTypedSizes(newSizes, sizeTyped), addTyped(newColours, colourTyped)) : null;
       let saved = target
         ? await api.updateProduct(target.id, body)
         : await api.createProduct(branchId, {
@@ -327,9 +371,31 @@ export function ProductSheet({
       setUsual(saved.usualSupplier ?? null);
       setPending(null);
       setJustSaved(true);
-      onSaved(saved);
+      onSaved(saved, { next: addNext && !product && !openSizesAfter });
       if (openSizesAfter) {
         router.push(`/products/${saved.id}/sizes`);
+        return;
+      }
+      if (addNext && !product) {
+        // UX review, 25 Dec 2026 — twenty products in a row: what one shares with the next (category, brand, supplier,
+        // tax, the warn line) stays; what is its own is cleared, and the cursor is back in Name.
+        setName('');
+        setPrice('');
+        setCost('');
+        setSavedCost('');
+        setStock('');
+        setSku('');
+        setBarcode('');
+        setNewSizes([]);
+        setNewColours([]);
+        setSizeTyped('');
+        setColourTyped('');
+        setMarginText(null);
+        setImageUrl(null);
+        setJustSaved(false);
+        setAddedNote(t('addedNext', { name: saved.name }));
+        keptForNext.current = { lowAt: lowAt.trim(), brand: brand.trim(), hsn: hsn.trim() };
+        window.setTimeout(() => document.getElementById('prd-name')?.focus(), 0);
         return;
       }
       if (!inline) onClose();
@@ -348,13 +414,13 @@ export function ProductSheet({
         saved: target ? { priceMinor: Number(target.priceMinor), costMinor: target.costMinor != null ? Number(target.costMinor) : null } : null,
       })
     : null;
-  const trySubmit = (openSizesAfter = false) => {
+  const trySubmit = (openSizesAfter = false, addNext = false) => {
     if (!canSave || busy) return;
     if (loss) {
-      setLossAsk({ sizes: openSizesAfter });
+      setLossAsk({ sizes: openSizesAfter, next: addNext });
       return;
     }
-    void submit(openSizesAfter);
+    void submit(openSizesAfter, addNext);
   };
   const toggleActive = async () => {
     if (!product || busy) return;
@@ -372,7 +438,125 @@ export function ProductSheet({
 
   const title = product ? t('titleEdit', { product: nouns.product }) : t('titleAdd', { product: nouns.product });
   /** The opening count and the low-stock line: first in the section for a new product, after the prices when editing. */
-  const picked = !product && newSizes.length + newColours.length > 0;
+  const picked = !product && (newSizes.length + newColours.length > 0 || sizeTyped.trim() !== '' || colourTyped.trim() !== '');
+  /** UX review, 25 Dec 2026 — what it comes in is asked before how many: picking sizes after typing a count threw the count away. */
+  const sizePicker =
+    !product && sizesOn && counted ? (
+      <div className="prd-size-pick" role="group" aria-labelledby="prd-size-pick-title">
+        <div className="prd-sizes-new-copy">
+          <strong id="prd-size-pick-title">{t('sizePickTitle')}</strong>
+          <span>{t('sizePickHint')}</span>
+        </div>
+        <div className="szg-presets">
+          <span className="szg-presets-label">{t('sizeLabel')}</span>
+          <div className="szg-presets-row">
+            {[...NEW_SIZE_CHOICES, ...newSizes.filter((v) => !has(NEW_SIZE_CHOICES, v))].map((v) => (
+              <button key={v} type="button" className="szg-preset-chip" aria-pressed={has(newSizes, v)} disabled={busy} onClick={() => setNewSizes((l) => toggleSize(l, v))}>
+                {v}
+              </button>
+            ))}
+          </div>
+          <div className="prd-size-own">
+            <input
+              className="prd-input"
+              type="text"
+              value={sizeTyped}
+              placeholder={t('ownSizePlaceholder')}
+              aria-label={t('ownSizePlaceholder')}
+              maxLength={60}
+              onChange={(e) => setSizeTyped(e.target.value)}
+              onBlur={() => {
+                if (sizeTyped.trim() === '') return;
+                setNewSizes((l) => addTypedSizes(l, sizeTyped));
+                setSizeTyped('');
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                setNewSizes((l) => addTypedSizes(l, sizeTyped));
+                setSizeTyped('');
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy || sizeTyped.trim() === ''}
+              onClick={() => {
+                setNewSizes((l) => addTypedSizes(l, sizeTyped));
+                setSizeTyped('');
+              }}
+            >
+              {t('addOwn')}
+            </button>
+          </div>
+        </div>
+        <div className="szg-presets">
+          <span className="szg-presets-label">{t('colourLabel')}</span>
+          <div className="szg-presets-row">
+            {[...COLOUR_PRESETS, ...newColours.filter((v) => !has(COLOUR_PRESETS, v))].map((c) => (
+              <button key={c} type="button" className="szg-preset-chip" aria-pressed={has(newColours, c)} disabled={busy} onClick={() => setNewColours((l) => toggleValue(l, c))}>
+                {has(COLOUR_PRESETS, c) ? <span className="szg-swatch" data-colour={c.toLowerCase()} aria-hidden="true" /> : null}
+                <span>{c}</span>
+              </button>
+            ))}
+          </div>
+          <div className="prd-size-own">
+            <input
+              className="prd-input"
+              type="text"
+              value={colourTyped}
+              placeholder={t('ownColourPlaceholder')}
+              aria-label={t('ownColourPlaceholder')}
+              maxLength={60}
+              onChange={(e) => setColourTyped(e.target.value)}
+              onBlur={() => {
+                if (colourTyped.trim() === '') return;
+                setNewColours((l) => addTyped(l, colourTyped));
+                setColourTyped('');
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                setNewColours((l) => addTyped(l, colourTyped));
+                setColourTyped('');
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy || colourTyped.trim() === ''}
+              onClick={() => {
+                setNewColours((l) => addTyped(l, colourTyped));
+                setColourTyped('');
+              }}
+            >
+              {t('addOwn')}
+            </button>
+          </div>
+        </div>
+        {picked ? (
+          <div className="prd-size-count">
+            <p className="field-hint" role="status">
+              {t('sizePickCount', { count: Math.max(newSizes.length, 1) * Math.max(newColours.length, 1) })}
+              {Math.max(newSizes.length, 1) * Math.max(newColours.length, 1) > MANY_SIZES ? ` ${t('sizePickMany')}` : ''}
+            </p>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy}
+              onClick={() => {
+                setNewSizes([]);
+                setNewColours([]);
+                setSizeTyped('');
+                setColourTyped('');
+              }}
+            >
+              {t('sizePickClear')}
+            </button>
+          </div>
+        ) : null}
+      </div>
+    ) : null;
   const stockBlock = counted ? (
     <div className={!product ? 'prd-field-grid-2' : 'prd-field-stack'}>
       {picked ? (
@@ -423,6 +607,19 @@ export function ProductSheet({
       aria-label={title}
       ref={sheetRef}
       onClick={inline ? undefined : (e) => e.stopPropagation()}
+      // UX review, 25 Dec 2026 — in the desk's side panel Esc did nothing: it is Cancel there too (asking first, as Cancel does).
+      onKeyDown={
+        inline
+          ? (e) => {
+              // Not an Esc that a dialog opened from the sheet (scan, throw away) is handling: those bubble here too.
+              const host = (e.target as HTMLElement).closest('[role="dialog"], [role="alertdialog"]');
+              if (e.key === 'Escape' && !e.defaultPrevented && (host === null || host === sheetRef.current) && !busy && !lossAsk && !discardAsk) {
+                e.preventDefault();
+                close();
+              }
+            }
+          : undefined
+      }
     >
       <div className="sheet-head">
         <button type="button" className="sheet-head-cancel" disabled={busy} onClick={close}>
@@ -519,7 +716,27 @@ export function ProductSheet({
         <SalesPanel product={product} />
       ) : (
         <>
-          <div className="sheet-body prd-form-body">
+          <div
+            className="sheet-body prd-form-body"
+            onKeyDown={(e) => {
+              // UX review, 25 Dec 2026 — Enter did nothing. It moves to the next box, and saves from the last one.
+              const el = e.target as HTMLElement;
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing || el.tagName !== 'INPUT' || el.closest('.prd-size-own')) return;
+              const kind = (el as HTMLInputElement).type;
+              // A search box (Usually from) has its own Enter; ticks, files and buttons are not boxes.
+              if (kind === 'checkbox' || kind === 'radio' || kind === 'file' || kind === 'search') return;
+              const boxes = [...e.currentTarget.querySelectorAll<HTMLElement>('input:not([disabled]):not([type=hidden]), select:not([disabled])')].filter((b) => {
+                const k = (b as HTMLInputElement).type;
+                return b.offsetParent !== null && !b.closest('.prd-size-own') && k !== 'checkbox' && k !== 'radio' && k !== 'file' && k !== 'search';
+              });
+              const at = boxes.indexOf(el);
+              const act = enterAction(at, boxes.length, el.id === 'prd-barcode');
+              if (act === 'ignore') return;
+              e.preventDefault();
+              if (act === 'next') boxes[at + 1]?.focus();
+              else if (act === 'save') trySubmit();
+            }}
+          >
             <div className="prd-form-section">
               <div className="prd-form-sec-title">{t('secBasic')}</div>
               <div className="sheet-group sheet-photo prd-photo-box">
@@ -635,6 +852,7 @@ export function ProductSheet({
                 ) : null}
               </div>
               {/* Retail QA, 25 Dec 2026 — owner: the opening count sat at the very bottom, under the tax lines. A new product asks it first. */}
+              {sizePicker}
               {!product ? stockBlock : null}
               <div className={seesCost ? 'prd-field-grid-2' : 'prd-field-stack'}>
                 {seesCost ? (
@@ -652,7 +870,10 @@ export function ProductSheet({
                       value={cost}
                       placeholder={tc('optional')}
                       aria-describedby="prd-cost-hint"
-                      onChange={(e) => setCost(e.target.value)}
+                      onChange={(e) => {
+                        setCost(e.target.value);
+                        setMarginText(null);
+                      }}
                     />
                     {/* Retail QA, 25 Dec 2026 — the hint about the cost sits under the cost, not under the last box of the row. */}
                     <span id="prd-cost-hint" className="field-hint">
@@ -677,7 +898,7 @@ export function ProductSheet({
                       aria-describedby={marginBad ? 'prd-margin-bad' : undefined}
                       disabled={costRupees === null || !(costRupees > 0)}
                       value={marginText ?? (marginPct ?? '')}
-                      placeholder={t('marginNeedsCost')}
+                      placeholder={t(counted ? 'marginNeedsCost' : 'marginNeedsCostKitchen')}
                       onChange={(e) => {
                         setMarginText(e.target.value);
                         const m = Number(e.target.value);
@@ -686,7 +907,8 @@ export function ProductSheet({
                           setPrice(String(Math.round(costRupees / (1 - m / 100))));
                         }
                       }}
-                      onBlur={() => setMarginText(null)}
+                      // A margin it cannot take stays, with its message, until it is put right (UX review).
+                      onBlur={() => setMarginText((m) => (m !== null && m.trim() !== '' && !(Number(m) >= 0 && Number(m) <= MAX_MARGIN) ? m : null))}
                     />
                     {marginBad ? (
                       <span id="prd-margin-bad" className="field-error prd-margin-bad" role="alert">
@@ -710,7 +932,10 @@ export function ProductSheet({
                     step="any"
                     value={price}
                     aria-required="true"
-                    onChange={(e) => setPrice(e.target.value)}
+                    onChange={(e) => {
+                      setPrice(e.target.value);
+                      setMarginText(null);
+                    }}
                   />
                 </div>
               </div>
@@ -753,96 +978,7 @@ export function ProductSheet({
                   </AppLink>
                 </div>
               ) : null}
-              {!product && sizesOn && counted ? (
-                <div className="prd-size-pick" role="group" aria-labelledby="prd-size-pick-title">
-                  <div className="prd-sizes-new-copy">
-                    <strong id="prd-size-pick-title">{t('sizePickTitle')}</strong>
-                    <span>{t('sizePickHint')}</span>
-                  </div>
-                  <div className="szg-presets">
-                    <span className="szg-presets-label">{t('sizeLabel')}</span>
-                    <div className="szg-presets-row">
-                      {[...NEW_SIZE_CHOICES, ...newSizes.filter((v) => !has(NEW_SIZE_CHOICES, v))].map((v) => (
-                        <button key={v} type="button" className="szg-preset-chip" aria-pressed={has(newSizes, v)} disabled={busy} onClick={() => setNewSizes((l) => toggleValue(l, v))}>
-                          {v}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="prd-size-own">
-                      <input
-                        className="prd-input"
-                        type="text"
-                        value={sizeTyped}
-                        placeholder={t('ownSizePlaceholder')}
-                        aria-label={t('ownSizePlaceholder')}
-                        maxLength={60}
-                        onChange={(e) => setSizeTyped(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key !== 'Enter') return;
-                          e.preventDefault();
-                          setNewSizes((l) => addTyped(l, sizeTyped));
-                          setSizeTyped('');
-                        }}
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-ghost"
-                        disabled={busy || sizeTyped.trim() === ''}
-                        onClick={() => {
-                          setNewSizes((l) => addTyped(l, sizeTyped));
-                          setSizeTyped('');
-                        }}
-                      >
-                        {t('addOwn')}
-                      </button>
-                    </div>
-                  </div>
-                  <div className="szg-presets">
-                    <span className="szg-presets-label">{t('colourLabel')}</span>
-                    <div className="szg-presets-row">
-                      {[...COLOUR_PRESETS, ...newColours.filter((v) => !has(COLOUR_PRESETS, v))].map((c) => (
-                        <button key={c} type="button" className="szg-preset-chip" aria-pressed={has(newColours, c)} disabled={busy} onClick={() => setNewColours((l) => toggleValue(l, c))}>
-                          {has(COLOUR_PRESETS, c) ? <span className="szg-swatch" data-colour={c.toLowerCase()} aria-hidden="true" /> : null}
-                          <span>{c}</span>
-                        </button>
-                      ))}
-                    </div>
-                    <div className="prd-size-own">
-                      <input
-                        className="prd-input"
-                        type="text"
-                        value={colourTyped}
-                        placeholder={t('ownColourPlaceholder')}
-                        aria-label={t('ownColourPlaceholder')}
-                        maxLength={60}
-                        onChange={(e) => setColourTyped(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key !== 'Enter') return;
-                          e.preventDefault();
-                          setNewColours((l) => addTyped(l, colourTyped));
-                          setColourTyped('');
-                        }}
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-ghost"
-                        disabled={busy || colourTyped.trim() === ''}
-                        onClick={() => {
-                          setNewColours((l) => addTyped(l, colourTyped));
-                          setColourTyped('');
-                        }}
-                      >
-                        {t('addOwn')}
-                      </button>
-                    </div>
-                  </div>
-                  {picked ? (
-                    <p className="field-hint" role="status">
-                      {t('sizePickCount', { count: Math.max(newSizes.length, 1) * Math.max(newColours.length, 1) })}
-                    </p>
-                  ) : null}
-                </div>
-              ) : !product && sizesOn ? (
+              {!product && sizesOn && !counted ? (
                 <div className="prd-sizes-new-card">
                   <div className="prd-sizes-new-copy">
                     <strong>{ts(counted ? 'openRow' : 'portionsTitle')}</strong>
@@ -978,12 +1114,6 @@ export function ProductSheet({
               </div>
             </div>
 
-            {error ? (
-              <div role="alert" className="sheet-foot sheet-foot-error">
-                {error}
-              </div>
-            ) : null}
-
             {product ? (
               <div className="prd-form-section prd-sheet-actions">
                 <div className="prd-form-sec-title">{counted ? tp('secAvailability') : tp('secMenuStatus')}</div>
@@ -1017,11 +1147,26 @@ export function ProductSheet({
             ) : null}
           </div>
           {/* Retail QA, 25 Dec 2026 — one Cancel, in the header: two of them on one sheet read as two different things. */}
+          {/* UX review, 25 Dec 2026 — a server's refusal ("already has this barcode") beside Save, not at the end of the scroll. */}
+          {error ? (
+            <div role="alert" className="sheet-foot sheet-foot-error prd-sheet-error">
+              {error}
+            </div>
+          ) : addedNote ? (
+            <div role="status" className="sheet-foot prd-added-note">
+              {addedNote}
+            </div>
+          ) : null}
           <div className="prd-sheet-footer">
             {whyNot ? (
               <span id="prd-save-why" className="prd-save-why">
                 {whyNot}
               </span>
+            ) : null}
+            {!product && !picked ? (
+              <button type="button" className="btn btn-ghost prd-footer-next" disabled={busy || !canSave} onClick={() => trySubmit(false, true)}>
+                {t('saveAndNext')}
+              </button>
             ) : null}
             <button
               type="button"
@@ -1061,9 +1206,9 @@ export function ProductSheet({
         confirmLabel={t('belowCostSave')}
         cancelLabel={t('belowCostChange')}
         onConfirm={() => {
-          const sizes = lossAsk.sizes;
+          const { sizes, next } = lossAsk;
           setLossAsk(null);
-          void submit(sizes);
+          void submit(sizes, next);
         }}
         onCancel={() => {
           setLossAsk(null);
@@ -1072,11 +1217,26 @@ export function ProductSheet({
         }}
       />
     ) : null;
+  const discardDialog = discardAsk ? (
+    <ConfirmDialog
+      tone="danger"
+      title={target ? t('discardChangesTitle') : t('discardTitle')}
+      body={target ? t('discardChangesBody') : t('discardBody')}
+      confirmLabel={t('discardConfirm')}
+      cancelLabel={t('discardKeep')}
+      onConfirm={() => {
+        setDiscardAsk(false);
+        leave();
+      }}
+      onCancel={() => setDiscardAsk(false)}
+    />
+  ) : null;
   if (inline)
     return (
       <>
         {sheet}
         {lossDialog}
+        {discardDialog}
       </>
     );
   return (
@@ -1085,6 +1245,7 @@ export function ProductSheet({
         {sheet}
       </div>
       {lossDialog}
+      {discardDialog}
     </>
   );
 }
