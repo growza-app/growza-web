@@ -4087,7 +4087,7 @@
       "noProductMatch": "No product by that name.",
       "searchProducts": "Search {count} products or scan barcode",
       "emptyProductBill": "Tap a {product} to start the bill.",
-      "scanMiss": "No product has the code {code}. Check the bottle or search by name.",
+      "scanMiss": "No product has the code {code}. Check the label or search by name.",
       "scanNoStock": "No more {name} in stock.",
       "scanFull": "The bill is full. Take payment, then start another.",
       "scanShelfFailed": "The product list did not load, so the scan was not added. Refresh and scan again.",
@@ -4677,7 +4677,8 @@
       "addOwn": "Add",
       "countOnNext": "Each size gets its own count on the next screen, after you save.",
       "sizePickCount": "{count, plural, one {# size} other {# sizes}} will be made. You count them next.",
-      "saveAndCount": "Save & count sizes"
+      "saveAndCount": "Save & count sizes",
+      "marginTooHigh": "Use a margin from 0 to {max}%. A margin is a share of the sell price, so it stays under 100%."
     },
     "searchPlaceholder": "Name, SKU, barcode",
     "noMatch": "Nothing on the shelf is called \"{q}\".",
@@ -4760,6 +4761,26 @@
       "tooManyOnShelf": "Only {n} on the shelf",
       "after": "Count will be {n}",
       "confirm": "Confirm",
+      "go": {
+        "add": "Add {n}",
+        "addNone": "Add",
+        "remove": "Remove {n}",
+        "removeNone": "Remove",
+        "count": "Set the count to {n}",
+        "countNone": "Set the count",
+        "move": "Move {n}",
+        "moveNone": "Move"
+      },
+      "done": {
+        "add": "Added {n} · now {count}",
+        "remove": "Removed {n} · now {count}",
+        "count": "Counted · now {count}",
+        "move": "Moved {n} to {branch} · now {count}"
+      },
+      "wholeOnly": "Type a whole number, like 2 or 3",
+      "sameCount": "That is the count now — nothing to change",
+      "more": "One more",
+      "less": "One less",
       "history": "History",
       "noHistory": "Nothing has happened to this product yet.",
       "afterShort": "{n} left",
@@ -6088,7 +6109,10 @@
     "pickupTab": "Pickup · {count}",
     "shortcutsTitle": "Keyboard shortcuts",
     "pickupTabWord": "Pickup",
-    "takeawayViews": "New takeaway or Pickup"
+    "takeawayViews": "New takeaway or Pickup",
+    "sound": "Sound",
+    "soundOnTip": "Sound is on: a beep on each scan, a chime when paid",
+    "soundOffTip": "Sound is off"
   },
   "sales": {
     "scanUnknown": "No product has the code {code}. Check the bottle.",

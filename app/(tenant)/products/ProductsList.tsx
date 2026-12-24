@@ -89,6 +89,9 @@ const lowWords = (p: Product, t: (k: 'lowStock' | 'sizesShort', v: Record<string
 export const shelfWorthMinor = (rows: readonly Pick<Product, 'stock' | 'priceMinor' | 'active'>[]): number =>
   rows.reduce((sum, p) => sum + (p.active && p.stock > 0 ? p.stock * Number(p.priceMinor) : 0), 0);
 
+/** Retail QA, 25 Dec 2026 — the shelf's two worth figures in whole rupees: "₹6,15,839.10" beside "₹9,77,815" read as two kinds of number. */
+export const wholeRupees = (minor: number | string): number => Math.round(Number(minor) / 100) * 100;
+
 /** A style with sizes (Jira GRW-595): its row opens to show each size's count. */
 export const hasSizes = (p: Pick<Product, 'variantCount'>): boolean => (p.variantCount ?? 0) > 0;
 
@@ -507,6 +510,16 @@ export function ProductsList({
     f();
     setPage(1);
   };
+  /*
+   * Retail QA, 25 Dec 2026 — the laptop's side panel follows the list: a search, a chip or a category that leaves the open
+   * product out of it closes the panel (it showed a product the list said did not exist). Only the owner's own picks run
+   * this — a product that leaves "Low" because stock was just added to it stays open.
+   */
+  useEffect(() => {
+    if (!desk || dates !== null) return;
+    setEditing((cur) => (cur && cur !== 'new' && !shown.some((p) => p.id === cur.id) ? null : cur));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, filter, selectedCategories]);
   // Jira GRW-786 — a shelf chip (All · Low · Out) turns the date chips off, and is shown on only while none of them is.
   const pickShelf = (f: ShelfFilter) =>
     pick(() => {
@@ -913,12 +926,12 @@ export function ProductsList({
       {costValue?.valueMinor ? (
         <div className="prd-psum-cell" role="listitem">
           <span className="prd-psum-l">{t('strip.atCost')}</span>
-          <strong className="prd-psum-n">{formatMoney(costValue.valueMinor)}</strong>
+          <strong className="prd-psum-n">{formatMoney(wholeRupees(costValue.valueMinor))}</strong>
         </div>
       ) : null}
       <div className="prd-psum-cell" role="listitem">
         <span className="prd-psum-l">{t('strip.worth')}</span>
-        <strong className="prd-psum-n">{formatMoney(sumWorth)}</strong>
+        <strong className="prd-psum-n">{formatMoney(wholeRupees(sumWorth))}</strong>
       </div>
     </div>
   );
@@ -952,12 +965,12 @@ export function ProductsList({
             'cost',
             <IconLayers />,
             t('strip.atCost'),
-            costValue.valueMinor ? formatMoney(costValue.valueMinor) : '—',
+            costValue.valueMinor ? formatMoney(wholeRupees(costValue.valueMinor)) : '—',
             undefined,
             costValue.withoutCost > 0 ? t('strip.noCostNote', { count: costValue.withoutCost }) : undefined,
           )
         : null}
-      {sumCell('worth', <IconTag />, t('strip.worth'), formatMoney(sumWorth))}
+      {sumCell('worth', <IconTag />, t('strip.worth'), formatMoney(wholeRupees(sumWorth)))}
     </div>
   );
   // A counted shelf has no figure cards (QA 2026-11-30, D5): the one line under its chips says the count and the worth.
@@ -1129,6 +1142,12 @@ export function ProductsList({
   const nothing = (
     <div className="empty">
       {search.trim().length >= 2 ? t('noMatch', { q: search.trim() }) : !counted && menuTab === 'noRecipe' ? tm('noneNeedRecipe') : !counted && menuTab === 'noCost' ? tm('noneNeedCost') : !counted && filter === 'all' ? t('filters.none.uncounted') : t(`filters.none.${filter}`)}
+      {/* Retail QA, 25 Dec 2026 — the way out of an empty search is one tap, not finding the small × in the box. */}
+      {search.trim().length > 0 ? (
+        <button type="button" className="btn btn-ghost prd-clear-search" onClick={() => pick(() => setSearch(''))}>
+          {tc('clearSearch')}
+        </button>
+      ) : null}
     </div>
   );
   /** The stock cell: the count and its state in words, with a mark beside low and out — never the colour alone. */
@@ -1286,8 +1305,9 @@ export function ProductsList({
             <tr>
               <SortableTh col="name" label={t('cols.product', { product: nouns.Product })} sort={sort} dir={sortDir} onSort={pickColumnSort} />
               {skuCol ? <th className="prd-col-sku">{t('cols.sku')}</th> : null}
-              <SortableTh col="price" label={t('cols.price')} sort={sort} dir={sortDir} onSort={pickColumnSort} numeric />
-              {seesCost ? <SortableTh col="cost" label={t('cols.costMargin')} sort={sort} dir={sortDir} onSort={pickColumnSort} numeric className="prd-col-cost" /> : null}
+              {/* Retail QA, 25 Dec 2026 — `prd-col-money`: the two money columns read down their right edge. */}
+              <SortableTh col="price" label={t('cols.price')} sort={sort} dir={sortDir} onSort={pickColumnSort} numeric className="prd-col-money" />
+              {seesCost ? <SortableTh col="cost" label={t('cols.costMargin')} sort={sort} dir={sortDir} onSort={pickColumnSort} numeric className="prd-col-cost prd-col-money" /> : null}
               <SortableTh col="stock" label={t('cols.stock')} sort={sort} dir={sortDir} onSort={pickColumnSort} />
               <SortableTh col="sold" label={t('cols.sold')} sort={sort} dir={sortDir} onSort={pickColumnSort} numeric />
               {rowMenuOn ? <th className="prd-col-act" aria-label={tm('actionsCol')} /> : null}
@@ -1348,11 +1368,14 @@ export function ProductsList({
                       </div>
                     </td>
                     {skuCol ? <td className="prd-col-sku prd-td-muted">{p.sku ?? '—'}</td> : null}
-                    <td className="prd-td-num">{formatMoney(p.priceMinor)}</td>
+                    <td className="prd-td-num prd-col-money">{formatMoney(p.priceMinor)}</td>
                     {seesCost ? (
-                      <td className="prd-td-num prd-td-muted prd-col-cost">
+                      <td className="prd-td-num prd-td-muted prd-col-cost prd-col-money">
                         {p.costMinor != null ? formatMoney(p.costMinor) : '—'}
-                        {marginPct != null && marginPct >= 0 ? <span className="prd-td-sold">{t('form.margin', { pct: marginPct })}</span> : null}
+                        {/* Blind QA, 25 Dec 2026 — a product sold below cost showed no margin at all: the one row the owner most needs to see. */}
+                        {marginPct != null ? (
+                          <span className={`prd-td-sold${marginPct < 0 ? ' prd-margin-neg' : ''}`}>{t('form.margin', { pct: marginPct })}</span>
+                        ) : null}
                       </td>
                     ) : null}
                     <td>{stockPill(p, t('retired'))}</td>

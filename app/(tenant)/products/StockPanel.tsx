@@ -13,6 +13,7 @@ import { ReceiveDates } from '../components/ReceiveDates';
 import { blankDate, DATE_REFUSALS, readDates, type DateDraft } from '../lib/receive-dates';
 import { ledgerKindKey } from './throw-away-words';
 import { businessToday } from '../lib/kitchen-units';
+import { IconMinus, IconPlus } from '../components/icons';
 
 /**
  * Owner, 2026-10-14 — the Stock part of the product sheet (0116).
@@ -60,6 +61,15 @@ function IconTransferArrows() {
   );
 }
 
+/**
+ * Retail QA, 25 Dec 2026 — a count typed as what the product holds already writes a line that changes nothing. Against the
+ * real count, not the shelf's floor of 0: an oversold −3 counted as 0 is a change (code review).
+ */
+export function countChangesNothing(qtyText: string, stock: number): boolean {
+  const t = qtyText.trim();
+  return t !== '' && /^\d+$/.test(t) && Number(t) === stock;
+}
+
 export function StockPanel({
   product,
   onChanged,
@@ -89,6 +99,8 @@ export function StockPanel({
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Retail QA, 25 Dec 2026 — after Confirm the form closes; one line says what happened ("Added 1 · now 17"), until the next tile. */
+  const [done, setDone] = useState<string | null>(null);
   /** Jira GRW-783 — "Received" of a product kept by date: the dates on the packs. */
   const [dates, setDates] = useState<DateDraft[]>(() => [blankDate()]);
   const td = useTranslations('buying.dates');
@@ -116,6 +128,8 @@ export function StockPanel({
   const reasonOptions = activeGroup === 'add' ? ADD_KINDS : activeGroup === 'remove' ? REMOVE_KINDS : null;
 
   const n = Math.trunc(Number(qty));
+  // Retail QA, 25 Dec 2026 — "2.5" was taken as 2 without a word. A count is a whole number: anything else is refused, and said under the field.
+  const notWhole = qty.trim() !== '' && !/^\d+$/.test(qty.trim());
   const shelfStock = Math.max(product.stock, 0);
   // A removal or branch transfer cannot exceed what is on this shelf. The server refuses it too; saying so here means
   // the button is off and the sentence is already on the screen.
@@ -124,10 +138,13 @@ export function StockPanel({
   const tooManyKey = kind === 'transfer' ? 'transfer.tooMany' : 'tooManyOnShelf';
   // Jira GRW-783 — stock that came in, of a product kept by date, says the date on its packs (checked as the API checks it).
   const dated = kind === 'received' && product.hasExpiry && Number.isFinite(n) && n > 0 ? readDates({ dates }, n, businessToday(session?.timezone)) : null;
+  const sameCount = kind === 'adjusted' && countChangesNothing(qty, product.stock);
   const canGo =
     kind !== null &&
     (dated === null || dated.ok) &&
     qty.trim() !== '' &&
+    !notWhole &&
+    !sameCount &&
     Number.isFinite(n) &&
     (kind === 'adjusted' ? n >= 0 : n > 0) &&
     (kind !== 'transfer' || toBranchId !== '') &&
@@ -159,6 +176,14 @@ export function StockPanel({
       }
       requestKey.current = null;
       onChanged(updated);
+      const now = Math.max(updated.stock, 0);
+      setDone(
+        kind === 'adjusted'
+          ? t('done.count', { count: now })
+          : kind === 'transfer'
+            ? t('done.move', { n, count: now, branch: otherBranches.find((b) => b.id === toBranchId)?.name ?? '' })
+            : t(kind === 'received' || kind === 'returned' ? 'done.add' : 'done.remove', { n, count: now }),
+      );
       setGroup(null);
       setKind(null);
       setQty('');
@@ -181,14 +206,32 @@ export function StockPanel({
   };
 
   const tone = stockTone(product);
+  // Retail QA, 25 Dec 2026 — Hindi read "7:45 pm": the hour is said the Hindi way, "शाम 7:45", from the locale's own day periods.
   const when = new Intl.DateTimeFormat(intlLocale(locale), {
     day: 'numeric',
     month: 'short',
     hour: 'numeric',
     minute: '2-digit',
+    ...(locale === 'hi' ? { dayPeriod: 'short' as const } : {}),
   });
   const afterCount =
     kind === 'adjusted' ? n : kind === 'received' || kind === 'returned' ? shelfStock + n : Math.max(0, shelfStock - n);
+  /** Retail QA, 25 Dec 2026 — the main button says what it does: "Add 5", "Remove 3", "Move 2", "Set the count to 12". */
+  const verb = kind === 'adjusted' ? 'count' : kind === 'transfer' ? 'move' : kind === 'received' || kind === 'returned' ? 'add' : 'remove';
+  const goWords = qty.trim() !== '' && !notWhole && (kind === 'adjusted' ? n >= 0 : n > 0) ? t(`go.${verb}`, { n }) : t(`go.${verb}None`);
+  /** Retail QA, 25 Dec 2026 — what is wrong with the number, said under the field (and tied to it for a screen reader). */
+  const qtyProblem = notWhole ? t('wholeOnly') : tooMany ? t(tooManyKey, { n: Math.max(product.stock, 0) }) : null;
+  const minQty = kind === 'adjusted' ? 0 : 1;
+  const stepQty = (by: 1 | -1) => {
+    const from = qty.trim() === '' || notWhole ? (by > 0 ? minQty - 1 : minQty) : n;
+    setQty(String(Math.max(minQty, from + by)));
+    setError(null);
+  };
+  const clearForm = () => {
+    setQty('');
+    setError(null);
+    setDone(null);
+  };
   return (
     <div className="sheet-body prd-stock">
       <div className={`prd-count prd-count-${tone}`}>
@@ -206,8 +249,7 @@ export function StockPanel({
             const closing = activeGroup === 'add';
             setGroup(closing ? null : 'add');
             setKind(closing ? null : 'received');
-            setQty('');
-            setError(null);
+            clearForm();
           }}
         >
           <IconPlusCircle />
@@ -223,8 +265,7 @@ export function StockPanel({
             const closing = activeGroup === 'remove';
             setGroup(closing ? null : 'remove');
             setKind(closing ? null : 'used');
-            setQty('');
-            setError(null);
+            clearForm();
           }}
         >
           <IconMinusCircle />
@@ -244,8 +285,7 @@ export function StockPanel({
               if (!closing) {
                 setToBranchId((prev) => (otherBranches.some((b) => b.id === prev) ? prev : (otherBranches[0]?.id ?? '')));
               }
-              setQty('');
-              setError(null);
+              clearForm();
             }}
           >
             <IconTransferArrows />
@@ -254,8 +294,25 @@ export function StockPanel({
         ) : null}
       </div>
 
+      {done && !kind ? (
+        <p className="prd-move-done" role="status">
+          {done}
+        </p>
+      ) : null}
+
       {kind ? (
-        <div className="sheet-group prd-move-form">
+        /*
+         * Retail QA, 25 Dec 2026 — a real form, so Enter in "How many" confirms. Each field has its label above it and
+         * all of them one left edge; the reason chips sit under their label; the count is a visible box between − and +.
+         */
+        <form
+          className="sheet-group prd-move-form"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            void go();
+          }}
+        >
           {reasonOptions ? (
             <div className="sheet-row prd-reason-row">
               <span className="sheet-row-label">{t('reason')}</span>
@@ -304,22 +361,47 @@ export function StockPanel({
               </div>
             </div>
           ) : null}
-          <div className="sheet-row">
+          <div className="sheet-row prd-move-qty-row">
             <label className="sheet-row-label" htmlFor="prd-move-qty">
               {kind === 'adjusted' ? t('countIs') : t('howMany')}
             </label>
             <div className="sheet-row-value">
-              <input
-                id="prd-move-qty"
-                type="number"
-                inputMode="numeric"
-                min={kind === 'adjusted' ? 0 : 1}
-                step={1}
-                value={qty}
-                onChange={(e) => setQty(e.target.value)}
-                autoFocus={autoFocusField(true)}
-              />
+              <div className="sheet-stepper prd-move-stepper">
+                <button
+                  type="button"
+                  className="sheet-stepper-btn"
+                  aria-label={t('less')}
+                  disabled={busy || qty.trim() === '' || (!notWhole && n <= minQty)}
+                  onClick={() => stepQty(-1)}
+                >
+                  <IconMinus />
+                </button>
+                <input
+                  id="prd-move-qty"
+                  className={`sheet-stepper-value ${qtyProblem ? 'field-invalid' : ''}`}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder="0"
+                  value={qty}
+                  aria-invalid={qtyProblem ? true : undefined}
+                  aria-describedby={qtyProblem ? 'prd-move-qty-msg' : undefined}
+                  onChange={(e) => {
+                    setQty(e.target.value);
+                    setError(null);
+                  }}
+                  autoFocus={autoFocusField(true)}
+                />
+                <button type="button" className="sheet-stepper-btn" aria-label={t('more')} disabled={busy} onClick={() => stepQty(1)}>
+                  <IconPlus />
+                </button>
+              </div>
             </div>
+            {qtyProblem ? (
+              <span id="prd-move-qty-msg" className="prd-move-qty-msg" role="alert">
+                {qtyProblem}
+              </span>
+            ) : null}
           </div>
           {kind === 'received' && product.hasExpiry ? (
             <div className="sheet-row prd-move-dates">
@@ -340,11 +422,12 @@ export function StockPanel({
             </div>
           </div>
           <div className="prd-move-go">
-            <span className={`prd-move-after ${tooMany ? 'prd-move-after-warn' : ''}`} role={tooMany ? 'alert' : undefined}>
-              {tooMany ? t(tooManyKey, { n: Math.max(product.stock, 0) }) : canGo ? t('after', { n: afterCount }) : ''}
+            {/* Retail QA, 25 Dec 2026 — a live line: the count it will be is read out as the number changes. */}
+            <span className="prd-move-after" role="status" aria-atomic="true">
+              {sameCount ? t('sameCount') : canGo ? t('after', { n: afterCount }) : ''}
             </span>
-            <button type="button" className="btn" disabled={!canGo || busy} onClick={() => void go()}>
-              {busy ? tc('working') : t('confirm')}
+            <button type="submit" className="btn" disabled={!canGo || busy}>
+              {busy ? tc('working') : goWords}
             </button>
           </div>
           {error ? (
@@ -352,7 +435,7 @@ export function StockPanel({
               {error}
             </div>
           ) : null}
-        </div>
+        </form>
       ) : null}
 
       {children}
@@ -370,7 +453,8 @@ export function StockPanel({
         <ul className="prd-ledger">
           {ledger.map((m) => (
             <li key={m.id} className="prd-ledger-row">
-              <span className={`prd-ledger-qty ${m.qty > 0 ? 'prd-ledger-in' : 'prd-ledger-out'}`}>
+              {/* Retail QA, 25 Dec 2026 — a sale is the shelf doing its job, not a loss: red is kept for damaged and thrown away. */}
+              <span className={`prd-ledger-qty ${m.qty > 0 ? 'prd-ledger-in' : m.kind === 'damaged' ? 'prd-ledger-loss' : 'prd-ledger-out'}`}>
                 {m.qty > 0 ? '+' : '−'}
                 {Math.abs(m.qty)}
               </span>

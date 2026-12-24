@@ -387,10 +387,11 @@
 }
 
 /* ---------- Stock ---------- */
+/* Retail QA, 25 Dec 2026 — the count starts at the left edge with everything under it: it was the one centred block. */
 .prd-count {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 2px;
   padding: var(--sp-4) var(--sp-3);
   border-radius: var(--radius-lg);
@@ -442,16 +443,18 @@
   cursor: pointer;
 }
 
+/* Retail QA, 25 Dec 2026 — icons pinned to the top and words to the left: "Remove stock" wraps to two lines, and centred
+   its icon sat 8px above the other two. */
 .prd-move-tile {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  align-items: flex-start;
+  justify-content: flex-start;
   gap: var(--sp-2);
   min-height: 5.5rem;
-  padding: var(--sp-3) var(--sp-2);
+  padding: var(--sp-3);
   border-radius: var(--radius-lg);
-  text-align: center;
+  text-align: left;
   line-height: 1.2;
   font-size: 0.875rem;
 }
@@ -499,15 +502,11 @@
   box-shadow: inset 0 0 0 1px var(--text);
 }
 
-.prd-reason-row {
-  align-items: center;
-}
-
 .prd-reasons {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-1);
-  justify-content: flex-end;
+  gap: var(--sp-2);
+  justify-content: flex-start;
 }
 
 .prd-reason-chip {
@@ -533,25 +532,120 @@
   margin-top: var(--sp-3);
 }
 
+/*
+ * Retail QA, 25 Dec 2026 — Add / Remove / Move: every field's label above it and one left edge (the count started at
+ * x122, the note at x79), the reason chips under their label, and real boxes where there were borderless right-aligned
+ * inputs (an empty "How many" could not be seen). Scoped to this form: the service sheet keeps its iOS rows.
+ */
+.prd-move-form .sheet-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+}
+
+.prd-move-form .sheet-row-label {
+  font-size: var(--fs-3);
+  font-weight: 600;
+}
+
+.prd-move-form .sheet-row-value {
+  justify-content: flex-start;
+}
+
+.prd-move-form .sheet-row-value input,
+.prd-move-form .sheet-row-value select {
+  min-height: 2.75rem;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: var(--fs-5);
+  text-align: left;
+  text-align-last: left;
+}
+
+.prd-move-form .sheet-row-value .sheet-stepper-value {
+  width: 5.5rem;
+  min-height: 2.5rem;
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-6);
+  text-align: center;
+}
+
+.prd-move-form .sheet-row-value .sheet-stepper-value::placeholder {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.prd-move-form .sheet-stepper-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.5rem;
+}
+
+.prd-move-form .sheet-stepper-btn svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+/* A number that cannot be used: the box and the sentence under it, in the one red the form already speaks in. */
+.prd-move-form .sheet-row-value .field-invalid {
+  border-color: var(--danger) !important;
+  color: var(--danger);
+}
+
+.prd-move-qty-msg {
+  font-size: var(--fs-2);
+  font-weight: 600;
+  color: var(--danger);
+}
+
+/*
+ * Retail QA, 25 Dec 2026 — the ring goes INSIDE the box it marks: on the row it was drawn 1px outside, and
+ * `.sheet-group { overflow: hidden }` cut it off at the card's edges. The row stops drawing it here; the field does.
+ */
+.prd-move-form .sheet-row:focus-within {
+  outline: 0;
+}
+
+.prd-move-form .sheet-row input:focus-visible,
+.prd-move-form .sheet-row select:focus-visible {
+  outline: 2px solid var(--accent-deep) !important;
+  outline-offset: -2px;
+}
+
 .prd-move-go {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-3);
   padding: var(--sp-3);
+  border-top: 0.5px solid var(--border);
 }
 
 .prd-move-after {
+  flex: 1;
+  min-width: 0;
   font-size: 0.875rem;
   color: var(--muted);
 }
 
-.prd-move-after-warn {
-  color: var(--danger);
+/* Retail QA, 25 Dec 2026 — the line that says what Confirm did ("Added 1 · now 17"). */
+.prd-move-done {
+  margin: var(--sp-3) 0 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: var(--fs-3);
   font-weight: 600;
 }
 
-.prd-ledger-h {
+/* Retail QA, 25 Dec 2026 — two classes, so a sheet drawn as a modal (`.modal h3`, 18px) does not restyle the heading. */
+.prd-ledger-h,
+.prd-stock .prd-ledger-h {
   margin: var(--sp-5) 0 var(--sp-2);
   font-size: 0.8125rem;
   font-weight: 600;
@@ -591,7 +685,12 @@
   color: var(--accent-deep);
 }
 
+/* Retail QA, 25 Dec 2026 — a sale or an in-house use is not a loss: neutral. Red is kept for damaged and thrown away. */
 .prd-ledger-out {
+  color: var(--text);
+}
+
+.prd-ledger-loss {
   color: var(--danger);
 }
 
@@ -1889,7 +1988,11 @@
   flex-wrap: wrap;
 }
 
+/* Retail QA, 25 Dec 2026 — "Add a photo" was a 75×19 target: the link keeps its look, its box is 44px tall. */
 .prd-id-photo-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
   padding: 0 2px;
   border: 0;
   background: transparent;
@@ -1930,8 +2033,9 @@
   margin: 0 var(--sp-3) var(--sp-2);
 }
 
+/* Retail QA, 25 Dec 2026 — Details · Stock · Sales were 32px tall: 44px, the app's minimum target. */
 .prd-sheet .prd-seg button {
-  min-height: 2rem;
+  min-height: 2.75rem;
   padding: 4px var(--sp-2);
   font-size: 0.8125rem;
 }
@@ -2715,6 +2819,11 @@
   min-height: 2.25rem;
 }
 
+/* Retail QA, 25 Dec 2026 — the sheet head's WhatsApp share is drawn at 44×44 (it was 32×36): nothing beside it has to stay level with a ⋯. */
+.prd-sheet .prd-sheet-share {
+  --share-btn: 2.75rem;
+}
+
 /* Review 2026-11-13 — the ⓘ on a counted shelf's phone header is hidden by width, not by a client flag: the flag read
    null on the first paint and the button flashed. The header is the page body's previous sibling. */
 @media (max-width: 860px) {
@@ -3333,10 +3442,11 @@
   height: 0.875rem;
 }
 
+/* Retail QA, 25 Dec 2026 — flush with the card's right edge, so a row's ⋮ lines up with the tools row's ⋮ above it (x282 vs x284). */
 .prd-row-kebab {
   position: absolute;
   top: 2px;
-  right: 2px;
+  right: 0;
 }
 
 .prd-row-kebab .kebab-btn.mnu-kebab-btn {
@@ -3553,4 +3663,85 @@
 /* The name gets the whole row on a wide sheet: in half of it "e.g. Water bottle 1 litre" was cut off. */
 .prd-sheet .prd-basic-grid > .prd-field:first-child {
   grid-column: 1 / -1;
+}
+
+/*
+ * Retail QA, 25 Dec 2026 — the Stock page's review, the parts with no better home above.
+ */
+
+/* An empty search says what to do next: Clear search, under the sentence. */
+.prd-clear-search {
+  display: flex;
+  margin: var(--sp-3) auto 0;
+}
+
+/* The phone's search box and Scan are both 44px tall. The box is the wrapper, with a 1px border each side round a 44px
+   field (the phone's field floor): the field reaches 1px into the border, unseen (it has no fill), and the box stays 44. */
+.prd-search-scan .search-input.search-input-bare {
+  margin-block: -1px;
+}
+
+/* The Stock list's pager on a phone: ‹ › drawn at 44×44, not 32px with a ring. */
+@media (max-width: 860px) {
+  .prd-page .pagination-controls .pagination-btn {
+    min-width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+
+@media (min-width: 1101px) {
+  /* The header's words start where the cells' do: the sort buttons had 8px inside cells padded 0.875rem (99-z-emerald-v2.css),
+     so every heading sat 4–6px left of its column. The button takes the cell's own padding. */
+  .prd-shelf-table th.th-sortable button,
+  .prd-shelf-table th.th-sortable:first-child button,
+  .prd-shelf-table th.th-sortable:last-child button {
+    padding: 0.625rem 0.875rem;
+  }
+
+  /* Money reads down its right edge, figures of one width; the arrow goes before the word so the word ends where the figures do. */
+  .prd-shelf-table td.prd-col-money,
+  .prd-shelf-table th.prd-col-money {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .prd-shelf-table th.prd-col-money button {
+    flex-direction: row-reverse;
+    justify-content: flex-start;
+  }
+
+  /* With the product open beside the list the toolbar stays one row: "To buy" on a row of its own left a 52px band. The
+     search gives way first, and "Sort" is said by the dropdown itself ("Name (A–Z)"), kept for a screen reader. */
+  .prd-desk-grid.has-sheet .prd-toolbar {
+    flex-wrap: nowrap;
+  }
+
+  .prd-desk-grid.has-sheet .prd-toolbar .prd-search {
+    flex: 1 1 8rem;
+    min-width: 7rem;
+  }
+
+  .prd-desk-grid.has-sheet .prd-toolbar .prd-sort-l {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .prd-desk-grid.has-sheet .prd-toolbar .prd-sort {
+    flex: none;
+  }
+
+  /* "Best selling" is the longest choice; the room it does not need goes to the search, whose words were cut. */
+  .prd-desk-grid.has-sheet .prd-toolbar .prd-sort select {
+    flex: none;
+    width: 11rem;
+  }
+}
+
+/* Blind QA, 25 Dec 2026 — a loss in the Stock list is red, like the panel says it. */
+.prd-td-sold.prd-margin-neg {
+  color: var(--danger);
 }

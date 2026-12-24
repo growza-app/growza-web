@@ -1036,6 +1036,14 @@
   height: 2rem;
 }
 
+/* Retail QA, 25 Dec 2026 — the ⋮ is an inline SVG now: centred, the size the glyph was. */
+.mnu-kebab-btn svg {
+  display: block;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: auto;
+}
+
 @media (hover: hover) and (pointer: fine) {
   .mnu-tr:not(:hover, :focus-within, .is-on) .mnu-edit {
     visibility: hidden;
