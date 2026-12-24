@@ -1,7 +1,7 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import AppLink from '../../../shared/AppLink';
 import { useBranch } from '../../components/BranchProvider';
 import { Pagination } from '../../components/Pagination';
@@ -41,13 +41,18 @@ export function ToPay() {
     return () => clearTimeout(id);
   }, [q]);
 
+  // Retail QA, 25 Dec 2026 — only the latest request's answer is shown. The screen asks for every branch before the branch
+  // choice has loaded, then for the branch; an earlier answer that came back last put both branches under "Sector 17".
+  const latest = useRef(0);
   const load = useCallback(async () => {
+    const asked = ++latest.current;
     setFailed(false);
     setList(null);
     try {
-      setList(await api.toPay(branch ?? '', { q: query, page }));
+      const res = await api.toPay(branch ?? '', { q: query, page });
+      if (asked === latest.current) setList(res);
     } catch {
-      setFailed(true);
+      if (asked === latest.current) setFailed(true);
     }
   }, [branch, query, page]);
   useEffect(() => {
