@@ -20,6 +20,7 @@ import { computeReturnWindow } from '../../sales/sales-helpers';
 import { returnReasonKey } from '../../lib/return-reasons';
 import { intlLocale } from '../../lib/format';
 import { SwapSizeSheet } from './SwapSizeSheet';
+import { batchWords } from './line-batches';
 import { AttachClientSheet } from './AttachClientSheet';
 import { AddNumberSheet } from './AddNumberSheet';
 import { OrderMarketplaceLine } from './OrderMarketplaceLine';
@@ -438,6 +439,15 @@ export function OrderClient({
                       <button type="button" className="btn btn-ghost ord-d-line-swap" onClick={() => setSwapping(l.id)}>
                         {t('detail.swap.action')}
                       </button>
+                    ) : null}
+                    {/* Jira GRW-784 — which batches the line took ("Batch B-221 × 6"). Sent for the owner and a manager only. */}
+                    {l.batches && l.batches.length > 0 ? (
+                      <ul className="ord-d-line-batches" aria-label={t('detail.batchesTitle')}>
+                        {l.batches.map((b, i) => {
+                          const w = batchWords(b, locale);
+                          return <li key={`${b.batchNo ?? ''}|${b.expiresOn ?? ''}|${i}`}>{t(`detail.${w.key}`, w.values)}</li>;
+                        })}
+                      </ul>
                     ) : null}
                   </li>
                 ))}

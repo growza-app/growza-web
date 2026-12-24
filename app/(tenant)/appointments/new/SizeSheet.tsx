@@ -8,6 +8,7 @@ import { canAddSize, colourChoices, secondAxisName, sizeLabel, sizePriceMinor, s
 import { useDialog } from '../../../shared/a11y/useDialog';
 import { IconCheck, IconMinus, IconPlus } from '../../components/icons';
 import { useScrimDismiss } from '../../../shared/a11y/scrim-dismiss';
+import { leftToSell } from '../../lib/till-expiry';
 
 /**
  * Jira GRW-599 — the till's size grid: a product's sizes in one bottom sheet, one tap to add one.
@@ -112,14 +113,14 @@ export function SizeSheet({
                   key={size.id}
                   type="button"
                   className={`psz-cell ${n > 0 ? 'is-on' : ''} ${out ? 'is-out' : ''}`}
-                  aria-label={out ? ts('cellOut', { size: sizeLabel(size) }) : n > 0 ? ts('cellOn', { size: sizeLabel(size), count: n }) : counted ? ts('cellLeft', { size: sizeLabel(size), n: size.stock }) : sizeLabel(size)}
+                  aria-label={out ? ts('cellOut', { size: sizeLabel(size) }) : n > 0 ? ts('cellOn', { size: sizeLabel(size), count: n }) : counted ? ts('cellLeft', { size: sizeLabel(size), n: leftToSell(product, size) }) : sizeLabel(size)}
                   aria-pressed={n > 0}
                   disabled={out || full || !canAddSize(size, n, counted)}
                   onClick={() => tap(size)}
                 >
                   <span className="psz-label">{label}</span>
                   {pricesDiffer ? <span className="psz-cell-price">{formatMoney(sizePriceMinor(product, size))}</span> : null}
-                  {counted ? <span className="psz-left">{out ? t('outOfStock') : t('left', { n: size.stock })}</span> : null}
+                  {counted ? <span className="psz-left">{out ? t('outOfStock') : t('left', { n: leftToSell(product, size) })}</span> : null}
                   {n > 0 ? (
                     <span className="psz-badge" aria-hidden="true">
                       <IconCheck /> {n}

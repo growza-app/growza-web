@@ -569,6 +569,29 @@ a.ord-card:focus-visible,
   color: var(--text);
   font-weight: 600;
 }
+/*
+ * Jira GRW-784 — the batches a line took ("Batch B-221 × 6"), owner and manager only: a quiet list on its own row under the line,
+ * across every column. Its items are not bill lines, so the line's own grid, height and rule are taken back off them.
+ */
+.ord-d-line-batches {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.ord-d-lines .ord-d-line-batches li {
+  display: block;
+  min-height: 0;
+  padding: 0;
+  border-top: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
 
 .ord-d-money {
   display: flex;

@@ -6,12 +6,13 @@ import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from '../../shared/AppLink';
 import { useRouter } from 'next/navigation';
 import { api, ApiError, formatMoney } from '../lib/api';
-import type { MenuImportResult, Product, ProductCategory, ProductImportResult, ProductSizes } from '../lib/api-types';
+import type { ExpiryFilter, MenuImportResult, Product, ProductCategory, ProductImportResult, ProductSizes } from '../lib/api-types';
+import { ExpiringBatches } from './ExpiringBatches';
 import { PageHeader } from '../components/PageHeader';
 import { WriteOnly } from '../components/WriteOnly';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Pagination, PAGE_SIZE } from '../components/Pagination';
-import { useAreas, useBusinessWritable, useRecipesOn, useSession, useWritable } from '../components/SessionProvider';
+import { useAreas, useBusinessWritable, useMayOpen, useRecipesOn, useSeesCost, useSession, useWritable } from '../components/SessionProvider';
 import { canSee, type MemberRole } from '../lib/nav-policy';
 import { IconAlert, IconCart, IconCheck, IconChevronDown, IconEdit, IconFilter, IconGrid, IconLayers, IconPackage, IconPlus, IconMenu, IconPos, IconSearch, IconSort, IconTag, IconTrendUp, IconUpload, IconWhatsApp, IconXCircle } from '../components/icons';
 import { MenuTable, sectionKey } from './MenuTable';
@@ -229,6 +230,7 @@ export function ProductsList({
   heading,
   shownBranchName,
   initialMenuTab = 'all',
+  initialDates = null,
 }: {
   products: Product[];
   categories: ProductCategory[];
@@ -243,6 +245,8 @@ export function ProductsList({
   shownBranchName?: string | null;
   /** Owner, 2026-11-20 — a link can open the Menu on a tab (`/stock?show=noRecipe`: the dishes still needing a recipe). */
   initialMenuTab?: MenuTab;
+  /** Jira GRW-786 — Home's "Going off soon" opens the shelf on its dated batches (`/stock?filter=soon`). */
+  initialDates?: ExpiryFilter | null;
 }) {
   const t = useTranslations('products');
   const tm = useTranslations('products.menu');
@@ -251,6 +255,18 @@ export function ProductsList({
   const router = useRouter();
   const session = useSession();
   const writable = useWritable();
+  // Jira GRW-775 — Stock › Suppliers, in the shelf's menu, for whoever may open it (a shop's owner and manager).
+  const suppliersLink = useMayOpen()('/stock/suppliers');
+  // Jira GRW-776 — and Stock came in / Deliveries, for the same people.
+  const deliveriesLink = useMayOpen()('/stock/deliveries');
+  // Jira GRW-773 fix pass (D9) — "Stock came in" writes what was paid: only for a viewer who is sent the cost (the list still opens).
+  const seesCostHere = useSeesCost();
+  // Jira GRW-778 — and Orders to suppliers.
+  const ordersLink = useMayOpen()('/stock/orders');
+  // Jira GRW-780 — and What I owe.
+  const toPayLink = useMayOpen()('/stock/to-pay');
+  // Jira GRW-788 — and Find a batch, for the owner and a manager (BR-01; a custom role is neither, and the API refuses it).
+  const findBatchLink = useMayOpen()('/stock/find-batch');
   // Jira GRW-76 — the till is not this screen's page: it opens for a role that holds Orders and Stock Change, and a business that may write.
   const areas = useAreas();
   // Is there a count behind this catalogue at all? False for a kitchen, whose dishes are cooked when they are ordered.
@@ -269,6 +285,11 @@ export function ProductsList({
     counted ? 'all' : (initialMenuTab === 'noRecipe' && !recipesOn) || (initialMenuTab === 'noCost' && !shelfSeesCost(products)) ? 'all' : initialMenuTab,
   );
   const [filter, setFilter] = useState<ShelfFilter>(counted ? initialFilter : menuTab === 'retired' ? 'retired' : 'all');
+  /*
+   * Jira GRW-786 — Expired · This week · Soon: a second row of chips, beside All · Low · Out, on a counted shelf that keeps dates. While
+   * one is on, the list is the server's page of BATCHES (ExpiringBatches) in place of the shelf's products; a shelf chip turns it off.
+   */
+  const [dates, setDates] = useState<ExpiryFilter | null>(counted ? initialDates : null);
   const [sort, setSort] = useState<ShelfSort>('name');
   const [sortDir, setSortDir] = useState<ShelfSortDir>('asc');
   const [search, setSearch] = useState('');
@@ -478,6 +499,13 @@ export function ProductsList({
     f();
     setPage(1);
   };
+  // Jira GRW-786 — a shelf chip (All · Low · Out) turns the date chips off, and is shown on only while none of them is.
+  const pickShelf = (f: ShelfFilter) =>
+    pick(() => {
+      setFilter(f);
+      setDates(null);
+    });
+  const shelfOn = (f: ShelfFilter) => filter === f && dates === null;
   const toggleCategory = (id: string) =>
     pick(() =>
       setSelectedCategories((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])),
@@ -651,6 +679,16 @@ export function ProductsList({
               { label: t('stockReport.open'), onSelect: go('/stock/report') },
             ]
           : []),
+        ...(isStock && deliveriesLink
+          ? [
+              ...(seesCostHere ? [{ label: t('stockCameInLink'), onSelect: go('/stock/deliveries?new=1') }] : []),
+              { label: t('deliveriesLink'), onSelect: go('/stock/deliveries') },
+            ]
+          : []),
+        ...(isStock && ordersLink ? [{ label: t('ordersLink'), onSelect: go('/stock/orders') }] : []),
+        ...(isStock && suppliersLink ? [{ label: t('suppliersLink'), onSelect: go('/stock/suppliers') }] : []),
+        ...(isStock && toPayLink ? [{ label: t('toPayLink'), onSelect: go('/stock/to-pay') }] : []),
+        ...(isStock && findBatchLink && canStockTake ? [{ label: t('findBatchLink'), onSelect: go('/stock/find-batch') }] : []),
         ...(canStockTake && writable
           ? [
               { label: t('bulkTable.open'), onSelect: () => setBulkEditOpen(true) },
@@ -995,15 +1033,48 @@ export function ProductsList({
         <button
           key={f}
           type="button"
-          className={`prd-chip ${filter === f ? 'prd-chip-on' : ''} ${f === 'low' && counts.low > 0 ? 'prd-chip-warn' : ''}`}
-          aria-pressed={filter === f}
-          onClick={() => pick(() => setFilter(f))}
+          className={`prd-chip ${shelfOn(f) ? 'prd-chip-on' : ''} ${f === 'low' && counts.low > 0 ? 'prd-chip-warn' : ''}`}
+          aria-pressed={shelfOn(f)}
+          onClick={() => pickShelf(f)}
         >
           {t(`filters.${f}`)} <span className="prd-chip-n">{counts[f]}</span>
         </button>
       ))}
     </div>
   );
+  const datesOn = counted && (dates !== null || rows.some((p) => p.hasExpiry));
+  const dateChips = datesOn ? (
+    <div className="prd-chips exs-chips" role="group" aria-label={t('filters.datesLabel')}>
+      {(['expired', 'week', 'soon'] as const).map((f) => (
+        <button
+          key={f}
+          type="button"
+          className={`prd-chip ${dates === f ? 'prd-chip-on' : ''}`}
+          aria-pressed={dates === f}
+          onClick={() => pick(() => setDates((d) => (d === f ? null : f)))}
+        >
+          {t(`filters.${f}`)}
+        </button>
+      ))}
+    </div>
+  ) : null;
+  const expiring = dates ? (
+    <ExpiringBatches
+      branchId={branchId}
+      when={dates}
+      search={search}
+      isOwner={session?.role === null || session?.role === undefined || session?.role === 'owner'}
+      writable={writable}
+      onOpen={
+        writable
+          ? (id) => {
+              const p = rows.find((r) => r.id === id);
+              if (p) openDish(p);
+            }
+          : undefined
+      }
+    />
+  ) : null;
   const sortReversed = sortDir !== defaultSortDir(sort);
   const sortBox = (
     <label className="prd-sort">
@@ -1422,6 +1493,12 @@ export function ProductsList({
     <>
       {/* Owner's review 2026-11-13 — on a counted shelf the header names the branch (branch-routes), so no banner. */}
       {shownBranchName && !counted ? <div className="banner banner-info prd-branch-note">{t('shownBranch', { branch: shownBranchName })}</div> : null}
+      {/* QA fix pass 2 (#3) — counting switched off does not wipe what is owed: What I owe stays one tap away while a supplier bill is on record. */}
+      {!counted && toPayLink ? (
+        <Link className="ks-quiet-link prd-owe-link" href="/stock/to-pay">
+          {t('toPayLink')}
+        </Link>
+      ) : null}
       {noticeLine}
       {importNote ? (
         <div className="banner" role="status">
@@ -1657,14 +1734,19 @@ export function ProductsList({
                   <div className="prd-desk-tools prd-toolbar">
                     {searchBox}
                     {chips}
+                    {dateChips}
                     {categoriesDropdown}
                     {sortBox}
                     {reorderLink}
                   </div>
                   {alsoTryRow}
                   <div className="card prd-desk-card">
-                    {table}
-                    {pages}
+                    {expiring ?? (
+                      <>
+                        {table}
+                        {pages}
+                      </>
+                    )}
                   </div>
                 </>
               )}
@@ -1726,9 +1808,9 @@ export function ProductsList({
                         <button
                           key={f}
                           type="button"
-                          className={`prd-tab ${filter === f ? 'is-on' : ''}`}
-                          aria-pressed={filter === f}
-                          onClick={() => pick(() => setFilter(f))}
+                          className={`prd-tab ${shelfOn(f) ? 'is-on' : ''}`}
+                          aria-pressed={shelfOn(f)}
+                          onClick={() => pickShelf(f)}
                         >
                           {t(`filters.${f}`)} <span className="prd-tab-n">{counts[f]}</span>
                         </button>
@@ -1747,6 +1829,7 @@ export function ProductsList({
                     </button>
                     <MenuKebab className="prd-tools-kebab" label={tm('moreTools')} items={phoneTools} />
                   </div>
+                  {dateChips}
                   {filtersOpen ? (
                     <div className="prd-filter-panel prd-filter-row prd-filter-wrap" id="prd-filter-panel">
                       {categoriesDropdown}
@@ -1792,8 +1875,8 @@ export function ProductsList({
               )}
             </div>
             {alsoTryRow}
-            {!counted ? menuRows : list}
-            {pages}
+            {!counted ? menuRows : (expiring ?? list)}
+            {expiring ? null : pages}
             {importRow}
           </>
         )}

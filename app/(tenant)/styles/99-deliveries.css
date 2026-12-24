@@ -1,0 +1,203 @@
+/*
+ * Jira GRW-776 (epic GRW-773) — Stock › Deliveries and the "Stock came in" sheet. The rows, the sheet, the states and the bill's
+ * photo are the kitchen's stock in (ks-*) and the suppliers' list (sup-*); this sheet lays out only what a shop's delivery adds:
+ * a row per size with how many and the price a piece, the search with its Scan button, and the delivery's own page.
+ * Phone first (344px): the size, count and price share one line there; 44px controls; tokens and rem only.
+ */
+.dlv-page {
+  min-width: 0;
+}
+.dlv-row-link {
+  text-decoration: none;
+}
+.dlv-amount {
+  flex: none;
+  font-size: var(--fs-4);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The sheet. */
+.dlv-find-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.dlv-find-row .ks-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 2.75rem;
+}
+.dlv-scan {
+  flex: none;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+.dlv-none {
+  margin: 0;
+}
+.dlv-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.dlv-group[data-bad] {
+  border-color: var(--danger);
+}
+.dlv-group .ks-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dlv-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+/* One size a line: its name and count on the shelf, then how many came and the price a piece — two narrow fields at 344px. */
+.dlv-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 4.5rem) minmax(0, 6rem);
+  align-items: end;
+  gap: var(--sp-2);
+}
+.dlv-size {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  min-height: 2.75rem;
+  overflow-wrap: anywhere;
+}
+.dlv-qty .prd-input,
+.dlv-price .prd-input {
+  font-variant-numeric: tabular-nums;
+}
+.dlv-field-error {
+  color: var(--danger);
+  font-size: var(--fs-2);
+}
+/* The pinned bar's button carries the bill's total: it must never clip, even with a long Hindi word and ₹1,00,00,000. */
+.dlv-bar .prd-footer-save {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+/* One delivery's page. */
+.dlv-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.dlv-who {
+  margin: 0;
+  font-size: var(--fs-7);
+  overflow-wrap: anywhere;
+}
+.dlv-head .ks-meta {
+  margin: 0;
+}
+.dlv-line .ks-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dlv-line-sum {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex: none;
+  font-size: var(--fs-3);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.dlv-totals {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: var(--sp-3);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+.dlv-totals > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.dlv-totals dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.dlv-total {
+  font-size: var(--fs-7);
+  font-weight: 600;
+}
+.dlv-photo-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.dlv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.dlv-actions .btn {
+  flex: 1 1 10rem;
+  min-height: 2.75rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dlv-page * {
+    scroll-behavior: auto;
+  }
+}
+
+/* Jira GRW-777 — what a line did to the cost, under its total: "Cost ₹400 → ₹430". */
+.dlv-cost-move {
+  font-size: var(--fs-2);
+  color: var(--muted);
+}
+
+/* Jira GRW-779 — the sheet opened from an order: who from, "All came", and each size's "Ordered 20 · 8 still to come". */
+.dlv-order-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.dlv-order-head .ks-meta {
+  flex: 1 1 10rem;
+  margin: 0;
+  font-weight: 600;
+}
+.dlv-all-came {
+  min-height: 2.75rem;
+}
+.dlv-all-came[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.dlv-order-head .ks-hint {
+  flex-basis: 100%;
+}
+.dlv-still {
+  display: block;
+  color: var(--accent-ink);
+}
+
+/*
+ * QA round 3 (#18) — the compact product sheet's 36px footer buttons (96-products) reached every buying sheet: Stock came in, Pay, Send
+ * back, a supplier, Make orders. On a phone they are 44px like every other tap target; the Stock list's date chips (Expired · This week
+ * · Soon) too, which sit outside the filter row that already got 44px (QA 13 Nov 2026, bug 3).
+ */
+@media (max-width: 860px) {
+  .ks-sheet .prd-sheet-footer .btn,
+  .exs-chips .prd-chip {
+    min-height: 2.75rem;
+  }
+}

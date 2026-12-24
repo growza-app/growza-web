@@ -1,0 +1,158 @@
+/*
+ * Jira GRW-780 (epic GRW-773) — What I owe: the To pay list, a supplier's page (You owe, Bills, Payments, Pay), the Pay
+ * sheet, and "Paid now?" on a delivery. Rows, states and sheets are the deliveries' and the kitchen's (ks-*, dlv-*, sup-*,
+ * prd-*); this sheet lays out only what paying adds. Phone first (344px); 44px targets; tokens and rem only (16px on fields:
+ * iOS zoom). Red only for overdue (UX-04).
+ */
+
+.pay-backrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.pay-backrow .ks-quiet-link {
+  min-height: 2.75rem;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* The headline: what you owe, and the part overdue under it. */
+.pay-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.pay-head p {
+  margin: 0;
+}
+.pay-name {
+  margin: 0;
+  font-size: var(--fs-5);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.pay-headline {
+  font-size: var(--fs-8);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.pay-skel {
+  min-height: 5rem;
+}
+.pay-overdue {
+  color: var(--danger);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pay-row-overdue {
+  display: block;
+  font-size: var(--fs-3);
+}
+.pay-open {
+  align-self: flex-start;
+  min-height: 2.75rem;
+  min-width: 8rem;
+  margin-top: var(--sp-2);
+}
+
+/* Amounts never break across lines, and line up. */
+.pay-amount {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.pay-row {
+  gap: var(--sp-2);
+}
+.pay-section {
+  margin: var(--sp-3) 0 0;
+  font-size: var(--fs-5);
+  font-weight: 600;
+}
+
+/* A payment: amount, how and when; the owner's Undo on its right. */
+.pay-payment {
+  align-items: center;
+}
+.pay-payment .ks-name {
+  min-width: 0;
+}
+.pay-undo {
+  flex: none;
+  min-height: 2.75rem;
+}
+
+/* After a payment: what it paid, bill by bill. */
+.pay-notice {
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.pay-notice p {
+  margin: 0;
+  font-weight: 600;
+}
+.pay-cleared {
+  margin: var(--sp-1) 0 0;
+  padding-left: var(--sp-3);
+  font-size: var(--fs-3);
+}
+
+/* Paid by: Cash · UPI · Bank · Cheque (and "Paid now?") — one row of chips, wrapping on a narrow phone. */
+.pay-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.pay-mode {
+  flex: 1 1 4.5rem;
+  min-height: 2.75rem;
+}
+.pay-mode[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+/* QA fix pass 2 — "From the till's cash": a whole-row 44px target, the box first, its hint under the label. */
+.pay-till {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  min-height: 2.75rem;
+  padding-block: var(--sp-2);
+  cursor: pointer;
+}
+.pay-till input[type='checkbox'] {
+  flex: none;
+  width: 1.375rem;
+  height: 1.375rem;
+  margin: 0.125rem 0 0;
+  accent-color: var(--accent);
+}
+.pay-till > span {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.pay-till-label {
+  font-weight: 600;
+}
+.pay-input,
+.pay-sheet .prd-input,
+.dlv-sheet #dlv-due,
+.dlv-sheet #dlv-paid {
+  min-height: 2.75rem;
+  font-size: 16px;
+}
+.pay-account-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}

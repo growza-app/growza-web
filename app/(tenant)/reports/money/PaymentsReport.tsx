@@ -93,6 +93,20 @@ export function PaymentsReport() {
             </>
           )}
 
+          {/* Jira GRW-780 — money paid out to suppliers, on its own line: never taken off the money in above. */}
+          {r.paidToSuppliers && r.paidToSuppliers.totalMinor > 0 ? (
+            <>
+              <h2 className="mr-title">{p('paidOutTitle')}</h2>
+              <div className="srp-card">
+                <div className="srp-head">
+                  <h3 className="srp-name">{p('paidOutTotal', { value: f.money(r.paidToSuppliers.totalMinor) })}</h3>
+                </div>
+                <p className="srp-hint">{r.paidToSuppliers.modes.map((m) => `${p(`outMode.${m.mode}`)} ${f.money(m.amountMinor)}`).join(' · ')}</p>
+              </div>
+              <p className="srp-hint">{p('paidOutHint')}</p>
+            </>
+          ) : null}
+
           <h2 className="mr-title">{p('pendingTitle')}</h2>
           {r.pending.count === 0 ? (
             <p className="srp-hint">{p('pendingNone')}</p>

@@ -1,0 +1,49 @@
+/*
+ * Jira GRW-775 (epic GRW-773) — Stock › Suppliers, and a product's "Usually from". The rows, the sheet and the states are the
+ * kitchen's (ks-*); this sheet only lays out what a shop's list adds: a search beside Add. Phone first (344px): the search takes
+ * the line and Add wraps under it when there is no room; 44px controls.
+ */
+.sup-page {
+  min-width: 0;
+}
+.sup-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.sup-search {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: 2.75rem;
+}
+.sup-tools .ks-add {
+  min-height: 2.75rem;
+}
+.sup-usual {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.sup-usual-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sup-usual-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.sup-usual-list button {
+  width: 100%;
+  min-height: 2.75rem;
+  text-align: start;
+}

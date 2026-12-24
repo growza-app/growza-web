@@ -46,6 +46,16 @@ export interface Areas {
   /** Jira GRW-737 — `me.capabilities.recipes`: the business may keep kitchen stock (a restaurant). Only ever said when true. */
   recipes?: boolean;
   /**
+   * Jira GRW-775 (epic GRW-773) — `me.capabilities.buying`: the business buys for a shelf it counts (products and a count of them),
+   * so a shop has Stock › Suppliers and the buying screens after it. Only ever said when true: an older API says nothing, and nothing opens.
+   */
+  buying?: boolean;
+  /**
+   * QA fix pass 2 (GRW-780) — `me.capabilities.payables`: What I owe and a supplier's page stay open (read and pay) where the business
+   * keeps products and a shop supplier bill is on record, even with counting switched off. Only ever said when true.
+   */
+  payables?: boolean;
+  /**
    * Jira GRW-741 QA — `me.capabilities.kitchenStock`: the owner has switched Inventory on (FR-01). Until then only the owner is offered it,
    * because the switch is on its Stock tab. Only ever said when true.
    */
@@ -89,7 +99,7 @@ export const DIARY_AREAS: Areas = { bookings: true, services: true, shop: false,
 
 /** The slice of `/me` this reads — typed loosely, because an older API sends less. */
 export interface MeAreas {
-  capabilities?: { bookings?: boolean; services?: boolean; stockCounted?: boolean; marketplaces?: boolean; tables?: boolean; recipes?: boolean; kitchenStock?: boolean } | null;
+  capabilities?: { bookings?: boolean; services?: boolean; stockCounted?: boolean; marketplaces?: boolean; tables?: boolean; recipes?: boolean; kitchenStock?: boolean; buying?: boolean; payables?: boolean } | null;
   surface?: string | null;
   deliveryApps?: readonly string[] | null;
   member?: { role?: string; tenantRoleId?: string | null } | null;
@@ -111,6 +121,8 @@ export function areasOf(me: MeAreas | null | undefined): Areas {
     ...(me?.capabilities?.tables === true ? { tables: true } : {}),
     ...(me?.capabilities?.recipes === true ? { recipes: true } : {}),
     ...(me?.capabilities?.recipes === true && me.capabilities.kitchenStock === true ? { kitchenStock: true } : {}),
+    ...(me?.capabilities?.buying === true ? { buying: true } : {}),
+    ...(me?.capabilities?.payables === true ? { payables: true } : {}),
     ...(pages ? { pages } : {}),
   };
 }
@@ -181,6 +193,25 @@ const RECIPE_ROUTES = ['/inventory', '/stock/kitchen', '/reports/food-cost'] as 
 /** Jira GRW-741 FR-01 — is this an Inventory address (or one of the two that send you there)? */
 export const isInventoryRoute = (href: string): boolean => RECIPE_ROUTES.some((r) => under(href, r));
 
+/**
+ * Jira GRW-775 (epic GRW-773) — a shop's buying screens, under Stock: who it buys from (and, in the stories after this one, what came
+ * in, what it ordered and what it owes). Only where the API says the business buys for a counted shelf (`buying`); a kitchen's suppliers
+ * stay at `/inventory/suppliers`.
+ */
+// Jira GRW-776 — and what came in (Stock › Deliveries).
+// Jira GRW-778 — and what it ordered (Stock › Orders).
+// Jira GRW-788 — and Find a batch: a batch is on a counted shelf, as what was bought is.
+const BUYING_ROUTES = ['/stock/suppliers', '/stock/deliveries', '/stock/orders', '/stock/to-pay', '/stock/find-batch'] as const;
+
+/**
+ * QA fix pass 2 (GRW-780) — what stays open with `payables` and no `buying`: What I owe and one supplier's page (pay, undo), never the
+ * suppliers list, deliveries or orders, which are buying for a shelf no longer counted.
+ */
+const isPayableRoute = (href: string): boolean => {
+  const path = href.split(/[?#]/)[0] ?? '';
+  return under(path, '/stock/to-pay') || /^\/stock\/suppliers\/[^/]+$/.test(path);
+};
+
 /** Jira GRW-72 — Settings screens that exist only for a shop. (Not `SHOP_ROUTES`: the role rules read that list as "the shop's own work".) */
 // Jira GRW-735 — Coupons and offers: for bills of products and dishes, which a shop (and a kitchen) rings up.
 const SHOP_SETTINGS = ['/settings/roles', '/settings/offers'] as const;
@@ -197,6 +228,7 @@ export function areaAllows(href: string, areas: Areas = DIARY_AREAS): boolean {
   if (areas.marketplaces === false && MARKETPLACE_ROUTES.some((r) => under(href, r))) return false;
   if (!areas.tables && TABLE_ROUTES.some((r) => under(href, r))) return false;
   if (!areas.recipes && RECIPE_ROUTES.some((r) => under(href, r))) return false;
+  if (!areas.buying && BUYING_ROUTES.some((r) => under(href, r)) && !(areas.payables && isPayableRoute(href))) return false;
   return true;
 }
 

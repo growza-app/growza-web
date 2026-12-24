@@ -18,7 +18,8 @@ const types = dir('../../lib/home-types.ts');
 
 describe('the figure', () => {
   it('is drawn only when cash moved, and never as ₹0 on a quiet day', () => {
-    expect(drawer).toMatch(/const moving = \(d: CashDrawerFigure \| undefined\): d is CashDrawerFigure => d !== undefined && \(d\.takenMinor > 0 \|\| d\.refundedMinor > 0\);/);
+    // D23 (Jira GRW-780 fix pass) — and cash paid to a supplier today counts as cash moving.
+    expect(drawer).toMatch(/const moving = \(d: CashDrawerFigure \| undefined\): d is CashDrawerFigure => d !== undefined && \(d\.takenMinor > 0 \|\| d\.refundedMinor > 0 \|\| \(d\.paidOutMinor \?\? 0\) > 0\);/);
     expect(drawer.match(/if \(!moving\(cashDrawer\)\) return null;/g)).toHaveLength(2);
   });
 
