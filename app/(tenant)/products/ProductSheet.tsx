@@ -42,6 +42,9 @@ import { productShareItem } from '../lib/share-on-whatsapp';
 type Part = 'details' | 'stock' | 'recipe' | 'sales';
 
 
+/** The highest margin the box takes: on the sell price, 100% would be a free cost price. */
+const MAX_MARGIN = 95;
+
 export function ProductSheet({
   product,
   branchId,
@@ -136,6 +139,8 @@ export function ProductSheet({
   const [cost, setCost] = useState(product?.costMinor != null ? String(Number(product.costMinor) / 100) : '');
   // Owner, 2026-11-29 — "add the margin": typing a margin sets the price from the cost. Null: show the margin the price gives.
   const [marginText, setMarginText] = useState<string | null>(null);
+  /** Blind QA, 25 Dec 2026 — 100% or more on the sell price is no price at all; it was taken without a word, the price left stale. */
+  const marginBad = marginText !== null && marginText.trim() !== '' && !(Number(marginText) >= 0 && Number(marginText) <= MAX_MARGIN);
   const [lowAt, setLowAt] = useState(product && product.lowStockAt > 0 ? String(product.lowStockAt) : '');
   const [categoryId, setCategoryId] = useState<string>(product?.categoryId ?? '');
   /** Jira GRW-574 (0119) — the business's own code, and what a scanner reads off the pack. */
@@ -666,8 +671,10 @@ export function ProductSheet({
                       type="number"
                       inputMode="decimal"
                       min={0}
-                      max={95}
+                      max={MAX_MARGIN}
                       step={1}
+                      aria-invalid={marginBad || undefined}
+                      aria-describedby={marginBad ? 'prd-margin-bad' : undefined}
                       disabled={costRupees === null || !(costRupees > 0)}
                       value={marginText ?? (marginPct ?? '')}
                       placeholder={t('marginNeedsCost')}
@@ -675,12 +682,17 @@ export function ProductSheet({
                         setMarginText(e.target.value);
                         const m = Number(e.target.value);
                         // price = cost ÷ (1 − margin): a 40% margin on ₹500 is ₹833.
-                        if (e.target.value.trim() !== '' && Number.isFinite(m) && m >= 0 && m < 100 && costRupees !== null && costRupees > 0) {
+                        if (e.target.value.trim() !== '' && Number.isFinite(m) && m >= 0 && m <= MAX_MARGIN && costRupees !== null && costRupees > 0) {
                           setPrice(String(Math.round(costRupees / (1 - m / 100))));
                         }
                       }}
                       onBlur={() => setMarginText(null)}
                     />
+                    {marginBad ? (
+                      <span id="prd-margin-bad" className="field-error prd-margin-bad" role="alert">
+                        {t('marginTooHigh', { max: MAX_MARGIN })}
+                      </span>
+                    ) : null}
                   </div>
                 ) : null}
                 {/* Retail QA, 25 Dec 2026 — owner: "what I paid first, then the margin, then the sell price works itself out".

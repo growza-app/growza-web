@@ -242,6 +242,8 @@ export function LabelsClient() {
   }, [tenantId]);
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // Blind QA, 25 Dec 2026 — "Saved labels-a4-….pdf" stayed under the next paper picked, as if that one were saved too.
+  useEffect(() => setNotice(null), [preset]);
   // Set when the codes were just made: the print waits for the shelf to be read again, so the labels carry them.
   /** Retail QA, 25 Dec 2026 — what to do once the missing barcodes are made and the shelf read again. */
   const [afterLoad, setAfterLoad] = useState<Deliver | null>(null);

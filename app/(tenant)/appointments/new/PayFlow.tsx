@@ -59,7 +59,8 @@ import { useAddonsOn } from '../../components/SessionProvider';
 import { AppOrderNoSheet } from './AppOrderNoSheet';
 import { queueScan, takeScans } from '../../lib/scan-queue';
 import { heldBillsKey, heldStamp, loadHeldBills, saveHeldBills } from '../../lib/held-bills';
-import { BUZZ, buzz, remember, remembered, SOUND_KEY } from '../../lib/pay-feedback';
+import { BUZZ, buzz, remember, remembered, setSoundOn, SOUND_EVENT, SOUND_KEY } from '../../lib/pay-feedback';
+import { nextSeedN, seedAfterScans, type SearchSeed } from './scan-seed';
 import { PaymentDone } from '../../components/PaymentDone';
 import { PrintStatusLine, TillPrintActions, useTicketPrinter } from '../../components/TicketPrinter';
 import { TableMap } from '../../pos/TableMap';
@@ -688,6 +689,11 @@ export function PayFlow({
     setStylistId(booked ?? (last === 'nobody' ? null : (last ?? providerId)));
     setSound(remembered(SOUND_KEY) !== 'off');
   }, [providerId, visit]);
+  useEffect(() => {
+    const follow = (e: Event) => setSound((e as CustomEvent<boolean>).detail !== false);
+    window.addEventListener(SOUND_EVENT, follow);
+    return () => window.removeEventListener(SOUND_EVENT, follow);
+  }, []);
 
   /*
    * The people this screen can offer, and the invariant underneath it: THE SCREEN NEVER HOLDS A STYLIST IT IS
@@ -1137,7 +1143,7 @@ export function PayFlow({
     if (lines.length > 0 && queuedBanner) setQueuedBanner(null);
   }, [lines.length, queuedBanner]);
   // A code that matched nothing goes into the search box: a person can edit it into a name and sell it by hand.
-  const [searchSeed, setSearchSeed] = useState<{ text: string; n: number } | null>(null);
+  const [searchSeed, setSearchSeed] = useState<SearchSeed | null>(null);
   useEffect(() => {
     if (!scanNote) return;
     const id = window.setTimeout(() => setScanNote(null), 5000);
@@ -1150,10 +1156,7 @@ export function PayFlow({
     // addProduct would refuse these quietly; a scan has no tile to show why, so it says.
     if (problem) felt(BUZZ.tooMany);
     setScanNote(problem ? scanWords(problem) : null);
-    if (problem?.kind === 'miss') {
-      setSearchSeed((prev) => ({ text: problem.code, n: (prev?.n ?? 0) + 1 }));
-      if (!wide) setMenuOpen(true);
-    }
+    if (problem?.kind === 'miss' && !wide) setMenuOpen(true);
     let landed: ScanAddLike | null = null;
     let refused = Boolean(problem);
     for (const a of add) {
@@ -1161,6 +1164,9 @@ export function PayFlow({
       if (did === 'added') landed = a;
       else if (did === 'refused') refused = true;
     }
+    // A missed code goes in the box; a good scan after it empties the box again (blind QA: it kept the grid empty).
+    const seedN = nextSeedN();
+    setSearchSeed((prev) => seedAfterScans(prev, problem?.kind === 'miss' ? problem.code : null, landed !== null, seedN));
     // Retail QA, 25 Dec 2026 — heard and seen: a beep and the product onto the bill, or the low tone for one that could not go on.
     const tone = toneFor(refused, landed !== null);
     if (sound && tone) scanTone(tone);
@@ -1354,12 +1360,7 @@ export function PayFlow({
     setStylistId(id);
     remember(STYLIST_KEY, id ?? 'nobody');
   };
-  const toggleSound = () => {
-    setSound((on) => {
-      remember(SOUND_KEY, on ? 'off' : 'on');
-      return !on;
-    });
-  };
+  const toggleSound = () => setSoundOn(!sound);
 
   const money = (minor: number) => formatMoney(String(minor));
   const modeWord = (mode: PaymentMode) => (PAYMENT_MODES.some((m) => m.value === mode) ? tcr(`pay.${mode}`) : mode);
