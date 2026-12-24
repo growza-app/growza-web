@@ -214,17 +214,18 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
 
   return (
     <section className="exp-panel" aria-labelledby="exp-title">
-      <div className="exp-switch-row">
-        <div className="exp-switch-copy">
-          <span id="exp-title" className="exp-title">
-            {t('title')}
+      {mayFlip ? (
+        /* Retail QA, 25 Dec 2026 — the whole row is the switch's label: the 36×21 track alone was the only place a tap worked. */
+        <label className="exp-switch-row is-tap">
+          <span className="exp-switch-copy">
+            <span id="exp-title" className="exp-title">
+              {t('title')}
+            </span>
+            <span id="exp-hint" className="field-hint">
+              {on ? t('hintOn') : t('hintOff')}
+            </span>
           </span>
-          <span id="exp-hint" className="field-hint">
-            {on ? t('hintOn') : t('hintOff')}
-          </span>
-        </div>
-        {mayFlip ? (
-          <label className="switch">
+          <span className="switch">
             <input
               type="checkbox"
               aria-labelledby="exp-title"
@@ -236,11 +237,21 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
             <span className="switch-track">
               <span className="switch-thumb" />
             </span>
-          </label>
-        ) : (
+          </span>
+        </label>
+      ) : (
+        <div className="exp-switch-row">
+          <div className="exp-switch-copy">
+            <span id="exp-title" className="exp-title">
+              {t('title')}
+            </span>
+            <span id="exp-hint" className="field-hint">
+              {on ? t('hintOn') : t('hintOff')}
+            </span>
+          </div>
           <span className="exp-state">{on ? t('stateOn') : t('stateOff')}</span>
-        )}
-      </div>
+        </div>
+      )}
       {writable && !mayFlip ? <p className="field-hint">{t('offOwnerOnly')}</p> : null}
       {switchError ? (
         <p className="sheet-foot sheet-foot-error" role="alert">

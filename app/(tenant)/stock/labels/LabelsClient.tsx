@@ -13,7 +13,8 @@ import { useBranch } from '../../components/BranchProvider';
 import { ChooseBranchHere } from '../../components/ChooseBranchHere';
 import { useSession } from '../../components/SessionProvider';
 import { SearchClear } from '../../components/SearchClear';
-import { IconArrowLeft, IconChevronDown, IconMinus, IconPlus, IconPrint, IconTag } from '../../components/icons';
+import { IconArrowLeft, IconChevronDown, IconDownload, IconMinus, IconPlus, IconPrint, IconShare, IconTag } from '../../components/icons';
+import { labelsPdf, pdfFileName, type PdfLabel } from './label-pdf';
 
 /**
  * Owner, 2026-11-29 — "I want to generate the barcode for the product which I am going to upload". Make a code for every
@@ -43,6 +44,10 @@ export const PRESETS = {
   roll_30x55: { page: '30mm 55mm', cols: 1, w: 30, h: 55, top: 0, left: 0, gap: 0, rowGap: 0, cut: false },
 } as const;
 export type Preset = keyof typeof PRESETS;
+/** The most labels one PDF holds: past this a phone runs out of memory drawing them. */
+export const MAX_PDF_LABELS = 2000;
+/** What step 2's buttons do with the labels: the browser's print, a PDF saved, or a PDF handed to another app. */
+export type Deliver = 'print' | 'download' | 'share';
 /** Labels on one sheet of the paper: an A4 sheet's rows × columns, a roll one at a time. */
 export const PER_SHEET: Record<Preset, number> = { a4_65: 65, a4_24: 24, a4_cut: 24, roll_50x25: 1, roll_38x25: 1, roll_30x55: 1 };
 
@@ -237,8 +242,13 @@ export function LabelsClient() {
   }, [tenantId]);
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // Blind QA, 25 Dec 2026 — "Saved labels-a4-….pdf" stayed under the next paper picked, as if that one were saved too.
+  useEffect(() => setNotice(null), [preset]);
   // Set when the codes were just made: the print waits for the shelf to be read again, so the labels carry them.
-  const [printWhenLoaded, setPrintWhenLoaded] = useState(false);
+  /** Retail QA, 25 Dec 2026 — what to do once the missing barcodes are made and the shelf read again. */
+  const [afterLoad, setAfterLoad] = useState<Deliver | null>(null);
+  /** Whether this browser can hand a file to another app (a phone can; most desktops cannot). */
+  const [canShare, setCanShare] = useState(false);
 
   const load = useCallback(async () => {
     if (!branch) return;
@@ -344,15 +354,23 @@ export function LabelsClient() {
 
   // The codes were made and the shelf read again: now the sheet carries them, so print.
   useEffect(() => {
-    if (!printWhenLoaded) return;
-    setPrintWhenLoaded(false);
-    window.print();
-  }, [printWhenLoaded, products]);
+    if (!afterLoad) return;
+    setAfterLoad(null);
+    void deliver(afterLoad, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once the shelf (with its new codes) has loaded
+  }, [afterLoad, products]);
+  useEffect(() => {
+    try {
+      setCanShare(typeof navigator.canShare === 'function' && navigator.canShare({ files: [new File([''], 'labels.pdf', { type: 'application/pdf' })] }));
+    } catch {
+      setCanShare(false);
+    }
+  }, []);
 
-  const print = async () => {
+  const print = async (how: Deliver = 'print') => {
     if (!branch || working || total === 0) return;
     if (needCodes === 0) {
-      window.print();
+      void deliver(how, false);
       return;
     }
     setWorking(true);
@@ -372,7 +390,7 @@ export function LabelsClient() {
       }
       setNotice(t('made', { n: made }));
       await load();
-      setPrintWhenLoaded(true);
+      setAfterLoad(how);
     } catch (err) {
       setNotice(err instanceof ApiError && err.status < 500 ? err.message : t('failed'));
     } finally {
@@ -399,6 +417,56 @@ export function LabelsClient() {
   const sheets = Math.ceil((skip + total) / perSheet);
   const sample = chosen[0] ?? null;
   const printSheet: LabelItem[] = chosen.filter((i) => asEan13(i.code)).flatMap((i) => Array.from({ length: Math.min(countOf(i), 500) }, () => i));
+  /**
+   * Retail QA, 25 Dec 2026 — Download and Share hand over a PDF the exact size of the paper: Chrome on Android prints
+   * every page on A4 whatever the page asks for, so a roll printer fed a whole A4 length for one tag. Print stays as it was.
+   */
+  const deliver = async (how: Deliver, afterCodes: boolean) => {
+    if (how === 'print') {
+      window.print();
+      return;
+    }
+    // Security review, 25 Dec 2026 — 500 copies each was capped, the total was not: a whole shelf × 500 hung the tab.
+    if (printSheet.length > MAX_PDF_LABELS) {
+      setNotice(t('tooManyForPdf', { max: MAX_PDF_LABELS.toLocaleString(locale) }));
+      return;
+    }
+    setWorking(true);
+    try {
+      await document.fonts?.ready;
+      const labels: PdfLabel[] = printSheet.map((i) => ({ key: i.key, name: i.name, size: i.size, price: showPrice ? money(i.priceMinor) : null, code: i.code! }));
+      const family = getComputedStyle(document.body).fontFamily || 'sans-serif';
+      const blob = await labelsPdf(p, perSheet, labels, skip, family);
+      const name = pdfFileName(p, new Date());
+      if (how === 'share') {
+        const file = new File([blob], name, { type: 'application/pdf' });
+        try {
+          await navigator.share({ files: [file], title: name });
+          return;
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') return;
+          // After making codes the tap is too old to share from: say so, and the next tap shares.
+          if (afterCodes) {
+            setNotice(t('shareAgain'));
+            return;
+          }
+        }
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setNotice(t('downloaded', { name }));
+    } catch {
+      setNotice(t('pdfFailed'));
+    } finally {
+      setWorking(false);
+    }
+  };
   const chips: Array<{ key: Filter; n: number }> = [...(missing > 0 ? [{ key: 'missing' as const, n: missing }] : []), { key: 'chosen', n: chosen.length }, { key: 'all', n: items.length }];
 
   return (
@@ -618,9 +686,25 @@ export function LabelsClient() {
               <span className="lbl-bar-n">{t('labelsN', { n: total })}</span>
               <span className="lbl-meta">{PER_SHEET[preset] > 1 ? t('sheetsN', { n: sheets }) : t('rollN', { n: total })}</span>
             </div>
-            <button type="button" className="btn btn-primary" disabled={working || total === 0} onClick={() => void print()}>
-              {working ? t('making') : t('print', { n: total })}
-            </button>
+            <div className="lbl-bar-actions">
+              <button type="button" className="btn btn-ghost lbl-bar-icon" disabled={working || total === 0} aria-label={t('printShort')} title={t('printShort')} onClick={() => void print('print')}>
+                <IconPrint />
+              </button>
+              {canShare ? (
+                <button type="button" className="btn btn-ghost lbl-bar-icon" disabled={working || total === 0} aria-label={t('share')} title={t('share')} onClick={() => void print('share')}>
+                  <IconShare />
+                </button>
+              ) : null}
+              <button type="button" className="btn btn-primary" disabled={working || total === 0} onClick={() => void print('download')}>
+                {working ? (
+                  t('making')
+                ) : (
+                  <>
+                    <IconDownload /> {t('download')}
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </>
       )}

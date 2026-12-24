@@ -1,8 +1,10 @@
 'use client';
 
 import AppLink from '../../shared/AppLink';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
+import { addTyped, has, newSizeGrid, NEW_SIZE_CHOICES, toggleValue } from './new-sizes';
+import { COLOUR_PRESETS } from './[id]/sizes/grid-model';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../lib/api';
 import { ScanBarcodeButton } from '../components/ScanBarcode';
@@ -15,6 +17,9 @@ import { UsualSupplierField, type UsualSupplier } from './UsualSupplierField';
 import { CostFromDeliveries } from './CostFromDeliveries';
 import { GstInPrice, TaxFields } from '../components/TaxFields';
 import { ProductPhoto } from '../components/ProductPhoto';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { formatMoney } from '../lib/format';
+import { belowCost } from './below-cost';
 import { codeHolder } from '../lib/product-match';
 import { useNouns } from '../lib/use-nouns';
 import { MoveSizesEntry } from './MoveSizesEntry';
@@ -36,6 +41,9 @@ import { productShareItem } from '../lib/share-on-whatsapp';
  */
 type Part = 'details' | 'stock' | 'recipe' | 'sales';
 
+
+/** The highest margin the box takes: on the sell price, 100% would be a free cost price. */
+const MAX_MARGIN = 95;
 
 export function ProductSheet({
   product,
@@ -70,11 +78,17 @@ export function ProductSheet({
   // Develop QA 2026-11-21, finding 6 — a kitchen's dish is "Taken off" / "Put back on the menu" here as on the Menu; a shop keeps "Retired".
   const tm = useTranslations('products.menu');
   const tc = useTranslations('common');
+  const locale = useLocale();
   const ts = useTranslations('products.sizes');
   const nouns = useNouns();
   const router = useRouter();
   /** Jira GRW-598 — sizes are a switch, off for every business until it is turned on; nothing below is drawn while it is off. */
   const sizesOn = useSizesOn();
+  /** Retail QA, 25 Dec 2026 — sizes and colours picked on the add form itself, sent as one grid right after the product is made. */
+  const [newSizes, setNewSizes] = useState<string[]>([]);
+  const [newColours, setNewColours] = useState<string[]>([]);
+  const [sizeTyped, setSizeTyped] = useState('');
+  const [colourTyped, setColourTyped] = useState('');
   // Jira GRW-712 — an item's add-on groups (Extras, Spice), on their own page like its sizes.
   const addonsOn = useAddonsOn();
   const recipesAllowed = useRecipesOn();
@@ -125,6 +139,8 @@ export function ProductSheet({
   const [cost, setCost] = useState(product?.costMinor != null ? String(Number(product.costMinor) / 100) : '');
   // Owner, 2026-11-29 — "add the margin": typing a margin sets the price from the cost. Null: show the margin the price gives.
   const [marginText, setMarginText] = useState<string | null>(null);
+  /** Blind QA, 25 Dec 2026 — 100% or more on the sell price is no price at all; it was taken without a word, the price left stale. */
+  const marginBad = marginText !== null && marginText.trim() !== '' && !(Number(marginText) >= 0 && Number(marginText) <= MAX_MARGIN);
   const [lowAt, setLowAt] = useState(product && product.lowStockAt > 0 ? String(product.lowStockAt) : '');
   const [categoryId, setCategoryId] = useState<string>(product?.categoryId ?? '');
   /** Jira GRW-574 (0119) — the business's own code, and what a scanner reads off the pack. */
@@ -168,6 +184,8 @@ export function ProductSheet({
   const [busy, setBusy] = useState(false);
   const [justSaved, setJustSaved] = useState(initialSaved);
   const [error, setError] = useState<string | null>(null);
+  // Retail QA, 25 Dec 2026 — the below-cost question, open with the Save the owner pressed (true: Save & add sizes).
+  const [lossAsk, setLossAsk] = useState<{ sizes: boolean } | null>(null);
   /**
    * Review, 2026-10-15 — a save that made the product but could not upload its photo. The product now exists, so a
    * second Save updates it (never a second create, which would meet the duplicate-name 409), and closing the sheet
@@ -235,6 +253,8 @@ export function ProductSheet({
       photo !== null
     : true;
   const canSave = valid && dirty;
+  // Retail QA, 25 Dec 2026 — Save was grey with no word of why. The two boxes it needs say so beside it.
+  const whyNot = busy || valid ? null : name.trim() === '' ? t('needName') : price.trim() === '' ? t('needPrice') : null;
   useEffect(() => {
     if (dirty && justSaved) setJustSaved(false);
   }, [dirty, justSaved]);
@@ -265,12 +285,22 @@ export function ProductSheet({
         ...(counted ? { brand: brand.trim() || null } : {}),
         ...(suppliersOn ? { usualSupplierId: usual?.id ?? null } : {}),
       };
+      const grid = !target ? newSizeGrid(newSizes, newColours) : null;
       let saved = target
         ? await api.updateProduct(target.id, body)
         : await api.createProduct(branchId, {
             ...body,
-            stock: Math.max(0, Math.trunc(Number(stock)) || 0),
+            stock: grid ? 0 : Math.max(0, Math.trunc(Number(stock)) || 0),
           });
+      if (grid) {
+        // The sizes screen opens next either way: with its sizes in place, or empty to add them there if this failed.
+        openSizesAfter = true;
+        try {
+          await api.saveSizeGrid(saved.id, grid);
+        } catch {
+          /* the product is made; its sizes are added on the screen that opens */
+        }
+      }
       if (photo) {
         try {
           saved = await api.uploadProductPhoto(saved.id, photo);
@@ -309,6 +339,23 @@ export function ProductSheet({
       setBusy(false);
     }
   };
+  const priceMinorNow = Math.round(rupees * 100);
+  const costMinorNow = seesCost && costRupees !== null && Number.isFinite(costRupees) ? Math.round(costRupees * 100) : null;
+  const loss = seesCost
+    ? belowCost({
+        priceMinor: priceMinorNow,
+        costMinor: costMinorNow,
+        saved: target ? { priceMinor: Number(target.priceMinor), costMinor: target.costMinor != null ? Number(target.costMinor) : null } : null,
+      })
+    : null;
+  const trySubmit = (openSizesAfter = false) => {
+    if (!canSave || busy) return;
+    if (loss) {
+      setLossAsk({ sizes: openSizesAfter });
+      return;
+    }
+    void submit(openSizesAfter);
+  };
   const toggleActive = async () => {
     if (!product || busy) return;
     setBusy(true);
@@ -324,6 +371,50 @@ export function ProductSheet({
   };
 
   const title = product ? t('titleEdit', { product: nouns.product }) : t('titleAdd', { product: nouns.product });
+  /** The opening count and the low-stock line: first in the section for a new product, after the prices when editing. */
+  const picked = !product && newSizes.length + newColours.length > 0;
+  const stockBlock = counted ? (
+    <div className={!product ? 'prd-field-grid-2' : 'prd-field-stack'}>
+      {picked ? (
+        <div className="prd-field">
+          <span className="prd-field-label">{t('stock')}</span>
+          {/* A product with sizes is counted size by size, on the screen Save opens. */}
+          <span className="field-hint prd-count-on-next">{t('countOnNext')}</span>
+        </div>
+      ) : !product ? (
+        <div className="prd-field">
+          <label className="prd-field-label" htmlFor="prd-stock">
+            {t('stock')}
+          </label>
+          <input id="prd-stock" className="prd-input" type="number" inputMode="numeric" min={0} step={1} value={stock} aria-describedby="prd-stock-hint" onChange={(e) => setStock(e.target.value)} />
+          {/* Retail QA, 25 Dec 2026 — each hint under its own box: this one sat under "Warn me at". */}
+          <span id="prd-stock-hint" className="field-hint">
+            {t('stockHint')}
+          </span>
+        </div>
+      ) : null}
+      <div className="prd-field">
+        <label className="prd-field-label" htmlFor="prd-low">
+          {t('lowAt')}
+        </label>
+        <input
+          id="prd-low"
+          className="prd-input"
+          type="number"
+          inputMode="numeric"
+          min={0}
+          step={1}
+          value={lowAt}
+          placeholder={t('lowAtOff')}
+          aria-describedby="prd-low-hint"
+          onChange={(e) => setLowAt(e.target.value)}
+        />
+        <span id="prd-low-hint" className="field-hint">
+          {t('lowAtHint')}
+        </span>
+      </div>
+    </div>
+  ) : null;
   const sheet = (
     <div
       className={inline ? 'sheet sheet-inline prd-sheet' : 'modal sheet prd-sheet'}
@@ -437,7 +528,7 @@ export function ProductSheet({
                 ) : imageUrl ? (
                   <img className="sheet-photo-img" src={imageUrl} alt="" />
                 ) : (
-                  <span className="sheet-photo-img sheet-photo-empty" aria-hidden="true" />
+                  <span className="sheet-photo-img sheet-photo-empty prd-photo-empty" aria-hidden="true" />
                 )}
                 <input
                   ref={photoRef}
@@ -503,6 +594,7 @@ export function ProductSheet({
                     value={name}
                     placeholder={t(counted ? 'namePlaceholder' : 'namePlaceholderUncounted')}
                     maxLength={120}
+                    aria-required="true"
                     onChange={(e) => setName(e.target.value)}
                     autoFocus={autoFocusField(!product)}
                   />
@@ -542,23 +634,9 @@ export function ProductSheet({
                   <span className={`prd-margin ${marginPct < 0 ? 'prd-margin-neg' : ''}`}>{t('margin', { pct: marginPct })}</span>
                 ) : null}
               </div>
+              {/* Retail QA, 25 Dec 2026 — owner: the opening count sat at the very bottom, under the tax lines. A new product asks it first. */}
+              {!product ? stockBlock : null}
               <div className={seesCost ? 'prd-field-grid-2' : 'prd-field-stack'}>
-                <div className="prd-field">
-                  <label className="prd-field-label" htmlFor="prd-price">
-                    {t('price')}
-                  </label>
-                  <input
-                    id="prd-price"
-                    className="prd-input"
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    step={1}
-                    value={price}
-                    placeholder="0"
-                    onChange={(e) => setPrice(e.target.value)}
-                  />
-                </div>
                 {seesCost ? (
                   <div className="prd-field">
                     <label className="prd-field-label" htmlFor="prd-cost">
@@ -568,13 +646,18 @@ export function ProductSheet({
                       id="prd-cost"
                       className="prd-input"
                       type="number"
-                      inputMode="numeric"
+                      inputMode="decimal"
                       min={0}
-                      step={1}
+                      step="any"
                       value={cost}
                       placeholder={tc('optional')}
+                      aria-describedby="prd-cost-hint"
                       onChange={(e) => setCost(e.target.value)}
                     />
+                    {/* Retail QA, 25 Dec 2026 — the hint about the cost sits under the cost, not under the last box of the row. */}
+                    <span id="prd-cost-hint" className="field-hint">
+                      {t(counted ? 'costHint' : 'costHintUncounted')}
+                    </span>
                   </div>
                 ) : null}
                 {seesCost ? (
@@ -588,8 +671,10 @@ export function ProductSheet({
                       type="number"
                       inputMode="decimal"
                       min={0}
-                      max={95}
+                      max={MAX_MARGIN}
                       step={1}
+                      aria-invalid={marginBad || undefined}
+                      aria-describedby={marginBad ? 'prd-margin-bad' : undefined}
                       disabled={costRupees === null || !(costRupees > 0)}
                       value={marginText ?? (marginPct ?? '')}
                       placeholder={t('marginNeedsCost')}
@@ -597,21 +682,42 @@ export function ProductSheet({
                         setMarginText(e.target.value);
                         const m = Number(e.target.value);
                         // price = cost ÷ (1 − margin): a 40% margin on ₹500 is ₹833.
-                        if (e.target.value.trim() !== '' && Number.isFinite(m) && m >= 0 && m < 100 && costRupees !== null && costRupees > 0) {
+                        if (e.target.value.trim() !== '' && Number.isFinite(m) && m >= 0 && m <= MAX_MARGIN && costRupees !== null && costRupees > 0) {
                           setPrice(String(Math.round(costRupees / (1 - m / 100))));
                         }
                       }}
                       onBlur={() => setMarginText(null)}
                     />
+                    {marginBad ? (
+                      <span id="prd-margin-bad" className="field-error prd-margin-bad" role="alert">
+                        {t('marginTooHigh', { max: MAX_MARGIN })}
+                      </span>
+                    ) : null}
                   </div>
                 ) : null}
+                {/* Retail QA, 25 Dec 2026 — owner: "what I paid first, then the margin, then the sell price works itself out".
+                    The price comes last and across the row: typed by hand it still sets the margin above. */}
+                <div className={seesCost ? 'prd-field prd-field-wide' : 'prd-field'}>
+                  <label className="prd-field-label" htmlFor="prd-price">
+                    {t('price')}
+                  </label>
+                  <input
+                    id="prd-price"
+                    className="prd-input"
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step="any"
+                    value={price}
+                    aria-required="true"
+                    onChange={(e) => setPrice(e.target.value)}
+                  />
+                </div>
               </div>
               {belowZero ? (
                 <div className="sheet-foot sheet-foot-error" role="alert">
                   {t('belowZero')}
                 </div>
-              ) : seesCost ? (
-                <div className="sheet-foot">{t(counted ? 'costHint' : 'costHintUncounted')}</div>
               ) : null}
               {seesCost && ownCostSizes > 0 && product ? (
                 <div className="sheet-foot" role="note">
@@ -622,44 +728,7 @@ export function ProductSheet({
               {costLineOn && product ? <CostFromDeliveries productId={product.id} stamp={savedCost} /> : null}
               <GstInPrice priceMinor={Math.round(rupees * 100)} rateBp={gstRateBp} />
 
-              <div className={!product && counted ? 'prd-field-grid-2' : 'prd-field-stack'}>
-                {!product && counted ? (
-                  <div className="prd-field">
-                    <label className="prd-field-label" htmlFor="prd-stock">
-                      {t('stock')}
-                    </label>
-                    <input
-                      id="prd-stock"
-                      className="prd-input"
-                      type="number"
-                      inputMode="numeric"
-                      min={0}
-                      step={1}
-                      value={stock}
-                      onChange={(e) => setStock(e.target.value)}
-                    />
-                  </div>
-                ) : null}
-                {counted ? (
-                  <div className="prd-field">
-                    <label className="prd-field-label" htmlFor="prd-low">
-                      {t('lowAt')}
-                    </label>
-                    <input
-                      id="prd-low"
-                      className="prd-input"
-                      type="number"
-                      inputMode="numeric"
-                      min={0}
-                      step={1}
-                      value={lowAt}
-                      placeholder={t('lowAtOff')}
-                      onChange={(e) => setLowAt(e.target.value)}
-                    />
-                  </div>
-                ) : null}
-              </div>
-              {counted ? <div className="sheet-foot">{product ? t('lowAtHint') : t('stockHint')}</div> : null}
+              {product ? stockBlock : null}
 
               {/* Jira GRW-598 — only while sizes are switched on, and only for a product that exists: its own page. */}
               {product && sizesOn ? (
@@ -684,7 +753,96 @@ export function ProductSheet({
                   </AppLink>
                 </div>
               ) : null}
-              {!product && sizesOn ? (
+              {!product && sizesOn && counted ? (
+                <div className="prd-size-pick" role="group" aria-labelledby="prd-size-pick-title">
+                  <div className="prd-sizes-new-copy">
+                    <strong id="prd-size-pick-title">{t('sizePickTitle')}</strong>
+                    <span>{t('sizePickHint')}</span>
+                  </div>
+                  <div className="szg-presets">
+                    <span className="szg-presets-label">{t('sizeLabel')}</span>
+                    <div className="szg-presets-row">
+                      {[...NEW_SIZE_CHOICES, ...newSizes.filter((v) => !has(NEW_SIZE_CHOICES, v))].map((v) => (
+                        <button key={v} type="button" className="szg-preset-chip" aria-pressed={has(newSizes, v)} disabled={busy} onClick={() => setNewSizes((l) => toggleValue(l, v))}>
+                          {v}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="prd-size-own">
+                      <input
+                        className="prd-input"
+                        type="text"
+                        value={sizeTyped}
+                        placeholder={t('ownSizePlaceholder')}
+                        aria-label={t('ownSizePlaceholder')}
+                        maxLength={60}
+                        onChange={(e) => setSizeTyped(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key !== 'Enter') return;
+                          e.preventDefault();
+                          setNewSizes((l) => addTyped(l, sizeTyped));
+                          setSizeTyped('');
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy || sizeTyped.trim() === ''}
+                        onClick={() => {
+                          setNewSizes((l) => addTyped(l, sizeTyped));
+                          setSizeTyped('');
+                        }}
+                      >
+                        {t('addOwn')}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="szg-presets">
+                    <span className="szg-presets-label">{t('colourLabel')}</span>
+                    <div className="szg-presets-row">
+                      {[...COLOUR_PRESETS, ...newColours.filter((v) => !has(COLOUR_PRESETS, v))].map((c) => (
+                        <button key={c} type="button" className="szg-preset-chip" aria-pressed={has(newColours, c)} disabled={busy} onClick={() => setNewColours((l) => toggleValue(l, c))}>
+                          {has(COLOUR_PRESETS, c) ? <span className="szg-swatch" data-colour={c.toLowerCase()} aria-hidden="true" /> : null}
+                          <span>{c}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <div className="prd-size-own">
+                      <input
+                        className="prd-input"
+                        type="text"
+                        value={colourTyped}
+                        placeholder={t('ownColourPlaceholder')}
+                        aria-label={t('ownColourPlaceholder')}
+                        maxLength={60}
+                        onChange={(e) => setColourTyped(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key !== 'Enter') return;
+                          e.preventDefault();
+                          setNewColours((l) => addTyped(l, colourTyped));
+                          setColourTyped('');
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy || colourTyped.trim() === ''}
+                        onClick={() => {
+                          setNewColours((l) => addTyped(l, colourTyped));
+                          setColourTyped('');
+                        }}
+                      >
+                        {t('addOwn')}
+                      </button>
+                    </div>
+                  </div>
+                  {picked ? (
+                    <p className="field-hint" role="status">
+                      {t('sizePickCount', { count: Math.max(newSizes.length, 1) * Math.max(newColours.length, 1) })}
+                    </p>
+                  ) : null}
+                </div>
+              ) : !product && sizesOn ? (
                 <div className="prd-sizes-new-card">
                   <div className="prd-sizes-new-copy">
                     <strong>{ts(counted ? 'openRow' : 'portionsTitle')}</strong>
@@ -694,7 +852,7 @@ export function ProductSheet({
                     type="button"
                     className="btn btn-ghost prd-save-sizes-btn"
                     disabled={busy || !canSave}
-                    onClick={() => void submit(true)}
+                    onClick={() => trySubmit(true)}
                   >
                     {t('saveAndSizes')}
                   </button>
@@ -858,16 +1016,20 @@ export function ProductSheet({
               </div>
             ) : null}
           </div>
+          {/* Retail QA, 25 Dec 2026 — one Cancel, in the header: two of them on one sheet read as two different things. */}
           <div className="prd-sheet-footer">
-            <button type="button" className="btn btn-ghost" disabled={busy} onClick={close}>
-              {t('cancel')}
-            </button>
+            {whyNot ? (
+              <span id="prd-save-why" className="prd-save-why">
+                {whyNot}
+              </span>
+            ) : null}
             <button
               type="button"
               className={`btn prd-footer-save ${showSaved ? 'is-saved' : ''}`}
               disabled={busy || !canSave}
+              aria-describedby={whyNot ? 'prd-save-why' : undefined}
               aria-live="polite"
-              onClick={() => void submit()}
+              onClick={() => trySubmit()}
             >
               {busy ? (
                 t('saving')
@@ -875,6 +1037,8 @@ export function ProductSheet({
                 <>
                   <IconCheck /> {t('saved')}
                 </>
+              ) : picked ? (
+                t('saveAndCount')
               ) : (
                 t('save')
               )}
@@ -884,10 +1048,43 @@ export function ProductSheet({
       )}
     </div>
   );
-  if (inline) return sheet;
+  const lossDialog =
+    lossAsk && loss ? (
+      <ConfirmDialog
+        tone="danger"
+        title={t('belowCostTitle')}
+        body={t('belowCostBody', {
+          price: formatMoney(priceMinorNow, 'INR', locale),
+          cost: formatMoney(costMinorNow, 'INR', locale),
+          loss: formatMoney(loss.lossMinor, 'INR', locale),
+        })}
+        confirmLabel={t('belowCostSave')}
+        cancelLabel={t('belowCostChange')}
+        onConfirm={() => {
+          const sizes = lossAsk.sizes;
+          setLossAsk(null);
+          void submit(sizes);
+        }}
+        onCancel={() => {
+          setLossAsk(null);
+          // After the dialog has handed focus back to where it was opened from, so the price box is where the owner lands.
+          window.setTimeout(() => document.getElementById('prd-price')?.focus(), 0);
+        }}
+      />
+    ) : null;
+  if (inline)
+    return (
+      <>
+        {sheet}
+        {lossDialog}
+      </>
+    );
   return (
-    <div className="modal-backdrop" onClick={busy ? undefined : close}>
-      {sheet}
-    </div>
+    <>
+      <div className="modal-backdrop" onClick={busy ? undefined : close}>
+        {sheet}
+      </div>
+      {lossDialog}
+    </>
   );
 }

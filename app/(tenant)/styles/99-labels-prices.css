@@ -719,3 +719,20 @@
 .choose-branch-list .btn {
   min-height: 2.75rem;
 }
+
+/* Retail QA, 25 Dec 2026 — step 2's buttons: Print and Share as 44px icons, Download PDF the main one. */
+.lbl-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: none;
+}
+.lbl-bar .lbl-bar-icon {
+  min-width: 2.75rem;
+  padding-inline: 0;
+  justify-content: center;
+}
+.lbl-bar .btn-primary svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}

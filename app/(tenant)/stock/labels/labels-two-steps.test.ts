@@ -69,9 +69,9 @@ describe('making codes before printing', () => {
       ),
     ).toEqual({ all: false, productIds: [] });
   });
-  it('prints only once the shelf is read again, so the labels carry the new codes', () => {
-    expect(src).toMatch(/await load\(\);\s*setPrintWhenLoaded\(true\);/);
-    expect(src).toMatch(/if \(!printWhenLoaded\) return;\s*setPrintWhenLoaded\(false\);\s*window\.print\(\);/);
+  it('prints (or makes the PDF) only once the shelf is read again, so the labels carry the new codes', () => {
+    expect(src).toMatch(/await load\(\);\s*setAfterLoad\(how\);/);
+    expect(src).toMatch(/if \(!afterLoad\) return;\s*setAfterLoad\(null\);\s*void deliver\(afterLoad, true\);/);
   });
 });
 

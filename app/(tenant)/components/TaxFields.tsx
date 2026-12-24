@@ -69,7 +69,8 @@ export function TaxFields({
         <button type="button" className="sheet-row pe-disclosure" aria-expanded={open} onClick={onToggle}>
           <span className="sheet-row-label">{t('title')}</span>
           <span className="sheet-row-value pe-disclosure-value">
-            {parts.length > 0 ? parts.join(' · ') : t('notSet')}
+            {/* Retail QA, 25 Dec 2026 — open, the boxes below say it; a third "Not set" on the row above was noise. */}
+            {open ? null : parts.length > 0 ? parts.join(' · ') : t('notSet')}
             <span className="pe-chevron" aria-hidden="true" />
           </span>
         </button>

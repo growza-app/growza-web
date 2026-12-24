@@ -186,7 +186,10 @@ describe('one vertical rhythm on a phone', () => {
 
   it("the phone's branch line is a 44px target without moving the title (Jira GRW-395)", () => {
     const css = read(join(STYLES, '94-header-branch-picker.css'));
-    expect(css).toMatch(/\.hbp-line \.sbp-btn::after\s*\{\s*content:\s*'';\s*position:\s*absolute;\s*inset:\s*-9px -6px;/);
+    // Retail QA, 25 Dec 2026 — the box itself is 44px tall (a measured 26px read as a small target); the negative margins
+    // give the 18px back, so the title above it does not move. The ring at the sides stays.
+    expect(css).toMatch(/\.hbp-line \.sbp-btn\.is-branch \{\s*position: relative;\s*max-width: 100%;\s*min-height: 2\.75rem;\s*margin-block: -0\.5625rem;/);
+    expect(css).toMatch(/\.hbp-line \.sbp-btn::after\s*\{\s*content:\s*'';\s*position:\s*absolute;\s*inset:\s*0 -6px;/);
   });
 });
 

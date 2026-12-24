@@ -20,6 +20,11 @@
   gap: var(--sp-3);
   min-height: 2.75rem;
 }
+/* Retail QA, 25 Dec 2026 — the row is the switch's label: a tap anywhere on it flips the switch. */
+.exp-switch-row.is-tap {
+  cursor: pointer;
+}
+
 .exp-switch-copy {
   display: flex;
   flex-direction: column;
