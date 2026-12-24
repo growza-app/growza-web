@@ -3519,3 +3519,8 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+
+/* Retail QA, 25 Dec 2026 — the sell price, worked out from what was paid and the margin, takes the whole row under them. */
+.prd-field-grid-2 > .prd-field-wide {
+  grid-column: 1 / -1;
+}

@@ -347,6 +347,49 @@ export function ProductSheet({
   };
 
   const title = product ? t('titleEdit', { product: nouns.product }) : t('titleAdd', { product: nouns.product });
+  /** The opening count and the low-stock line: first in the section for a new product, after the prices when editing. */
+  const stockBlock = (
+    <>
+        <div className={!product && counted ? 'prd-field-grid-2' : 'prd-field-stack'}>
+          {!product && counted ? (
+            <div className="prd-field">
+              <label className="prd-field-label" htmlFor="prd-stock">
+                {t('stock')}
+              </label>
+              <input
+                id="prd-stock"
+                className="prd-input"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                step={1}
+                value={stock}
+                onChange={(e) => setStock(e.target.value)}
+              />
+            </div>
+          ) : null}
+          {counted ? (
+            <div className="prd-field">
+              <label className="prd-field-label" htmlFor="prd-low">
+                {t('lowAt')}
+              </label>
+              <input
+                id="prd-low"
+                className="prd-input"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                step={1}
+                value={lowAt}
+                placeholder={t('lowAtOff')}
+                onChange={(e) => setLowAt(e.target.value)}
+              />
+            </div>
+          ) : null}
+        </div>
+        {counted ? <div className="sheet-foot">{product ? t('lowAtHint') : t('stockHint')}</div> : null}
+    </>
+  );
   const sheet = (
     <div
       className={inline ? 'sheet sheet-inline prd-sheet' : 'modal sheet prd-sheet'}
@@ -565,23 +608,9 @@ export function ProductSheet({
                   <span className={`prd-margin ${marginPct < 0 ? 'prd-margin-neg' : ''}`}>{t('margin', { pct: marginPct })}</span>
                 ) : null}
               </div>
+              {/* Retail QA, 25 Dec 2026 — owner: the opening count sat at the very bottom, under the tax lines. A new product asks it first. */}
+              {!product ? stockBlock : null}
               <div className={seesCost ? 'prd-field-grid-2' : 'prd-field-stack'}>
-                <div className="prd-field">
-                  <label className="prd-field-label" htmlFor="prd-price">
-                    {t('price')}
-                  </label>
-                  <input
-                    id="prd-price"
-                    className="prd-input"
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    step={1}
-                    value={price}
-                    placeholder="0"
-                    onChange={(e) => setPrice(e.target.value)}
-                  />
-                </div>
                 {seesCost ? (
                   <div className="prd-field">
                     <label className="prd-field-label" htmlFor="prd-cost">
@@ -596,8 +625,13 @@ export function ProductSheet({
                       step={1}
                       value={cost}
                       placeholder={tc('optional')}
+                      aria-describedby="prd-cost-hint"
                       onChange={(e) => setCost(e.target.value)}
                     />
+                    {/* Retail QA, 25 Dec 2026 — the hint about the cost sits under the cost, not under the last box of the row. */}
+                    <span id="prd-cost-hint" className="field-hint">
+                      {t(counted ? 'costHint' : 'costHintUncounted')}
+                    </span>
                   </div>
                 ) : null}
                 {seesCost ? (
@@ -628,13 +662,29 @@ export function ProductSheet({
                     />
                   </div>
                 ) : null}
+                {/* Retail QA, 25 Dec 2026 — owner: "what I paid first, then the margin, then the sell price works itself out".
+                    The price comes last and across the row: typed by hand it still sets the margin above. */}
+                <div className={seesCost ? 'prd-field prd-field-wide' : 'prd-field'}>
+                  <label className="prd-field-label" htmlFor="prd-price">
+                    {t('price')}
+                  </label>
+                  <input
+                    id="prd-price"
+                    className="prd-input"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    step={1}
+                    value={price}
+                    placeholder="0"
+                    onChange={(e) => setPrice(e.target.value)}
+                  />
+                </div>
               </div>
               {belowZero ? (
                 <div className="sheet-foot sheet-foot-error" role="alert">
                   {t('belowZero')}
                 </div>
-              ) : seesCost ? (
-                <div className="sheet-foot">{t(counted ? 'costHint' : 'costHintUncounted')}</div>
               ) : null}
               {seesCost && ownCostSizes > 0 && product ? (
                 <div className="sheet-foot" role="note">
@@ -645,44 +695,7 @@ export function ProductSheet({
               {costLineOn && product ? <CostFromDeliveries productId={product.id} stamp={savedCost} /> : null}
               <GstInPrice priceMinor={Math.round(rupees * 100)} rateBp={gstRateBp} />
 
-              <div className={!product && counted ? 'prd-field-grid-2' : 'prd-field-stack'}>
-                {!product && counted ? (
-                  <div className="prd-field">
-                    <label className="prd-field-label" htmlFor="prd-stock">
-                      {t('stock')}
-                    </label>
-                    <input
-                      id="prd-stock"
-                      className="prd-input"
-                      type="number"
-                      inputMode="numeric"
-                      min={0}
-                      step={1}
-                      value={stock}
-                      onChange={(e) => setStock(e.target.value)}
-                    />
-                  </div>
-                ) : null}
-                {counted ? (
-                  <div className="prd-field">
-                    <label className="prd-field-label" htmlFor="prd-low">
-                      {t('lowAt')}
-                    </label>
-                    <input
-                      id="prd-low"
-                      className="prd-input"
-                      type="number"
-                      inputMode="numeric"
-                      min={0}
-                      step={1}
-                      value={lowAt}
-                      placeholder={t('lowAtOff')}
-                      onChange={(e) => setLowAt(e.target.value)}
-                    />
-                  </div>
-                ) : null}
-              </div>
-              {counted ? <div className="sheet-foot">{product ? t('lowAtHint') : t('stockHint')}</div> : null}
+              {product ? stockBlock : null}
 
               {/* Jira GRW-598 — only while sizes are switched on, and only for a product that exists: its own page. */}
               {product && sizesOn ? (
