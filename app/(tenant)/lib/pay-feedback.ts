@@ -91,3 +91,16 @@ export function chime() {
 export function soundIsOn(): boolean {
   return remembered(SOUND_KEY) !== 'off';
 }
+
+/** Retail QA, 25 Dec 2026 — said on the window when the till's sound is switched, so a screen already open follows at once. */
+export const SOUND_EVENT = 'growza:sound';
+
+/** Keeps the till's sound on or off on this device, and tells every open screen. */
+export function setSoundOn(on: boolean): void {
+  remember(SOUND_KEY, on ? 'on' : 'off');
+  try {
+    window.dispatchEvent(new CustomEvent(SOUND_EVENT, { detail: on }));
+  } catch {
+    /* no window: nothing open to tell */
+  }
+}

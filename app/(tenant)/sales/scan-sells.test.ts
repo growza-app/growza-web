@@ -60,11 +60,12 @@ describe('the sell page takes the queued scans', () => {
   });
 
   it('puts a code that matched nothing in the search box, desktop and phone', () => {
-    expect(flow).toContain("setSearchSeed((prev) => ({ text: problem.code, n: (prev?.n ?? 0) + 1 }));");
-    expect(flow).toContain('if (!wide) setMenuOpen(true);');
+    // Blind QA, 25 Dec 2026 — the seed rules live in scan-seed.ts (tested in pos/till-after-a-miss.test.ts).
+    expect(flow).toContain("setSearchSeed((prev) => seedAfterScans(prev, problem?.kind === 'miss' ? problem.code : null, landed !== null, seedN));");
+    expect(flow).toContain("if (problem?.kind === 'miss' && !wide) setMenuOpen(true);");
     expect(flow).toContain('searchSeed={searchSeed}');
     expect(flow).toContain("initialTerm={searchSeed?.text ?? ''}");
-    expect(read('../appointments/new/DeskServiceGrid.tsx')).toContain('setTerm(searchSeed.text);');
+    expect(read('../appointments/new/DeskServiceGrid.tsx')).toContain('if (next.term !== null) setTerm(next.term);');
     expect(read('../components/ServiceSheet.tsx')).toContain('useState(initialTerm)');
   });
 

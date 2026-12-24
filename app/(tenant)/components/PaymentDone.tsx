@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, formatMoney } from '../lib/api';
 import type { PaymentMode, VisitRewards } from '../lib/api-types';
 import type { ReceiptRow } from '../lib/receipt-text';
-import { BUZZ, buzz, chime, remember, SOUND_KEY, soundIsOn } from '../lib/pay-feedback';
+import { BUZZ, buzz, chime, setSoundOn, SOUND_EVENT, soundIsOn } from '../lib/pay-feedback';
 import { useNewVisitCopy } from '../lib/use-copy';
 import { IconCheck } from './icons';
 import { ReceiptShare } from './ReceiptShare';
@@ -111,14 +111,16 @@ export function PaymentDone({
   useEffect(() => {
     if (soundProp === undefined) setOwnSound(soundIsOn());
   }, [soundProp]);
+  useEffect(() => {
+    const follow = (e: Event) => setOwnSound((e as CustomEvent<boolean>).detail !== false);
+    window.addEventListener(SOUND_EVENT, follow);
+    return () => window.removeEventListener(SOUND_EVENT, follow);
+  }, []);
   const sound = soundProp ?? ownSound;
   const toggleSound =
     onToggleSound ??
-    (() =>
-      setOwnSound((on) => {
-        remember(SOUND_KEY, on ? 'off' : 'on');
-        return !on;
-      }));
+    // Code review, 25 Dec 2026 — through the shared switch, so the till's Sound button and ⋮ follow at once.
+    (() => setSoundOn(!ownSound));
 
   // Said, chimed and felt, once, as the screen arrives. The sound box owners trust says the amount; so does this.
   // Read from storage here rather than from `sound`, which is still its default on the first render.

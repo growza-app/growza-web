@@ -26,6 +26,9 @@ describe('what a product cost is shown only to whoever is sent it', () => {
     expect(sheet).toContain("{seesCost ? (\n                  <div className=\"prd-field\">\n                    <label className=\"prd-field-label\" htmlFor=\"prd-cost\">");
     // The form sends no cost it never showed, and does not promise "Only you see this" to somebody else.
     expect(sheet).toContain('...(seesCost ? { costMinor:');
-    expect(sheet).toContain(") : seesCost ? (\n                <div className=\"sheet-foot\">{t(counted ? 'costHint' : 'costHintUncounted')}</div>");
+    // Retail QA, 25 Dec 2026 — the hint moved under the cost box itself, which only renders behind seesCost.
+    const costField = sheet.slice(sheet.indexOf('htmlFor="prd-cost"'), sheet.indexOf('htmlFor="prd-margin"'));
+    expect(costField).toContain("{t(counted ? 'costHint' : 'costHintUncounted')}");
+    expect(sheet.match(/'costHint'/g)).toHaveLength(1);
   });
 });

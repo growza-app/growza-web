@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useState } from 'react';
 import { useAnchoredPanel } from '../lib/useAnchoredPanel';
-import { IconChevronDown } from '../components/icons';
+import { IconChevronDown, IconMoreVertical } from '../components/icons';
 
 export interface KebabItem {
   label: string;
@@ -41,7 +41,8 @@ export function MenuKebab({
         </button>
       ) : (
         <button type="button" className="kebab-btn mnu-kebab-btn" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-          ⋮
+          {/* Retail QA, 25 Dec 2026 — drawn, not the text character ⋮ (one icon language). */}
+          <IconMoreVertical />
         </button>
       )}
       {open ? (

@@ -12,11 +12,14 @@
   max-width: 100%;
   min-width: 0;
 }
+/* Retail QA, 25 Dec 2026 — the box itself is 44px tall (it measured 26): the negative margins give the 18px back, so the
+   header does not grow and the line under the title sits where it did. */
 .hbp-line .sbp-btn,
 .hbp-line .sbp-btn.is-branch {
   position: relative;
   max-width: 100%;
-  min-height: 26px;
+  min-height: 2.75rem;
+  margin-block: -0.5625rem;
   gap: 4px;
   padding: 0;
   border: 0;
@@ -25,11 +28,11 @@
   font-size: 0.8125rem;
   font-weight: 600;
 }
-/* A 26px line, a 44px target: the tap area reaches past the text without moving anything. */
+/* A 26px line, a 44px box: the tap area also reaches past the text at the sides without moving anything. */
 .hbp-line .sbp-btn::after {
   content: '';
   position: absolute;
-  inset: -9px -6px;
+  inset: 0 -6px;
 }
 .hbp-line .sbp-btn > svg,
 .hbp-line .sbp-btn > svg:first-child {

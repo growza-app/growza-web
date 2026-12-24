@@ -190,6 +190,22 @@ export const IconChevronRight = () => (
   </svg>
 );
 
+/** Retail QA, 25 Dec 2026 — the pager's "previous", drawn: it was the text glyph ‹. */
+export const IconChevronLeft = () => (
+  <svg {...base}>
+    <polyline points="15 18 9 12 15 6" />
+  </svg>
+);
+
+/** Retail QA, 25 Dec 2026 — the ⋮ "more" button, drawn (Feather more-vertical): it was the text character ⋮. */
+export const IconMoreVertical = () => (
+  <svg {...base}>
+    <circle cx="12" cy="12" r="1" />
+    <circle cx="12" cy="5" r="1" />
+    <circle cx="12" cy="19" r="1" />
+  </svg>
+);
+
 export const IconArrowLeft = () => (
   <svg {...base}>
     <line x1="19" y1="12" x2="5" y2="12" />

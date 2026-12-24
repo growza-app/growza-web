@@ -2,6 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
+import { IconChevronLeft, IconChevronRight } from './icons';
 
 /**
  * The one pagination control every list uses. Two product rules are baked in:
@@ -82,10 +83,10 @@ export function Pagination(props: NumberedProps | CursorProps) {
         </span>
         <div className="pagination-controls">
           <button type="button" className="pagination-btn" disabled={!hasPrev} onClick={onPrev} aria-label={t('prev')}>
-            ‹
+            <IconChevronLeft />
           </button>
           <button type="button" className="pagination-btn" disabled={!hasNext} onClick={onNext} aria-label={t('next')}>
-            ›
+            <IconChevronRight />
           </button>
         </div>
       </nav>
@@ -114,7 +115,8 @@ export function Pagination(props: NumberedProps | CursorProps) {
           onClick={() => onChange(current - 1)}
           aria-label={t('prev')}
         >
-          ‹
+          {/* Retail QA, 25 Dec 2026 — drawn chevrons, not the text glyphs ‹ ›. */}
+          <IconChevronLeft />
         </button>
 
         <div className="pagination-pages">
@@ -142,7 +144,7 @@ export function Pagination(props: NumberedProps | CursorProps) {
           onClick={() => onChange(current + 1)}
           aria-label={t('next')}
         >
-          ›
+          <IconChevronRight />
         </button>
       </div>
     </nav>

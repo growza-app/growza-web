@@ -25,7 +25,8 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useQuickExpense } from '../components/QuickExpense';
 import { IconCheck, IconArrowLeft, IconFlame, IconClose, IconPayCard, IconPayCash, IconPayOther, IconPayUpi, IconPlus, IconSearch } from '../components/icons';
 import PickupCardEdit from './PickupCardEdit';
-import { remember, SOUND_KEY, soundIsOn } from '../lib/pay-feedback';
+import { SOUND_EVENT, setSoundOn as switchSound, soundIsOn } from '../lib/pay-feedback';
+import { SoundButton } from './SoundButton';
 import { ClientSheet, type PickedClient } from '../appointments/new/ClientSheet';
 import { Keypad } from '../appointments/new/Keypad';
 import { formatDate } from '../lib/format';
@@ -700,6 +701,11 @@ export function PosClient({
   const [printerOpen, setPrinterOpen] = useState(false);
   const [narrow, setNarrow] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
+  useEffect(() => {
+    const follow = (e: Event) => setSoundOn((e as CustomEvent<boolean>).detail !== false);
+    window.addEventListener(SOUND_EVENT, follow);
+    return () => window.removeEventListener(SOUND_EVENT, follow);
+  }, []);
   useEffect(() => {
     setSoundOn(soundIsOn());
     const q = window.matchMedia('(max-width: 759px)');
@@ -1669,6 +1675,7 @@ export function PosClient({
               </span>
             ) : null}
             <PrinterButton printer={printer} />
+            <SoundButton />
             <button type="button" className="btn btn-ghost pos-fs-toggle" onClick={enterFullScreen}>
               {t('fullScreen')}
             </button>
@@ -1685,10 +1692,7 @@ export function PosClient({
               ...(narrow ? [{ label: t('printerMenu'), onSelect: () => setPrinterOpen(true) }] : []),
               {
                 label: soundOn ? t('soundWhenPaidOn') : t('soundWhenPaidOff'),
-                onSelect: () => {
-                  remember(SOUND_KEY, soundOn ? 'off' : 'on');
-                  setSoundOn(!soundOn);
-                },
+                onSelect: () => switchSound(!soundOn),
               },
             ]}
           />
@@ -1822,6 +1826,7 @@ export function PosClient({
               <span className="pos-kbd-inline"><kbd>F9</kbd> {t('shortcutHold')}</span>
             </div>
             <PrinterButton printer={printer} />
+            <SoundButton />
             <button type="button" className="btn btn-ghost pos-fs-toggle" onClick={enterFullScreen}>
               {t('fullScreen')}
             </button>
@@ -1862,6 +1867,7 @@ export function PosClient({
               <span className="pos-kbd-inline"><kbd>F9</kbd> {t('shortcutHold')}</span>
             </div>
             <PrinterButton printer={printer} />
+            <SoundButton />
             <button type="button" className="btn btn-ghost pos-fs-toggle" onClick={enterFullScreen}>
               {t('fullScreen')}
             </button>

@@ -43,6 +43,9 @@ import { DeskServiceGrid } from './DeskServiceGrid';
 import { DeskUnpaid } from './DeskUnpaid';
 import { useBarcodeScan } from '../../lib/barcode-scan';
 import { planScans, type ScanProblem } from '../../lib/scan-plan';
+import { flyToBill, scanTone, toneFor, wakeScanSound } from '../../lib/scan-feedback';
+
+type ScanAddLike = ReturnType<typeof planScans>['add'][number];
 import { canAddSize, groupProductLines, hasSizes, productLineKey, sizedName, sizePriceMinor } from '../../lib/till-sizes';
 import { expiredRefusal, expiryKey, leftToSell, maySellExpired, noteFor, refusedForExpiry, withSellAnyway, type ExpiredNote } from '../../lib/till-expiry';
 import { ExpiryNote } from './ExpiryNote';
@@ -56,7 +59,8 @@ import { useAddonsOn } from '../../components/SessionProvider';
 import { AppOrderNoSheet } from './AppOrderNoSheet';
 import { queueScan, takeScans } from '../../lib/scan-queue';
 import { heldBillsKey, heldStamp, loadHeldBills, saveHeldBills } from '../../lib/held-bills';
-import { BUZZ, buzz, remember, remembered, SOUND_KEY } from '../../lib/pay-feedback';
+import { BUZZ, buzz, remember, remembered, setSoundOn, SOUND_EVENT, SOUND_KEY } from '../../lib/pay-feedback';
+import { nextSeedN, seedAfterScans, type SearchSeed } from './scan-seed';
 import { PaymentDone } from '../../components/PaymentDone';
 import { PrintStatusLine, TillPrintActions, useTicketPrinter } from '../../components/TicketPrinter';
 import { TableMap } from '../../pos/TableMap';
@@ -685,6 +689,11 @@ export function PayFlow({
     setStylistId(booked ?? (last === 'nobody' ? null : (last ?? providerId)));
     setSound(remembered(SOUND_KEY) !== 'off');
   }, [providerId, visit]);
+  useEffect(() => {
+    const follow = (e: Event) => setSound((e as CustomEvent<boolean>).detail !== false);
+    window.addEventListener(SOUND_EVENT, follow);
+    return () => window.removeEventListener(SOUND_EVENT, follow);
+  }, []);
 
   /*
    * The people this screen can offer, and the invariant underneath it: THE SCREEN NEVER HOLDS A STYLIST IT IS
@@ -1001,57 +1010,59 @@ export function PayFlow({
     setOverride(null);
   };
   /** Owner, 2026-10-14 — a product on the bill: one line per unit, so "tap again for a second one" holds. */
-  const addProduct = (p: Product, size?: TillSize, again?: Line, anyway = false) => {
+  /** Retail QA, 25 Dec 2026 — says what it did, so a scan can beep for a line that went on and not for one refused. */
+  const addProduct = (p: Product, size?: TillSize, again?: Line, anyway = false): 'added' | 'refused' | 'asked' => {
     // Jira GRW-712 FR-05 — "+" on a line with choices repeats exactly those choices.
     if (again?.product?.addons && again.product.addons.length > 0) {
       if (full) {
         felt(BUZZ.tooMany);
-        return;
+        return 'refused';
       }
       felt(BUZZ.added);
       setLines((prev) => [...prev, { ...again, override: undefined } as Line]);
       setOverride(null);
-      return;
+      return 'added';
     }
     // Jira GRW-712 — a dish with add-on groups asks for its choices (and its portion) in one sheet.
     if (!size && groupsOf(p.id).length > 0) {
       setChoosing(p.id);
-      return;
+      return 'asked';
     }
     // Jira GRW-599 — a product with sizes is not one thing to ring up: the size sheet opens, and a size goes on from there.
     if (!size && hasSizes(p)) {
       setSizing(p.id);
-      return;
+      return 'asked';
     }
     if (size) {
       // Jira GRW-785 — the rest of this size is past its date: refused under the line, unless Sell anyway was said for it.
       if (counted && !full && refusedForExpiry(p, size, productCountOf(p.id, size.id), anyway || sellAnyway.has(expiryKey(p.id, size.id)))) {
         felt(BUZZ.tooMany);
         askExpiry(p.id, size.id);
-        return;
+        return 'refused';
       }
       if (full || !canAddSize(size, productCountOf(p.id, size.id), counted)) {
         felt(BUZZ.tooMany);
-        return;
+        return 'refused';
       }
       felt(BUZZ.added);
       setLines((prev) => [...prev, { serviceId: '', name: sizedName(p, size), priceMinor: sizePriceMinor(p, size), product: { id: p.id, variantId: size.id } }]);
       setOverride(null);
-      return;
+      return 'added';
     }
     // Jira GRW-785 (AC-01) — "Only 3 in date — 2 expired on 2 Dec": the line holds what is in date, the rest is said, not added.
     if (counted && !full && refusedForExpiry(p, null, productCountOf(p.id), anyway || sellAnyway.has(expiryKey(p.id)))) {
       felt(BUZZ.tooMany);
       askExpiry(p.id, null);
-      return;
+      return 'refused';
     }
     if (full || (counted && (p.stock <= 0 || productCountOf(p.id) >= p.stock))) {
       felt(BUZZ.tooMany);
-      return;
+      return 'refused';
     }
     felt(BUZZ.added);
     setLines((prev) => [...prev, { serviceId: '', name: p.name, priceMinor: Number(p.priceMinor ?? 0), product: { id: p.id } }]);
     setOverride(null);
+    return 'added';
   };
   /*
    * Jira GRW-785 — the messages to show: one per product (size) refused for its date, from the shelf as the till last read it, and
@@ -1132,7 +1143,7 @@ export function PayFlow({
     if (lines.length > 0 && queuedBanner) setQueuedBanner(null);
   }, [lines.length, queuedBanner]);
   // A code that matched nothing goes into the search box: a person can edit it into a name and sell it by hand.
-  const [searchSeed, setSearchSeed] = useState<{ text: string; n: number } | null>(null);
+  const [searchSeed, setSearchSeed] = useState<SearchSeed | null>(null);
   useEffect(() => {
     if (!scanNote) return;
     const id = window.setTimeout(() => setScanNote(null), 5000);
@@ -1145,11 +1156,26 @@ export function PayFlow({
     // addProduct would refuse these quietly; a scan has no tile to show why, so it says.
     if (problem) felt(BUZZ.tooMany);
     setScanNote(problem ? scanWords(problem) : null);
-    if (problem?.kind === 'miss') {
-      setSearchSeed((prev) => ({ text: problem.code, n: (prev?.n ?? 0) + 1 }));
-      if (!wide) setMenuOpen(true);
+    if (problem?.kind === 'miss' && !wide) setMenuOpen(true);
+    let landed: ScanAddLike | null = null;
+    let refused = Boolean(problem);
+    for (const a of add) {
+      const did = addProduct(a.product, a.size);
+      if (did === 'added') landed = a;
+      else if (did === 'refused') refused = true;
     }
-    for (const a of add) addProduct(a.product, a.size);
+    // A missed code goes in the box; a good scan after it empties the box again (blind QA: it kept the grid empty).
+    const seedN = nextSeedN();
+    setSearchSeed((prev) => seedAfterScans(prev, problem?.kind === 'miss' ? problem.code : null, landed !== null, seedN));
+    // Retail QA, 25 Dec 2026 — heard and seen: a beep and the product onto the bill, or the low tone for one that could not go on.
+    const tone = toneFor(refused, landed !== null);
+    if (sound && tone) scanTone(tone);
+    if (landed) {
+      flyToBill(
+        { name: landed.size ? sizedName(landed.product, landed.size) : landed.product.name, imageUrl: landed.product.imageUrl ?? null, plus: t('desk.scanPlusOne') },
+        ['.pf-wide-total .pf-total-figure', '.pf-total .pf-total-figure'],
+      );
+    }
   };
   // Only on the screen where products are picked: on 'how', 'qr' and 'done' a scan would change a bill being paid.
   // Listening from the first moment, not from when the shelf is in: a bottle scanned while it loads waits in the queue.
@@ -1164,6 +1190,8 @@ export function PayFlow({
     setGuests(null);
   }, [inactive]);
 
+  // Retail QA, 25 Dec 2026 — the scan beep needs the page's sound woken by a touch first (a camera scan is not one).
+  useEffect(() => (productsOnly && sound ? wakeScanSound() : undefined), [productsOnly, sound]);
   useBarcodeScan(!inactive && productsOnly && step === 'what', (code) => {
     if (productsLoaded) onScans([code]);
     else queueScan(code);
@@ -1332,12 +1360,7 @@ export function PayFlow({
     setStylistId(id);
     remember(STYLIST_KEY, id ?? 'nobody');
   };
-  const toggleSound = () => {
-    setSound((on) => {
-      remember(SOUND_KEY, on ? 'off' : 'on');
-      return !on;
-    });
-  };
+  const toggleSound = () => setSoundOn(!sound);
 
   const money = (minor: number) => formatMoney(String(minor));
   const modeWord = (mode: PaymentMode) => (PAYMENT_MODES.some((m) => m.value === mode) ? tcr(`pay.${mode}`) : mode);

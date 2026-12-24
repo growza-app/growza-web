@@ -4087,7 +4087,7 @@
       "noProductMatch": "इस नाम का कोई सामान नहीं है।",
       "searchProducts": "{count} सामान खोजें या बारकोड स्कैन करें",
       "emptyProductBill": "बिल शुरू करने के लिए कोई {product} चुनें।",
-      "scanMiss": "कोड {code} वाला कोई सामान नहीं मिला। बोतल जाँचें या नाम से खोजें।",
+      "scanMiss": "कोड {code} वाला कोई सामान नहीं मिला। लेबल जाँचें या नाम से खोजें।",
       "scanNoStock": "{name} का और स्टॉक नहीं है।",
       "scanFull": "बिल भर गया है। पहले भुगतान लें, फिर नया बिल शुरू करें।",
       "scanShelfFailed": "सामान की सूची नहीं खुली, इसलिए स्कैन नहीं जुड़ा। पेज रीफ़्रेश करके फिर स्कैन करें।",
@@ -4124,7 +4124,8 @@
       "addToOrder": "{token} में जोड़ें · {amount}",
       "addToOrderShort": "{token} में जोड़ें",
       "addingBusy": "जोड़ रहे हैं…",
-      "addToOrderFailed": "ऑर्डर में नहीं जुड़ सका। फिर से कोशिश करें।"
+      "addToOrderFailed": "ऑर्डर में नहीं जुड़ सका। फिर से कोशिश करें।",
+      "scanPlusOne": "+1"
     },
     "sellTitle": "{product} बेचें",
     "pickProduct": "एक सामान चुनें",
@@ -4615,7 +4616,7 @@
       "stockHint": "आज शेल्फ़ पर कितने हैं। आगे के बदलाव स्टॉक टैब पर, वजह के साथ।",
       "addPhoto": "फ़ोटो जोड़ें",
       "changePhoto": "फ़ोटो बदलें",
-      "photoHint": "ज़रूरी नहीं। टिल की टाइल पर दिखती है।",
+      "photoHint": "ज़रूरी नहीं। बेचने वाली स्क्रीन पर दिखती है।",
       "remove": "हटाएँ",
       "cancel": "रद्द करें",
       "save": "सहेजें",
@@ -4662,7 +4663,22 @@
       "scanBarcode": "स्कैन",
       "scanReplaced": "{code} स्कैन हुआ। सेव करने पर यह {old} की जगह लेगा।",
       "brand": "ब्रांड",
-      "brandPlaceholder": "Yonex, Nivia, Adidas"
+      "brandPlaceholder": "Yonex, Nivia, Adidas",
+      "belowCostTitle": "लागत से कम में बेचें?",
+      "belowCostBody": "आप इसे {price} में बेचेंगे। आपने {cost} दिए थे, यानी हर एक पर {loss} का नुकसान।",
+      "belowCostSave": "फिर भी सेव करें",
+      "belowCostChange": "दाम बदलें",
+      "sizePickTitle": "साइज़ और रंग",
+      "sizePickHint": "जिन साइज़ और रंगों में यह आता है, उन्हें दबाएँ। अगर यह एक ही तरह का है तो कुछ न चुनें।",
+      "sizeLabel": "साइज़",
+      "colourLabel": "रंग",
+      "ownSizePlaceholder": "दूसरा साइज़",
+      "ownColourPlaceholder": "दूसरा रंग",
+      "addOwn": "जोड़ें",
+      "countOnNext": "सेव करने के बाद अगली स्क्रीन पर हर साइज़ की गिनती अलग से भरें।",
+      "sizePickCount": "{count, plural, one {# साइज़} other {# साइज़}} बनेंगे। गिनती अगली स्क्रीन पर।",
+      "saveAndCount": "सेव करें और साइज़ गिनें",
+      "marginTooHigh": "मार्जिन 0 से {max}% तक रखें। मार्जिन बेचने के दाम का हिस्सा है, इसलिए 100% से कम रहता है।"
     },
     "searchPlaceholder": "नाम, SKU या बारकोड",
     "noMatch": "शेल्फ़ पर \"{q}\" नाम का कुछ नहीं है।",
@@ -4745,6 +4761,26 @@
       "tooManyOnShelf": "शेल्फ़ पर सिर्फ़ {n} हैं",
       "after": "गिनती {n} होगी",
       "confirm": "पक्का",
+      "go": {
+        "add": "{n} जोड़ें",
+        "addNone": "जोड़ें",
+        "remove": "{n} हटाएँ",
+        "removeNone": "हटाएँ",
+        "count": "गिनती {n} करें",
+        "countNone": "गिनती रखें",
+        "move": "{n} भेजें",
+        "moveNone": "भेजें"
+      },
+      "done": {
+        "add": "{n} जोड़े · अब {count}",
+        "remove": "{n} हटाए · अब {count}",
+        "count": "गिन लिया · अब {count}",
+        "move": "{n} {branch} को भेजे · अब {count}"
+      },
+      "wholeOnly": "पूरी संख्या लिखें, जैसे 2 या 3",
+      "sameCount": "गिनती अभी भी यही है — बदलने को कुछ नहीं",
+      "more": "एक और",
+      "less": "एक कम",
       "history": "इतिहास",
       "noHistory": "इस सामान के साथ अभी कुछ नहीं हुआ।",
       "afterShort": "{n} बचे",
@@ -5615,7 +5651,14 @@
       "fillAll": "सारे सामान",
       "filledOne": "{n, plural, one {# सामान के लिए 1 लेबल।} other {# सामान के लिए 1-1 लेबल।}}",
       "filledStock": "{n, plural, one {# सामान के लिए जितना स्टॉक, उतने लेबल।} other {# सामान के लिए जितना स्टॉक, उतने लेबल।}}",
-      "cleared": "{n, plural, one {# सामान हटाया।} other {# सामान हटाए।}}"
+      "cleared": "{n, plural, one {# सामान हटाया।} other {# सामान हटाए।}}",
+      "download": "PDF डाउनलोड करें",
+      "share": "PDF शेयर करें",
+      "printShort": "प्रिंट",
+      "downloaded": "{name} सेव हो गई। इसे अपने प्रिंटर के ऐप में खोलें।",
+      "pdfFailed": "PDF नहीं बन पाई। फिर से कोशिश करें।",
+      "shareAgain": "बारकोड बन गए। शेयर फिर से दबाएँ।",
+      "tooManyForPdf": "एक PDF में ज़्यादा से ज़्यादा {max} लेबल आते हैं। कम सामान या कम कॉपी चुनें।"
     },
     "prices": {
       "title": "कीमतें बदलें",
@@ -5791,7 +5834,8 @@
       "whyHeld": "क्यों",
       "whyRecalled": "सप्लायर या ब्रांड ने वापस मँगाया",
       "whyDamaged": "ख़राब"
-    }
+    },
+    "addedNotice": "{name} जुड़ गया।"
   },
   "kitchen": {
     "title": "किचन",
@@ -6065,7 +6109,10 @@
     "pickupTab": "पिकअप · {count}",
     "shortcutsTitle": "कीबोर्ड शॉर्टकट",
     "pickupTabWord": "पिकअप",
-    "takeawayViews": "नया पैक ऑर्डर या पिकअप"
+    "takeawayViews": "नया पैक ऑर्डर या पिकअप",
+    "sound": "आवाज़",
+    "soundOnTip": "आवाज़ चालू: हर स्कैन पर बीप, पैसे मिलने पर घंटी",
+    "soundOffTip": "आवाज़ बंद"
   },
   "sales": {
     "scanUnknown": "कोड {code} वाला कोई सामान नहीं मिला। बोतल जाँचें।",
@@ -7991,7 +8038,7 @@
       "label": "सप्लायर",
       "from": "आमतौर पर {name} से",
       "noLongerUsed": "(अब इस्तेमाल नहीं)",
-      "none": "नहीं बताया",
+      "none": "कोई नहीं चुना",
       "pick": "चुनें",
       "change": "बदलें",
       "clear": "हटाएँ",

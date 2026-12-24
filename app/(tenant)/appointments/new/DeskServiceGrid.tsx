@@ -4,6 +4,7 @@ import { hasSizes } from '../../lib/till-sizes';
 import { useTranslations } from 'next-intl';
 import { useNewVisitCopy } from '../../lib/use-copy';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { applySeed, type SearchSeed } from './scan-seed';
 import type { Offer, Product, Service } from '../../lib/api-types';
 import { asMinor, matchItems } from '../../lib/service-match';
 import { productByCode, productMatchable } from '../../lib/product-match';
@@ -32,6 +33,9 @@ import { leftToSell } from '../../lib/till-expiry';
  * This file has a text field on purpose. `PayFlow` has none, so a phone's keyboard never comes up by itself;
  * a desk has a keyboard already, and typing three letters beats scrolling fifty tiles.
  */
+/** Retail QA, 25 Dec 2026 — the last scan seed applied to the search box (its `n`), across the grid being drawn again. */
+let seedApplied = 0;
+
 export function DeskServiceGrid({
   services,
   countOf,
@@ -78,7 +82,7 @@ export function DeskServiceGrid({
   productsOnly?: boolean;
   productCategory?: string;
   /** A scanned code that matched nothing, put in the box so the cashier can edit it into a name. `n` makes a repeat count. */
-  searchSeed?: { text: string; n: number } | null;
+  searchSeed?: SearchSeed | null;
   /** Horizontal category filter pills on the desktop product-only POS terminal. */
   categoryBar?: ReactNode;
   /** Owner, 2026-11-30 — a code read by the device's camera; it goes on the bill the way a scanner's does. */
@@ -89,13 +93,18 @@ export function DeskServiceGrid({
   const nv = useNewVisitCopy();
   const branchId = useBranch().one;
   const [term, setTerm] = useState('');
+  const termNow = useRef(term);
+  termNow.current = term;
   const remote = useServiceSuggestions(term, branchId);
   const searchBox = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (!searchSeed) return;
-    setTerm(searchSeed.text);
-    searchBox.current?.focus({ preventScroll: true });
-    searchBox.current?.select();
+    // Once per seed: the grid is drawn afresh when a tablet turns, and a cleared search must not come back then.
+    const next = applySeed(searchSeed ?? null, seedApplied, termNow.current);
+    seedApplied = next.applied;
+    if (next.term !== null) setTerm(next.term);
+    // Retail QA, 25 Dec 2026 — the code goes in the box, the cursor does not. With the box focused the next scan was typed
+    // onto the end of the bad code ("99999999999942900000000018") and the good product never reached the bill.
+    // A tap on the box is all it takes to edit the code into a name.
   }, [searchSeed]);
   useEffect(() => {
     if (!productsOnly) return;
