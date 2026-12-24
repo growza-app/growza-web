@@ -5619,7 +5619,13 @@
       "fillAll": "All products",
       "filledOne": "{n, plural, one {1 label for # product.} other {1 label each for # products.}}",
       "filledStock": "{n, plural, one {As many labels as in stock, for # product.} other {As many labels as in stock, for # products.}}",
-      "cleared": "{n, plural, one {Cleared # product.} other {Cleared # products.}}"
+      "cleared": "{n, plural, one {Cleared # product.} other {Cleared # products.}}",
+      "download": "Download PDF",
+      "share": "Share PDF",
+      "printShort": "Print",
+      "downloaded": "Saved {name}. Open it in your printer's app.",
+      "pdfFailed": "Could not make the PDF. Try again.",
+      "shareAgain": "Barcodes made. Tap Share again."
     },
     "prices": {
       "title": "Change prices",
