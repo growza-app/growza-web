@@ -64,3 +64,15 @@ describe('Hindi', () => {
     expect(src('../../../../i18n/client-messages.ts')).toContain("'moneyReports'");
   });
 });
+
+describe('who added an expense, when their login has no name (develop QA 2026-12-24)', () => {
+  const report = src('./ExpensesReport.tsx');
+  it("says the business's own role name before the code's word, so a restaurant's counter reads 'Counter', never 'Desk'", () => {
+    const name = report.indexOf('x.addedBy.name\n');
+    const roleName = report.indexOf("t('addedBy', { name: x.addedBy.roleName })");
+    const code = report.indexOf("t('addedBy', { name: t(`addedByRole.${x.addedBy.role}`) })");
+    const someone = report.indexOf("t('addedBySomeone')");
+    expect([name, roleName, code, someone].every((i) => i > 0)).toBe(true);
+    expect(name < roleName && roleName < code && code < someone).toBe(true);
+  });
+});
