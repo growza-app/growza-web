@@ -1,0 +1,89 @@
+/*
+ * Jira GRW-781 (epic GRW-773) — Send back: the sheet (how many of each line, why) and the delivery page's "Sent back" list.
+ * Rows, chips, notices and sheets are the deliveries' and What I owe's (ks-*, dlv-*, pay-*, prd-*); this lays out only what
+ * sending back adds. Phone first (344px); 44px targets; tokens and rem only (16px on fields: iOS zoom).
+ */
+
+.sbk-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+/* The sheet: one row per delivery line — its name and numbers, then the count box on the right. */
+.sbk-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.sbk-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  padding: var(--sp-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+.sbk-line-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sbk-qty,
+.sbk-sheet .prd-input {
+  min-height: 2.75rem;
+  font-size: 16px;
+}
+.sbk-qty {
+  width: 4.5rem;
+  text-align: right;
+}
+.sbk-all-back {
+  justify-self: end;
+}
+.sbk-line-error {
+  grid-column: 1 / -1;
+}
+
+/* The list on the delivery page: what went back on the left, what it took off the bill (and Undo) on the right. */
+.sbk-row {
+  align-items: center;
+}
+.sbk-row .ks-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sbk-row-line {
+  display: block;
+}
+.sbk-row-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-1);
+  flex: none;
+}
+
+/* After a send-back: what it did to the money, and the owner's own WhatsApp message. */
+.sbk-notice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.sbk-wa {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+}
+.sbk-message {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  font-weight: 400;
+}

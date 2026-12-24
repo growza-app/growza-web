@@ -1268,15 +1268,19 @@
   flex-shrink: 0;
 }
 
-/* Help is a link, not a button: no underline, and the same icon-then-word row Sign out has. */
-.acct-help {
+/* Help is a link, not a button: no underline, and the same icon-then-word row Sign out has.
+ * Add expense (Jira GRW-789) is the same row: without its own size here its icon, which has only a viewBox, filled the
+ * whole menu on a laptop — the 1.375rem size below is inside the phone media query only. */
+.acct-help,
+.acct-expense {
   display: flex;
   align-items: center;
   gap: 10px;
   text-decoration: none;
 }
 
-.acct-help svg {
+.acct-help svg,
+.acct-expense svg {
   width: 1.125rem;
   height: 1.125rem;
   flex-shrink: 0;

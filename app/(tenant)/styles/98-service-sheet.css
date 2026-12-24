@@ -536,6 +536,22 @@
   padding: 12px 0 6px;
 }
 
+/*
+ * Below the laptop width a sheet is a bottom sheet: fixed, `left: 0; right: 0`, and `width: min(460px, 100%)` (above).
+ * With a width AND both edges set, the browser drops `right`, so from 461px to 860px (a big phone sideways, a tablet)
+ * every sheet sat against the left edge with an empty strip at its right. `.modal`'s 380px cap made a `.modal.sheet`
+ * narrower still, so the two kinds of sheet were not even the same width. Auto side margins centre a fixed box that
+ * has both edges set; lifting the cap makes them one width.
+ */
+@media (max-width: 860px) {
+  .sheet {
+    margin-inline: auto;
+  }
+  .modal-backdrop > .modal.sheet {
+    max-width: none;
+  }
+}
+
 @media (min-width: 861px) {
   .modal-backdrop > .modal.sheet {
     position: static;

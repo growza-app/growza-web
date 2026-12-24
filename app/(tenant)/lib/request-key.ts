@@ -27,3 +27,24 @@ export function isStockRepeat(err: unknown): boolean {
   const code = err instanceof ApiError ? (err.body as { code?: unknown } | undefined)?.code : undefined;
   return code === 'in_progress' || code === 'already_saved';
 }
+
+/**
+ * Jira GRW-778 fix pass — the request id for an action whose body can change between taps (Make orders: ticks and numbers). The same
+ * body keeps its id (a retry after a dropped answer is answered once); a changed body is a NEW action with a new id, so it is not
+ * refused as "already saved with other numbers". `slot` is the screen's ref, updated in place.
+ */
+export function keyForBody(slot: { key: string | null; body: string | null }, body: string): string {
+  if (slot.key === null || slot.body !== body) {
+    slot.key = newRequestKey();
+    slot.body = body;
+  }
+  return slot.key;
+}
+
+/**
+ * Fix pass — whether a failed action keeps its request id for the next tap: yes after a dropped answer or a server fault (the server
+ * may have done it; the retry must be answered once), no after a refusal (nothing was written; the next tap is a new action).
+ */
+export function keepKeyAfter(err: unknown): boolean {
+  return !(err instanceof ApiError && err.status < 500);
+}

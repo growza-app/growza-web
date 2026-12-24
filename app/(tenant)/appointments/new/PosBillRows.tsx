@@ -1,6 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
+import type { ReactNode } from 'react';
 import { formatMoney } from '../../lib/api';
 import type { Product, TillSize } from '../../lib/api-types';
 import { useAreas } from '../../components/SessionProvider';
@@ -25,7 +26,10 @@ export function PosBillRows({
   onClearLine,
   onEditPrice,
   offLabel,
+  noteFor,
 }: {
+  /** Jira GRW-785 — the message under a row whose next unit is past its date ("Only 3 in date — 2 expired on 2 Dec"). */
+  noteFor?: (key: string) => ReactNode;
   /** Owner, 2026-11-15 — "Discount 10%" when the counter gave a percentage; absent says "Discount". */
   offLabel?: string;
   lines: readonly BillLine[];
@@ -152,6 +156,7 @@ export function PosBillRows({
                   <IconTrash />
                 </button>
               </div>
+              {noteFor ? noteFor(r.key) : null}
             </li>
           );
         })}

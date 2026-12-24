@@ -1,0 +1,530 @@
+/*
+ * Jira GRW-782 (epic GRW-774) — "Has an expiry date" on the product sheet's Stock tab: the switch row, the batches by date
+ * (per size), and the "Split by date" rows. The switch is the app's own `.switch`; buttons, fields and errors are the sheet's
+ * (btn, prd-input, sheet-foot-error). Phone first (344px); 44px targets; tokens and rem only (16px on fields: iOS zoom).
+ */
+
+.exp-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: var(--sp-3) 0;
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border);
+}
+
+.exp-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-height: 2.75rem;
+}
+.exp-switch-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.exp-title {
+  font-weight: 600;
+}
+.exp-state {
+  color: var(--muted);
+}
+
+.exp-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.exp-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.exp-size {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.exp-batches,
+.exp-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.exp-batch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 2.75rem;
+  border-bottom: 1px solid var(--border);
+}
+.exp-batch-date {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.exp-unknown {
+  color: var(--muted);
+}
+.exp-batch-qty {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.exp-split,
+.exp-add,
+.exp-actions .btn,
+.exp-failed .btn {
+  min-height: 2.75rem;
+  align-self: flex-start;
+}
+
+.exp-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+/* One row per batch: date and how many side by side on a phone, the batch number under them. */
+.exp-rows {
+  gap: var(--sp-2);
+}
+.exp-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5.5rem;
+  grid-template-areas:
+    'date qty'
+    'batch batch'
+    'remove remove';
+  gap: var(--sp-1) var(--sp-2);
+  padding-bottom: var(--sp-2);
+  border-bottom: 1px solid var(--border);
+}
+.exp-row.is-bad {
+  border-bottom-color: var(--danger);
+}
+.exp-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.exp-field-date {
+  grid-area: date;
+}
+.exp-field-qty {
+  grid-area: qty;
+}
+.exp-field-batch {
+  grid-area: batch;
+}
+.exp-remove {
+  grid-area: remove;
+  justify-self: start;
+  min-height: 2.75rem;
+}
+.exp-field .prd-input {
+  width: 100%;
+  min-height: 2.75rem;
+  font-size: 16px;
+  box-sizing: border-box;
+}
+
+.exp-sum {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.exp-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+.exp-failed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.exp-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.exp-skeleton span {
+  display: block;
+  height: 2.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--border);
+}
+
+/* Wider than a phone: the date, batch number and count on one line. */
+@media (min-width: 640px) {
+  .exp-row {
+    grid-template-columns: 11rem minmax(0, 1fr) 5.5rem auto;
+    grid-template-areas: 'date batch qty remove';
+    align-items: end;
+  }
+}
+
+/*
+ * Jira GRW-783 — stock comes in with its date: "Expires on" and "Batch" under a size that came (the Stock came in sheet, an order
+ * received, the product sheet's Received). The rows are the split's own (.exp-row); one row needs no count, so its date takes
+ * the count's column too. The line under the date box says back what was read ("Reads as 31 Jan 2027").
+ */
+.rcv-dates {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-2) 0 0;
+}
+.exp-row.is-one {
+  grid-template-areas:
+    'date date'
+    'batch batch';
+}
+.rcv-echo {
+  overflow-wrap: anywhere;
+}
+.exp-field:has(.prd-input[aria-invalid]) .rcv-echo {
+  color: var(--danger);
+}
+@media (min-width: 640px) {
+  .exp-row.is-one {
+    grid-template-columns: 11rem minmax(0, 1fr);
+    grid-template-areas: 'date batch';
+  }
+}
+.prd-move-dates {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-1);
+}
+.dlv-line-date {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * Jira GRW-785 — expired stock is stopped at the till. The message under a bill line ("Only 3 in date — 2 expired on 2 Dec"): red
+ * text, plain words, the date; it wraps rather than clips at 344px. "Sell anyway" (owner and manager only) is a text button beside
+ * it with a 44px target. Under a row it takes the row's whole width (the rows are flex: it breaks onto its own line).
+ */
+.exp-till-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+/*
+ * QA round 3 (#10) — the phone till's messages stay in view while the tiles scroll under them: a tap refused far down the list was
+ * answered 130px above the screen, so the desk saw a tap do nothing.
+ */
+.exp-till-notes.is-pinned {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: var(--sp-2) 0;
+  background: var(--page-bg);
+}
+.exp-till-note {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--sp-2);
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.875rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.exp-till-words {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.exp-till-name {
+  font-weight: 600;
+}
+.exp-till-anyway {
+  min-height: 2.75rem;
+  padding: 0 var(--sp-2);
+  border: 0;
+  background: none;
+  color: var(--danger);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+}
+.exp-till-anyway:focus-visible {
+  outline: 2px solid var(--danger);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+/* Under a row: the till's flex row wraps to give the message its own line; the bill card's grid gives it every column. */
+.pos-bill-item:has(> .exp-till-note) {
+  flex-wrap: wrap;
+}
+.pf-bill-line > .exp-till-note {
+  grid-column: 1 / -1;
+}
+
+/*
+ * Jira GRW-786 — expiring soon. A batch's age in words ("Expires in 12 days"): amber inside its window, red only once expired
+ * (UX-04) — the words always say it too, never the colour alone. The product sheet's own window field sits under its batches.
+ */
+.exp-age {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+.exp-age.is-soon {
+  color: var(--amber-ink);
+  font-weight: 600;
+}
+.exp-age.is-expired {
+  color: var(--danger);
+  font-weight: 600;
+}
+.exp-warn {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'field save'
+    'hint hint'
+    'note note';
+  align-items: end;
+  gap: var(--sp-1) var(--sp-2);
+  padding-top: var(--sp-2);
+}
+.exp-warn-field {
+  grid-area: field;
+}
+.exp-warn-save {
+  grid-area: save;
+  min-height: 2.75rem;
+}
+.exp-warn-hint {
+  grid-area: hint;
+  margin: 0;
+}
+.exp-warn > .exp-warn-ok,
+.exp-warn > .sheet-foot-error {
+  grid-area: note;
+  margin: 0;
+}
+
+/*
+ * The Stock list's Expired · This week · Soon (ExpiringBatches): one row per batch, the name and its date on the left, the age and how
+ * many on the right. At 344px the right column wraps under the name rather than squeezing it. The whole row opens the product (44px).
+ */
+.exs-chips {
+  flex: 1 1 100%;
+}
+.exs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.exs-window {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--sp-2);
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.exs-window-change {
+  min-height: 2.75rem;
+  padding: 0 var(--sp-1);
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.exs-window-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.exs-window-form .prd-input {
+  width: 100%;
+  max-width: 10rem;
+  min-height: 2.75rem;
+  font-size: 16px;
+  box-sizing: border-box;
+}
+.exs-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.exs-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-3);
+  width: 100%;
+  min-height: 2.75rem;
+  padding: var(--sp-2) 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.exs-row:disabled {
+  cursor: default;
+}
+.exs-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+.exs-main,
+.exs-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 0.125rem;
+}
+.exs-main {
+  flex: 1 1 12rem;
+}
+.exs-side {
+  flex: 0 1 auto;
+  align-items: flex-end;
+  text-align: right;
+}
+.exs-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.exs-size,
+.exs-meta,
+.exs-qty {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.exs-qty {
+  font-variant-numeric: tabular-nums;
+}
+.prd-desk-card > .exs {
+  padding: var(--sp-3);
+}
+
+/*
+ * Jira GRW-787 — Throw away (the owner or a manager, Expired only). On the list each expired batch keeps its row (it still opens the
+ * product) with its own actions under it, right-aligned, 44px; at 344px they wrap to full width rather than squeeze the name. "Throw
+ * away all expired" sits above the rows; what a throw-away did is said under the list, with the owner's Undo. Red only for the
+ * destructive control, never the row (UX-04 keeps red for "expired").
+ */
+.tha-bar {
+  display: flex;
+  justify-content: flex-end;
+}
+.tha-all,
+.tha-one,
+.tha-send,
+.tha-undo {
+  min-height: 2.75rem;
+}
+.tha-item {
+  border-bottom: 1px solid var(--border);
+}
+.tha-item > .exs-row {
+  border-bottom: 0;
+}
+.tha-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  padding-bottom: var(--sp-2);
+}
+.tha-actions .btn {
+  flex: 0 1 auto;
+}
+.tha-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--slate-soft);
+  font-size: 0.875rem;
+}
+.tha-note p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.tha-done {
+  font-weight: 600;
+}
+.tha-note .sheet-foot-error {
+  flex: 1 1 100%;
+}
+.tha-qty .prd-input {
+  width: 100%;
+  max-width: 10rem;
+  min-height: 2.75rem;
+  font-size: 16px;
+  box-sizing: border-box;
+}
+/* On the product sheet, the batch row grows a third column for its button. */
+.exp-batch:has(> .exp-throw) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+@media (max-width: 400px) {
+  .tha-actions .btn {
+    flex: 1 1 100%;
+  }
+  .exp-batch:has(> .exp-throw) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .exp-batch > .exp-throw {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+}
+
+/* Fix pass — why a held batch is thrown away: two choices, a 44px row each. */
+.tha-why {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin: 0 0 var(--sp-2);
+  padding: 0;
+  border: 0;
+}
+.tha-why-option {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+.tha-why-option input {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--accent);
+}

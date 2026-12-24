@@ -50,8 +50,8 @@ describe('the shelf on a phone, compacted', () => {
   it('puts the search across the width, All · Low · Out as tabs, and Category and sort behind one button', () => {
     const phone = list.slice(list.indexOf('{counted ? phoneSummary : null}'));
     expect(phone.indexOf('{searchBox}')).toBeLessThan(phone.indexOf('<div className="prd-tabs-row">'));
-    expect(phone).toContain('className={`prd-tab ${filter === f ? \'is-on\' : \'\'}`}');
-    expect(phone).toContain('aria-pressed={filter === f}');
+    expect(phone).toContain('className={`prd-tab ${shelfOn(f) ? \'is-on\' : \'\'}`}');
+    expect(phone).toContain('aria-pressed={shelfOn(f)}');
     // The panel opens from the button and says it is open; a dot says a category or a sort is chosen while it is closed.
     expect(phone).toContain('aria-expanded={filtersOpen}');
     expect(phone).toContain("selectedCategories.length > 0 || sort !== 'name' || sortDir !== 'asc' ? 'is-set' : ''");
