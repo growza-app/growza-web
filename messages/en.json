@@ -5636,6 +5636,11 @@
           "name": "Label printer, tall tags",
           "detail": "One at a time · 30 × 55 mm",
           "short": "Tall"
+        },
+        "roll_57": {
+          "name": "57 mm sticker roll (no gaps)",
+          "detail": "One long strip · 48 × 25 mm labels · cut with scissors along the dashed lines · use Download or Share",
+          "short": "No gaps"
         }
       },
       "willMake": "{n, plural, one {# product gets a barcode when you print. It works in your shop only.} other {# products get barcodes when you print. They work in your shop only.}}",
