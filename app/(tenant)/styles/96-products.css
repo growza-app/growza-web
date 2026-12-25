@@ -3745,3 +3745,49 @@
 .prd-td-sold.prd-margin-neg {
   color: var(--danger);
 }
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * UX review of Add a product, 25 Dec 2026 — scoped to the product sheet; the rest of the app keeps its tokens.
+ * ------------------------------------------------------------------------------------------------------------- */
+/* Boxes that can be seen in shop light: 3.3:1 against white (was --border, 1.26:1). A disabled box looks disabled. */
+.prd-sheet .prd-input.prd-input {
+  border-color: color-mix(in srgb, var(--muted) 75%, var(--surface));
+}
+.prd-sheet .prd-input.prd-input:disabled {
+  background: var(--page-bg);
+  color: var(--muted);
+}
+/* Placeholders that carry meaning ("Off", "Add Bought for first") are read: the muted text colour, 5.6:1 (was 3.1:1). */
+.prd-sheet .prd-input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+/* Labels and hints a Devanagari reader can read: 14px labels, 13px hints and section titles (were 12px). */
+.prd-sheet .prd-field-label {
+  font-size: 0.875rem;
+}
+.prd-sheet .prd-form-sec-title,
+.prd-sheet .field-hint,
+.prd-sheet .sheet-foot {
+  font-size: 0.8125rem;
+}
+/* 44px to a thumb and to a mouse: the GST select, Pick, Scan, the header Cancel. */
+.prd-sheet select.prd-input,
+.prd-sheet .prd-form-body .btn,
+.prd-sheet .sheet-head-cancel {
+  min-height: 2.75rem;
+}
+/* A server's refusal and the "Added" note sit just above Save. */
+.prd-sheet .prd-sheet-error,
+.prd-sheet .prd-added-note {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-4);
+  border-top: 1px solid var(--border);
+}
+.prd-sheet .prd-added-note {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+.prd-sheet .prd-footer-next {
+  min-height: 2.75rem;
+}

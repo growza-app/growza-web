@@ -79,7 +79,7 @@ describe('the Menu screen', () => {
 
 describe('QA 2026-11-17 — a turned iPad keeps the review', () => {
   it('the dialogs are drawn at one place in both layouts, after the phone sheet slot, never inside the desk page-body', () => {
-    const desk = list.slice(list.indexOf('if (desk && rows.length > 0) {'), list.indexOf('  return (\n    <>\n      {header}\n      {/* `prd-shelf`'));
+    const desk = list.slice(list.indexOf('if (desk && rows.length > 0 && !newOnEmptyShelf.current) {'), list.indexOf('  return (\n    <>\n      {header}\n      {/* `prd-shelf`'));
     expect(desk).toMatch(/<\/div>\s*<\/div>\s*\{\/\*[\s\S]*?\*\/\}\s*\{null\}\s*\{dialogs\}\s*<\/>/);
     expect(list.match(/\{dialogs\}/g)).toHaveLength(2);
   });

@@ -860,3 +860,26 @@
 .prd-size-pick .prd-sizes-new-copy {
   flex: none;
 }
+/* UX review, 25 Dec 2026 — a picked size is told by a tick as well as its colour, and every chip has a 3:1 edge. */
+.prd-size-pick .szg-preset-chip {
+  border-color: color-mix(in srgb, var(--muted) 75%, var(--surface));
+  border-radius: var(--radius-sm);
+}
+.prd-size-pick .szg-preset-chip[aria-pressed='true']::before {
+  content: '';
+  width: 0.7rem;
+  height: 0.4rem;
+  margin-top: -0.2rem;
+  border-left: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+}
+.prd-size-count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.prd-size-count .field-hint {
+  margin: 0;
+}

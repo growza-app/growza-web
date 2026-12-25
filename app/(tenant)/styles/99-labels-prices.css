@@ -736,3 +736,26 @@
   width: 1.125rem;
   height: 1.125rem;
 }
+/*
+ * Owner, 25 Dec 2026 — a label printer cannot print to the very edge (the B of "Banarasi" was cut on a 38 × 25 roll):
+ * roll labels keep 2 mm clear at the sides, 1.5 mm top and bottom; the gapless 57 mm strip 3 mm at the sides. label-pdf.ts
+ * (`ROLL_PAD`, `STRIP_PAD`) draws the same.
+ */
+.lbl-card.is-roll {
+  padding: calc(1.5 * var(--mm)) calc(2 * var(--mm));
+}
+.lbl-card.is-strip {
+  padding-inline: calc(3 * var(--mm));
+}
+@media print {
+  .lbl-print.is-roll .lbl-label {
+    padding: 1.5mm 2mm;
+  }
+  .lbl-print.is-strip .lbl-label {
+    padding-inline: 3mm;
+  }
+}
+/* Four label-printer rolls since the 57 mm strip (25 Dec 2026): two by two, never three and one left alone. */
+.lbl-sizes:has(> :nth-child(4)) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}

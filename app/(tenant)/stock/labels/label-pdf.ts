@@ -24,6 +24,18 @@ export interface Paper {
   gap: number;
   rowGap: number;
   cut: boolean;
+  /** A roll with no gaps: one long page of labels `rowGap` apart, a dashed cut line between (see `roll_57`). */
+  strip?: boolean;
+}
+
+/** Labels on one strip page: past ~5 m a PDF viewer may refuse the page (the format's own limit is 5.08 m). */
+export const STRIP_PER_PAGE = 100;
+/** Clear paper above the first label and below the last on a strip, so the printer's first line is not a label's. */
+const STRIP_END = 2;
+
+/** How tall a strip page holding `count` labels is, in mm. */
+export function stripPageH(p: Paper, count: number): number {
+  return 2 * STRIP_END + count * p.h + Math.max(0, count - 1) * p.rowGap;
 }
 
 export const A4 = { w: 210, h: 297 } as const;
@@ -39,6 +51,10 @@ export function pageSize(p: Paper): { w: number; h: number } {
 /** Where each label sits: its page and its top-left corner in mm, after `skip` stickers already gone from the first sheet. */
 export function placeLabels(p: Paper, perSheet: number, count: number, skip = 0): Array<{ page: number; x: number; y: number }> {
   const out: Array<{ page: number; x: number; y: number }> = [];
+  if (p.strip) {
+    for (let n = 0; n < count; n++) out.push({ page: Math.floor(n / STRIP_PER_PAGE), x: 0, y: STRIP_END + (n % STRIP_PER_PAGE) * (p.h + p.rowGap) });
+    return out;
+  }
   if (p.cols === 1 || perSheet <= 1) {
     for (let n = 0; n < count; n++) out.push({ page: n, x: 0, y: 0 });
     return out;
@@ -55,8 +71,19 @@ export function placeLabels(p: Paper, perSheet: number, count: number, skip = 0)
   return out;
 }
 
-/** The label's inside, as LabelsClient's print CSS draws it: 1 mm top and bottom, 1.5 mm at the sides. */
+/** The label's inside, as LabelsClient's print CSS draws it: 1 mm top and bottom, 1.5 mm at the sides, on an A4 sheet. */
 export const PAD = { x: 1.5, y: 1 } as const;
+/**
+ * Owner, 25 Dec 2026 — a label printer cannot print to the very edge: on a 38 × 25 roll the B of "Banarasi" and the last
+ * digit were cut off. A roll label keeps 2 mm clear at the sides and 1.5 mm top and bottom; the gapless strip, whose
+ * printer's app adds margins of its own, 3 mm at the sides.
+ */
+export const ROLL_PAD = { x: 2, y: 1.5 } as const;
+export const STRIP_PAD = { x: 3, y: 1.5 } as const;
+export function padOf(p: Paper): { x: number; y: number } {
+  if (p.strip) return STRIP_PAD;
+  return p.cols === 1 ? ROLL_PAD : PAD;
+}
 /** A tall tag (30 × 55) keeps its barcode at the foot at a usual height, digits included. */
 const TALL_CODE_H = 22;
 const DIGITS_H = 2.2 + 0.3;
@@ -66,10 +93,11 @@ const MODULES = 95 + 2 * QUIET;
 /** The box the bars fill on a label, in mm from the label's top-left, given how tall the words above them are. */
 export function barsBox(p: Paper, wordsH: number): { x: number; y: number; w: number; h: number } {
   const tall = p.h > p.w;
-  const innerW = p.w - 2 * PAD.x;
-  const codeTop = tall ? p.h - PAD.y - TALL_CODE_H : PAD.y + wordsH + 0.6;
-  const codeH = tall ? TALL_CODE_H : p.h - PAD.y - codeTop;
-  return { x: PAD.x, y: codeTop, w: innerW, h: Math.max(4, codeH - DIGITS_H) };
+  const pad = padOf(p);
+  const innerW = p.w - 2 * pad.x;
+  const codeTop = tall ? p.h - pad.y - TALL_CODE_H : pad.y + wordsH + 0.6;
+  const codeH = tall ? TALL_CODE_H : p.h - pad.y - codeTop;
+  return { x: pad.x, y: codeTop, w: innerW, h: Math.max(4, codeH - DIGITS_H) };
 }
 
 /** PDF drawing commands for an EAN-13's bars in `box` (mm, label top-left origin) on a label at (lx, ly) of a page `pageH` tall. */
@@ -94,6 +122,12 @@ export function cutOps(p: Paper, lx: number, ly: number, pageH: number): string 
   const x = lx - 1;
   const y = ly - 1;
   return `q 0.53 G ${n(0.2 * PT)} w [${n(0.8 * PT)} ${n(0.6 * PT)}] 0 d ${n(x * PT)} ${n((pageH - y - (p.h + 2)) * PT)} ${n((p.w + 2) * PT)} ${n((p.h + 2) * PT)} re S Q`;
+}
+
+/** A dashed cut line across a strip, in the middle of the gap under a label at `ly` (a gapless roll, cut with scissors). */
+export function stripCutOps(p: Paper, ly: number, pageH: number): string {
+  const y = ly + p.h + p.rowGap / 2;
+  return `q 0 G ${n(0.25 * PT)} w [${n(1.2 * PT)} ${n(0.8 * PT)}] 0 d ${n(1 * PT)} ${n((pageH - y) * PT)} m ${n((p.w - 1) * PT)} ${n((pageH - y) * PT)} l S Q`;
 }
 
 /** A picture placed on the page: greyscale, 8 bits, its bytes already Flate-compressed (or raw when `flate` is false). */
@@ -183,7 +217,7 @@ function n(v: number): string {
 /** The file's name: the paper and the day, e.g. labels-30x55-2026-12-25.pdf. */
 export function pdfFileName(p: Paper, today: Date): string {
   const d = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-  const size = p.page === 'A4' ? `a4-${Math.round(p.w)}x${Math.round(p.h)}` : `${Math.round(p.w)}x${Math.round(p.h)}`;
+  const size = p.strip ? 'roll-57mm' : p.page === 'A4' ? `a4-${Math.round(p.w)}x${Math.round(p.h)}` : `${Math.round(p.w)}x${Math.round(p.h)}`;
   return `labels-${size}-${d}.pdf`;
 }
 
@@ -284,9 +318,10 @@ export function drawWords(p: Paper, words: LabelWords, family: string): { canvas
   const mm = (v: number) => v * PX_PER_MM;
   const font = (bold: boolean, sizeMm = FONT) => `${bold ? 700 : 400} ${mm(sizeMm)}px ${family}`;
   const tall = p.h > p.w;
-  const innerW = mm(p.w - 2 * PAD.x);
-  const x0 = mm(PAD.x);
-  const y0 = mm(PAD.y);
+  const pad = padOf(p);
+  const innerW = mm(p.w - 2 * pad.x);
+  const x0 = mm(pad.x);
+  const y0 = mm(pad.y);
 
   ctx.font = font(true, PRICE);
   const priceW = words.price ? ctx.measureText(words.price).width : 0;
@@ -367,17 +402,36 @@ export async function labelsPdf(p: Paper, perSheet: number, labels: readonly Pdf
     images.push(await canvasToGrey(canvas));
     drawn.set(id, { image: images.length - 1, box: barsBox(p, wordsH) });
   }
+  const placed = labels.map((l) => {
+    const d = drawn.get(`${l.key}|${l.price ?? ''}`)!;
+    return { code: l.code, image: d.image, box: d.box };
+  });
+  return new Blob([writePdf(layoutPages(p, perSheet, placed, skip), images) as BlobPart], { type: 'application/pdf' });
+}
+
+/** The pages for labels already drawn (picture index and bars box each): where each goes, and its cut line. Pure. */
+export function layoutPages(
+  p: Paper,
+  perSheet: number,
+  labels: ReadonlyArray<{ code: string; image: number; box: ReturnType<typeof barsBox> }>,
+  skip: number,
+): PdfPage[] {
+  const page = pageSize(p);
   const spots = placeLabels(p, perSheet, labels.length, skip);
   const pages: PdfPage[] = [];
+  // A strip page is as long as the labels on it; every other paper's page is the paper.
+  const heightOf = (index: number) => (p.strip ? stripPageH(p, Math.min(STRIP_PER_PAGE, labels.length - index * STRIP_PER_PAGE)) : page.h);
   labels.forEach((l, i) => {
     const spot = spots[i]!;
-    while (pages.length <= spot.page) pages.push({ w: page.w, h: page.h, ops: '', images: [] });
+    while (pages.length <= spot.page) pages.push({ w: p.strip ? p.w : page.w, h: heightOf(pages.length), ops: '', images: [] });
     const pg = pages[spot.page]!;
-    const d = drawn.get(`${l.key}|${l.price ?? ''}`)!;
+    const d = l;
     if (!pg.images.includes(d.image)) pg.images.push(d.image);
-    const ops = [imageOps(d.image, spot.x, spot.y, p.w, p.h, page.h), barsOps(l.code, d.box, spot.x, spot.y, page.h)];
-    if (p.cut) ops.push(cutOps(p, spot.x, spot.y, page.h));
+    const ops = [imageOps(d.image, spot.x, spot.y, p.w, p.h, pg.h), barsOps(l.code, d.box, spot.x, spot.y, pg.h)];
+    if (p.cut) ops.push(cutOps(p, spot.x, spot.y, pg.h));
+    // The strip's cut line goes under every label but the page's last.
+    if (p.strip && i + 1 < labels.length && spots[i + 1]!.page === spot.page) ops.push(stripCutOps(p, spot.y, pg.h));
     pg.ops += `${ops.join('\n')}\n`;
   });
-  return new Blob([writePdf(pages, images) as BlobPart], { type: 'application/pdf' });
+  return pages;
 }

@@ -126,7 +126,7 @@ describe('Products status filter, column sorting, and save confirmation', () => 
     for (const col of ['name', 'price', 'cost', 'stock', 'sold']) {
       expect(listSrc, col).toMatch(new RegExp(`<SortableTh col="${col}"`));
     }
-    expect(sheetSrc).toMatch(/const canSave = valid && dirty;/);
+    expect(sheetSrc).toMatch(/const canSave = valid && dirty && !marginBad;/);
     expect(sheetSrc).toMatch(/const showSaved = justSaved && !dirty && !busy;/);
     expect(sheetSrc).toMatch(/<IconCheck \/> \{t\('saved'\)\}/);
   });
