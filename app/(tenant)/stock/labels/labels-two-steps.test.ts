@@ -85,7 +85,7 @@ describe('the two steps', () => {
     expect(src).toContain("{t('next')}");
   });
   it('says how many sheets before printing: 65 or 24 on an A4 sheet, one at a time on a roll', () => {
-    expect(PER_SHEET).toEqual({ a4_65: 65, a4_24: 24, a4_cut: 24, roll_50x25: 1, roll_38x25: 1, roll_30x55: 1 });
+    expect(PER_SHEET).toEqual({ a4_65: 65, a4_24: 24, a4_cut: 24, roll_50x25: 1, roll_38x25: 1, roll_30x55: 1, roll_57: 1 });
     expect(Object.keys(PER_SHEET).sort()).toEqual(Object.keys(PRESETS).sort());
   });
   it('names each paper in plain words, in English and Hindi', () => {

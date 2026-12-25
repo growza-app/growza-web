@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { PER_SHEET, PRESETS } from './LabelsClient';
-import { barsBox, barsOps, pageSize, pdfFileName, placeLabels, writePdf } from './label-pdf';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { barsBox, barsOps, layoutPages, padOf, pageSize, pdfFileName, placeLabels, ROLL_PAD, STRIP_PAD, STRIP_PER_PAGE, stripCutOps, stripPageH, writePdf } from './label-pdf';
 
 // Retail QA, 25 Dec 2026 — The Nari club printed one 30 × 55 tag from Android and got a whole A4 page.
 const text = (b: Uint8Array) => Buffer.from(b).toString('latin1');
@@ -124,5 +126,90 @@ describe('a PDF has a ceiling (security review, 25 Dec 2026)', () => {
     expect(src).toContain('export const MAX_PDF_LABELS = 2000;');
     const deliver = src.slice(src.indexOf('const deliver = async'));
     expect(deliver.indexOf('printSheet.length > MAX_PDF_LABELS')).toBeLessThan(deliver.indexOf('labelsPdf('));
+  });
+});
+
+// Owner, 25 Dec 2026 — a Seznik 57 mm sticky roll has no gaps: each page came out 48 mm wide with 45 mm of blank between.
+describe('label PDF — the 57 mm gapless strip', () => {
+  const p = PRESETS.roll_57;
+
+  it('is a 48 mm wide label printer paper, one strip, labels 3 mm apart', () => {
+    expect(p.w).toBe(48);
+    expect(p.strip).toBe(true);
+    expect(placeLabels(p, PER_SHEET.roll_57, 3)).toEqual([
+      { page: 0, x: 0, y: 2 },
+      { page: 0, x: 0, y: 30 },
+      { page: 0, x: 0, y: 58 },
+    ]);
+    // 2 mm clear at each end, 3 × 25 mm labels, 2 gaps of 3 mm.
+    expect(stripPageH(p, 3)).toBe(85);
+    expect(stripPageH(p, 1)).toBe(29);
+  });
+
+  it('a long run goes onto a second strip page, never one page past what a viewer opens', () => {
+    const spots = placeLabels(p, 1, STRIP_PER_PAGE + 1);
+    expect(spots[STRIP_PER_PAGE - 1]!.page).toBe(0);
+    expect(spots[STRIP_PER_PAGE]).toEqual({ page: 1, x: 0, y: 2 });
+    expect(stripPageH(p, STRIP_PER_PAGE)).toBeLessThan(5080);
+  });
+
+  it('draws the cut line across the middle of the gap under a label', () => {
+    const ops = stripCutOps(p, 2, 85);
+    // y = 2 + 25 + 1.5 = 28.5 mm from the top, 56.5 mm from the foot.
+    const y = ((85 - 28.5) * 72) / 25.4;
+    expect(ops).toContain(` ${Math.round(y * 1000) / 1000} m `);
+    expect(ops).toMatch(/\] 0 d /);
+  });
+
+  it('the file says it is for the 57 mm roll', () => {
+    expect(pdfFileName(p, new Date(2026, 11, 25))).toBe('labels-roll-57mm-2026-12-25.pdf');
+  });
+});
+
+describe('label PDF — nothing at the very edge of a roll label', () => {
+  it('a roll label keeps 2 mm at the sides, the strip 3 mm, an A4 sticker its old 1.5 mm', () => {
+    expect(padOf(PRESETS.roll_38x25)).toEqual({ x: 2, y: 1.5 });
+    expect(padOf(PRESETS.roll_30x55)).toEqual({ x: 2, y: 1.5 });
+    expect(padOf(PRESETS.roll_57)).toEqual({ x: 3, y: 1.5 });
+    expect(padOf(PRESETS.a4_65)).toEqual({ x: 1.5, y: 1 });
+    const box = barsBox(PRESETS.roll_38x25, 2.9);
+    expect(box.x).toBe(2);
+    expect(box.x + box.w).toBe(36);
+  });
+});
+
+describe('label PDF — a long strip, page by page (code review)', () => {
+  const p = PRESETS.roll_57;
+  const box = barsBox(p, 2.9);
+  const labels = Array.from({ length: 250 }, () => ({ code: '2900000000018', image: 0, box }));
+
+  it('250 labels make strips of 100, 100 and 50, each as long as its labels, one cut line fewer than labels', () => {
+    const pages = layoutPages(p, 1, labels, 0);
+    expect(pages.map((pg) => pg.h)).toEqual([stripPageH(p, 100), stripPageH(p, 100), stripPageH(p, 50)]);
+    expect(pages.map((pg) => pg.w)).toEqual([48, 48, 48]);
+    const cuts = (ops: string) => ops.split('\n').filter((l) => l.includes('] 0 d ') && l.endsWith(' l S Q')).length;
+    expect(pages.map((pg) => cuts(pg.ops))).toEqual([99, 99, 49]);
+  });
+
+  it('the last label of a strip sits inside the page, 2 mm above its foot', () => {
+    const [first] = layoutPages(p, 1, labels.slice(0, 3), 0);
+    const draws = [...first!.ops.matchAll(/cm \/Im0 Do/g)].length;
+    expect(draws).toBe(3);
+    // The third picture's foot: PDF y of its bottom-left corner is 2 mm (5.669 pt) above the page foot.
+    const ys = [...first!.ops.matchAll(/q [\d.]+ 0 0 [\d.]+ [\d.]+ ([\d.]+) cm \/Im0 Do Q/g)].map((m) => Number(m[1]));
+    expect(Math.min(...ys)).toBeCloseTo((2 * 72) / 25.4, 2);
+  });
+
+  it('the screen and print labels keep the same clear edge as the PDF', () => {
+    const css = readFileSync(join(__dirname, '../../styles/99-labels-prices.css'), 'utf8');
+    expect(css).toContain(`.lbl-card.is-roll {\n  padding: calc(${ROLL_PAD.y} * var(--mm)) calc(${ROLL_PAD.x} * var(--mm));`);
+    expect(css).toContain(`.lbl-card.is-strip {\n  padding-inline: calc(${STRIP_PAD.x} * var(--mm));`);
+    expect(css).toContain(`.lbl-print.is-roll .lbl-label {\n    padding: ${ROLL_PAD.y}mm ${ROLL_PAD.x}mm;`);
+    expect(css).toContain(`.lbl-print.is-strip .lbl-label {\n    padding-inline: ${STRIP_PAD.x}mm;`);
+  });
+
+  it('Print on the strip makes the PDF instead of the browser print', () => {
+    const src = readFileSync(join(__dirname, 'LabelsClient.tsx'), 'utf8');
+    expect(src).toContain("if (how === 'print' && !p.strip) {");
   });
 });

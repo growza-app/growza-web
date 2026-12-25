@@ -35,13 +35,20 @@ import { labelsPdf, pdfFileName, type PdfLabel } from './label-pdf';
  * beside a sticker's real edge they would only look wrong. 3 × 8 labels of 64 × 33 mm, 9.5 mm clear top and bottom.
  */
 export const PRESETS = {
-  a4_65: { page: 'A4', cols: 5, w: 38.1, h: 21.2, top: 10.7, left: 4.7, gap: 2.5, rowGap: 0, cut: false },
-  a4_24: { page: 'A4', cols: 3, w: 64, h: 33.9, top: 13.1, left: 7.2, gap: 2.5, rowGap: 0, cut: false },
-  a4_cut: { page: 'A4', cols: 3, w: 64, h: 33, top: 9.5, left: 7, gap: 2, rowGap: 2, cut: true },
-  roll_50x25: { page: '50mm 25mm', cols: 1, w: 50, h: 25, top: 0, left: 0, gap: 0, rowGap: 0, cut: false },
-  roll_38x25: { page: '38mm 25mm', cols: 1, w: 38, h: 25, top: 0, left: 0, gap: 0, rowGap: 0, cut: false },
+  a4_65: { page: 'A4', cols: 5, w: 38.1, h: 21.2, top: 10.7, left: 4.7, gap: 2.5, rowGap: 0, cut: false, strip: false },
+  a4_24: { page: 'A4', cols: 3, w: 64, h: 33.9, top: 13.1, left: 7.2, gap: 2.5, rowGap: 0, cut: false, strip: false },
+  a4_cut: { page: 'A4', cols: 3, w: 64, h: 33, top: 9.5, left: 7, gap: 2, rowGap: 2, cut: true, strip: false },
+  roll_50x25: { page: '50mm 25mm', cols: 1, w: 50, h: 25, top: 0, left: 0, gap: 0, rowGap: 0, cut: false, strip: false },
+  roll_38x25: { page: '38mm 25mm', cols: 1, w: 38, h: 25, top: 0, left: 0, gap: 0, rowGap: 0, cut: false, strip: false },
   // Owner, 2026-12-12 — a tall tag roll, 30 mm wide and 55 mm long: the name gets four lines, the bars the rest.
-  roll_30x55: { page: '30mm 55mm', cols: 1, w: 30, h: 55, top: 0, left: 0, gap: 0, rowGap: 0, cut: false },
+  roll_30x55: { page: '30mm 55mm', cols: 1, w: 30, h: 55, top: 0, left: 0, gap: 0, rowGap: 0, cut: false, strip: false },
+  /*
+   * Owner, 25 Dec 2026 — a 57 mm sticky roll with no gaps (Seznik, for pocket thermal printers). There are no stickers for
+   * a printer to stop at: its app fits each PDF page to the head's 48 mm and feeds after every page, so a 38 × 25 label
+   * came out 48 mm wide with 45 mm of blank before the next. One page holds the whole strip instead: 48 × 25 labels one
+   * under another, 3 mm apart, a dashed line in the gap to cut along. Print (one label a page) gets each label + its gap.
+   */
+  roll_57: { page: '48mm 28mm', cols: 1, w: 48, h: 25, top: 0, left: 0, gap: 0, rowGap: 3, cut: false, strip: true },
 } as const;
 export type Preset = keyof typeof PRESETS;
 /** The most labels one PDF holds: past this a phone runs out of memory drawing them. */
@@ -49,13 +56,13 @@ export const MAX_PDF_LABELS = 2000;
 /** What step 2's buttons do with the labels: the browser's print, a PDF saved, or a PDF handed to another app. */
 export type Deliver = 'print' | 'download' | 'share';
 /** Labels on one sheet of the paper: an A4 sheet's rows × columns, a roll one at a time. */
-export const PER_SHEET: Record<Preset, number> = { a4_65: 65, a4_24: 24, a4_cut: 24, roll_50x25: 1, roll_38x25: 1, roll_30x55: 1 };
+export const PER_SHEET: Record<Preset, number> = { a4_65: 65, a4_24: 24, a4_cut: 24, roll_50x25: 1, roll_38x25: 1, roll_30x55: 1, roll_57: 1 };
 
 /**
  * Owner, 2026-12-12 — step 2 asks one question first, "How do you print?", then that kind's sizes: three A4 sheets or
  * three label-printer rolls, never six cards in one list.
  */
-export const KINDS = { sheet: ['a4_65', 'a4_24', 'a4_cut'], printer: ['roll_50x25', 'roll_38x25', 'roll_30x55'] } as const satisfies Record<string, readonly Preset[]>;
+export const KINDS = { sheet: ['a4_65', 'a4_24', 'a4_cut'], printer: ['roll_50x25', 'roll_38x25', 'roll_30x55', 'roll_57'] } as const satisfies Record<string, readonly Preset[]>;
 export type Kind = keyof typeof KINDS;
 export const kindOf = (k: Preset): Kind => (PRESETS[k].cols > 1 ? 'sheet' : 'printer');
 /** A label's size as it is said: "38 × 21", whole millimetres. */
@@ -422,7 +429,9 @@ export function LabelsClient() {
    * every page on A4 whatever the page asks for, so a roll printer fed a whole A4 length for one tag. Print stays as it was.
    */
   const deliver = async (how: Deliver, afterCodes: boolean) => {
-    if (how === 'print') {
+    // The gapless strip is never the browser's print: one label a page is the feed-after-every-label it was made to stop.
+    // Its Print makes the PDF and saves it, as Download does (code review, 25 Dec 2026).
+    if (how === 'print' && !p.strip) {
       window.print();
       return;
     }
@@ -617,7 +626,7 @@ export function LabelsClient() {
                 <div className="lbl-preview">
                   {/* Owner, 2026-12-12 — drawn to the paper's own width and height, one scale for every size, so 38 × 21 looks small and 30 × 55 tall. */}
                   <div
-                    className={`lbl-card ${p.cut ? 'is-cut' : ''} ${p.h > p.w ? 'is-tall' : ''}`}
+                    className={`lbl-card ${p.cols === 1 ? 'is-roll' : ''} ${p.strip ? 'is-strip' : ''} ${p.cut ? 'is-cut' : ''} ${p.h > p.w ? 'is-tall' : ''}`}
                     role="img"
                     aria-label={t('previewOf', { size: sizeText(preset) })}
                     style={{ '--lw': p.w, '--lh': p.h } as CSSProperties}
@@ -717,7 +726,7 @@ export function LabelsClient() {
       {mounted
         ? createPortal(
             <div
-              className={`lbl-print ${p.cols === 1 ? 'is-roll' : ''} ${p.cut ? 'is-cut' : ''} ${p.h > p.w ? 'is-tall' : ''}`}
+              className={`lbl-print ${p.cols === 1 ? 'is-roll' : ''} ${p.strip ? 'is-strip' : ''} ${p.cut ? 'is-cut' : ''} ${p.h > p.w ? 'is-tall' : ''}`}
               aria-hidden="true"
               style={{
                 paddingTop: `${p.top}mm`,

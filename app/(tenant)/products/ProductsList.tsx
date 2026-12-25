@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { useNouns } from '../lib/use-nouns';
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from '../../shared/AppLink';
 import { useRouter } from 'next/navigation';
 import { api, ApiError, formatMoney } from '../lib/api';
@@ -549,7 +549,7 @@ export function ProductsList({
       .productCategories(branchId)
       .then(setCategories)
       .catch(() => {});
-  const saved = (p: Product) => {
+  const saved = (p: Product, opts?: { next?: boolean }) => {
     setRows((prev) => {
       const at = prev.findIndex((x) => x.id === p.id);
       const next = at >= 0 ? prev.map((x) => (x.id === p.id ? p : x)) : [...prev, p];
@@ -562,7 +562,8 @@ export function ProductsList({
       setJumpTo(p.id);
     }
     refreshSizes([p.id]);
-    setEditing((cur) => (cur && cur !== 'new' && cur.id === p.id ? p : cur === 'new' ? p : cur));
+    // Save & add next (UX review, 25 Dec 2026): the sheet stays on a new, empty product.
+    if (!opts?.next) setEditing((cur) => (cur && cur !== 'new' && cur.id === p.id ? p : cur === 'new' ? p : cur));
     void refreshCategories();
     router.refresh();
   };
@@ -1509,6 +1510,17 @@ export function ProductsList({
         })}
       </div>
     );
+  /**
+   * Code review, 25 Dec 2026 — a new product opened on an empty shelf is the modal. Save & add next fills the shelf, which
+   * would swap the layout to the desk's side panel and mount the sheet afresh, losing what it was keeping for the next one.
+   * The modal stays until the sheet closes.
+   */
+  const newOnEmptyShelf = useRef(false);
+  useEffect(() => {
+    if (editing !== 'new') newOnEmptyShelf.current = false;
+    else if (rows.length === 0) newOnEmptyShelf.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the sheet opens or closes
+  }, [editing]);
   const sheet = (inline: boolean) =>
     editing ? (
       <ProductSheet
@@ -1693,7 +1705,7 @@ export function ProductsList({
     );
   }
 
-  if (desk && rows.length > 0) {
+  if (desk && rows.length > 0 && !newOnEmptyShelf.current) {
     return (
       <>
         {header}
