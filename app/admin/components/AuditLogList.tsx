@@ -163,6 +163,8 @@ export const KNOWN_ACTIONS = [
   // Jira GRW-781 — goods sent back to a supplier, and a send-back undone.
   'payment.supplier_goods_sent_back',
   'payment.supplier_send_back_undone',
+  // Owner, 2026-12-26 — a paid bill edited: a missed discount given back, or the way it was paid corrected.
+  'payment.bill_edited',
   // Jira GRW-782 — a product's expiry switch, and its stock split into dated batches.
   'catalog.expiry_switched',
   'catalog.batches_split',

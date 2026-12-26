@@ -6891,6 +6891,52 @@
         "other": "अन्य",
         "not_recorded": "नहीं लिखा"
       }
+    },
+    "editBill": {
+      "title": "बिल बदलें",
+      "close": "बंद करें",
+      "discountTitle": "छूट जोड़ें",
+      "discountKind": "छूट",
+      "inRupees": "₹",
+      "inPercent": "%",
+      "amountRupees": "छूट (₹)",
+      "amountPercent": "छूट (%)",
+      "notANumber": "नंबर लिखें, जैसे 200",
+      "tooMuch": "बिल में जितना बचा है, उससे ज़्यादा नहीं: {total}",
+      "onlyOwnerFree": "बिल पूरा मुफ़्त सिर्फ़ मालिक कर सकते हैं",
+      "reasonForFree": "बताएँ बिल मुफ़्त क्यों है",
+      "reasonForDiscount": "बताएँ कि छूट क्यों दी गई",
+      "nothingYet": "छूट जोड़ें या भुगतान का तरीका बदलें",
+      "newTotal": "बिल {before} → {after}",
+      "billNow": "अभी बिल {total}",
+      "giveBackBy": "{amount} वापस दिए",
+      "paidByTitle": "भुगतान का तरीका",
+      "paidInParts": "यह बिल हिस्सों में चुकाया गया था, इसलिए इसका तरीका यहाँ नहीं बदल सकते।",
+      "reason": "वजह",
+      "optional": "वैकल्पिक",
+      "reasonExample": "क्लब मेंबर, 10% का वादा",
+      "issued": "इनवॉइस {number} ग्राहक को दिया जा चुका है। वह वैसा ही रहेगा: यह छूट उसी पर दर्ज होगी, और इसका क्रेडिट नोट देना होगा।",
+      "saveAnyway": "सेव करें, उस पर क्रेडिट दर्ज करें",
+      "failed": "सेव नहीं हुआ। फिर कोशिश करें।",
+      "saving": "सेव हो रहा है…",
+      "save": "बदलाव सेव करें",
+      "modes": {
+        "cash": "नकद",
+        "upi": "UPI",
+        "card": "कार्ड",
+        "other": "अन्य"
+      },
+      "open": "बिल बदलें",
+      "discountLater": "बाद में दी गई छूट",
+      "givenBackBy": "{mode} से वापस दिए",
+      "paidByChanged": "भुगतान: {from} → {to}",
+      "by": "{name}, {when}",
+      "creditOwed": "इनवॉइस {number} पर क्रेडिट बाकी",
+      "historyTitle": "पैसे मिलने के बाद बदला गया",
+      "roles": {
+        "owner": "मालिक",
+        "manager": "मैनेजर"
+      }
     }
   },
   "settingsChannels": {

@@ -1965,6 +1965,23 @@ export interface OrderDetail {
   canSwap: boolean;
   /** QA 13 Nov 2026, bug 6 — whether THIS viewer may take a return (owner, or a role that changes Reports). Absent from an older API. */
   canReturn?: boolean;
+  /** Owner, 2026-12-26 — whether THIS viewer may change the paid bill (owner or manager, own branch, within the window). Absent from an older API. */
+  canEditBill?: boolean;
+  /** Owner, 2026-12-26 — every change made to the bill after it was paid, oldest first. Money, so absent for a viewer who may not see it. */
+  billEdits?: Array<{
+    at: string;
+    by: string | null;
+    byRole: string | null;
+    reason: string | null;
+    beforeMinor: number;
+    afterMinor: number;
+    discountMinor: number | null;
+    refundMode: string | null;
+    paidByBefore: string | null;
+    paidByAfter: string | null;
+    /** The invoice already handed over that this discount is a credit against. */
+    creditAgainstInvoice?: string | null;
+  }>;
   /** Jira GRW-625 — what the marketplace was told about this order. Empty for a counter sale. */
   marketplace?: OrderMarketplaceMessage[];
   /** May this viewer ask for a message to be sent again? Decided by the server with the route's own role check. */
@@ -3913,4 +3930,34 @@ export interface PayoutUploadResult {
   app: PayoutApp;
   locationId: string;
   summary: PayoutAppSummary;
+}
+
+/** One change made to a paid bill after it was paid (owner, 2026-12-26), oldest first. */
+export interface BillEditEntry {
+  at: string;
+  by: string | null;
+  byRole: string | null;
+  reason: string | null;
+  beforeMinor: number;
+  afterMinor: number;
+  discountMinor: number | null;
+  refundMode: string | null;
+  paidByBefore: string | null;
+  paidByAfter: string | null;
+  creditAgainstInvoice?: string | null;
+}
+
+/**
+ * Review 2, 2026-12-26 — `GET /api/v1/sales/:key/edit`: whether THIS viewer may edit the bill now (the server's own checks:
+ * role, the route's grant, branch, window, what is left), the total an edit can discount, and the edits so far.
+ */
+export interface BillEditState {
+  visitKey: string;
+  canEdit: boolean;
+  totalMinor: number;
+  paidBy: string | null;
+  paidInParts: boolean;
+  paidWays: string[];
+  isOwner: boolean;
+  edits: BillEditEntry[];
 }

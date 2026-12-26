@@ -771,6 +771,29 @@ export const API_MESSAGES_HI: Record<string, string> = {
   'Only the owner can do this.': 'यह सिर्फ़ मालिक कर सकते हैं।',
   'That file is over 10 MB. Download one week at a time.': 'यह फ़ाइल 10 MB से बड़ी है। एक बार में एक हफ़्ते की फ़ाइल डाउनलोड करें।',
   'Unknown group.': 'यह समूह नहीं पहचाना।',
+  // Owner, 2026-12-26 — a paid bill edited (`modules/booking/bill-edit.ts`).
+  'Only the owner or a manager can change a paid bill': 'पैसे लिए जा चुके बिल को केवल मालिक या मैनेजर बदल सकते हैं',
+  'A bill can only be changed on the day it was made': 'बिल उसी दिन बदला जा सकता है जिस दिन वह बना था',
+  'Type the discount in rupees, like 200': 'छूट रुपयों में लिखें, जैसे 200',
+  'Say how the discount went back to the customer': 'बताएँ कि छूट के पैसे ग्राहक को कैसे लौटाए गए',
+  'Choose how the bill was paid': 'चुनें कि बिल के पैसे कैसे दिए गए',
+  'Add a discount or change how it was paid': 'छूट जोड़ें या पैसे देने का तरीका बदलें',
+  'That request id was already used for something else': 'यह अनुरोध पहले किसी और काम के लिए भेजा जा चुका है',
+  'That request id was already used for a different change': 'यह अनुरोध पहले किसी दूसरे बदलाव के लिए भेजा जा चुका है',
+  'This bill has nothing on it to change': 'इस बिल में बदलने के लिए कुछ नहीं है',
+  'Only the owner can change how a bill was paid': 'पैसे देने का तरीका केवल मालिक बदल सकते हैं',
+  'This bill was paid in parts, so how it was paid cannot be changed here': 'इस बिल के पैसे कई तरीकों से दिए गए थे, इसलिए यहाँ तरीका नहीं बदला जा सकता',
+  'Only the owner can make a bill free': 'बिल मुफ़्त केवल मालिक कर सकते हैं',
+  'Say why the bill is free': 'बताएँ कि बिल मुफ़्त क्यों है',
+  'Nothing to change: it already says that': 'बदलने को कुछ नहीं: बिल में पहले से यही लिखा है',
+  'An order from a delivery app or marketplace is changed by the app, not here': 'डिलीवरी ऐप या मार्केटप्लेस का ऑर्डर उसी ऐप में बदला जाता है, यहाँ नहीं',
+  'This bill is not paid yet: change it on the bill itself': 'इस बिल के पैसे अभी नहीं मिले हैं: इसे बिल पर ही बदलें',
+  'This visit was cancelled': 'यह विज़िट रद्द हो चुकी है',
+  'This visit is not finished yet: change it at the till': 'यह विज़िट अभी पूरी नहीं हुई है: इसे बिलिंग पर बदलें',
+  'Keep the reason under 240 letters': 'कारण 240 अक्षरों से कम रखें',
+  'You can change bills only at your own branch.': 'आप केवल अपनी शाखा के बिल बदल सकते हैं।',
+  'You can change a paid bill only at your own branch.': 'आप पैसे लिए जा चुके बिल केवल अपनी शाखा में बदल सकते हैं।',
+  'Say why the discount is given': 'बताएँ कि छूट क्यों दी गई',
 };
 
 /**
@@ -843,6 +866,9 @@ const TABLE_MESSAGES: Array<[RegExp, (m: RegExpExecArray) => string]> = [
   [/^(.+) already has guests\. Join the two tables instead\.$/s, (m) => `${m[1]} पर पहले से मेहमान हैं। दोनों टेबल जोड़ दें।`],
   [/^(.+) has no open bill\. Move the guests there instead\.$/s, (m) => `${m[1]} पर कोई खुला बिल नहीं है। मेहमानों को वहाँ ले जाएँ।`],
   [/^(.+) has a payment — settle it first\.$/s, (m) => `${m[1]} पर पैसे लिए जा चुके हैं — पहले बिल पूरा करें।`],
+  // Owner, 2026-12-26 — a paid bill edited: the two refusals that carry a number.
+  [/^A bill can be changed for (\d+) days after it was made$/s, (m) => `बिल बनने के ${m[1]} दिन तक ही बदला जा सकता है`],
+  [/^The discount can be at most what is left of the bill, (₹[\d,.]+)$/s, (m) => `छूट बिल की बची रकम से ज़्यादा नहीं हो सकती, ${m[1]}`],
 ];
 
 function localiseTableMessage(message: string): string | null {

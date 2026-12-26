@@ -1551,3 +1551,68 @@ a.ord-card:focus-visible,
   background: var(--slate-soft);
   color: var(--text);
 }
+
+/* Owner, 2026-12-26 — "Edit bill" sits beside "Return items": two quiet links, wrapping at 344px. */
+.ord-d-quiet-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+}
+.ord-d-bill-edit dd {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--sp-1);
+  text-align: right;
+}
+.ord-d-bill-edit-who {
+  color: var(--muted);
+  font-size: var(--fs-3);
+}
+.ord-edit-bill-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding-block: var(--sp-2);
+  border-top: 1px solid var(--border);
+}
+.ord-edit-bill-head {
+  margin: 0;
+  font-size: var(--fs-4);
+  font-weight: 600;
+}
+.ord-edit-bill-label {
+  font-size: var(--fs-3);
+  font-weight: 600;
+}
+.ord-edit-bill-total {
+  margin: 0;
+  font-size: var(--fs-4);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ord-edit-bill .pf-chip {
+  min-height: 2.75rem;
+}
+.ord-edit-bill-issued {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.ord-edit-bill-issued p {
+  margin: 0;
+}
+.ord-edit-bill-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-2) var(--sp-3);
+}
+.ord-edit-bill-why {
+  color: var(--muted);
+  font-size: var(--fs-3);
+}
+.ord-edit-bill-foot .btn {
+  min-height: 2.75rem;
+}
