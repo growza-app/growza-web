@@ -10,6 +10,7 @@ import { fixVisitHref, nextCustomerHref } from '../../lib/pay-token';
 import type { AddonGroup, Appointment, Offer, PaymentMode, Product, ProductCategory, Provider, Service, TillSize } from '../../lib/api-types';
 import type { QueueEntry } from '../../lib/home-types';
 import { receiptRows, splitSized, type ReceiptRow } from '../../lib/receipt-text';
+import { thankYouFrom } from '../../lib/social-links';
 import { billGoesByNumber, billNumberOf, tokenOnBill } from '../../lib/bill-number';
 import { useFitToWindow } from '../../lib/use-fit-to-window';
 import { displayPhone } from '../../lib/phone';
@@ -1684,6 +1685,8 @@ export function PayFlow({
           ...(rewardsNow ? { rewards: receiptRewardsFrom(rewardsNow, timezone, locale) } : {}),
           paidBy,
           googleReviewUrl,
+          // Owner, 2026-12-26 — the business's Instagram and Facebook pages, and its own thank-you note in place of the standard one.
+          ...thankYouFrom(branch.branches.find((b) => b.id === location), session?.branches?.find((b) => b.id === location)),
           billNo,
           returnLine: nv.returnLine(here?.returnLine),
         },
@@ -1711,6 +1714,7 @@ export function PayFlow({
           paidBy: nv.receiptPaidBy,
           seeYou: nv.receiptSeeYou,
           reviewPrompt: nv.receiptReviewPrompt,
+          followUs: nv.receiptFollowUs,
         },
         money,
       );

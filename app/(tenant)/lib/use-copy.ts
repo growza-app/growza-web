@@ -84,6 +84,7 @@ export function useNewVisitCopy() {
     receiptPaidBy: (mode: string) => t('receiptPaidBy', { mode }),
     receiptSeeYou: t('receiptSeeYou'),
     receiptReviewPrompt: t('receiptReviewPrompt'),
+    receiptFollowUs: t('receiptFollowUs'),
     billPreview: t('billPreview'),
     sendingTo: t('sendingTo'),
     changeNumber: t('changeNumber'),

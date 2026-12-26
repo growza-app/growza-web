@@ -22,6 +22,10 @@ export interface MeBranch {
   name: string;
   paymentQrUrl?: string | null;
   googleReviewUrl?: string | null;
+  /** Owner, 2026-12-26 — added to the WhatsApp bill: the branch's own, else the business's. Absent on an older API. */
+  instagramUrl?: string | null;
+  facebookUrl?: string | null;
+  thankYouNote?: string | null;
   /** Owner, 2026-12-01 — the business's return and exchange line for the foot of every bill; the same on every branch. */
   returnLine?: ReturnLine | null;
   /** Jira GRW-671 — its phone (its own, else the business's) and a maps link to its pin. Absent on an older API. */
@@ -1139,6 +1143,9 @@ export interface SettingsSummary {
     description: string;
     logoUrl: string | null;
     googleReviewUrl?: string;
+    instagramUrl?: string;
+    facebookUrl?: string;
+    thankYouNote?: string;
     /** Jira GRW-713 — the FSSAI number bills print. With a branch picked, that branch's own over the business's. */
     fssaiLicense?: string;
   };

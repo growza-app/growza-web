@@ -1505,6 +1505,10 @@ export const api = {
     phone?: string;
     description?: string;
     googleReviewUrl?: string;
+    /** Owner, 2026-12-26 — '' clears each. */
+    instagramUrl?: string;
+    facebookUrl?: string;
+    thankYouNote?: string;
     /** Jira GRW-713 — 14 digits, or '' to clear. */
     fssaiLicense?: string;
     locationName?: string;
