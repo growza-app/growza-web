@@ -609,7 +609,8 @@
       "yourBusiness": "आपका बिज़नेस",
       "whereYouAre": "आप कहाँ हैं",
       "contact": "संपर्क",
-      "addresses": "पते"
+      "addresses": "पते",
+      "thankYou": "WhatsApp पर धन्यवाद संदेश"
     },
     "fields": {
       "fssai": "FSSAI लाइसेंस नंबर",
@@ -621,18 +622,28 @@
       "businessName": "बिज़नेस का नाम",
       "timezone": "टाइमज़ोन",
       "businessPhone": "बिज़नेस का फ़ोन",
-      "googleReviewUrl": "Google रिव्यू लिंक"
+      "googleReviewUrl": "Google रिव्यू लिंक",
+      "instagram": "Instagram पेज",
+      "facebook": "Facebook पेज",
+      "thankYouNote": "आपका अपना धन्यवाद संदेश"
     },
     "placeholders": {
       "fssai": "14 अंक",
       "address": "दुकान नंबर, गली, इलाका",
       "description": "जैसे: बाल, त्वचा और ब्राइडल मेकअप का यूनिसेक्स सैलून",
       "branchName": "जैसे: एमजी रोड",
-      "googleReviewUrl": "https://g.page/r/..."
+      "googleReviewUrl": "https://g.page/r/...",
+      "instagram": "@yourshop",
+      "facebook": "facebook.com/yourshop",
+      "thankYouNote": "हमसे खरीदारी के लिए धन्यवाद! अगली बार यह संदेश दिखाएँ और 10% छूट पाएँ।"
     },
     "hints": {
       "fssai": "हर बिल पर छपता है, जैसा आपके FSSAI लाइसेंस पर है।",
-      "googleReviewUrl": "WhatsApp रसीद के नीचे अपने आप जुड़ जाएगा ताकि {customers} एक टैप में रिव्यू दे सकें।"
+      "googleReviewUrl": "WhatsApp रसीद के नीचे अपने आप जुड़ जाएगा ताकि {customers} एक टैप में रिव्यू दे सकें।",
+      "thankYouCard": "पैसे देने के बाद {customers} को WhatsApp पर जो बिल मिलता है, उसके आखिर में भेजा जाता है।",
+      "instagram": "WhatsApp बिल के आखिर में जाता है। अपना @name लिखें या पेज का लिंक डालें।",
+      "facebook": "WhatsApp बिल के आखिर में जाता है। अपने पेज का लिंक डालें।",
+      "thankYouNote": "“आज आने के लिए धन्यवाद। फिर मिलेंगे!” की जगह भेजा जाता है। वही लाइन रखनी है तो खाली छोड़ें।"
     },
     "logo": {
       "title": "बिज़नेस लोगो",
@@ -660,7 +671,9 @@
       "branchNameEmpty": "ब्रांच का नाम खाली नहीं हो सकता",
       "googleReviewUrlInvalid": "सही https:// Google रिव्यू लिंक लिखें",
       "logoFailed": "लोगो अपलोड नहीं हो सका। फिर कोशिश करें।",
-      "logoRemoveFailed": "लोगो नहीं हटा। फिर से कोशिश करें।"
+      "logoRemoveFailed": "लोगो नहीं हटा। फिर से कोशिश करें।",
+      "instagramInvalid": "अपने Instagram पेज का लिंक या @name लिखें",
+      "facebookInvalid": "अपने Facebook पेज का लिंक लिखें"
     },
     "bar": {
       "saved": "सेव हो गया",
@@ -2462,6 +2475,7 @@
     "receiptPaidBy": "भुगतान: {mode}",
     "receiptSeeYou": "फिर मिलेंगे!",
     "receiptReviewPrompt": "Google पर हमें रिव्यू दें:",
+    "receiptFollowUs": "हमें फ़ॉलो करें:",
     "billPreview": "बिल",
     "sendingTo": "इस नंबर पर",
     "changeNumber": "बदलें",

@@ -293,6 +293,10 @@ export const API_MESSAGES_HI: Record<string, string> = {
   // ---- forms
   'A reason is required for this action.': 'इस काम के लिए कारण बताना ज़रूरी है।',
   'Enter a 10-digit mobile number': '10 अंक का मोबाइल नंबर लिखें',
+  // Owner, 2026-12-26 — Settings › Profile, the WhatsApp thank-you's pages and note.
+  'Enter your Instagram page link, or your @name': 'अपने Instagram पेज का लिंक या @name लिखें',
+  'Enter your Facebook page link': 'अपने Facebook पेज का लिंक लिखें',
+  'Thank-you note must be 200 characters or fewer': 'धन्यवाद संदेश 200 अक्षर तक का हो सकता है',
   'Nothing to change': 'बदलने के लिए कुछ नहीं',
   'Choose who did this': 'चुनें कि यह किसने किया',
   'Choose who will take them': 'चुनें कि उन्हें कौन लेगा',

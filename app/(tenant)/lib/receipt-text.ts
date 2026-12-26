@@ -12,6 +12,8 @@
  * - a booking link: clients are not given the app.
  */
 
+import { cleanSocialLink, cleanThankYouNote, THANK_YOU_NOTE_MAX } from './social-links';
+
 export interface ReceiptLine {
   name: string;
   amountMinor: number;
@@ -108,6 +110,13 @@ export interface ReceiptInput {
   rewards?: ReceiptRewards | null;
   /** Optional Google review link for the branch or business, appended at the foot of the receipt. */
   googleReviewUrl?: string | null;
+  /**
+   * Owner, 2026-12-26 — the business's Instagram and Facebook pages and its own thank-you note (Settings › Profile; a
+   * branch's own over the business's). The note takes the place of the standard "Thank you… See you again soon!".
+   */
+  instagramUrl?: string | null;
+  facebookUrl?: string | null;
+  thankYouNote?: string | null;
   /** Owner, 2026-12-01 — the bill's own number (customer document, Jira GRW-582), e.g. `SSH/2026-27/0042`. */
   billNo?: string | null;
   /**
@@ -140,6 +149,8 @@ export interface ReceiptCopy {
   paidBy: (mode: string) => string;
   seeYou: string;
   reviewPrompt?: string;
+  /** "Follow us:", over the Instagram and Facebook links. */
+  followUs?: string;
   rewardsTitle?: string;
   rewardRedeemed?: (points: number, amount: string) => string;
   rewardEarned?: (points: number) => string;
@@ -166,7 +177,7 @@ export interface ReceiptSeg {
    * from the WhatsApp receipt — the points were earned, the screen showed them, and the customer's message
    * did not. Found while printing a sample of the new format.
    */
-  kind?: 'rewards-heading' | 'rewards-balance' | 'size' | 'bill-no' | 'return-line';
+  kind?: 'rewards-heading' | 'rewards-balance' | 'size' | 'bill-no' | 'return-line' | 'note' | 'social-title' | 'social';
 }
 export type ReceiptRow = ReceiptSeg[];
 
@@ -218,7 +229,9 @@ export function receiptRows(input: ReceiptInput, copy: ReceiptCopy, money: (mino
   if (business || branch) line(...(business ? [{ t: business, bold: true }] : []), ...(business && branch ? [{ t: ' · ' }] : []), ...(branch ? [{ t: branch }] : []));
   line({ t: copy.title });
   gap();
-  line({ t: copy.thanks });
+  // The business's own words stand in for the standard thanks, and for the "See you again soon!" at the foot.
+  const note = thankYouNoteOf(input.thankYouNote);
+  line(note ? { t: note, kind: 'note' } : { t: copy.thanks });
   gap();
 
   line({ t: `📅 ${input.when}` });
@@ -297,15 +310,38 @@ export function receiptRows(input: ReceiptInput, copy: ReceiptCopy, money: (mino
     gap();
     line({ t: `↩️ ${returnLine}`, kind: 'return-line' });
   }
-  gap();
-  line({ t: `${copy.seeYou} 🙏` });
+  if (!note) {
+    gap();
+    line({ t: `${copy.seeYou} 🙏` });
+  }
   const reviewUrl = input.googleReviewUrl ? cleanGoogleReviewUrl(input.googleReviewUrl).trim() : '';
   if (reviewUrl && /^https:\/\//i.test(reviewUrl)) {
     gap();
     line({ t: `★ ${copy.reviewPrompt ?? 'Leave us a Google review:'}` });
     line({ t: reviewUrl });
   }
+  // Only a link that is still a link to that site's page: a bad value stored before the check is left off, never sent.
+  const socials = (
+    [
+      ['Instagram', input.instagramUrl ? cleanSocialLink('instagram', input.instagramUrl) : null],
+      ['Facebook', input.facebookUrl ? cleanSocialLink('facebook', input.facebookUrl) : null],
+    ] as const
+  ).filter((s): s is readonly ['Instagram' | 'Facebook', string] => !!s[1]);
+  if (socials.length > 0) {
+    gap();
+    line({ t: copy.followUs ?? 'Follow us:', kind: 'social-title' });
+    for (const [site, url] of socials) line({ t: `${site}: ${url}`, kind: 'social' });
+  }
   return rows;
+}
+
+/**
+ * The note as the bill prints it: each line as the owner typed it (WhatsApp's own *bold* and _italic_ are theirs to use),
+ * blank runs folded, at most four lines — the rule Settings saved it by. Null when there is none.
+ */
+function thankYouNoteOf(raw: string | null | undefined): string | null {
+  const note = raw ? cleanThankYouNote(raw).slice(0, THANK_YOU_NOTE_MAX) : '';
+  return note === '' ? null : note;
 }
 
 /**
@@ -500,6 +536,9 @@ export interface ReceiptCardModel {
   googleReviewUrl?: string | null;
   /** The owner's return and exchange line, without its mark. Null while the owner has it off. */
   returnLine: string | null;
+  /** Owner, 2026-12-26 — "Follow us:" and the business's pages, in the order the bill wrote them. Empty when it has none. */
+  followUs?: string | null;
+  socials?: Array<{ site: string; url: string }>;
 }
 
 /**
@@ -540,6 +579,10 @@ export function parseReceiptCard(rows: ReceiptRow[]): ReceiptCardModel {
   let seeYou = '';
   let reviewPrompt: string | null = null;
   let googleReviewUrl: string | null = null;
+  let followUs: string | null = null;
+  const socials: Array<{ site: string; url: string }> = [];
+  /** The business's own thank-you note, read as `thanks`; a bill with one has no "See you again soon!" to find. */
+  let hasNote = false;
 
   let idx = 0;
   // Header row(s)
@@ -578,6 +621,20 @@ export function parseReceiptCard(rows: ReceiptRow[]): ReceiptCardModel {
     }
 
     // Rows that say what they are: read before any guess from their words.
+    if (row.segs.some((seg) => seg.kind === 'note')) {
+      thanks = t;
+      hasNote = true;
+      continue;
+    }
+    if (row.segs.some((seg) => seg.kind === 'social-title')) {
+      followUs = t;
+      continue;
+    }
+    if (row.segs.some((seg) => seg.kind === 'social')) {
+      const sep = t.indexOf(': ');
+      if (sep > 0) socials.push({ site: t.slice(0, sep), url: t.slice(sep + 2) });
+      continue;
+    }
     if (row.segs.some((seg) => seg.kind === 'bill-no')) {
       billLabel = t;
       continue;
@@ -712,7 +769,7 @@ export function parseReceiptCard(rows: ReceiptRow[]): ReceiptCardModel {
       continue;
     }
 
-    if (raw.endsWith('🙏') || (!seeYou && i === flat.length - 1)) {
+    if (raw.endsWith('🙏') || (!seeYou && !hasNote && i === flat.length - 1)) {
       seeYou = raw.replace(/\s*🙏\s*$/, '').trim();
       continue;
     }
@@ -769,6 +826,8 @@ export function parseReceiptCard(rows: ReceiptRow[]): ReceiptCardModel {
     reviewPrompt,
     googleReviewUrl,
     returnLine,
+    followUs,
+    socials,
   };
 }
 
@@ -869,6 +928,13 @@ export function formatStructuredWhatsappText(rows: ReceiptRow[]): string {
     out.push('');
     out.push(`\u2b50 ${c.reviewPrompt || 'Leave us a Google review:'}`);
     out.push(c.googleReviewUrl);
+  }
+
+  // Owner, 2026-12-26 — absent until the business adds its pages (Settings › Profile).
+  if (c.socials && c.socials.length > 0) {
+    out.push('');
+    out.push(`\u{1F4F2} ${c.followUs || 'Follow us:'}`);
+    for (const s of c.socials) out.push(`${s.site}: ${s.url}`);
   }
 
   return out.join('\n');

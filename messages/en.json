@@ -609,7 +609,8 @@
       "yourBusiness": "Your business",
       "whereYouAre": "Where you are",
       "contact": "Contact",
-      "addresses": "Addresses"
+      "addresses": "Addresses",
+      "thankYou": "Thank-you message on WhatsApp"
     },
     "fields": {
       "fssai": "FSSAI licence number",
@@ -621,18 +622,28 @@
       "businessName": "Business name",
       "timezone": "Timezone",
       "businessPhone": "Business phone",
-      "googleReviewUrl": "Google review link"
+      "googleReviewUrl": "Google review link",
+      "instagram": "Instagram page",
+      "facebook": "Facebook page",
+      "thankYouNote": "Your own thank-you note"
     },
     "placeholders": {
       "fssai": "14 digits",
       "address": "Shop number, street, area",
       "description": "e.g. Unisex salon for hair, skin and bridal makeup",
       "branchName": "e.g. MG Road",
-      "googleReviewUrl": "https://g.page/r/..."
+      "googleReviewUrl": "https://g.page/r/...",
+      "instagram": "@yourshop",
+      "facebook": "facebook.com/yourshop",
+      "thankYouNote": "Thank you for shopping with us! Show this message for 10% off next time."
     },
     "hints": {
       "fssai": "Printed on every bill, as on your FSSAI licence.",
-      "googleReviewUrl": "Included at the bottom of WhatsApp receipts so {customers} can leave a review in one tap."
+      "googleReviewUrl": "Included at the bottom of WhatsApp receipts so {customers} can leave a review in one tap.",
+      "thankYouCard": "Sent at the end of the bill {customers} get on WhatsApp after paying.",
+      "instagram": "Goes at the end of the WhatsApp bill. Type your @name or paste your page link.",
+      "facebook": "Goes at the end of the WhatsApp bill. Paste the link to your page.",
+      "thankYouNote": "Sent in place of “Thank you for visiting us today. See you again soon!”. Leave empty to keep that line."
     },
     "logo": {
       "title": "Business logo",
@@ -660,7 +671,9 @@
       "branchNameEmpty": "Branch name cannot be empty",
       "googleReviewUrlInvalid": "Enter a valid https:// Google review link",
       "logoFailed": "Could not upload the logo. Please try again.",
-      "logoRemoveFailed": "Could not remove the logo. Please try again."
+      "logoRemoveFailed": "Could not remove the logo. Please try again.",
+      "instagramInvalid": "Enter your Instagram page link, or your @name",
+      "facebookInvalid": "Enter your Facebook page link"
     },
     "bar": {
       "saved": "Saved",
@@ -2462,6 +2475,7 @@
     "receiptPaidBy": "Paid by {mode}",
     "receiptSeeYou": "See you again soon!",
     "receiptReviewPrompt": "Leave us a Google review:",
+    "receiptFollowUs": "Follow us:",
     "billPreview": "The bill",
     "sendingTo": "Sending to",
     "changeNumber": "Change",
