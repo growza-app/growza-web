@@ -329,6 +329,8 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
     'DELETE /api/v1/products/stock-take/draft',
     // Jira GRW-598 — the sizes grid, one save, from a page of its own under Products.
     'PUT /api/v1/products/:id/variants',
+    // Owner, 26 Dec 2026 — "Price by size" under Sell price on the product sheet: one size's own price or cost.
+    'PATCH /api/v1/products/:id/variants/:id',
     // Jira GRW-618 — the marketplace codes that point at those sizes, on a page of their own under Products.
     'PUT /api/v1/marketplace-codes',
     'DELETE /api/v1/marketplace-codes/:id',

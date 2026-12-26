@@ -25,7 +25,8 @@ describe('review, 2026-10-15 — a photo that fails after a create does not trap
   });
 
   it('picking a photo on an existing product uploads immediately and updates the header thumbnail', () => {
-    expect(sheet).toContain("e.target.value = ''");
+    // One handler for the file picker and the camera (owner, 2026-12-26): the picker is cleared so the same file picks again.
+    expect(sheet).toContain("input.value = '';");
     expect(sheet).toContain('const updated = await api.uploadProductPhoto(target.id, f);');
     expect(sheet).toContain('product={{ ...product, imageUrl: photoPreview ?? imageUrl }}');
   });

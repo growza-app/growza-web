@@ -6,6 +6,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import Link from '../../shared/AppLink';
 import { useRouter } from 'next/navigation';
 import { api, ApiError, formatMoney } from '../lib/api';
+import { firstShelfOfLoad, takeSheet } from './shelf-fresh';
 import type { ExpiryFilter, MenuImportResult, Product, ProductCategory, ProductImportResult, ProductSizes } from '../lib/api-types';
 import { ExpiringBatches } from './ExpiringBatches';
 import { PageHeader } from '../components/PageHeader';
@@ -81,9 +82,12 @@ export const defaultSortDir = (sort: ShelfSort): ShelfSortDir =>
 export const sizesShort = (p: Partial<Pick<Product, 'sizesLow' | 'sizesOut'>>): number => (p.sizesLow ?? 0) + (p.sizesOut ?? 0);
 export const stockTone = (p: Pick<Product, 'stock' | 'lowStockAt' | 'active'> & Partial<Pick<Product, 'sizesLow' | 'sizesOut'>>): 'ok' | 'low' | 'out' =>
   p.stock <= 0 ? 'out' : (p.lowStockAt > 0 && p.stock <= p.lowStockAt) || sizesShort(p) > 0 ? 'low' : 'ok';
-/** The low pill's words: a style flagged for its sizes says how many sizes, not a comfortable-looking total. */
+/**
+ * The low pill's words: a style flagged for its sizes says how many sizes — and, since the owner's review of 26 Dec 2026,
+ * the total beside it ("39 left · 4 sizes low or out"): the laptop's Stock column showed no total at all for a style.
+ */
 const lowWords = (p: Product, t: (k: 'lowStock' | 'sizesShort', v: Record<string, number>) => string): string =>
-  p.lowStockAt > 0 && p.stock <= p.lowStockAt ? t('lowStock', { n: p.stock }) : t('sizesShort', { count: sizesShort(p) });
+  p.lowStockAt > 0 && p.stock <= p.lowStockAt ? t('lowStock', { n: p.stock }) : t('sizesShort', { n: p.stock, count: sizesShort(p) });
 
 /** What the shelf is worth at the shelf price, counting only what is actually there. */
 export const shelfWorthMinor = (rows: readonly Pick<Product, 'stock' | 'priceMinor' | 'active'>[]): number =>
@@ -301,8 +305,8 @@ export function ProductsList({
   const [menuView, setMenuView] = useState<'cards' | 'table'>('table');
   const [editing, setEditing] = useState<Product | 'new' | null>(null);
   /** Which part of the dish's sheet to open on: its recipe when the Recipe button opened it. */
-  const [editingPart, setEditingPart] = useState<'recipe' | undefined>(undefined);
-  const openDish = (p: Product | 'new', part?: 'recipe') => {
+  const [editingPart, setEditingPart] = useState<'recipe' | 'stock' | undefined>(undefined);
+  const openDish = (p: Product | 'new', part?: 'recipe' | 'stock') => {
     setEditingPart(part);
     setEditing(p);
   };
@@ -370,6 +374,31 @@ export function ProductsList({
   const [deletingCategory, setDeletingCategory] = useState<ProductCategory | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /*
+   * Owner, 2026-12-26 — Back restores this page from the router's cache with the totals it had when it was last shown ("26
+   * left" over sizes that held 27, after a save on the Sizes screen). Any list but the first of a page load reads its rows
+   * again. The answer replaces the rows only if nothing on this screen changed them while it was on its way (a stock save
+   * in the sheet is newer), and the open sheet's product moves with it. A read that fails says so: the old totals stay on
+   * screen, so they must not pass for today's.
+   */
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  useEffect(() => {
+    if (firstShelfOfLoad()) return;
+    // Owner, 26 Dec 2026 — back from the Sizes page, the product it was opened from is open again, on its Stock tab.
+    const back = takeSheet();
+    const from = back ? rowsRef.current.find((p) => p.id === back) : undefined;
+    if (from) openDish(from, 'stock');
+    const asked = rowsRef.current;
+    api.productsAll(branchId).then(
+      (next) => {
+        if (rowsRef.current !== asked) return;
+        setRows(next);
+        setEditing((e) => (e && e !== 'new' ? (next.find((p) => p.id === e.id) ?? e) : e));
+      },
+      () => setError(t('shelfMayBeOld')),
+    );
+  }, [branchId]); // t is read when a read fails; the list re-reads only when it opens or its branch changes.
   const [desk, setDesk] = useState<boolean | null>(null);
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 1101px)');

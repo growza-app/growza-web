@@ -3,17 +3,19 @@
 import AppLink from '../../shared/AppLink';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
-import { addTyped, addTypedSizes, enterAction, has, MANY_SIZES, newSizeGrid, NEW_SIZE_CHOICES, toggleSize, toggleValue } from './new-sizes';
+import { addTyped, addTypedSizes, countKey, countRows, enterAction, has, MANY_SIZES, newCountsBad, newSizeGrid, NEW_SIZE_CHOICES, readNewCount, sizeChoicesFor, sizeKindFor, toggleSize, toggleValue } from './new-sizes';
 import { COLOUR_PRESETS } from './[id]/sizes/grid-model';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../lib/api';
 import { ScanBarcodeButton } from '../components/ScanBarcode';
 import type { Product, ProductCategory } from '../lib/api-types';
 import { useDialog } from '../../shared/a11y/useDialog';
-import { autoFocusField } from '../../shared/a11y/soft-keyboard';
-import { IconCheck, IconChevronRight, IconTrash } from '../components/icons';
+import { autoFocusField, opensSoftKeyboard } from '../../shared/a11y/soft-keyboard';
+import { IconCheck, IconChevronRight, IconMinus, IconPlus, IconTrash } from '../components/icons';
 import { useAddonsOn, useAreas, useMayOpen, useRecipesOn, useSizesOn } from '../components/SessionProvider';
 import { UsualSupplierField, type UsualSupplier } from './UsualSupplierField';
+import { asTyped, FOLLOW, ownPrices, priceRows, shownText, sizeChanges, typedTarget, type SizeChange } from './size-prices';
+import type { Size } from '../lib/api-types';
 import { CostFromDeliveries } from './CostFromDeliveries';
 import { GstInPrice, TaxFields } from '../components/TaxFields';
 import { ProductPhoto } from '../components/ProductPhoto';
@@ -27,6 +29,8 @@ import { StockPanel } from './StockPanel';
 import { ExpiryPanel } from './ExpiryPanel';
 import { SalesPanel } from './SalesPanel';
 import { RecipePanel } from './RecipePanel';
+import { SizeStockRows } from './SizeStockRows';
+import { rememberSheet } from './shelf-fresh';
 import { stockTone } from './ProductsList';
 import { ShareOnWhatsAppButton } from '../components/ShareOnWhatsApp';
 import { productShareItem } from '../lib/share-on-whatsapp';
@@ -72,7 +76,7 @@ export function ProductSheet({
   /** QA 2026-11-14 — false for a viewer the API sends no cost to (`shelfSeesCost`): no cost field, and none is sent. */
   seesCost?: boolean;
   /** Owner, 2026-11-20 — the Menu's Recipe button opens the dish straight on its recipe. Ignored where there is no Recipe tab. */
-  initialPart?: 'recipe';
+  initialPart?: 'recipe' | 'stock';
 }) {
   const t = useTranslations('products.form');
   const tp = useTranslations('products');
@@ -89,6 +93,10 @@ export function ProductSheet({
   const [newSizes, setNewSizes] = useState<string[]>([]);
   const [newColours, setNewColours] = useState<string[]>([]);
   const [sizeTyped, setSizeTyped] = useState('');
+  /** Owner, 26 Dec 2026 — the clothes sizes, shown beside a shoe's or a ball's own after "Other sizes". */
+  const [allSizesShown, setAllSizesShown] = useState(false);
+  /** Owner, 26 Dec 2026 — each picked size's count, typed on this form (keyed by `countKey`). */
+  const [newCounts, setNewCounts] = useState<Record<string, string>>({});
   const [colourTyped, setColourTyped] = useState('');
   // Jira GRW-712 — an item's add-on groups (Extras, Spice), on their own page like its sizes.
   const addonsOn = useAddonsOn();
@@ -117,24 +125,66 @@ export function ProductSheet({
    * QA 2026-11-30 (L4) — how many of this product's sizes keep a cost of their own (0222). Those do not follow a new
    * cost typed here, so the sheet says so beside the box rather than letting their margins go stale without a word.
    */
-  const [ownCostSizes, setOwnCostSizes] = useState(0);
   const productId = product?.id ?? null;
+  /**
+   * Owner, 26 Dec 2026 — the product's sizes, for "Price by size" under Sell price (the Set up sizes table no longer
+   * has price boxes) and for the note on sizes that keep a cost of their own.
+   */
+  const [sizeList, setSizeList] = useState<Size[] | null>(null);
+  const [typedPrice, setTypedPrice] = useState<Record<string, string>>({});
+  const [typedCost, setTypedCost] = useState<Record<string, string>>({});
+  const [pricesOpen, setPricesOpen] = useState(false);
+  const [costFix, setCostFix] = useState(false);
+  const reloadSizes = (id: string | null = productId): Promise<boolean> => {
+    if (!id || !sizesOn || !counted) return Promise.resolve(false);
+    return api.productSizes(id).then(
+      (s) => {
+        setSizeList(s.variants);
+        return true;
+      },
+      () => false,
+    );
+  };
+  /** The figures just saved, put in place when the re-read fails, so the panel never shows the old prices (code review). */
+  const applySaved = (done: readonly SizeChange[]) =>
+    setSizeList((cur) =>
+      (cur ?? []).map((v) => {
+        const c = done.find((d) => d.variantId === v.id);
+        if (!c) return v;
+        const asText = (m: number | null | undefined, was: string | null | undefined) => (m === undefined ? was : m === null ? null : String(m));
+        return { ...v, priceMinor: asText(c.priceMinor, v.priceMinor) ?? null, ...(v.costMinor !== undefined ? { costMinor: asText(c.costMinor, v.costMinor) ?? null } : {}) };
+      }),
+    );
   useEffect(() => {
-    if (!productId || !sizesOn || !seesCost || !counted || sizeCount === 0) return;
+    if (!productId || !sizesOn || !counted || sizeCount === 0) return;
     let live = true;
     api
       .productSizes(productId)
       .then((s) => {
-        if (live) setOwnCostSizes(s.variants.filter((v) => v.active && v.costMinor != null).length);
+        if (live) setSizeList(s.variants);
       })
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [productId, sizesOn, seesCost, counted, sizeCount]);
+  }, [productId, sizesOn, counted, sizeCount]);
+  const priceLines = useMemo(() => priceRows(sizeList ?? []), [sizeList]);
+  const ownCostSizes = seesCost ? (sizeList ?? []).filter((v) => v.active && v.costMinor != null).length : 0;
   const sheetRef = useRef<HTMLDivElement>(null);
   const photoRef = useRef<HTMLInputElement>(null);
-  const [part, setPart] = useState<Part>(initialPart === 'recipe' && recipesOn && product ? 'recipe' : 'details');
+  /**
+   * Owner, 2026-12-26 — "Add photo opens only Browse; why not the camera? Both should come." A second picker that
+   * opens the back camera straight away, offered only on a touch screen: on a laptop it would open the same file
+   * browser twice. Set after mount, so the server's HTML and the first render agree.
+   */
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const [hasCamera, setHasCamera] = useState(false);
+  useEffect(() => {
+    setHasCamera(opensSoftKeyboard());
+  }, []);
+  const [part, setPart] = useState<Part>(
+    initialPart === 'recipe' && recipesOn && product ? 'recipe' : initialPart === 'stock' && counted && product ? 'stock' : 'details',
+  );
   const [name, setName] = useState(product?.name ?? '');
   const [price, setPrice] = useState(product ? String(Number(product.priceMinor) / 100) : '');
   const [cost, setCost] = useState(product?.costMinor != null ? String(Number(product.costMinor) / 100) : '');
@@ -250,8 +300,12 @@ export function ProductSheet({
   };
   // QA 2026-10-23 — a minus sign greyed Save out and said nothing; the sheet says why, where it is.
   const belowZero = [price, cost, product ? '' : stock].some((v) => v.trim() !== '' && Number(v) < 0);
+  /** Code review, 26 Dec 2026 — "1O" or "2.5" in a size's count box held Save back with no word and then saved 0. */
+  const countsBad = !product && newCountsBad(newCounts, newSizes, newColours);
+  const baseCostNow = seesCost && cost.trim() !== '' && Number.isFinite(Number(cost)) ? Math.round(Number(cost) * 100) : null;
+  const sizeEdit = product ? sizeChanges(priceLines, typedPrice, typedCost, Math.round(rupees * 100), baseCostNow) : { changes: [], bad: false };
   const valid =
-    name.trim().length > 0 && price.trim() !== '' && Number.isFinite(rupees) && rupees >= 0 && (costRupees === null || (Number.isFinite(costRupees) && costRupees >= 0)) && (!product ? stock.trim() === '' || (Number.isFinite(Number(stock)) && Number(stock) >= 0) : true) && !barcodeBad;
+    name.trim().length > 0 && price.trim() !== '' && Number.isFinite(rupees) && rupees >= 0 && (costRupees === null || (Number.isFinite(costRupees) && costRupees >= 0)) && (!product ? stock.trim() === '' || (Number.isFinite(Number(stock)) && Number(stock) >= 0) : true) && !barcodeBad && !countsBad && !sizeEdit.bad;
   const dirty = target
     ? name.trim() !== target.name ||
       Math.round(rupees * 100) !== Number(target.priceMinor) ||
@@ -264,7 +318,8 @@ export function ProductSheet({
       (hsn.trim() || null) !== (target.hsn ?? null) ||
       (brand.trim() || null) !== (target.brand ?? null) ||
       (suppliersOn && (usual?.id ?? null) !== (target.usualSupplier?.id ?? null)) ||
-      photo !== null
+      photo !== null ||
+      sizeEdit.changes.length > 0
     : true;
   const canSave = valid && dirty && !marginBad;
   function typedSomething(): boolean {
@@ -297,7 +352,11 @@ export function ProductSheet({
                 ? t('marginTooHigh', { max: MAX_MARGIN })
                 : !product && stock.trim() !== '' && !Number.isFinite(Number(stock))
                   ? t('needWholeCount')
-                  : null;
+                  : countsBad
+                    ? t('newCountsBad')
+                    : sizeEdit.bad
+                      ? t('sizePriceBad')
+                      : null;
   useEffect(() => {
     if (dirty && justSaved) setJustSaved(false);
   }, [dirty, justSaved]);
@@ -329,7 +388,7 @@ export function ProductSheet({
         ...(suppliersOn ? { usualSupplierId: usual?.id ?? null } : {}),
       };
       // A size typed in "Other size" without its Add still counts (UX review: it was dropped and saved with no sizes).
-      const grid = !target ? newSizeGrid(addTypedSizes(newSizes, sizeTyped), addTyped(newColours, colourTyped)) : null;
+      const grid = !target ? newSizeGrid(addTypedSizes(newSizes, sizeTyped), addTyped(newColours, colourTyped), newCounts) : null;
       let saved = target
         ? await api.updateProduct(target.id, body)
         : await api.createProduct(branchId, {
@@ -337,12 +396,22 @@ export function ProductSheet({
             stock: grid ? 0 : Math.max(0, Math.trunc(Number(stock)) || 0),
           });
       if (grid) {
-        // The sizes screen opens next either way: with its sizes in place, or empty to add them there if this failed.
-        openSizesAfter = true;
+        // Owner, 26 Dec 2026 — the counts were typed here, so nothing opens after Save. Only when the sizes could not be
+        // saved does the sizes screen open, empty, to add them there (the product itself is made).
         try {
-          await api.saveSizeGrid(saved.id, grid);
+          // One retry: a dropped connection here would lose every count typed above (code review).
+          await api.saveSizeGrid(saved.id, grid).catch(() => api.saveSizeGrid(saved.id, grid));
+          // The product came back before its sizes existed (stock 0, no sizes): read it again so the list shows its
+          // total and size count, not "Out of stock" (owner's check, 26 Dec 2026). If that read fails, the list's own
+          // re-read on its next visit puts it right.
+          const madeId = saved.id;
+          const fresh = await api.productsAll(saved.locationId ?? branchId).then(
+            (all) => all.find((p) => p.id === madeId),
+            () => undefined,
+          );
+          if (fresh) saved = fresh;
         } catch {
-          /* the product is made; its sizes are added on the screen that opens */
+          openSizesAfter = true;
         }
       }
       if (photo) {
@@ -356,6 +425,28 @@ export function ProductSheet({
           setError(err instanceof ApiError && err.status < 500 ? err.message : t('photoFailed'));
           return;
         }
+      }
+      if (target && sizeEdit.changes.length > 0) {
+        // One request a size, through the size's own route. A failure keeps the sheet open with what is still unsaved:
+        // the product itself is saved, and Save again sends only what still differs.
+        const done: SizeChange[] = [];
+        try {
+          for (const c of sizeEdit.changes) {
+            const { variantId, ...change } = c;
+            await api.updateSize(saved.id, variantId, change);
+            done.push(c);
+          }
+        } catch (err) {
+          // What was typed stays: after the re-read, Save sends only the sizes that still differ (code review).
+          setPending(saved);
+          setError(err instanceof ApiError && err.status < 500 ? err.message : t('sizePricesFailed'));
+          if (!(await reloadSizes(saved.id))) applySaved(done);
+          return;
+        }
+        if (!(await reloadSizes(saved.id))) applySaved(done);
+        setTypedPrice({});
+        setTypedCost({});
+        setCostFix(false);
       }
       setName(saved.name);
       setPrice(String(Number(saved.priceMinor) / 100));
@@ -390,6 +481,7 @@ export function ProductSheet({
         setNewColours([]);
         setSizeTyped('');
         setColourTyped('');
+        setNewCounts({});
         setMarginText(null);
         setImageUrl(null);
         setJustSaved(false);
@@ -439,6 +531,22 @@ export function ProductSheet({
   const title = product ? t('titleEdit', { product: nouns.product }) : t('titleAdd', { product: nouns.product });
   /** The opening count and the low-stock line: first in the section for a new product, after the prices when editing. */
   const picked = !product && (newSizes.length + newColours.length > 0 || sizeTyped.trim() !== '' || colourTyped.trim() !== '');
+  const newCountRows = useMemo(() => (picked ? countRows(newSizes, newColours) : []), [picked, newSizes, newColours]);
+  /** Grouped under each colour ("Black", then its sizes), so 9 sizes × 2 colours read as two short lists, not 18 rows. */
+  const newCountGroups = useMemo(() => {
+    const groups: Array<{ colour: string | null; rows: typeof newCountRows }> = [];
+    for (const r of newCountRows) {
+      const last = groups.find((g) => g.colour === r.option2);
+      if (last) last.rows.push(r);
+      else groups.push({ colour: r.option2, rows: [r] });
+    }
+    return groups;
+  }, [newCountRows]);
+  const newCountTotal = newCountRows.reduce((sum, r) => sum + (readNewCount(newCounts[countKey(r.option1, r.option2)] ?? '') ?? 0), 0);
+  /** Owner, 26 Dec 2026 — the sizes offered follow the category picked above: Shoes → 4 to 12, US and EU sets. */
+  const sizeKind = sizeKindFor(categories.find((c) => c.id === categoryId)?.name);
+  const sizeChoices = sizeChoicesFor(sizeKind);
+  const chipsShown = sizeKind === 'clothes' || allSizesShown ? [...sizeChoices.chips, ...(sizeKind === 'clothes' ? [] : NEW_SIZE_CHOICES)] : sizeChoices.chips;
   /** UX review, 25 Dec 2026 — what it comes in is asked before how many: picking sizes after typing a count threw the count away. */
   const sizePicker =
     !product && sizesOn && counted ? (
@@ -450,11 +558,35 @@ export function ProductSheet({
         <div className="szg-presets">
           <span className="szg-presets-label">{t('sizeLabel')}</span>
           <div className="szg-presets-row">
-            {[...NEW_SIZE_CHOICES, ...newSizes.filter((v) => !has(NEW_SIZE_CHOICES, v))].map((v) => (
+            {[...chipsShown, ...newSizes.filter((v) => !has(chipsShown, v))].map((v) => (
               <button key={v} type="button" className="szg-preset-chip" aria-pressed={has(newSizes, v)} disabled={busy} onClick={() => setNewSizes((l) => toggleSize(l, v))}>
                 {v}
               </button>
             ))}
+          </div>
+          {sizeKind === 'shoe' ? <span className="field-hint">{t('sizeShoeHint')}</span> : null}
+          <div className="szg-presets-row">
+            {sizeChoices.sets.map((g) => {
+              const all = g.values.every((v) => has(newSizes, v));
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  className={`szg-preset-chip ${all ? 'is-added' : ''}`}
+                  disabled={busy || all}
+                  onClick={() => setNewSizes((l) => addTypedSizes(l, g.values.join(', ')))}
+                >
+                  <IconPlus aria-hidden="true" />
+                  <span>{ts(g.id === 'shoe' ? 'presetShoe' : g.id === 'shoeUs' ? 'presetShoeUs' : g.id === 'shoeEu' ? 'presetShoeEu' : 'presetBall')}</span>
+                </button>
+              );
+            })}
+            {sizeKind !== 'clothes' && !allSizesShown ? (
+              // Shoes and balls show their own sizes; the clothes sizes are one tap away, never gone.
+              <button type="button" className="szg-preset-chip" disabled={busy} onClick={() => setAllSizesShown(true)}>
+                {t('sizeShowAll')}
+              </button>
+            ) : null}
           </div>
           <div className="prd-size-own">
             <input
@@ -549,6 +681,7 @@ export function ProductSheet({
                 setNewColours([]);
                 setSizeTyped('');
                 setColourTyped('');
+                setNewCounts({});
               }}
             >
               {t('sizePickClear')}
@@ -560,10 +693,64 @@ export function ProductSheet({
   const stockBlock = counted ? (
     <div className={!product ? 'prd-field-grid-2' : 'prd-field-stack'}>
       {picked ? (
-        <div className="prd-field">
-          <span className="prd-field-label">{t('stock')}</span>
-          {/* A product with sizes is counted size by size, on the screen Save opens. */}
-          <span className="field-hint prd-count-on-next">{t('countOnNext')}</span>
+        // Owner, 26 Dec 2026 — a product with sizes is counted size by size, here, before Save.
+        <div className="prd-field prd-field-wide prd-new-counts">
+          <span className="prd-field-label" id="prd-new-counts-h">
+            {t('newCountsTitle')}
+          </span>
+          <span className="field-hint">{t('newCountsHint')}</span>
+          {newCountGroups.map((g) => (
+            <div key={g.colour ?? ''}>
+              {g.colour !== null ? <p className="prd-new-counts-group">{g.colour}</p> : null}
+              <ul className="pss-rows" aria-label={g.colour ?? t('newCountsTitle')}>
+                {g.rows.map((r) => {
+                  const key = countKey(r.option1, r.option2);
+                  const label = r.option2 === null ? r.option1 : `${r.option1} / ${r.option2}`;
+                  const typed = newCounts[key] ?? '';
+                  const read = readNewCount(typed);
+                  const n = read ?? 0;
+                  const errId = `prd-new-count-err-${key.replace(/[^A-Za-z0-9]/g, '_')}`;
+                  const set = (v: string) => setNewCounts((c) => ({ ...c, [key]: v }));
+                  return (
+                    <li key={key} className="pss-row">
+                      <div className="pss-line">
+                        <span className="pss-size">{r.option1}</span>
+                        <span className="pss-step prd-new-count-step">
+                          <button type="button" className="pss-btn" aria-label={t('newCountLess', { name: label })} disabled={busy || n <= 0} onClick={() => set(String(n - 1))}>
+                            <IconMinus />
+                          </button>
+                          <input
+                            className="prd-input prd-new-count"
+                            type="text"
+                            inputMode="numeric"
+                            autoComplete="off"
+                            value={typed}
+                            placeholder="0"
+                            aria-label={t('newCountOf', { name: label })}
+                            aria-invalid={read === null ? true : undefined}
+                            aria-describedby={read === null ? errId : undefined}
+                            disabled={busy}
+                            onChange={(e) => set(e.target.value)}
+                          />
+                          <button type="button" className="pss-btn is-plus" aria-label={t('newCountMore', { name: label })} disabled={busy} onClick={() => set(String(n + 1))}>
+                            <IconPlus />
+                          </button>
+                        </span>
+                      </div>
+                      {read === null ? (
+                        <span id={errId} className="field-error" role="alert">
+                          {t('newCountBad')}
+                        </span>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+          <span className="field-hint prd-new-counts-total" aria-live="polite">
+            {t('newCountsTotal', { count: newCountTotal })}
+          </span>
         </div>
       ) : !product ? (
         <div className="prd-field">
@@ -599,6 +786,150 @@ export function ProductSheet({
       </div>
     </div>
   ) : null;
+  /**
+   * Owner, 26 Dec 2026 — price by size, under Sell price, for a product that has sizes. Closed it is one quiet line: an
+   * invitation, or the sizes that already sell for more. Open, every box is filled in (the size's own price, else the
+   * Sell price), so a blank box never has to be explained; one at the Sell price saves as "follows the product".
+   */
+  const basePriceText = price.trim() === '' ? '' : price.trim();
+  const owned = ownPrices(asTyped(priceLines, typedPrice, Math.round(rupees * 100)));
+  const money = (minor: number) => formatMoney(minor, 'INR', locale);
+  const keptOwn =
+    target && priceLines.length > 0 && Math.round(rupees * 100) !== Number(target.priceMinor)
+      ? priceLines.filter((r) => r.priceMinor !== null && typedPrice[r.key] === undefined && r.priceMinor !== Math.round(rupees * 100))
+      : [];
+  const sizePricesBlock =
+    product && counted && sizesOn && priceLines.length > 0 ? (
+      <div className="prd-size-prices">
+        {!pricesOpen ? (
+          owned.length > 0 ? (
+            <p className="field-hint prd-own-prices">
+              {t('ownPricesLine', { list: owned.map((g) => `${g.labels.join(', ')}: ${money(g.priceMinor)}`).join(' · ') })}{' '}
+              <button type="button" className="link-btn prd-size-prices-link" disabled={busy} onClick={() => setPricesOpen(true)}>
+                {t('sizePricesChange')}
+              </button>
+            </p>
+          ) : (
+            <button type="button" className="link-btn prd-size-prices-link" disabled={busy} onClick={() => setPricesOpen(true)}>
+              {t('sizePricesOpen')}
+            </button>
+          )
+        ) : (
+          <div className="prd-size-prices-panel" role="group" aria-labelledby="prd-size-prices-h">
+            <div className="prd-size-prices-head">
+              <strong id="prd-size-prices-h">{t('sizePricesTitle')}</strong>
+              <span className="field-hint">{t('sizePricesHint')}</span>
+            </div>
+            <ul className="prd-size-prices-rows">
+              {priceLines.map((r) => {
+                const shownPrice = shownText(r, 'price', typedPrice, basePriceText);
+                const priceBad = typedTarget(typedPrice[r.key], null) === 'bad';
+                const errBase = `prd-size-price-err-${r.key.replace(/[^A-Za-z0-9]/g, '_')}`;
+                const shownCost = shownText(r, 'cost', typedCost, cost.trim());
+                const costBad = typedTarget(typedCost[r.key], null) === 'bad';
+                const own = r.priceMinor !== null && typedPrice[r.key] === undefined;
+                return (
+                  <li key={r.key} className="prd-size-price-row">
+                    <span className="prd-size-price-name">{r.label}</span>
+                    <span className="prd-size-price-boxes">
+                      <input
+                        className={`prd-input prd-size-price ${own ? 'is-own' : ''}`}
+                        type="text"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        value={shownPrice}
+                        placeholder={basePriceText}
+                        aria-label={t('sizePriceOf', { name: r.label })}
+                        aria-invalid={priceBad || undefined}
+                        aria-describedby={priceBad ? `${errBase}-p` : undefined}
+                        disabled={busy}
+                        onChange={(e) => setTypedPrice((p) => ({ ...p, [r.key]: e.target.value }))}
+                      />
+                      {seesCost && costFix ? (
+                        <input
+                          className="prd-input prd-size-price"
+                          type="text"
+                          inputMode="decimal"
+                          autoComplete="off"
+                          value={shownCost}
+                          placeholder={tc('optional')}
+                          aria-label={t('sizeCostOf', { name: r.label })}
+                          aria-invalid={costBad || undefined}
+                          aria-describedby={costBad ? `${errBase}-c` : undefined}
+                          disabled={busy}
+                          onChange={(e) => setTypedCost((p) => ({ ...p, [r.key]: e.target.value }))}
+                        />
+                      ) : null}
+                    </span>
+                    {seesCost && !costFix && r.costMinor !== null ? <span className="field-hint prd-size-cost">{t('sizeCostShown', { cost: money(r.costMinor) })}</span> : null}
+                    {priceBad ? (
+                      <span id={`${errBase}-p`} className="field-error">
+                        {t('sizePriceBad')}
+                      </span>
+                    ) : null}
+                    {costBad ? (
+                      <span id={`${errBase}-c`} className="field-error">
+                        {t('sizeCostBad')}
+                      </span>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="prd-size-prices-actions">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={busy || basePriceText === ''}
+                onClick={() => setTypedPrice(Object.fromEntries(priceLines.map((r) => [r.key, FOLLOW])))}
+              >
+                {t('sizePricesAllSame')}
+              </button>
+              {seesCost && !costFix ? (
+                <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setCostFix(true)}>
+                  {t('costFix')}
+                </button>
+              ) : null}
+              <button type="button" className="btn btn-ghost" onClick={() => setPricesOpen(false)}>
+                {t('sizePricesDone')}
+              </button>
+            </div>
+          </div>
+        )}
+        {keptOwn.length > 0 && basePriceText !== '' ? (
+          <div className="sheet-foot prd-kept-own" role="note">
+            {t('keepOwn', { list: keptOwn.map((r) => `${r.label} (${money(r.priceMinor!)})`).join(', ') })}{' '}
+            <button
+              type="button"
+              className="link-btn prd-size-prices-link"
+              disabled={busy}
+              onClick={() => setTypedPrice((p) => ({ ...p, ...Object.fromEntries(keptOwn.map((r) => [r.key, FOLLOW])) }))}
+            >
+              {t('keepOwnUse', { price: money(Math.round(rupees * 100)) })}
+            </button>
+          </div>
+        ) : null}
+      </div>
+    ) : null;
+  /** One answer for both pickers: the camera's picture and a chosen one go the same way. */
+  const photoPicked = async (input: HTMLInputElement) => {
+    const f = input.files?.[0];
+    input.value = '';
+    if (!f) return;
+    setError(null);
+    setPhoto(f);
+    if (target) {
+      try {
+        const updated = await api.uploadProductPhoto(target.id, f);
+        setPhoto(null);
+        setImageUrl(updated.imageUrl);
+        setJustSaved(true);
+        onSaved(updated);
+      } catch (err) {
+        setError(err instanceof ApiError && err.status < 500 ? err.message : t('photoFailed'));
+      }
+    }
+  };
   const sheet = (
     <div
       className={inline ? 'sheet sheet-inline prd-sheet' : 'modal sheet prd-sheet'}
@@ -654,9 +985,20 @@ export function ProductSheet({
               {product.categoryName ? <span className="prd-pill prd-pill-cat">{product.categoryName}</span> : null}
               {/* Owner's review 2026-11-13 — the WhatsApp share (Jira GRW-671) lives here, not on every shelf row. */}
               {shareItem ? <ShareOnWhatsAppButton item={shareItem} branchId={product.locationId} bookable={false} photoUrl={imageUrl ?? undefined} className="prd-sheet-share" /> : null}
-              <button type="button" className="prd-id-photo-link" onClick={() => photoRef.current?.click()}>
-                {photo || imageUrl ? t('changePhoto') : t('addPhoto')}
-              </button>
+              {hasCamera ? (
+                <>
+                  <button type="button" className="prd-id-photo-link" onClick={() => cameraRef.current?.click()}>
+                    {t('photoTake')}
+                  </button>
+                  <button type="button" className="prd-id-photo-link" onClick={() => photoRef.current?.click()}>
+                    {t('photoChoose')}
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="prd-id-photo-link" onClick={() => photoRef.current?.click()}>
+                  {photo || imageUrl ? t('changePhoto') : t('addPhoto')}
+                </button>
+              )}
               {photo || imageUrl ? (
                 <button
                   type="button"
@@ -695,10 +1037,11 @@ export function ProductSheet({
 
       {counted && part === 'stock' && product && sizeCount > 0 ? (
         // The count of a product with sizes lives on each size; the style has no count of its own to move.
+        // Owner, 26 Dec 2026 — every size's count, changed here with + and −; the Sizes page is for setting sizes up.
         <div className="sheet-body">
-          <p className="sheet-foot prd-sizes-note">{ts('stockOnSizes')}</p>
+          <SizeStockRows product={product} onChanged={onSaved} />
           {sizesOn ? (
-            <AppLink className="btn prd-sizes-open" href={`/products/${product.id}/sizes`}>
+            <AppLink className="btn prd-sizes-open" href={`/products/${product.id}/sizes`} onClick={() => rememberSheet(product.id)}>
               {ts('stockOnSizesOpen')}
             </AppLink>
           ) : null}
@@ -752,29 +1095,39 @@ export function ProductSheet({
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
                   style={{ display: 'none' }}
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = '';
-                    if (!f) return;
-                    setError(null);
-                    setPhoto(f);
-                    if (target) {
-                      try {
-                        const updated = await api.uploadProductPhoto(target.id, f);
-                        setPhoto(null);
-                        setImageUrl(updated.imageUrl);
-                        setJustSaved(true);
-                        onSaved(updated);
-                      } catch (err) {
-                        setError(err instanceof ApiError && err.status < 500 ? err.message : t('photoFailed'));
-                      }
-                    }
-                  }}
+                  onChange={(e) => void photoPicked(e.target)}
                 />
-                <button type="button" className="sheet-photo-text" onClick={() => photoRef.current?.click()}>
-                  <span className="sheet-photo-action">{photo || imageUrl ? t('changePhoto') : t('addPhoto')}</span>
-                  <span className="sheet-photo-why">{t('photoHint')}</span>
-                </button>
+                {/* The camera, straight away. The picture is made small before it leaves (downscaleImage), so a
+                    48-megapixel phone photo is never refused for size. */}
+                <input ref={cameraRef} type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={(e) => void photoPicked(e.target)} />
+                {hasCamera ? (
+                  <div className="sheet-photo-text prd-photo-text">
+                    <span className="sheet-photo-action">{photo || imageUrl ? t('changePhoto') : t('addPhoto')}</span>
+                    <span className="sheet-photo-why">{t('photoHint')}</span>
+                    <span className="prd-photo-picks">
+                      <button type="button" className="prd-photo-pick" onClick={() => cameraRef.current?.click()}>
+                        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+                        <circle cx="12" cy="13" r="3.5" />
+                      </svg>
+                        {t('photoTake')}
+                      </button>
+                      <button type="button" className="prd-photo-pick" onClick={() => photoRef.current?.click()}>
+                        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+                        <circle cx="9" cy="10" r="1.6" />
+                        <path d="m20.5 16-5-5-8.5 8.5" />
+                      </svg>
+                        {t('photoChoose')}
+                      </button>
+                    </span>
+                  </div>
+                ) : (
+                  <button type="button" className="sheet-photo-text" onClick={() => photoRef.current?.click()}>
+                    <span className="sheet-photo-action">{photo || imageUrl ? t('changePhoto') : t('addPhoto')}</span>
+                    <span className="sheet-photo-why">{t('photoHint')}</span>
+                  </button>
+                )}
                 {photo || imageUrl ? (
                   <button
                     type="button"
@@ -839,7 +1192,6 @@ export function ProductSheet({
                     <input id="prd-brand" className="prd-input" type="text" value={brand} placeholder={t('brandPlaceholder')} maxLength={60} autoComplete="off" onChange={(e) => setBrand(e.target.value)} />
                   </div>
                 ) : null}
-                {suppliersOn ? <UsualSupplierField branchId={target?.locationId ?? branchId} value={usual} onChange={setUsual} disabled={busy} /> : null}
               </div>
             </div>
 
@@ -939,6 +1291,7 @@ export function ProductSheet({
                   />
                 </div>
               </div>
+              {sizePricesBlock}
               {belowZero ? (
                 <div className="sheet-foot sheet-foot-error" role="alert">
                   {t('belowZero')}
@@ -947,7 +1300,16 @@ export function ProductSheet({
               {seesCost && ownCostSizes > 0 && product ? (
                 <div className="sheet-foot" role="note">
                   {ts('ownCostNote', { count: ownCostSizes })}{' '}
-                  <AppLink href={`/products/${product.id}/sizes`}>{ts('ownCostOpen')}</AppLink>
+                  <button
+                    type="button"
+                    className="link-btn prd-size-prices-link"
+                    onClick={() => {
+                      setPricesOpen(true);
+                      setCostFix(true);
+                    }}
+                  >
+                    {ts('ownCostOpen')}
+                  </button>
                 </div>
               ) : null}
               {costLineOn && product ? <CostFromDeliveries productId={product.id} stamp={savedCost} /> : null}
@@ -995,6 +1357,14 @@ export function ProductSheet({
                 </div>
               ) : null}
             </div>
+
+            {/* Owner, 26 Dec 2026 — the usual supplier is set once and rarely touched: it sits after Price & stock, not among
+                the details asked for every product. */}
+            {suppliersOn ? (
+              <div className="prd-form-section">
+                <UsualSupplierField branchId={target?.locationId ?? branchId} value={usual} onChange={setUsual} disabled={busy} />
+              </div>
+            ) : null}
 
             {/* Jira GRW-574 — the codes the shelf and the till can find the product by. Both optional, blank clears.
                 A kitchen gets neither (owner, 2026-11-23): nobody scans a plate or looks a dish up by its code. A code already
@@ -1182,8 +1552,6 @@ export function ProductSheet({
                 <>
                   <IconCheck /> {t('saved')}
                 </>
-              ) : picked ? (
-                t('saveAndCount')
               ) : (
                 t('save')
               )}

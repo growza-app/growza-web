@@ -25,10 +25,17 @@ export const MAX_AXES = 2;
 export const DEFAULT_AXIS_NAMES: readonly [string, string] = ['Size', 'Colour'];
 
 /** Common size sets an owner can add in one tap. */
-export const SIZE_PRESET_GROUPS: ReadonlyArray<{ id: 'alpha' | 'waist' | 'free'; values: readonly string[] }> = [
+export const SIZE_PRESET_GROUPS: ReadonlyArray<{ id: 'alpha' | 'waist' | 'free' | 'shoe' | 'shoeUs' | 'shoeEu' | 'ball'; values: readonly string[] }> = [
   { id: 'alpha', values: ['S', 'M', 'L', 'XL', 'XXL'] },
   { id: 'waist', values: ['28', '30', '32', '34', '36', '38'] },
   { id: 'free', values: ['Free size'] },
+  // Owner's review, 26 Dec 2026 — a sports shop typed every shoe and ball size by hand: the sets were for clothes only.
+  // India sells shoes in UK sizes, so "6" is plain; a US or EU size says which it is ("US 7", "EU 40"), so a list that
+  // holds two kinds can never mix them up (owner: "US and UK sizes too — it is not standardised").
+  { id: 'shoe', values: ['4', '5', '6', '7', '8', '9', '10', '11', '12'] },
+  { id: 'shoeUs', values: ['US 5', 'US 6', 'US 7', 'US 8', 'US 9', 'US 10', 'US 11', 'US 12', 'US 13'] },
+  { id: 'shoeEu', values: ['EU 36', 'EU 37', 'EU 38', 'EU 39', 'EU 40', 'EU 41', 'EU 42', 'EU 43', 'EU 44', 'EU 45', 'EU 46'] },
+  { id: 'ball', values: ['3', '4', '5'] },
 ];
 
 /**
