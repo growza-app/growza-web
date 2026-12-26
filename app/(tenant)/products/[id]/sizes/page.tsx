@@ -64,7 +64,7 @@ export default async function ProductSizesPage({ params }: { params: Promise<{ i
               </AppLink>
               {/* Jira GRW-618 — the marketplace codes that point at these sizes. */}
               {marketplaceCodes ? (
-                <AppLink className="btn btn-ghost" href={`/products/${id}/codes`}>
+                <AppLink className="btn btn-ghost szg-codes-head" href={`/products/${id}/codes`}>
                   {t('codesLink')}
                 </AppLink>
               ) : null}
@@ -73,6 +73,13 @@ export default async function ProductSizesPage({ params }: { params: Promise<{ i
         />
         <div className="page-body">
           {portions ? <PortionsList key={sizes.version} sizes={sizes} /> : <SizesGrid key={sizes.version} sizes={sizes} counted={counted} />}
+          {marketplaceCodes ? (
+            <div className="szg-codes-foot">
+              <AppLink className="btn btn-ghost" href={`/products/${id}/codes`}>
+                {t('codesLink')}
+              </AppLink>
+            </div>
+          ) : null}
         </div>
       </>
     );

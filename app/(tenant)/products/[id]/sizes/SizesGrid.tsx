@@ -33,7 +33,6 @@ import {
   removeValue as dropValue,
   rowKey,
   setPriceText,
-  setCostText,
   rowMixed,
   SIZE_PRESET_GROUPS,
   toRequest,
@@ -89,6 +88,12 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
   const firstCol = (state.axes[1]?.values.length ?? 0) > 0 ? state.axes[1]!.values[0]! : null;
   const offSale = new Set(baseline.sizes.filter((s) => !s.active).map((s) => cellKey(s.option1, s.option2 ?? firstCol)));
   const names: [string, string] = [state.axes[0]?.name || DEFAULT_AXIS_NAMES[0], state.axes[1]?.name || DEFAULT_AXIS_NAMES[1]];
+  /**
+   * Owner's review, 26 Dec 2026 — the default option names are saved in English ("Size", "Colour"), so a Hindi screen read
+   * "Size में जोड़ें" and a column headed SIZE. Shown in the reader's language when they are still the defaults; a name the
+   * owner typed is shown as typed. Only the words on screen change, never what is saved.
+   */
+  const shownName = (i: 0 | 1): string => (names[i].trim().toLowerCase() === DEFAULT_AXIS_NAMES[i].toLowerCase() ? t(i === 0 ? 'axisSize' : 'axisColour') : names[i]);
   const colourValues = state.axes[1]?.values ?? [];
   const haveSizes = new Set((state.axes[0]?.values ?? []).map(norm));
   const haveColours = new Set(colourValues.map(norm));
@@ -138,7 +143,6 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
 
   const setCount = (key: string, text: string) => edit((s) => ({ ...s, counts: { ...s.counts, [key]: cleanCount(text) } }));
   const setPrice = (row: string, text: string) => edit((s) => setPriceText(s, baseline, row, cleanPrice(text)));
-  const setCost = (row: string, text: string) => edit((s) => setCostText(s, baseline, row, cleanPrice(text)));
 
   const refuse = (message: string, keys: string[] = []) => {
     setError(message);
@@ -275,7 +279,7 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
         {renderValueChips(i, axis.values)}
 
         <label className="szg-label" htmlFor={id}>
-          {t('addValuesLabel', { name: names[i] })}
+          {t('addValuesLabel', { name: shownName(i) })}
         </label>
         <div className="szg-add">
           <input
@@ -310,7 +314,23 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
               {(counted ? SIZE_PRESET_GROUPS : PORTION_PRESET_GROUPS).map((g) => {
                 const allPresent = g.values.every((v) => haveSizes.has(norm(v)));
                 const label =
-                  g.id === 'alpha' ? t('presetAlpha') : g.id === 'waist' ? t('presetWaist') : g.id === 'free' ? t('presetFree') : g.id === 'halfFull' ? t('presetHalfFull') : t('presetCups');
+                  g.id === 'alpha'
+                    ? t('presetAlpha')
+                    : g.id === 'waist'
+                      ? t('presetWaist')
+                      : g.id === 'free'
+                        ? t('presetFree')
+                        : g.id === 'shoe'
+                          ? t('presetShoe')
+                          : g.id === 'shoeUs'
+                            ? t('presetShoeUs')
+                            : g.id === 'shoeEu'
+                              ? t('presetShoeEu')
+                          : g.id === 'ball'
+                            ? t('presetBall')
+                            : g.id === 'halfFull'
+                              ? t('presetHalfFull')
+                              : t('presetCups');
                 return (
                   <button
                     key={g.id}
@@ -394,8 +414,11 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
               </button>
             </div>
             <p className="szg-hint">{t('coloursIntro')}</p>
+            {/*
+              Owner's review, 26 Dec 2026 — one tap on a colour chip here turned every count into the first colour's, on the page
+              an owner opens to count. The chips come with the Colour option itself, after "Add another option, like Colour".
+            */}
             {baseline.sizes.length > 0 ? <p className="szg-hint">{t('coloursUpgradeHint')}</p> : null}
-            {renderColourPresets()}
           </section>
         )}
       </div>
@@ -428,7 +451,7 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
               <thead>
                 <tr>
                   <th scope="col" className="szg-corner">
-                    {names[0]}
+                    {shownName(0)}
                   </th>
                   {(counted ? columns : []).map((col, at) => {
                     const sw = col !== null ? swatchKey(col) : undefined;
@@ -446,12 +469,21 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
                     QA 2026-11-30 (D1) — the price and what it was bought for share ONE column: side by side on a laptop,
                     one above the other on a phone, so at 344px the cost box is on the screen instead of 431px to the right.
                   */}
-                  <th scope="col" className={`szg-price-col szg-money-col ${seesCost ? 'has-cost' : ''}`}>
-                    <span className="szg-money">
-                      <span className="szg-money-head">{t('priceHead')}</span>
-                      {seesCost ? <span className="szg-money-head szg-money-head-cost">{t('costHead')}</span> : null}
-                    </span>
-                  </th>
+                  {/* Owner, 26 Dec 2026 — "two boxes on every size, Same price / Same cost: confusing". A shop's sizes
+                      sell at one price, and a delivery sets what each size cost: price by size lives on the product's
+                      Pricing & stock now. A kitchen's portions keep the column: Half and Full exist to be priced. */}
+                  {counted && columns.length > 1 ? (
+                    <th scope="col" className="szg-total-col">
+                      {t('totalRow')}
+                    </th>
+                  ) : null}
+                  {!counted ? (
+                    <th scope="col" className="szg-price-col szg-money-col">
+                      <span className="szg-money">
+                        <span className="szg-money-head">{t('priceHead')}</span>
+                      </span>
+                    </th>
+                  ) : null}
                 </tr>
               </thead>
               <tbody>
@@ -483,34 +515,26 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
                         </td>
                       );
                     })}
-                    <td className={`szg-price-col szg-money-col ${seesCost ? 'has-cost' : ''}`}>
-                      <span className="szg-money">
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        className="szg-input szg-price"
-                        value={state.prices[rowKey(row)] ?? ''}
-                        placeholder={state.priceEdited[rowKey(row)] || state.prices[rowKey(row)] ? undefined : mixedOrSame(baseline, row, t('priceMixed'), t(counted ? 'pricePlaceholder' : 'pricePlaceholderDish'))}
-                        aria-label={t('priceLabel', { name: row })}
-                        aria-invalid={marked.has(rowKey(row)) || undefined}
-                        disabled={!writable}
-                        onChange={(e) => setPrice(rowKey(row), e.target.value)}
-                      />
-                    {seesCost ? (
+                    {counted && columns.length > 1 ? (
+                      <td className="szg-total-col szg-foot-val">{columns.reduce((sum, col) => sum + (Number(state.counts[cellKey(row, col)] ?? '') || 0), 0)}</td>
+                    ) : null}
+                    {!counted ? (
+                      <td className="szg-price-col szg-money-col">
+                        <span className="szg-money">
                         <input
                           type="text"
                           inputMode="decimal"
-                          className="szg-input szg-price szg-cost"
-                          value={state.costs[rowKey(row)] ?? ''}
-                          placeholder={state.costEdited[rowKey(row)] || state.costs[rowKey(row)] ? undefined : rowMixed(baseline, row, 'costMinor') ? t('priceMixed') : t('costPlaceholder')}
-                          aria-label={t('costLabel', { name: row })}
-                          aria-invalid={marked.has(`cost:${rowKey(row)}`) || undefined}
+                          className="szg-input szg-price"
+                          value={state.prices[rowKey(row)] ?? ''}
+                          placeholder={state.priceEdited[rowKey(row)] || state.prices[rowKey(row)] ? undefined : mixedOrSame(baseline, row, t('priceMixed'), t('pricePlaceholderDish'))}
+                          aria-label={t('priceLabel', { name: row })}
+                          aria-invalid={marked.has(rowKey(row)) || undefined}
                           disabled={!writable}
-                          onChange={(e) => setCost(rowKey(row), e.target.value)}
+                          onChange={(e) => setPrice(rowKey(row), e.target.value)}
                         />
+                        </span>
+                      </td>
                     ) : null}
-                      </span>
-                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -525,7 +549,7 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
                       {sum}
                     </td>
                   ))}
-                  <td className={`szg-foot-val szg-price-col szg-money-col ${seesCost ? 'has-cost' : ''}`}>{t('summaryUnits', { count: grandTotal })}</td>
+                  {columns.length > 1 ? <td className="szg-total-col szg-foot-val">{grandTotal}</td> : null}
                 </tr>
               </tfoot>
               ) : null}
