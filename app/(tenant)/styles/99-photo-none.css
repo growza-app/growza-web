@@ -67,8 +67,22 @@
 }
 
 .pf-tile-photo.photo-none svg {
-  width: 2.25rem;
-  height: 2.25rem;
+  width: 2rem;
+  height: 2rem;
+}
+
+/* Owner, 2026-12-27 — a product the drawings do not know shows its initials, not a guessed shape. */
+.photo-initials {
+  position: relative;
+  z-index: 1;
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+}
+
+.pf-tile-photo .photo-initials {
+  font-size: 1.25rem;
 }
 
 .prd-sheet-photo.photo-none svg {
