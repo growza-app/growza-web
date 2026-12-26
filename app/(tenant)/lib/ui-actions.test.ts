@@ -268,7 +268,7 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
   // Jira GRW-613 — and attaches a client the shop already has to a marketplace buyer (`AttachClientSheet`). The route
   // had been the desk's since GRW-613 with no control anywhere; this test is what said so (review, 2026-10-22).
   // Jira GRW-720 — Dine-in to Takeaway and back, on an order's screen: drawn only when the server's `typeChangeable` says this viewer may.
-  '/orders': ['PUT /api/v1/counter-sales/:id/order-type', 'PATCH /api/v1/orders/:id/status', 'POST /api/v1/orders/:id/client', 'POST /api/v1/orders/:id/tell-marketplace', 'POST /api/v1/orders/:id/exchange', 'POST /api/v1/orders/:id/exchange/quote', 'POST /api/v1/marketplace-imports', 'POST /api/v1/marketplace-imports/held/release', 'POST /api/v1/marketplace-imports/held/dismiss', 'PUT /api/v1/delivery-apps/:app/commission'],
+  '/orders': ['PUT /api/v1/counter-sales/:id/order-type', 'PATCH /api/v1/orders/:id/status', 'POST /api/v1/orders/:id/client', 'POST /api/v1/orders/:id/tell-marketplace', 'POST /api/v1/orders/:id/exchange', 'POST /api/v1/orders/:id/exchange/quote', 'POST /api/v1/sales/:visitKey/edit', 'POST /api/v1/marketplace-imports', 'POST /api/v1/marketplace-imports/held/release', 'POST /api/v1/marketplace-imports/held/dismiss', 'PUT /api/v1/delivery-apps/:app/commission'],
   // Jira GRW-563 (shared 1.0.5) — `assign-client` moved into `visit.recordPayment`, where it belonged.
   '/services': [
     'POST /api/v1/services',
@@ -329,6 +329,8 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
     'DELETE /api/v1/products/stock-take/draft',
     // Jira GRW-598 — the sizes grid, one save, from a page of its own under Products.
     'PUT /api/v1/products/:id/variants',
+    // Owner, 26 Dec 2026 — "Price by size" under Sell price on the product sheet: one size's own price or cost.
+    'PATCH /api/v1/products/:id/variants/:id',
     // Jira GRW-618 — the marketplace codes that point at those sizes, on a page of their own under Products.
     'PUT /api/v1/marketplace-codes',
     'DELETE /api/v1/marketplace-codes/:id',

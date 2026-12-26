@@ -42,9 +42,9 @@ describe('sizes and colours on Add a product (owner, 25 Dec 2026)', () => {
     expect(newSizeGrid([], [])).toBeNull();
   });
 
-  it('the form saves the grid right after making the product, then opens the sizes screen', () => {
-    expect(sheet).toContain('const grid = !target ? newSizeGrid(addTypedSizes(newSizes, sizeTyped), addTyped(newColours, colourTyped)) : null;');
-    expect(sheet).toContain('await api.saveSizeGrid(saved.id, grid);');
+  it('the form saves the grid, with the counts typed beside it, right after making the product', () => {
+    expect(sheet).toContain('const grid = !target ? newSizeGrid(addTypedSizes(newSizes, sizeTyped), addTyped(newColours, colourTyped), newCounts) : null;');
+    expect(sheet).toContain('await api.saveSizeGrid(saved.id, grid).catch(() => api.saveSizeGrid(saved.id, grid));');
     // A product with sizes is counted size by size: no opening count is sent for it.
     expect(sheet).toMatch(/stock: grid \? 0 : /);
   });

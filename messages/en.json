@@ -609,7 +609,8 @@
       "yourBusiness": "Your business",
       "whereYouAre": "Where you are",
       "contact": "Contact",
-      "addresses": "Addresses"
+      "addresses": "Addresses",
+      "thankYou": "Thank-you message on WhatsApp"
     },
     "fields": {
       "fssai": "FSSAI licence number",
@@ -621,18 +622,28 @@
       "businessName": "Business name",
       "timezone": "Timezone",
       "businessPhone": "Business phone",
-      "googleReviewUrl": "Google review link"
+      "googleReviewUrl": "Google review link",
+      "instagram": "Instagram page",
+      "facebook": "Facebook page",
+      "thankYouNote": "Your own thank-you note"
     },
     "placeholders": {
       "fssai": "14 digits",
       "address": "Shop number, street, area",
       "description": "e.g. Unisex salon for hair, skin and bridal makeup",
       "branchName": "e.g. MG Road",
-      "googleReviewUrl": "https://g.page/r/..."
+      "googleReviewUrl": "https://g.page/r/...",
+      "instagram": "@yourshop",
+      "facebook": "facebook.com/yourshop",
+      "thankYouNote": "Thank you for shopping with us! Show this message for 10% off next time."
     },
     "hints": {
       "fssai": "Printed on every bill, as on your FSSAI licence.",
-      "googleReviewUrl": "Included at the bottom of WhatsApp receipts so {customers} can leave a review in one tap."
+      "googleReviewUrl": "Included at the bottom of WhatsApp receipts so {customers} can leave a review in one tap.",
+      "thankYouCard": "Sent at the end of the bill {customers} get on WhatsApp after paying.",
+      "instagram": "Goes at the end of the WhatsApp bill. Type your @name or paste your page link.",
+      "facebook": "Goes at the end of the WhatsApp bill. Paste the link to your page.",
+      "thankYouNote": "Sent in place of “Thank you for visiting us today. See you again soon!”. Leave empty to keep that line."
     },
     "logo": {
       "title": "Business logo",
@@ -660,7 +671,9 @@
       "branchNameEmpty": "Branch name cannot be empty",
       "googleReviewUrlInvalid": "Enter a valid https:// Google review link",
       "logoFailed": "Could not upload the logo. Please try again.",
-      "logoRemoveFailed": "Could not remove the logo. Please try again."
+      "logoRemoveFailed": "Could not remove the logo. Please try again.",
+      "instagramInvalid": "Enter your Instagram page link, or your @name",
+      "facebookInvalid": "Enter your Facebook page link"
     },
     "bar": {
       "saved": "Saved",
@@ -2462,6 +2475,7 @@
     "receiptPaidBy": "Paid by {mode}",
     "receiptSeeYou": "See you again soon!",
     "receiptReviewPrompt": "Leave us a Google review:",
+    "receiptFollowUs": "Follow us:",
     "billPreview": "The bill",
     "sendingTo": "Sending to",
     "changeNumber": "Change",
@@ -4576,7 +4590,7 @@
       "itemSaved": "Saved.",
       "groupSaved": "Group saved."
     },
-    "sizesShort": "{count, plural, one {1 size} other {# sizes}} low or out",
+    "sizesShort": "{n} left · {count, plural, one {1 size} other {# sizes}} low or out",
     "shownBranch": "Stock is kept branch by branch. Showing {branch} — pick another branch at the top to see its stock.",
     "title": "Products",
     "subtitle": "Things you sell over the counter. Ring them up on the Record payment screen beside the services; every change to the count is kept here.",
@@ -4676,7 +4690,7 @@
       "ownColourPlaceholder": "Other colour",
       "addOwn": "Add",
       "countOnNext": "Each size gets its own count on the next screen, after you save.",
-      "sizePickCount": "{count, plural, one {# size} other {# sizes}} will be made. You count them next.",
+      "sizePickCount": "{count, plural, one {# size} other {# sizes}} will be made.",
       "saveAndCount": "Save & count sizes",
       "marginTooHigh": "Use a margin from 0 to {max}%. A margin is a share of the sell price, so it stays under 100%.",
       "needWholeCount": "Type the opening count as a number, like 12",
@@ -4690,7 +4704,35 @@
       "discardKeep": "Keep editing",
       "sizePickMany": "That is a lot to count — check you meant all of them.",
       "sizePickClear": "Clear all",
-      "marginNeedsCostKitchen": "Add Costs to make first"
+      "marginNeedsCostKitchen": "Add Costs to make first",
+      "newCountsTitle": "How many of each?",
+      "newCountsHint": "Leave a size at 0 if none have come yet. You can add more later on the Stock tab.",
+      "newCountOf": "How many {name}",
+      "newCountLess": "One fewer {name}",
+      "newCountMore": "One more {name}",
+      "newCountsTotal": "{count} in stock in all",
+      "sizeShowAll": "Other sizes: S, M, L…",
+      "sizeShoeHint": "4 to 12 are India / UK sizes. A US or EU size keeps its name, like US 7 or EU 40.",
+      "newCountBad": "Type a whole number, like 10",
+      "newCountsBad": "A size’s count is not a whole number",
+      "sizePricesOpen": "Some sizes sell for more? Set price by size",
+      "sizePricesTitle": "Price by size",
+      "sizePricesHint": "Every size sells at the Sell price unless you change its box.",
+      "sizePriceOf": "Price of size {name}",
+      "sizeCostOf": "Bought for, size {name}",
+      "sizeCostShown": "Bought for {cost}",
+      "costFix": "Correct bought for",
+      "sizePricesAllSame": "Same price for all",
+      "sizePricesDone": "Done",
+      "ownPricesLine": "Price by size: {list}",
+      "sizePricesChange": "Change",
+      "keepOwn": "Sizes {list} keep their own price, not the new one.",
+      "keepOwnUse": "Use {price} for them too",
+      "sizePriceBad": "A size’s price is not a number, like 2499",
+      "sizePricesFailed": "The product saved, but some size prices did not. Tap Save to try again.",
+      "sizeCostBad": "A size’s bought-for is not a number, like 1750",
+      "photoTake": "Take photo",
+      "photoChoose": "Choose photo"
     },
     "searchPlaceholder": "Name, SKU, barcode",
     "noMatch": "Nothing on the shelf is called \"{q}\".",
@@ -5071,13 +5113,13 @@
       "doneSuppliers": "{count, plural, one {New supplier: {names}} other {New suppliers: {names}}}"
     },
     "sizes": {
-      "title": "Sizes",
+      "title": "Set up sizes",
       "subtitle": "{name}",
       "openRow": "Sizes",
       "openRowCount": "{count, plural, one {# size} other {# sizes}}",
       "openRowNone": "Add sizes and colours",
       "stockOnSizes": "This product has sizes, so each size keeps its own count.",
-      "stockOnSizesOpen": "Open sizes",
+      "stockOnSizesOpen": "Set up sizes",
       "optionsTitle": "What is it sold in?",
       "optionNameLabel": "Name of this option",
       "optionNamePlaceholder": "e.g. Size",
@@ -5169,7 +5211,13 @@
       "baseCostLabel": "Bought for: {cost}",
       "baseCostNone": "No cost on the product",
       "ownCostNote": "{count, plural, one {# size has} other {# sizes have}} a cost of its own and will not follow a new cost here.",
-      "ownCostOpen": "Check the sizes"
+      "ownCostOpen": "Check them",
+      "axisSize": "Size",
+      "axisColour": "Colour",
+      "presetShoe": "Shoes 4 to 12",
+      "presetBall": "Balls 3, 4, 5",
+      "presetShoeUs": "US 5 to 13",
+      "presetShoeEu": "EU 36 to 46"
     },
     "moveSizes": {
       "open": "Move to another branch",
@@ -5852,7 +5900,41 @@
       "whyRecalled": "Recalled by the supplier or brand",
       "whyDamaged": "Damaged"
     },
-    "addedNotice": "Added {name}."
+    "addedNotice": "Added {name}.",
+    "shelfMayBeOld": "These counts may be out of date. Reload the page to see the latest.",
+    "sizeStock": {
+      "title": "Stock of each size",
+      "total": "{count} in stock",
+      "left": "left",
+      "low": "low",
+      "out": "out of stock",
+      "countOf": "{name}: {n}. Tap to type the count",
+      "more": "One more {name} came in",
+      "less": "Take {name} off the stock",
+      "howMany": "How many",
+      "howManyCame": "How many came",
+      "removeLess": "One fewer",
+      "removeMore": "One more",
+      "why": "Why did it go down? Tap the reason to save.",
+      "countWrong": "Count was wrong",
+      "countIs": "The count is",
+      "wholeOnly": "Type a whole number, like 2 or 3",
+      "saveCount": "Save count",
+      "cancel": "Cancel",
+      "datedNote": "This product is kept by date. Type the date on the packs.",
+      "addN": "Add {n}",
+      "added": "Size {name}: {n} came in · now {count}",
+      "removed": "Size {name}: {n} taken off · now {count}",
+      "counted": "Size {name}: counted · now {count}",
+      "undone": "Size {name}: undone · now {count}",
+      "undo": "Undo",
+      "undoNote": "Undo",
+      "loading": "Loading the sizes",
+      "loadFailed": "The sizes did not load.",
+      "retry": "Try again",
+      "none": "No size is on sale. Set up sizes to add some.",
+      "setUp": "Set up sizes"
+    }
   },
   "kitchen": {
     "title": "Kitchen",
@@ -6808,6 +6890,52 @@
         "card": "Card",
         "other": "Other",
         "not_recorded": "Not noted"
+      }
+    },
+    "editBill": {
+      "title": "Edit bill",
+      "close": "Close",
+      "discountTitle": "Add a discount",
+      "discountKind": "Discount in",
+      "inRupees": "₹",
+      "inPercent": "%",
+      "amountRupees": "Discount (₹)",
+      "amountPercent": "Discount (%)",
+      "notANumber": "Type a number, like 200",
+      "tooMuch": "At most what is left of the bill, {total}",
+      "onlyOwnerFree": "Only the owner can make a bill free",
+      "reasonForFree": "Say why the bill is free",
+      "reasonForDiscount": "Say why the discount is given",
+      "nothingYet": "Add a discount or change how it was paid",
+      "newTotal": "Bill {before} → {after}",
+      "billNow": "Bill now {total}",
+      "giveBackBy": "Give {amount} back by",
+      "paidByTitle": "Paid by",
+      "paidInParts": "This bill was paid in parts, so how it was paid cannot be changed here.",
+      "reason": "Reason",
+      "optional": "Optional",
+      "reasonExample": "Club member, 10% promised",
+      "issued": "Invoice {number} was already given to the customer. It stays as it is: this discount is recorded against it, and you owe a credit note for it.",
+      "saveAnyway": "Save, and record a credit on it",
+      "failed": "Could not save. Try again.",
+      "saving": "Saving…",
+      "save": "Save changes",
+      "modes": {
+        "cash": "Cash",
+        "upi": "UPI",
+        "card": "Card",
+        "other": "Other"
+      },
+      "open": "Edit bill",
+      "discountLater": "Discount added later",
+      "givenBackBy": "given back by {mode}",
+      "paidByChanged": "Paid by: {from} → {to}",
+      "by": "{name}, {when}",
+      "creditOwed": "Credit owed on invoice {number}",
+      "historyTitle": "Changed after it was paid",
+      "roles": {
+        "owner": "Owner",
+        "manager": "Manager"
       }
     }
   },

@@ -3,7 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { PhoneField } from '../../components/PhoneField';
-import { IconCheck, IconChevronRight, IconMapPin, IconPhone, IconShop } from '../../components/icons';
+import { IconCheck, IconChevronRight, IconMapPin, IconPhone, IconShop, IconWhatsApp } from '../../components/icons';
 import { fromStoredPhone, toStoredPhone } from '../../lib/phone';
 import { api, ApiError, type SettingsSummary } from '../../lib/api';
 import { usePhoneProblem } from '../../lib/use-phone-problem';
@@ -12,6 +12,7 @@ import { useAreas, useMayOpen, useWritable } from '../../components/SessionProvi
 import { hasOrderQueue } from '../../lib/areas';
 import { useNouns } from '../../lib/use-nouns';
 import { cleanGoogleReviewUrl } from '../../lib/receipt-text';
+import { cleanSocialLink, THANK_YOU_NOTE_MAX, type SocialSite } from '../../lib/social-links';
 import { LogoCard } from './LogoCard';
 
 /**
@@ -49,6 +50,10 @@ type Fields = {
   phone: string;
   description: string;
   googleReviewUrl: string;
+  /** Owner, 2026-12-26 — what the WhatsApp bill carries after payment: two pages and the business's own thank-you. */
+  instagramUrl: string;
+  facebookUrl: string;
+  thankYouNote: string;
   /** Jira GRW-713 — a food business's FSSAI licence number, printed on its bills. */
   fssai: string;
   locationName: string;
@@ -82,6 +87,9 @@ function fieldsOf(s: SettingsSummary): Fields {
     phone: fromStoredPhone(s.tenant.phone),
     description: s.tenant.description,
     googleReviewUrl: cleanGoogleReviewUrl(s.tenant.googleReviewUrl ?? ''),
+    instagramUrl: s.tenant.instagramUrl ?? '',
+    facebookUrl: s.tenant.facebookUrl ?? '',
+    thankYouNote: s.tenant.thankYouNote ?? '',
     fssai: s.tenant.fssaiLicense ?? '',
     locationName: s.location?.name ?? '',
     addressLine1: s.location?.addressLine1 ?? '',
@@ -118,6 +126,7 @@ export function ProfileForm({
   const [error, setError] = useState<string | null>(null);
   const [nameError, setNameError] = useState(false);
   const [reviewUrlError, setReviewUrlError] = useState(false);
+  const [socialError, setSocialError] = useState<SocialSite | null>(null);
   const [saved, setSaved] = useState(false);
 
   const set = <K extends keyof Fields>(key: K, value: Fields[K]) => {
@@ -125,6 +134,7 @@ export function ProfileForm({
     setSaved(false);
     if (key === 'name') setNameError(false);
     if (key === 'googleReviewUrl') setReviewUrlError(false);
+    if ((key === 'instagramUrl' && socialError === 'instagram') || (key === 'facebookUrl' && socialError === 'facebook')) setSocialError(null);
   };
   const dirty = (Object.keys(f) as Array<keyof Fields>).some((k) => f[k] !== savedFields[k]);
   const multiBranch = branchCount > 1;
@@ -135,6 +145,53 @@ export function ProfileForm({
    * business has once. Its phone and "about" are each branch's now, on the branch's profile.
    */
   const businessOnly = !branchId && multiBranch;
+
+  /** The links as the API stores them (checked before this is called), and the note as typed. */
+  const thankYou = () => ({
+    instagramUrl: cleanSocialLink('instagram', f.instagramUrl) ?? '',
+    facebookUrl: cleanSocialLink('facebook', f.facebookUrl) ?? '',
+    thankYouNote: f.thankYouNote,
+  });
+  const socialField = (site: SocialSite) => {
+    const key = site === 'instagram' ? 'instagramUrl' : 'facebookUrl';
+    const id = `bp-${site}`;
+    const bad = socialError === site;
+    return (
+      <div className="field bp-span">
+        <label htmlFor={id}>
+          <span>
+            {t(`fields.${site}`)} <span className="field-optional">{tCommon('optional')}</span>
+          </span>
+        </label>
+        <input
+          id={id}
+          type="text"
+          inputMode="url"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          value={f[key]}
+          maxLength={300}
+          onChange={(e) => set(key, e.target.value)}
+          onBlur={() => {
+            if (cleanSocialLink(site, f[key]) === null) setSocialError(site);
+          }}
+          placeholder={t(`placeholders.${site}`)}
+          className={bad ? 'field-invalid' : ''}
+          aria-invalid={bad || undefined}
+          aria-describedby={bad ? `${id}-error` : `${id}-hint`}
+        />
+        {bad ? (
+          <div role="alert" className="field-error" id={`${id}-error`}>
+            {t(`errors.${site}Invalid`)}
+          </div>
+        ) : null}
+        <div className="field-hint" id={`${id}-hint`}>
+          {t(`hints.${site}`)}
+        </div>
+      </div>
+    );
+  };
 
   const save = async () => {
     /*
@@ -151,6 +208,15 @@ export function ProfileForm({
       setReviewUrlError(true);
       setError(t('errors.googleReviewUrlInvalid'));
       return;
+    }
+    if (!businessOnly) {
+      for (const site of ['instagram', 'facebook'] as const) {
+        if (cleanSocialLink(site, site === 'instagram' ? f.instagramUrl : f.facebookUrl) === null) {
+          setSocialError(site);
+          setError(t(`errors.${site}Invalid`));
+          return;
+        }
+      }
     }
     if (kitchen && !businessOnly && !isValidFssai(f.fssai)) {
       setFssaiError(true);
@@ -175,6 +241,7 @@ export function ProfileForm({
             addressCity,
             description,
             googleReviewUrl: cleanGoogleReviewUrl(googleReviewUrl).trim(),
+            ...thankYou(),
             phone: toStoredPhone(f.phone) ?? '',
             ...(kitchen ? { fssaiLicense: f.fssai.replace(/[\s-]/g, '') } : {}),
           },
@@ -212,6 +279,7 @@ export function ProfileForm({
           : {
               ...business,
               googleReviewUrl: cleanGoogleReviewUrl(f.googleReviewUrl).trim(),
+              ...thankYou(),
               phone: toStoredPhone(f.phone) ?? '',
               ...(kitchen ? { fssaiLicense: fssai.replace(/[\s-]/g, '') } : {}),
               ...(multiBranch ? {} : { locationName, addressLine1, addressCity }),
@@ -498,6 +566,46 @@ export function ProfileForm({
           ) : null}
         </div>
       </section>
+      )}
+      {/* Owner, 2026-12-26 — what the WhatsApp bill says at its foot after payment. */}
+      {businessOnly ? null : (
+        <section className="card bp-card">
+          <div className="bp-card-head">
+            <span className="bp-card-icon">
+              <IconWhatsApp />
+            </span>
+            <div>
+              <div className="bp-card-title">{t('cards.thankYou')}</div>
+              <div className="field-hint">{t('hints.thankYouCard', { customers })}</div>
+            </div>
+          </div>
+          <div className="bp-grid">
+            {socialField('instagram')}
+            {socialField('facebook')}
+            <div className="field bp-span">
+              <label htmlFor="bp-thank-you-note">
+                <span>
+                  {t('fields.thankYouNote')} <span className="field-optional">{tCommon('optional')}</span>
+                </span>
+                <span className="field-counter">
+                  {f.thankYouNote.length}/{THANK_YOU_NOTE_MAX}
+                </span>
+              </label>
+              <textarea
+                id="bp-thank-you-note"
+                value={f.thankYouNote}
+                maxLength={THANK_YOU_NOTE_MAX}
+                onChange={(e) => set('thankYouNote', e.target.value)}
+                rows={3}
+                placeholder={t('placeholders.thankYouNote')}
+                aria-describedby="bp-thank-you-note-hint"
+              />
+              <div className="field-hint" id="bp-thank-you-note-hint">
+                {t('hints.thankYouNote')}
+              </div>
+            </div>
+          </div>
+        </section>
       )}
 
       </div>

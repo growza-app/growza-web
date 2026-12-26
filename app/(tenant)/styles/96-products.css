@@ -3791,3 +3791,38 @@
 .prd-sheet .prd-footer-next {
   min-height: 2.75rem;
 }
+
+/* Owner, 2026-12-26 — Take photo and Choose photo, side by side, on a touch screen. Two 44px buttons that wrap at 344. */
+.prd-sheet .prd-photo-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+.prd-sheet .prd-photo-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: 2.75rem;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--accent-deep);
+  font: inherit;
+  font-size: var(--fs-3);
+  font-weight: 600;
+  cursor: pointer;
+}
+.prd-sheet .prd-photo-pick svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex: none;
+}
+.prd-sheet .prd-photo-pick:focus-visible {
+  outline: 2px solid var(--accent-deep);
+  outline-offset: 2px;
+}
+.prd-sheet .prd-photo-text {
+  cursor: default;
+}

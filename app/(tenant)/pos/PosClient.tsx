@@ -33,6 +33,7 @@ import { formatDate } from '../lib/format';
 import { displayPhone } from '../lib/phone';
 import { nounInSentence, pickNoun } from '../lib/nouns';
 import { receiptRows, type ReceiptRow } from '../lib/receipt-text';
+import { thankYouFrom } from '../lib/social-links';
 import { billGoesByNumber, billNumberOf, tokenOnBill } from '../lib/bill-number';
 import { useNewVisitCopy } from '../lib/use-copy';
 import { useRewardQuote } from '../lib/use-reward-quote';
@@ -1136,6 +1137,8 @@ export function PosClient({
             ...(rewardsNow ? { rewards: receiptRewardsFrom(rewardsNow, timezone, locale) } : {}),
             paidBy,
             googleReviewUrl,
+            // Owner, 2026-12-26 — the business's Instagram and Facebook pages, and its own thank-you note in place of the standard one.
+            ...thankYouFrom(branch.branches.find((b) => b.id === location), session?.branches?.find((b) => b.id === location)),
             billNo,
             returnLine: nv.returnLine(returnLine),
           },
@@ -1162,6 +1165,7 @@ export function PosClient({
             paidBy: nv.receiptPaidBy,
             seeYou: nv.receiptSeeYou,
             reviewPrompt: nv.receiptReviewPrompt,
+            followUs: nv.receiptFollowUs,
           },
           (minor) => formatMoney(String(minor)),
         );

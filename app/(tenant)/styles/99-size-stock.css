@@ -1,0 +1,389 @@
+/*
+ * Owner, 26 Dec 2026 — the count of every size on the product's Stock tab, changed in place.
+ *
+ * Phone first (344px): one row a size — the size, its count in words, then − and + at 44px on the right where the
+ * thumb is. − opens the row under it (how many, then the reason that sends it); a tap on the count opens a recount.
+ * A low size reads amber, an out one red, in words as well as colour. One line under the rows says what the last tap
+ * did, with Undo. Nothing animates.
+ */
+.pss {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.pss-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.pss-title {
+  margin: 0;
+  font-size: var(--fs-6);
+  font-weight: 600;
+}
+
+.pss-total {
+  font-size: var(--fs-3);
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pss-msg {
+  margin: 0;
+  font-size: var(--fs-3);
+  color: var(--muted);
+}
+
+.pss-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.pss-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.pss-row.is-open {
+  border: 2px solid var(--accent-deep);
+}
+
+.pss-skel {
+  min-height: 3.25rem;
+  border: none;
+}
+
+.pss-line {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 3rem;
+}
+
+.pss-size {
+  flex: none;
+  min-width: 2.5rem;
+  font-size: var(--fs-5);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.pss-count {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.75rem;
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-1);
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+}
+
+button.pss-count {
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+button.pss-count strong {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.pss-count strong {
+  font-size: var(--fs-7);
+  font-variant-numeric: tabular-nums;
+}
+
+.pss-count span {
+  font-size: var(--fs-2);
+  color: var(--muted);
+}
+
+.pss-row.is-low .pss-count span {
+  color: var(--amber-ink);
+  font-weight: 600;
+}
+
+.pss-row.is-out .pss-count,
+.pss-row.is-out .pss-count span {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.pss-step {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: none;
+}
+
+.pss-btn {
+  width: 2.75rem;
+  height: 2.75rem;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.pss-btn.is-plus {
+  border-color: var(--accent-deep);
+  color: var(--accent-deep);
+}
+
+.pss-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.pss-btn svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.pss-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0 var(--sp-2);
+  border-top: 1px solid var(--border);
+}
+
+.pss-qty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  font-size: var(--fs-3);
+  font-weight: 600;
+}
+
+.pss-qty strong {
+  min-width: 2rem;
+  text-align: center;
+  font-size: var(--fs-7);
+  font-variant-numeric: tabular-nums;
+}
+
+.pss-why {
+  margin: 0;
+  font-size: var(--fs-3);
+  color: var(--muted);
+}
+
+.pss-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.pss-reason {
+  min-height: 2.75rem;
+  flex: 1 1 auto;
+}
+
+.pss-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  font-size: var(--fs-3);
+  font-weight: 600;
+}
+
+.pss-field input {
+  min-height: 2.75rem;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font: inherit;
+  /* 16px stops iOS zooming the field on focus. */
+  font-size: 1rem;
+  color: var(--text);
+}
+
+.pss-field input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.pss-actions {
+  display: flex;
+  gap: var(--sp-2);
+}
+
+.pss-actions .btn {
+  flex: 1;
+  min-height: 2.75rem;
+}
+
+.pss-err {
+  margin: 0;
+  font-size: var(--fs-3);
+  color: var(--danger);
+}
+
+.pss-toast {
+  /* Pinned to the bottom of the sheet while the rows run past it, so a tap on size 13 still shows what it did. */
+  position: sticky;
+  bottom: var(--sp-2);
+  z-index: 1;
+  border: 1px solid var(--accent-deep);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  min-height: 2.75rem;
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  font-size: var(--fs-3);
+  font-weight: 600;
+}
+
+.pss-undo {
+  flex: none;
+  min-height: 2.75rem;
+  padding: 0 var(--sp-3);
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--accent-deep);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.pss-undo:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Owner, 26 Dec 2026 — the add form's count per size: the same row, with a box between − and + to type a number. */
+.prd-new-counts .pss-rows {
+  margin-top: var(--sp-1);
+}
+
+.prd-new-count-step {
+  margin-left: auto;
+  gap: var(--sp-1);
+}
+
+/* Three classes to win over `.prd-input.prd-input` (width 100%), which pushed the + off a 344px screen. */
+.prd-input.prd-input.prd-new-count {
+  flex: none;
+  width: 3.75rem;
+  min-height: 2.75rem;
+  padding: 0 var(--sp-1);
+  text-align: center;
+  /* 16px stops iOS zooming the field on focus. */
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.prd-new-counts-group {
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-3);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.prd-new-counts-total {
+  font-weight: 600;
+}
+
+/* Owner, 26 Dec 2026 — Price by size, under Sell price: one quiet line closed, a short list of filled boxes open. */
+.prd-size-prices {
+  margin-top: var(--sp-2);
+}
+
+.prd-size-prices-link {
+  min-height: 2.75rem;
+  text-align: left;
+}
+
+.prd-own-prices {
+  margin: 0;
+}
+
+.prd-size-prices-panel {
+  display: grid;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--page-bg);
+}
+
+.prd-size-prices-head {
+  display: grid;
+  gap: var(--sp-1);
+}
+
+.prd-size-prices-rows {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.prd-size-price-row {
+  display: grid;
+  grid-template-columns: minmax(3.5rem, auto) 1fr;
+  align-items: center;
+  column-gap: var(--sp-3);
+}
+
+.prd-size-price-row > .field-hint,
+.prd-size-price-row > .field-error {
+  grid-column: 2;
+}
+
+.prd-size-price-name {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.prd-size-price-boxes {
+  display: flex;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+/* A size that sells for its own price reads apart from the ones at the Sell price. */
+.prd-input.prd-input.prd-size-price.is-own {
+  border-color: var(--accent-deep);
+  font-weight: 600;
+}
+
+.prd-size-prices-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.prd-kept-own {
+  margin-top: var(--sp-2);
+}

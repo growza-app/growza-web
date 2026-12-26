@@ -20,6 +20,8 @@ import { computeReturnWindow } from '../../sales/sales-helpers';
 import { returnReasonKey } from '../../lib/return-reasons';
 import { intlLocale } from '../../lib/format';
 import { SwapSizeSheet } from './SwapSizeSheet';
+import { EditBillSheet } from '../../components/EditBillSheet';
+import { editedBy, isDiscountEdit, isPaidByEdit } from '../../lib/edit-bill';
 import { batchWords } from './line-batches';
 import { AttachClientSheet } from './AttachClientSheet';
 import { AddNumberSheet } from './AddNumberSheet';
@@ -60,6 +62,7 @@ export function OrderClient({
   const t = useTranslations('orders');
   const tTables = useTranslations('posTables');
   const tPrint = useTranslations('print');
+  const tEdit = useTranslations('orders.editBill');
   const locale = useLocale();
   const writable = useWritable();
   // Restaurant QA 2026-10-24 — who the order is for, in the business's word (Guest, Customer).
@@ -94,6 +97,8 @@ export function OrderClient({
   // QA 2026-10-23 — what came back can be sold again (back on the shelf) or not (kept off it): asked with "came back", where there is a shelf.
   const [saleable, setSaleable] = useState(true);
   const [returning, setReturning] = useState(false);
+  // Owner, 2026-12-26 — "Edit bill": a missed discount, or the way it was paid, put right after the money is in.
+  const [editingBill, setEditingBill] = useState(false);
   // Jira GRW-617 — the line whose size is being swapped.
   const [swapping, setSwapping] = useState<string | null>(null);
   // Jira GRW-613 — "This is a client of ours", for a buyer the shop recognises.
@@ -259,6 +264,8 @@ export function OrderClient({
    * control at all, from the first paint.
    */
   const somethingKept = order.lines.some((l) => l.qty > l.returnedQty);
+  // Owner, 2026-12-26 — the server says who may edit THIS paid bill (owner or manager, own branch, inside the return window).
+  const canEditBill = writable && hasMoney && isCounter && isPaidCounter && somethingKept && order.canEditBill === true && (order.totalMinor ?? 0) > 0;
   const returnable: ReturnableSaleBill | null =
     isCounter && hasMoney && order.lines.every((l) => l.priceMinor !== undefined) && isPaidCounter
       ? {
@@ -536,6 +543,25 @@ export function OrderClient({
                       <dd>{t('detail.pointsUsedValue', { points: order.rewardPoints.points, off: money(order.rewardPoints.discountMinor) ?? '' })}</dd>
                     </div>
                   ) : null}
+                  {/* Owner, 2026-12-26 — every change made after the bill was paid: what, how it went back, who, when, why. */}
+                  {(order.billEdits ?? []).map((e) => (
+                    <div key={`${e.at}-${e.afterMinor}`} className="ord-d-note ord-d-bill-edit">
+                      <dt>{isDiscountEdit(e) ? tEdit('discountLater') : tEdit('paidByTitle')}</dt>
+                      <dd>
+                        {isDiscountEdit(e) ? (
+                          <span>
+                            −{money(e.discountMinor ?? 0)} · {tEdit('givenBackBy', { mode: modeWords[e.refundMode ?? ''] ?? e.refundMode ?? '' })}
+                          </span>
+                        ) : null}
+                        {e.creditAgainstInvoice ? <span>{tEdit('creditOwed', { number: e.creditAgainstInvoice })}</span> : null}
+                        {isPaidByEdit(e) ? <span>{tEdit('paidByChanged', { from: modeWords[e.paidByBefore ?? ''] ?? e.paidByBefore ?? '—', to: modeWords[e.paidByAfter ?? ''] ?? e.paidByAfter ?? '' })}</span> : null}
+                        <span className="ord-d-bill-edit-who">
+                          {tEdit('by', { name: editedBy(e, (r) => tEdit(`roles.${r}`)), when: when(e.at) })}
+                          {e.reason ? ` · ${e.reason}` : ''}
+                        </span>
+                      </dd>
+                    </div>
+                  ))}
                   {(order.payments ?? []).map((p) => (
                     <div key={p.mode}>
                       {/* An app's order was paid to the app: "Paid on Swiggy", never "Paid by other". */}
@@ -601,7 +627,7 @@ export function OrderClient({
                   const canReprintKot = !counted && (isCounter || fromApp) && toSend;
                   const showReceipt = isPaidCounter && somethingKept;
                   const showReturn = somethingKept && Boolean(returnable && canReturn);
-                  if (!canPrintBill && !canReprintKot && !showReceipt && !showReturn) return null;
+                  if (!canPrintBill && !canReprintKot && !showReceipt && !showReturn && !canEditBill) return null;
                   return (
                     <div className="ord-d-paper">
                       {canPrintBill || canReprintKot ? (
@@ -627,10 +653,19 @@ export function OrderClient({
                         </div>
                       ) : null}
                       {showReceipt && !canPrintBill ? <DocumentAction visitKey={order.id} primary compact /> : null}
-                      {showReturn ? (
-                        <button type="button" className="ord-d-return-link" onClick={() => setReturning(true)}>
-                          {t('detail.returnItems')}
-                        </button>
+                      {showReturn || canEditBill ? (
+                        <div className="ord-d-quiet-links">
+                          {canEditBill ? (
+                            <button type="button" className="ord-d-return-link" onClick={() => setEditingBill(true)}>
+                              {tEdit('open')}
+                            </button>
+                          ) : null}
+                          {showReturn ? (
+                            <button type="button" className="ord-d-return-link" onClick={() => setReturning(true)}>
+                              {t('detail.returnItems')}
+                            </button>
+                          ) : null}
+                        </div>
                       ) : null}
                     </div>
                   );
@@ -796,6 +831,21 @@ export function OrderClient({
           }}
           // A swap whose answer was lost may have happened: redraw from the server so the sheet never offers units already swapped.
           onUnsure={() => void refresh()}
+        />
+      ) : null}
+
+      {editingBill && canEditBill ? (
+        <EditBillSheet
+          orderId={order.id}
+          totalMinor={order.totalMinor ?? 0}
+          paidBy={(order.payments ?? []).map((p) => p.mode)}
+          paidInParts={(order.payments?.length ?? 0) > 1}
+          isOwner={isOwner}
+          onClose={() => setEditingBill(false)}
+          onSaved={() => {
+            setEditingBill(false);
+            void refresh();
+          }}
         />
       ) : null}
 

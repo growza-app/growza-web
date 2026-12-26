@@ -70,6 +70,7 @@ import { autoFocusField, useAutoFocusField } from '../../shared/a11y/soft-keyboa
 import { ReceiptShare } from './ReceiptShare';
 import { PaymentDone } from './PaymentDone';
 import { confirmRows, receiptRows, type ReceiptRow } from '../lib/receipt-text';
+import { thankYouFrom } from '../lib/social-links';
 import {
   IconArrowLeft,
   IconCheck,
@@ -2033,6 +2034,8 @@ export function NewVisitSheet({
             }
           : {}),
         googleReviewUrl,
+        // Owner, 2026-12-26 — the business's Instagram and Facebook pages, and its own thank-you note in place of the standard one.
+        ...thankYouFrom(all.find((b) => b.id === activeBranchId)),
         returnLine,
       },
       {
@@ -2049,6 +2052,7 @@ export function NewVisitSheet({
         paidBy: nv.receiptPaidBy,
         seeYou: nv.receiptSeeYou,
         reviewPrompt: nv.receiptReviewPrompt,
+        followUs: nv.receiptFollowUs,
         // The till's own words, deliberately: one wording for points wherever a bill is settled.
         rewardsTitle: tRewards('receiptTitle'),
         rewardRedeemed: (points, amount) => tRewards('receiptUsed', { points, amount }),

@@ -103,7 +103,7 @@ describe('the product sheet carries both codes and the collapsed Tax group', () 
   it('holds Save on a barcode with a space, and says why under the field', () => {
     // Only where the box is drawn (a business that counts): a kitchen never sees it, so a stored code cannot block Save unseen.
     expect(sheet).toMatch(/const barcodeBad = counted && barcode\.trim\(\) !== '' && !\/\^\[!-~\]\+\$\/\.test\(barcode\.trim\(\)\);/);
-    expect(sheet).toMatch(/&& !barcodeBad;/);
+    expect(sheet).toMatch(/&& !barcodeBad && !countsBad && !sizeEdit\.bad;/);
     expect(sheet).toMatch(/aria-describedby=\{barcodeBad \? 'prd-barcode-error' : 'prd-codes-hint'\}/);
   });
   it('a kitchen (stock not counted) gets no SKU, no barcode and no HSN; its GST points at Settings once every order type has a rate', () => {

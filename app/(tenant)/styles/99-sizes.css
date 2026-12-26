@@ -16,6 +16,23 @@
   .szg-back-btn {
     display: none;
   }
+
+  /* Owner's review, 26 Dec 2026 — on a phone "Marketplace codes" took a second header row (150px of an 820px screen). It moves under the page. */
+  .szg-codes-head {
+    display: none;
+  }
+}
+
+.szg-codes-foot {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .szg-codes-foot {
+    display: flex;
+    justify-content: center;
+    margin-top: var(--sp-4);
+  }
 }
 
 .szg-page {
