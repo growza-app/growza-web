@@ -6809,6 +6809,52 @@
         "other": "Other",
         "not_recorded": "Not noted"
       }
+    },
+    "editBill": {
+      "title": "Edit bill",
+      "close": "Close",
+      "discountTitle": "Add a discount",
+      "discountKind": "Discount in",
+      "inRupees": "₹",
+      "inPercent": "%",
+      "amountRupees": "Discount (₹)",
+      "amountPercent": "Discount (%)",
+      "notANumber": "Type a number, like 200",
+      "tooMuch": "At most what is left of the bill, {total}",
+      "onlyOwnerFree": "Only the owner can make a bill free",
+      "reasonForFree": "Say why the bill is free",
+      "reasonForDiscount": "Say why the discount is given",
+      "nothingYet": "Add a discount or change how it was paid",
+      "newTotal": "Bill {before} → {after}",
+      "billNow": "Bill now {total}",
+      "giveBackBy": "Give {amount} back by",
+      "paidByTitle": "Paid by",
+      "paidInParts": "This bill was paid in parts, so how it was paid cannot be changed here.",
+      "reason": "Reason",
+      "optional": "Optional",
+      "reasonExample": "Club member, 10% promised",
+      "issued": "Invoice {number} was already given to the customer. It stays as it is: this discount is recorded against it, and you owe a credit note for it.",
+      "saveAnyway": "Save, and record a credit on it",
+      "failed": "Could not save. Try again.",
+      "saving": "Saving…",
+      "save": "Save changes",
+      "modes": {
+        "cash": "Cash",
+        "upi": "UPI",
+        "card": "Card",
+        "other": "Other"
+      },
+      "open": "Edit bill",
+      "discountLater": "Discount added later",
+      "givenBackBy": "given back by {mode}",
+      "paidByChanged": "Paid by: {from} → {to}",
+      "by": "{name}, {when}",
+      "creditOwed": "Credit owed on invoice {number}",
+      "historyTitle": "Changed after it was paid",
+      "roles": {
+        "owner": "Owner",
+        "manager": "Manager"
+      }
     }
   },
   "settingsChannels": {

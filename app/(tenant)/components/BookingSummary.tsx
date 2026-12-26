@@ -2,15 +2,18 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { pickNoun } from '../lib/nouns';
 
-import { api, formatMoney, formatTime, type Appointment, type BookingCorrection, type Service } from '../lib/api';
+import { api, formatMoney, formatTime, type Appointment, type BillEditState, type BookingCorrection, type Service } from '../lib/api';
 import { formatDateWithWeekday } from '../lib/format';
 import { bookingBill, clientNameLabel, formatDuration, type BookingGroup } from '../lib/appointment-display';
 import { dialable } from './BookingSheet';
 import { CorrectBookingSheet } from './CorrectBookingSheet';
 import { IconCheck, IconClose, IconEdit, IconPackages, IconPhone, IconReturn } from './icons';
-import { useMayUse } from './SessionProvider';
+import { useMayUse, useSession, useWritable } from './SessionProvider';
+import { EditBillSheet } from './EditBillSheet';
+import { editedBy, isDiscountEdit, isPaidByEdit } from '../lib/edit-bill';
 import { useLabel } from './LabelsProvider';
 import { useNouns } from '../lib/use-nouns';
 import { useDialog } from '../../shared/a11y/useDialog';
@@ -42,12 +45,33 @@ export function BookingSummary({
   const tc = useTranslations('chrome');
   const tn = useTranslations('nouns');
   const tfix = useTranslations('chrome.correct');
+  const tEdit = useTranslations('orders.editBill');
   const { product } = useNouns();
   const mayCorrect = useMayUse('booking.correct');
   const [services, setServices] = useState<Service[] | null>(null);
   const [correcting, setCorrecting] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [corrections, setCorrections] = useState<BookingCorrection[]>([]);
+  // Owner, 2026-12-26 — "Edit bill": a missed discount (given back, and how), or how it was paid (the owner's), on a paid visit.
+  const [editingBill, setEditingBill] = useState(false);
+  const [billState, setBillState] = useState<BillEditState | null>(null);
+  const router = useRouter();
+  const session = useSession();
+  const writable = useWritable();
+  // The bill's key as the edit route takes it: a visit's group id, or its one leg's id (a shop's sale row carries the sale's id).
+  const billKey = booking.appointments[0]?.bookingGroupId ?? booking.appointments[0]?.id ?? null;
+  const hasFinished = booking.appointments.some((a) => a.status === 'completed');
+  const mayAsk = writable && hasFinished && (session?.role == null || session.role === 'owner' || session.role === 'manager');
+  // Review 2 #1 #5 #7 — whether THIS viewer may edit it now, what an edit can discount and the edits so far, all from the server:
+  // the button is drawn exactly when the route would take it. A failed read draws no button and no history.
+  useEffect(() => {
+    if (!mayAsk || !billKey) return;
+    let live = true;
+    api.billEdit(billKey).then((s) => live && setBillState(s), () => {});
+    return () => {
+      live = false;
+    };
+  }, [mayAsk, billKey]);
   const serviceLegs = booking.appointments.filter((a) => Boolean(a.serviceId || a.serviceName));
   const firstId = serviceLegs[0]?.id;
   // The owner sees what was changed on a finished visit, so a figure that moved is never a mystery. A failed read
@@ -91,6 +115,27 @@ export function BookingSummary({
       setLoadFailed(true);
     }
   };
+
+  const canEditBill = mayAsk && billState?.canEdit === true;
+  const modeWord = (m: string | null) => ((PAYMENT_MODE_KEYS as readonly string[]).includes(m ?? '') ? tc(`pay.${m as (typeof PAYMENT_MODE_KEYS)[number]}`) : (m ?? '—'));
+
+  if (editingBill && billState) {
+    return (
+      <EditBillSheet
+        orderId={billState.visitKey}
+        totalMinor={billState.totalMinor}
+        paidBy={billState.paidWays}
+        paidInParts={billState.paidInParts}
+        isOwner={billState.isOwner}
+        onClose={() => setEditingBill(false)}
+        onSaved={() => {
+          setEditingBill(false);
+          router.refresh();
+          onClose();
+        }}
+      />
+    );
+  }
 
   if (correcting && services) {
     return (
@@ -305,6 +350,35 @@ export function BookingSummary({
           </>
         )}
 
+        {/* Owner, 2026-12-26 (review 2 #7) — every change made to the bill after it was paid: who, when, why, what moved. */}
+        {billState && billState.edits.length > 0 && (
+          <>
+            <div className="summary-section-label">{tEdit('historyTitle')}</div>
+            {billState.edits.map((e) => (
+              <div className="summary-correction" key={`${e.at}-${e.afterMinor}`}>
+                <div className="summary-correction-when">
+                  {formatDateWithWeekday(e.at, timezone, { locale, withYear: false })} · {formatTime(e.at, timezone)} · {editedBy(e, (r) => tEdit(`roles.${r}`))}
+                </div>
+                {isDiscountEdit(e) && (
+                  <div className="summary-line">
+                    <span>{tEdit('discountLater')}</span>
+                    <span>
+                      −{formatMoney(String(e.discountMinor ?? 0))} · {tEdit('givenBackBy', { mode: modeWord(e.refundMode) })}
+                    </span>
+                  </div>
+                )}
+                {isPaidByEdit(e) && (
+                  <div className="summary-line">
+                    <span>{tEdit('paidByChanged', { from: modeWord(e.paidByBefore), to: modeWord(e.paidByAfter) })}</span>
+                  </div>
+                )}
+                {e.creditAgainstInvoice ? <div className="summary-correction-reason">{tEdit('creditOwed', { number: e.creditAgainstInvoice })}</div> : null}
+                {e.reason && <div className="summary-correction-reason">{e.reason}</div>}
+              </div>
+            ))}
+          </>
+        )}
+
         {loadFailed && (
           <div role="alert" style={{ padding: '10px 0 0', fontSize: 13, color: 'var(--danger)' }}>
             {tfix('loadFailed')}
@@ -317,6 +391,12 @@ export function BookingSummary({
             <button type="button" className="btn btn-ghost" onClick={onReturnProducts}>
               <IconReturn />
               {t('returnProducts', { product })}
+            </button>
+          ) : null}
+          {canEditBill ? (
+            <button type="button" className="btn btn-ghost" onClick={() => setEditingBill(true)}>
+              <IconEdit />
+              {tEdit('open')}
             </button>
           ) : null}
           {mayCorrect && booking.appointments.some((a) => a.status === 'completed') && serviceLegs.length > 0 && (

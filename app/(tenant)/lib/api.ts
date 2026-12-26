@@ -226,7 +226,7 @@ import type {
   ManualMovementKind,
   VisitRewards, AddonGroup, AddonGroupInput, KitchenCard, KitchenStockList, StockMaterial, MaterialUnit, DishRecipe, MaterialImportRow, MaterialImportReview,
   StockSupplier, SupplierPage, SupplierAccount, SendBack, SendBackReason, ToPayPage, ClearedBill, SupplierPaymentRow, SupplierPayMode, SupplierOrderPage, SupplierOrderDetail, SupplierOrderEdit, SupplierOrderState, DeliveryPage, DeliveryDetail, DeliveryInput, CostHistory, RememberedPack, PurchaseSummary, PurchaseDetail, PurchaseInput, WasteReason, MaterialMovement, StockCount, FinishedCount,
-  BuyList, PriceTrend, DishCost, FoodCostReportPage, StockLossReportPage, RecipeCostDish, MadeBarcodes, PriceBatch } from './api-types';
+  BuyList, PriceTrend, DishCost, FoodCostReportPage, StockLossReportPage, RecipeCostDish, MadeBarcodes, PriceBatch, BillEditState } from './api-types';
 import type { DaySummary, HomeOverview, HomePeriod, QueueEntry, ShopDaySummary, TokenBoard } from './home-types';
 import type { BranchSettings } from './branch-types';
 
@@ -1607,6 +1607,24 @@ export const api = {
     },
     location?: string | null,
   ) => patch<SettingsSummary>(`/api/v1/settings/gst${atBranch(location)}`, body),
+
+  /**
+   * Owner, 2026-12-26 — change a paid bill: a missed discount given back (and how), or the way it was paid put right. The
+   * owner or a manager, within the return window. A bill already handed over answers 409 `document_issued` until acknowledged.
+   */
+  /** Review 2 — may THIS viewer edit this bill now, what an edit can discount, and the edits so far. Any key of the bill. */
+  billEdit: (key: string) => get<BillEditState>(`/api/v1/sales/${encodeURIComponent(key)}/edit`),
+  editBill: (
+    saleId: string,
+    body: {
+      discountMinor?: number;
+      refundMode?: 'cash' | 'card' | 'upi' | 'other';
+      paidBy?: 'cash' | 'card' | 'upi' | 'other';
+      reason?: string;
+      acknowledgeIssuedDocument?: boolean;
+      idempotencyKey?: string;
+    },
+  ) => post<{ beforeMinor: number; afterMinor: number; discountMinor: number; replayed: boolean }>(`/api/v1/sales/${encodeURIComponent(saleId)}/edit`, body),
 
   /** 0127 — return one or more products against a settled bill within the business's return window. */
   returnSaleProducts: (

@@ -166,6 +166,7 @@ const ACTION_LABELS: Record<string, string> = {
   'payment.record_offline': 'Offline payment recorded',
   'payment.attribution_conflict': 'Payment attribution conflict',
   'payment.refund_recorded': 'Refund recorded',
+  'payment.bill_edited': 'Paid bill edited',
   // Jira GRW-780 — money paid out to a supplier, and a payment undone.
   'payment.supplier_paid': 'Supplier paid',
   'payment.supplier_payment_undone': 'Supplier payment undone',
