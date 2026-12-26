@@ -12,6 +12,9 @@ describe('scan feedback — the tones', () => {
     expect(TONES.ok).toHaveLength(1);
     expect(TONES.ok[0].hz).toBeGreaterThan(1000);
     expect(TONES.ok[0].len).toBeLessThanOrEqual(0.1);
+    // Owner, 2026-12-27 — a scanner's piezo beep (a square near 2.7 kHz), not a soft sine chime.
+    expect(TONES.ok[0].type).toBe('square');
+    expect(TONES.ok[0].hz).toBeGreaterThanOrEqual(2400);
     expect(TONES.bad).toHaveLength(2);
     for (const t of TONES.bad) expect(t.hz).toBeLessThan(400);
   });

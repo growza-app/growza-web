@@ -543,6 +543,43 @@
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * Owner, 2026-12-27 — "the number sits on the icon and the icon hides it". The drawing of a product with no photo is
+ * lifted (`.photo-none svg`, z-index 1) and the stepper had no z-index, so on a phone the bottle was drawn over the
+ * count. The stepper is now above the drawing, and solid: the desk's green pill with white figures, so the count reads
+ * on any tile colour, not a white pill on a pale tile.
+ */
+.pf-tile > .pf-tile-qty {
+  z-index: 2;
+  background: var(--accent-deep);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+}
+
+.pf-tile > .pf-tile-qty .pf-qty-btn,
+.pf-tile > .pf-tile-qty .pf-qty-n {
+  color: #fff;
+}
+
+.pf-tile > .pf-tile-qty .pf-qty-btn[aria-disabled='true'] {
+  color: #fff;
+  opacity: 0.45;
+}
+
+/* A product with sizes shows the count alone (the size sheet takes one off): a round badge in the corner, not a bar. */
+.pf-tile > .pf-tile-qty:not(:has(.pf-qty-btn)) {
+  left: auto;
+  min-width: 2rem;
+  height: 2rem;
+  padding: 0 var(--sp-2);
+  grid-template-columns: auto;
+  justify-content: center;
+}
+
+.pf-tile > .pf-tile-qty:not(:has(.pf-qty-btn)) .pf-qty-n {
+  font-size: 0.9375rem;
+}
+
 .pf-tray {
   position: fixed;
   left: 0;

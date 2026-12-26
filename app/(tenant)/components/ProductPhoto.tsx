@@ -18,6 +18,14 @@ export type ProductGraphicKind =
   | 'socks'
   | 'ball'
   | 'bottle'
+  // Owner, 2026-12-27 — a clothes shop's suits and sarees, a sports shop's rackets, bats, weights and board games, and a
+  // plain price tag for whatever the rules do not know (it was a bottle, so a Banarasi silk suit showed a bottle).
+  | 'dress'
+  | 'racket'
+  | 'bat'
+  | 'dumbbell'
+  | 'game'
+  | 'tag'
   | 'bowl'
   | 'bread'
   | 'rice'
@@ -73,13 +81,24 @@ export function resolveProductGraphic(
   if (/\b(tie|necktie|cravat|lanyard|ribbon)s?\b/.test(hay)) return { kind: 'tie', tone: 'rose' };
   if (/\b(fancy\s*bag|hand\s*bag|tote|purse|pouch|clutch|duffel)s?\b/.test(hay)) return { kind: 'handbag', tone: 'purple' };
   if (/\b(bag|backpack|rucksack|satchel|kitbag)s?\b/.test(hay)) return { kind: 'backpack', tone: 'blue' };
-  if (/\b(blazer|coat|jacket|sweater|cardigan|hoodie|vest|waistcoat)s?\b/.test(hay)) return { kind: 'blazer', tone: 'purple' };
+  // A man's suit or a sherwani is a jacket; any other suit in an Indian shop is a salwar suit, drawn as the dress below.
+  if (/\b(sherwani|blazer|coat|jacket|sweater|cardigan|hoodie|vest|waistcoat)s?\b/.test(hay) || (/\bsuits?\b/.test(hay) && /\b(men'?s?|gents|formal|[23][\s-]?piece|tuxedo)\b/.test(hay))) {
+    return { kind: 'blazer', tone: 'purple' };
+  }
+  if (/\b(suit|saree|sari|lehenga|lehnga|ghagra|choli|dupatta|salwar|anarkali|gown|dress|frock|kaftan|nighty|nightie)s?\b/.test(hay)) return { kind: 'dress', tone: 'rose' };
   if (/\b(trouser|pant|jean|short|skirt|chino|legging|bottom|lower|trackpant)s?\b/.test(hay)) return { kind: 'trousers', tone: 'blue' };
   if (/\b(shoe|sneaker|boot|sandal|loafer|footwear|slipper|canvas)(es|s)?\b/.test(hay)) return { kind: 'shoes', tone: 'amber' };
   if (/\b(sock|stocking|anklet|cap|hat|badge|crest|glove|scarf|scarves)s?\b/.test(hay)) return { kind: 'socks', tone: 'rose' };
   // A ball, by the product's NAME only: a sports shop's "Football" category also holds its shin guards and cones, and
   // they are not balls. Before the bottle fallback, which drew a football and a tube of shuttlecocks as bottles.
-  if (/\b(ball|football|shuttlecock|shuttle)s?\b/.test((product.name ?? '').toLowerCase())) return { kind: 'ball', tone: 'green' };
+  const named = (product.name ?? '').toLowerCase();
+  // Not a ball's pump, needle or net: "Ball Hand Pump" drew a football.
+  if (/\b(ball|football|shuttlecock|shuttle)s?\b/.test(named) && !/\b(pump|needle|net|holder|stand|bag)s?\b/.test(named)) return { kind: 'ball', tone: 'green' };
+  // A sports shop's own shapes, by the NAME (a "Cricket" category also holds the helmet and the pads).
+  if (/\b(racket|racquet)s?\b/.test(named)) return { kind: 'racket', tone: 'blue' };
+  if (/\bbats?\b/.test(named)) return { kind: 'bat', tone: 'amber' };
+  if (/\b(dumbbell|kettlebell|barbell|weight plate|weights)s?\b/.test(named)) return { kind: 'dumbbell', tone: 'purple' };
+  if (/\b(chess|carrom|ludo|board game|scrabble|monopoly|jenga|puzzle|playing cards)s?\b/.test(named)) return { kind: 'game', tone: 'green' };
   /*
    * Owner, 2026-11-21 — a dish named in Hindi gets its drawing too (it fell through to the bottle). Matched on the NAME,
    * before the English rules, since its section is often still English ("पनीर टिक्का" in "Starters"). No `\b`: a word
@@ -108,6 +127,8 @@ export function resolveProductGraphic(
     return { kind: 'bottle', tone: 'blue' };
   }
   if (/\b(shirt|t-shirt|tee|top|kurta|kurti|blouse|tunic|polo|jersey|uniform)s?\b/.test(hay)) return { kind: 'shirt', tone: 'green' };
+  // A clothes shop's own section names: what the rules above did not place is still a garment, not a bottle.
+  if (/\b(clothing|clothes|apparel|garments?|fashion|ethnic|textiles?|fabrics?|menswear|womenswear|kidswear)\b/.test(hay)) return { kind: 'shirt', tone: 'green' };
   // After it, so a uniform shop's "Water Bottle" stays a bottle while a kitchen's "Mineral Water" is a drink.
   if (/\b(chai|tea|coffee|latte|lassi|juice|soda|shake|smoothie|chaas|buttermilk|cola|drink|mocktail|water|beverage)s?\b/.test(hay)) {
     return { kind: 'drink', tone: 'amber' };
@@ -151,7 +172,7 @@ export function resolveProductGraphic(
     hash = (hash * 31 + hay.charCodeAt(i)) >>> 0;
   }
   const tone = hay.trim().length > 0 ? TONES[hash % TONES.length]! : 'green';
-  return { kind: 'bottle', tone };
+  return { kind: 'tag', tone };
 }
 
 /** The drawing alone, for a tile that is not a product's (Inventory's ingredient tile). */
@@ -445,6 +466,57 @@ export function GraphicSvg({ kind }: { kind: ProductGraphicKind }) {
           <line x1="12" y1="5.3" x2="12" y2="6.6" />
         </svg>
       );
+    case 'dress':
+      return (
+        <svg {...base}>
+          <path d="M9.2 3.5h5.6l-.9 4 4.6 12.5H5.5l4.6-12.5Z" fill="currentColor" fillOpacity="0.16" />
+          <path d="M10.1 7.5h3.8" />
+          <path d="M10.2 3.5 12 5.6l1.8-2.1" />
+          <path d="M8.2 13.5c2.4 1 5.2 1 7.6 0" />
+        </svg>
+      );
+    case 'racket':
+      return (
+        <svg {...base}>
+          <ellipse cx="14.6" cy="9.4" rx="4.8" ry="6" transform="rotate(45 14.6 9.4)" fill="currentColor" fillOpacity="0.16" />
+          <path d="M11.2 12.8 4 20" />
+          <path d="M12.4 7.2l4.4 4.4M14.6 5.6l3.8 3.8M10.8 9.4l3.8 3.8" />
+        </svg>
+      );
+    case 'bat':
+      return (
+        <svg {...base}>
+          <path d="M17.2 3.6l3.2 3.2-9.6 9.6-3.2-3.2Z" fill="currentColor" fillOpacity="0.16" />
+          <path d="M9.2 14.8 4 20" />
+          <path d="M15.5 6.8l1.7 1.7" />
+        </svg>
+      );
+    case 'dumbbell':
+      return (
+        <svg {...base}>
+          <rect x="2.5" y="9" width="3" height="6" rx="1" />
+          <rect x="18.5" y="9" width="3" height="6" rx="1" />
+          <rect x="5.5" y="6.5" width="3" height="11" rx="1" fill="currentColor" fillOpacity="0.16" />
+          <rect x="15.5" y="6.5" width="3" height="11" rx="1" fill="currentColor" fillOpacity="0.16" />
+          <line x1="8.5" y1="12" x2="15.5" y2="12" />
+        </svg>
+      );
+    case 'game':
+      return (
+        <svg {...base}>
+          <rect x="4" y="4" width="16" height="16" rx="2" />
+          <rect x="4" y="4" width="8" height="8" fill="currentColor" fillOpacity="0.22" stroke="none" />
+          <rect x="12" y="12" width="8" height="8" fill="currentColor" fillOpacity="0.22" stroke="none" />
+          <path d="M4 12h16M12 4v16" />
+        </svg>
+      );
+    case 'tag':
+      return (
+        <svg {...base}>
+          <path d="M3.5 11.6V4.5a1 1 0 0 1 1-1h7.1l8.4 8.4a1.5 1.5 0 0 1 0 2.1l-6.5 6.5a1.5 1.5 0 0 1-2.1 0Z" fill="currentColor" fillOpacity="0.16" />
+          <circle cx="8" cy="8" r="1.4" />
+        </svg>
+      );
     case 'bottle':
     default:
       return <IconProducts />;
@@ -452,7 +524,8 @@ export function GraphicSvg({ kind }: { kind: ProductGraphicKind }) {
 }
 
 /**
- * Owner, 2026-10-18 — a product's picture: its own upload, or a plain tile with a bottle on it.
+ * Owner, 2026-10-18 — a product's picture: its own upload, or a plain tile with a drawing on it (a price tag when
+ * nothing in its name is known, since 2026-12-27).
  *
  * It used to fall back to `/service-photos/default.jpg`, a photograph of a salon's interior, so a shelf of twenty
  * products that nobody had photographed showed the same room twenty times, on the till and in production. A

@@ -152,10 +152,32 @@ describe('a kitchen reads sixty-nine rows a day, so a dish gets a dish', () => {
     expect(kindOf('पापड़ मसाला', 'Starters')).not.toBe('handi');
   });
 
-  it("a kitchen's dish the rules do not know is a bowl; a shop's product is still its bottle", () => {
+  it("a kitchen's dish the rules do not know is a bowl; a shop's product is a price tag", () => {
     expect(resolveProductGraphic({ name: "Chef's Special", categoryName: 'Specials' }, { kitchen: true }).kind).toBe('bowl');
     expect(resolveProductGraphic({ name: 'Family Combo' }, { kitchen: true }).kind).toBe('bowl');
-    expect(resolveProductGraphic({ name: 'Mystery Box', categoryName: 'Gifts' }).kind).toBe('bottle');
+    // Owner, 2026-12-27 — a bottle on anything unknown put a bottle on a silk suit; a tag claims nothing.
+    expect(resolveProductGraphic({ name: 'Mystery Box', categoryName: 'Gifts' }).kind).toBe('tag');
+  });
+
+  it('a clothes shop and a sports shop get their own drawings, never the bottle (owner, 2026-12-27)', () => {
+    expect(kindOf('Banarasi Silk Suit', 'Ladies suits')).toBe('dress');
+    expect(kindOf('Kanjivaram Saree', 'Sarees')).toBe('dress');
+    expect(kindOf('Bridal Lehenga', 'Ethnic wear')).toBe('dress');
+    expect(kindOf('Chikankari Dupatta', 'Ethnic wear')).toBe('dress');
+    expect(kindOf("Men's 3 Piece Suit", 'Formal')).toBe('blazer');
+    expect(kindOf('Wedding Sherwani', 'Ethnic wear')).toBe('blazer');
+    expect(kindOf('Palazzo', 'Clothing')).toBe('shirt');
+    expect(kindOf('Badminton Racket', 'Racket sports')).toBe('racket');
+    expect(kindOf('English Willow Cricket Bat', 'Cricket')).toBe('bat');
+    expect(kindOf('Batting Pads', 'Cricket')).not.toBe('bat');
+    expect(kindOf('Dumbbell Pair', 'Fitness')).toBe('dumbbell');
+    expect(kindOf('Chess Set', 'Indoor games')).toBe('game');
+    expect(kindOf('Carrom Board', 'Indoor games')).toBe('game');
+    expect(kindOf('Ball Hand Pump', 'Accessories')).not.toBe('ball');
+    expect(kindOf('Football', 'Football')).toBe('ball');
+    for (const [name, category] of [['Banarasi Silk Suit', ''], ['Cricket Helmet', 'Cricket'], ['Carrom Board', '']] as const) {
+      expect(kindOf(name, category), name).not.toBe('bottle');
+    }
   });
 
   it('a starter is drawn as what it is, and a curry made from a tikka is still a curry', () => {
@@ -198,7 +220,7 @@ describe('a kitchen reads sixty-nine rows a day, so a dish gets a dish', () => {
       ['Mineral Water (1 L)', 'Beverages'],
       ['Soft Drink (300 ml)', 'Beverages'],
     ];
-    const plain = menu.filter(([name, category]) => resolveProductGraphic({ name, categoryName: category }).kind === 'bottle');
+    const plain = menu.filter(([name, category]) => ['bottle', 'tag'].includes(resolveProductGraphic({ name, categoryName: category }).kind));
     expect(plain.map(([name]) => name), 'dishes still drawn with a bottle').toEqual([]);
   });
 

@@ -8,9 +8,15 @@
  * setting on, nothing flies and the bill's total only changes colour for a moment.
  */
 
-/** The two tones: a bright short beep when a scan goes on, a low double tone when it cannot. */
+/**
+ * The two tones: a scanner's beep when a scan goes on, a low double tone when it cannot.
+ *
+ * Owner, 2026-12-27 — "the scan sound is not the real one". It was a soft 1.5 kHz sine that faded out: a chime. A
+ * counter scanner beeps with a piezo — a square wave near 2.7 kHz, held flat for about 90 ms and cut off, not faded.
+ * The square is filtered down a little so a phone speaker does not make it shrill.
+ */
 export const TONES = {
-  ok: [{ hz: 1568, start: 0, len: 0.075, type: 'sine' }],
+  ok: [{ hz: 2730, start: 0, len: 0.09, type: 'square' }],
   bad: [
     { hz: 196, start: 0, len: 0.11, type: 'triangle' },
     { hz: 196, start: 0.16, len: 0.11, type: 'triangle' },
@@ -50,6 +56,9 @@ export function wakeScanSound(): () => void {
   };
 }
 
+/** A square wave is loud for its gain: this is about as loud as the old sine at 0.22. */
+const SCANNER_GAIN = 0.09;
+
 /** Plays a scan tone. Silent where the browser has no audio, or while it still waits for a first touch. */
 export function scanTone(kind: keyof typeof TONES) {
   const ctx = audio();
@@ -62,11 +71,23 @@ export function scanTone(kind: keyof typeof TONES) {
       const gain = ctx.createGain();
       osc.type = type;
       osc.frequency.value = hz;
-      // A quick rise and an exponential fall: a click-free beep, not a square edge.
-      gain.gain.setValueAtTime(0.0001, at + start);
-      gain.gain.exponentialRampToValueAtTime(kind === 'ok' ? 0.22 : 0.3, at + start + 0.008);
-      gain.gain.exponentialRampToValueAtTime(0.0001, at + start + len);
-      osc.connect(gain).connect(ctx.destination);
+      if (kind === 'ok') {
+        // The scanner's beep: on in 3 ms, held flat, off in 8 ms — a hard-edged beep, the way a piezo sounds.
+        gain.gain.setValueAtTime(0, at + start);
+        gain.gain.linearRampToValueAtTime(SCANNER_GAIN, at + start + 0.003);
+        gain.gain.setValueAtTime(SCANNER_GAIN, at + start + len - 0.008);
+        gain.gain.linearRampToValueAtTime(0, at + start + len);
+        const soften = ctx.createBiquadFilter();
+        soften.type = 'lowpass';
+        soften.frequency.value = 5200;
+        osc.connect(soften).connect(gain).connect(ctx.destination);
+      } else {
+        // A quick rise and an exponential fall: a click-free buzz, not a square edge.
+        gain.gain.setValueAtTime(0.0001, at + start);
+        gain.gain.exponentialRampToValueAtTime(0.3, at + start + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + start + len);
+        osc.connect(gain).connect(ctx.destination);
+      }
       osc.start(at + start);
       osc.stop(at + start + len + 0.02);
     }
