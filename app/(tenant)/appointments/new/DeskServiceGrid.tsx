@@ -57,6 +57,9 @@ export function DeskServiceGrid({
   searchSeed,
   categoryBar,
   onCameraScan,
+  cameraStatus = null,
+  onCameraOpen,
+  cameraCloseN = 0,
 }: {
   /** In display order: most sold first. */
   services: Service[];
@@ -86,7 +89,13 @@ export function DeskServiceGrid({
   /** Horizontal category filter pills on the desktop product-only POS terminal. */
   categoryBar?: ReactNode;
   /** Owner, 2026-11-30 — a code read by the device's camera; it goes on the bill the way a scanner's does. */
-  onCameraScan?: (code: string) => void;
+  /** Returns 'close' when the camera has to give way (a product with sizes: its size sheet has to be seen). */
+  onCameraScan?: (code: string) => 'close' | undefined;
+  /** Owner, 2026-12-27 — the camera stays open at the till; what the last scan did, shown in its sheet. */
+  cameraStatus?: string | null;
+  onCameraOpen?: () => void;
+  /** Bumped to close the camera from outside (a queued scan opened a size sheet). */
+  cameraCloseN?: number;
 }) {
   const t = useTranslations('payFlow');
   const tc = useTranslations('common');
@@ -287,7 +296,7 @@ export function DeskServiceGrid({
           ) : null}
           <SearchClear value={term} onClear={() => { setTerm(''); }} onVoice={setTerm} />
         </label>
-        {productsOnly && onCameraScan ? <ScanBarcodeButton className="pos-scan" onScan={onCameraScan} /> : null}
+        {productsOnly && onCameraScan ? <ScanBarcodeButton className="pos-scan" keepOpen status={cameraStatus} onOpen={onCameraOpen} closeN={cameraCloseN} onScan={onCameraScan} /> : null}
         </div>
         <div className="pos-filter-bar">
           {productsOnly && categoryBar ? <div className="pos-cat-pills-wrap">{categoryBar}</div> : null}
