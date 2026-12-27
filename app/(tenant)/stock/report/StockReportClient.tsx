@@ -1,29 +1,30 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { api, ApiError } from '../../lib/api';
 import type { ProductCategory, StockReportPage, StockReportStyle } from '../../lib/api-types';
-import { formatMoney, intlLocale } from '../../lib/format';
+import { intlLocale } from '../../lib/format';
 import AppLink from '../../../shared/AppLink';
 import { Pagination } from '../../components/Pagination';
 import { SearchClear } from '../../components/SearchClear';
 import { useBranch } from '../../components/BranchProvider';
 import { useSession } from '../../components/SessionProvider';
 import { ThrownAwayCard } from './ThrownAwayCard';
+import { chipCounts, chipLabel, filterStyles, filtersOnlyThePage, foldLine, hasSizes, matchingStyles, PAGE_SIZE, readStockPage, stockQuery, wholeRupees, type StockFilter } from './stock-report-view';
 
-const PAGE_SIZE = 20;
-type StockFilter = 'all' | 'missing_cost' | 'zero_or_neg';
 type StockView = 'cards' | 'table';
 
 /**
  * Jira GRW-631 — the shelf, size by size, with what it is worth at cost.
  *
- * One card per style (the biggest value first), its sizes as small count pairs under the name — a style with thirty sizes is
- * one card, never thirty rows. The totals sit above them and are the server's, over every style the filters let through, so they
- * do not change as the pages turn. A size with no cost price is SHOWN, and said to be left out of the worth ("12 sizes have no cost
- * price"): the screen never invents a cost and never hides a count. A count below zero is shown as it is. The file is the server's
- * own answer to the same question, so the screen and the file cannot disagree.
+ * One card per style (the biggest value first), its sizes folded to one line under the name ("8 sizes · 2 at zero"), opened by a
+ * button — a style with thirty sizes is one short card, never thirty rows. The totals sit above them and are the server's, over every
+ * style the filters let through, so they do not change as the pages turn. The chips' numbers are the API's too, over every style,
+ * and a chip asks the API for its own styles (`filter=`), one page at a time — never the page in hand counted. A size with no cost
+ * price is SHOWN, and said to be left out of the worth ("12 sizes have no cost price"): the screen never invents a cost and never
+ * hides a count. A count below zero is shown as it is. The file is the server's own answer to the same question, so the screen and
+ * the file cannot disagree.
  *
  * Laid out at 344px: a column, the totals first, the filters, then the cards; the Export button is a thumb tall.
  */
@@ -55,7 +56,8 @@ export function StockReportClient() {
   const seq = useRef(0);
   const exportBusy = useRef(false);
 
-  const money = (minor: string | number | null) => formatMoney(minor, 'INR', locale);
+  // Owner rule — whole rupees on every report: "₹8,32,674", never "₹8,32,673.77".
+  const money = (minor: string | number | null) => wholeRupees(minor, locale);
   const count = (n: number) => new Intl.NumberFormat(intlLocale(locale)).format(n);
 
   const load = useCallback(async () => {
@@ -63,18 +65,18 @@ export function StockReportClient() {
     const mine = ++seq.current;
     setFailed(false);
     try {
-      const res = await api.stockReport({ location: branch || undefined, categoryId: liveCategory || undefined, q, page: livePage, pageSize: PAGE_SIZE });
+      const res = await readStockPage(api.stockReport, stockQuery({ branch, categoryId: liveCategory, q, page: livePage, filter: stockFilter }), stockFilter);
       if (mine !== seq.current) return;
-      // A page that emptied under the person (a filter narrowed it) steps back rather than showing nothing.
-      if (res.styles.length === 0 && res.totals.styles > 0 && livePage > 1) setPage(Math.max(1, Math.ceil(res.totals.styles / PAGE_SIZE)));
-      else setData(res);
+      // A page that emptied under the person (a sale, or a filter narrowed it) steps back rather than showing nothing.
+      if ('stepBackTo' in res) setPage(res.stepBackTo);
+      else setData(res.data);
     } catch (e) {
       // A category that was removed meanwhile is the server's plain sentence, not a fault: drop the filter and read again.
       if (mine !== seq.current) return;
       if (e instanceof ApiError && e.field === 'categoryId') setCategoryId('');
       else setFailed(true);
     }
-  }, [ready, branch, liveCategory, q, livePage]);
+  }, [ready, branch, liveCategory, q, livePage, stockFilter]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -138,11 +140,20 @@ export function StockReportClient() {
     }
   };
 
-  const pageStyles = data?.styles ?? [];
-  const missingCostStyles = pageStyles.filter((s) => s.valueMinor === null || s.sizesWithoutCost > 0);
-  const zeroOrNegStyles = pageStyles.filter((s) => s.sizes.some((z) => z.stock <= 0));
-  const visibleStyles =
-    stockFilter === 'missing_cost' ? missingCostStyles : stockFilter === 'zero_or_neg' ? zeroOrNegStyles : pageStyles;
+  // Owner, 2026-12-27 — the chips counted the page in hand ("Missing cost (0)" beside "11 sizes have no cost price"): now the API's
+  // count over every style, and no number at all from an older API that does not send one.
+  const counts = data ? chipCounts(data.totals) : { all: null, missing_cost: null, zero_or_neg: null };
+  // The chips' words (t('filterAll'), t('filterMissingCost'), t('filterZeroOrNeg'), t('filterAllPlain'), t('filterMissingCostPlain'),
+  // t('filterZeroOrNegPlain')) are picked in `chipLabel`.
+  const chip = (f: StockFilter) => chipLabel(f, counts[f], (key, values) => t(key as 'filterAll', values));
+  const visibleStyles = filterStyles(data?.styles ?? [], stockFilter);
+  // Re-review 2026-12-27 — an older API ignores `filter=`: page 1 is the top 20 by worth, and filtering it alone often leaves
+  // nothing. Then the chip says it is showing this page's matches, and the pages stay, rather than "nothing matches".
+  const pageOnly = data ? filtersOnlyThePage(data.totals, stockFilter) : false;
+  const chooseFilter = (f: StockFilter) => {
+    setStockFilter(f);
+    setPage(1);
+  };
 
   const filtered = q !== '' || liveCategory !== '' || stockFilter !== 'all';
   const showBranch = branches.length > 1 && !branch;
@@ -248,25 +259,25 @@ export function StockReportClient() {
             type="button"
             className={`srp-filter-pill${stockFilter === 'all' ? ' is-active' : ''}`}
             aria-pressed={stockFilter === 'all'}
-            onClick={() => setStockFilter('all')}
+            onClick={() => chooseFilter('all')}
           >
-            {t('filterAll', { count: pageStyles.length })}
+            {chip('all')}
           </button>
           <button
             type="button"
             className={`srp-filter-pill${stockFilter === 'missing_cost' ? ' is-active' : ''}`}
             aria-pressed={stockFilter === 'missing_cost'}
-            onClick={() => setStockFilter('missing_cost')}
+            onClick={() => chooseFilter('missing_cost')}
           >
-            {t('filterMissingCost', { count: missingCostStyles.length })}
+            {chip('missing_cost')}
           </button>
           <button
             type="button"
             className={`srp-filter-pill${stockFilter === 'zero_or_neg' ? ' is-active' : ''}`}
             aria-pressed={stockFilter === 'zero_or_neg'}
-            onClick={() => setStockFilter('zero_or_neg')}
+            onClick={() => chooseFilter('zero_or_neg')}
           >
-            {t('filterZeroOrNeg', { count: zeroOrNegStyles.length })}
+            {chip('zero_or_neg')}
           </button>
         </div>
       </div>
@@ -290,7 +301,7 @@ export function StockReportClient() {
             <li key={i} className="srp-card srp-skeleton" />
           ))}
         </ul>
-      ) : data.totals.styles === 0 || data.neverCounted || visibleStyles.length === 0 ? (
+      ) : data.totals.styles === 0 || data.neverCounted || (visibleStyles.length === 0 && !pageOnly) ? (
         <div className="srp-empty" role="status">
           <p className="srp-empty-title">
             {data.totals.styles === 0 || visibleStyles.length === 0 ? (filtered ? t('noMatch') : t('nothing')) : t('neverCounted')}
@@ -306,8 +317,13 @@ export function StockReportClient() {
         </div>
       ) : (
         <>
-          {view === 'table' ? (
-            <div className="srp-table-card">
+          {pageOnly ? (
+            <p className="srp-hint" role="status">
+              {t('pageOnlyNote')}
+            </p>
+          ) : null}
+          {visibleStyles.length === 0 ? null : view === 'table' ? (
+            <div className="srp-table-card" role="region" aria-label={t('tableLabel')} tabIndex={0}>
               <table className="srp-table">
                 <thead>
                   <tr>
@@ -338,7 +354,8 @@ export function StockReportClient() {
                         </span>
                       </td>
                       <td className="srp-td-sizes">
-                        <SizeList style={s} count={count} />
+                        {/* A product with no sizes keeps its one count pill (and its no-cost flag); one with sizes folds. */}
+                        {hasSizes(s) ? <SizeFold style={s} count={count} /> : <SizeList style={s} count={count} />}
                       </td>
                     </tr>
                   ))}
@@ -352,7 +369,7 @@ export function StockReportClient() {
               ))}
             </ul>
           )}
-          <Pagination page={livePage} total={data.totals.styles} pageSize={PAGE_SIZE} noun={t('nounStyles')} onChange={setPage} />
+          <Pagination page={livePage} total={matchingStyles(data.totals, stockFilter)} pageSize={PAGE_SIZE} noun={t('nounStyles')} onChange={setPage} />
         </>
       )}
 
@@ -408,6 +425,38 @@ function SizeList({ style, count }: { style: StockReportStyle; count: (n: number
   );
 }
 
+/**
+ * Owner, 2026-12-27 — every size of every style made the page very long. One line per style ("8 sizes · 2 at zero"), the
+ * missing cost still said on it ("1 size has no cost price"), and a 44px button that opens the full list of sizes.
+ */
+function SizeFold({ style, count }: { style: StockReportStyle; count: (n: number) => string }) {
+  const t = useTranslations('products.stockReport');
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  if (!hasSizes(style)) return null;
+  // The words of the line are the screen's own keys (t('foldSizes'), t('foldZero'), t('foldNegative'), t('foldNoCost')).
+  const fold = foldLine(style, (key, values) => t(key as 'foldSizes', values));
+  return (
+    <div className="srp-fold">
+      <div className="srp-fold-row">
+        <p className="srp-fold-line">
+          <span>{fold.line}</span>
+          {fold.noCost ? <span className="srp-fold-flag">{fold.noCost}</span> : null}
+        </p>
+        <button type="button" className="srp-fold-btn" aria-expanded={open} aria-controls={listId} onClick={() => setOpen((v) => !v)}>
+          <span>{open ? t('hideSizes') : t('showSizes')}</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
+        </button>
+      </div>
+      <div id={listId} hidden={!open}>
+        {open ? <SizeList style={style} count={count} /> : null}
+      </div>
+    </div>
+  );
+}
+
 function StyleCard({ style, showBranch, money, count }: { style: StockReportStyle; showBranch: boolean; money: (m: string | number | null) => string; count: (n: number) => string }) {
   const t = useTranslations('products.stockReport');
   return (
@@ -424,7 +473,7 @@ function StyleCard({ style, showBranch, money, count }: { style: StockReportStyl
           {style.valueMinor === null ? t('noCost') : money(style.valueMinor)}
         </p>
       </div>
-      {style.sizes.length > 1 || style.sizes[0]?.label !== style.name ? <SizeList style={style} count={count} /> : null}
+      <SizeFold style={style} count={count} />
     </li>
   );
 }

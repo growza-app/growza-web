@@ -249,6 +249,7 @@ export interface SelfMarkResult {
 }
 import type { ReceivedDate, BillOffer, BillOffersQuote, DocumentTicket, KitchenStations, KitchenTicketDto, OrderKitchenTickets, AutopayStart, BranchClosePreview, OwnerBill, OwnerBilling, OwnerBillPage } from './api-types';
 import { downscaleImage } from './downscale';
+import { stockReportParams } from './stock-report-params';
 import { renewForRequest } from './resume-session';
 import { withSessionRenewal } from './session-renewal';
 import type {
@@ -439,16 +440,7 @@ async function extractError(
 }
 
 
-/** Jira GRW-631 — the filters of the stock report, as a query string (nothing for a filter that is not set). */
-function stockReportParams(q: StockReportQuery): string {
-  const p = new URLSearchParams();
-  if (q.location) p.set('location', q.location);
-  if (q.categoryId) p.set('categoryId', q.categoryId);
-  if (q.q?.trim()) p.set('q', q.q.trim());
-  if (q.page !== undefined) p.set('page', String(q.page));
-  if (q.pageSize !== undefined) p.set('pageSize', String(q.pageSize));
-  return p.toString();
-}
+
 
 /** Jira GRW-633 — the filters of the reorder list, as a query string. */
 function reorderParams(q: ReorderQuery): string {
@@ -1400,7 +1392,7 @@ export const api = {
   /** Jira GRW-631 — the shelf size by size with its worth at cost; one page of styles, the totals over all of them. */
   stockReport: (q: StockReportQuery) => get<StockReportPage>(`/api/v1/reports/stock?${stockReportParams(q)}`),
   /** Jira GRW-631 — the same report as a file: the server writes it, so the file can never be a second answer. */
-  stockReportCsv: async (q: Omit<StockReportQuery, 'page' | 'pageSize'>): Promise<string> => {
+  stockReportCsv: async (q: Omit<StockReportQuery, 'page' | 'pageSize' | 'filter'>): Promise<string> => {
     const path = `/api/v1/reports/stock/export?${stockReportParams(q)}`;
     const res = await apiFetch(`${API_URL}${path}`, { cache: 'no-store', headers: await authHeaders() });
     if (!res.ok) throw await apiError(res, path);

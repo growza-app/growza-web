@@ -4,10 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { api, ApiError } from '../../lib/api';
 import type { ThrownAwayReport } from '../../lib/api-types';
-import { formatMoney, intlLocale } from '../../lib/format';
+import { intlLocale } from '../../lib/format';
 import { ReportPeriod } from '../../reports/ReportPeriod';
 import { type ChangedEnd, clampReportRange, defaultReportRange, todayInZone } from '../../lib/report-dates';
 import { useSession } from '../../components/SessionProvider';
+import { wholeRupees } from './stock-report-view';
 
 /**
  * Jira GRW-787 (FR-04) — the shop Stock report's "Thrown away": what left the shelf as a loss in the chosen days, units and value at
@@ -47,7 +48,8 @@ export function ThrownAwayCard({ branch, ready }: { branch: string; ready: boole
     setDates(clampReportRange(fromISO, toISO, todayISO, changed));
   };
   const count = (n: number) => new Intl.NumberFormat(intlLocale(locale)).format(n);
-  const money = (minor: number) => formatMoney(minor, 'INR', locale);
+  // Owner, 2026-12-27 — whole rupees, as every amount on this tab.
+  const money = (minor: number) => wholeRupees(minor, locale);
   const priced = data !== null && typeof data.valueMinor === 'number';
 
   return (
