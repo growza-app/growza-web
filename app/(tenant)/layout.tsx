@@ -98,7 +98,16 @@ export async function generateMetadata(): Promise<Metadata> {
     icons: { icon: '/icon.png', apple: APP_ICONS.appleTouch },
     appleWebApp: {
       capable: true,
-      statusBarStyle: 'black-translucent',
+      /*
+       * 2026-12-27 — 'default', not 'black-translucent'. In the installed iPhone app, black-translucent draws the page
+       * under the status bar, but iOS still reports the screen as shorter by the status bar's height (iPhone 16 Pro
+       * Max, iOS 18.6: innerHeight and 100dvh 894 on a 956pt screen, 100lvh 956). Everything at the bottom — the tab
+       * bar, the Till's total bar, every sheet and its dim layer — then stopped 62pt above the screen's edge, and the
+       * Till's top row sat under the clock and the Dynamic Island, where a tap goes to iOS, not the page. 'default'
+       * starts the page below the status bar, so the reported height is the real one. iPhone only: Android ignores
+       * this tag.
+       */
+      statusBarStyle: 'default',
       // i18n-ok: brand name
       title: 'Growza',
     },
