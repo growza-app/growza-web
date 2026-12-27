@@ -3,8 +3,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { NextIntlClientProvider } from 'next-intl';
 import { describe, expect, it } from 'vitest';
 import en from '../../../messages/en.json';
+import hi from '../../../messages/hi.json';
 import type { RestaurantOverviewPage, SalonOverviewPage } from '../lib/api-types';
-import { amountPlaces, OverviewTab } from './RestaurantReports';
+import { insideShift, OverviewTab, raisedToday } from './RestaurantReports';
 import { SalonOverviewTab } from './SalonReports';
 
 /**
@@ -12,8 +13,8 @@ import { SalonOverviewTab } from './SalonReports';
  * today's (Mon 28, purple) were drawn on top of each other at the chart's right end, and ran past the card. Today's amount
  * now goes on a second line above when it is close to the best day, and the first and last columns' amounts grow inward.
  */
-const render = (el: ReactElement) =>
-  renderToStaticMarkup(createElement(NextIntlClientProvider, { locale: 'en', messages: en, timeZone: 'Asia/Kolkata', children: el }));
+const render = (el: ReactElement, locale: 'en' | 'hi' = 'en') =>
+  renderToStaticMarkup(createElement(NextIntlClientProvider, { locale, messages: locale === 'en' ? en : hi, timeZone: 'Asia/Kolkata', children: el }));
 
 /** Each column's amount line, in order: its classes and the amount it shows (empty when it shows none). */
 const tops = (html: string) =>
@@ -37,32 +38,39 @@ const overview: RestaurantOverviewPage = {
   freshness: { builtAt: '2026-12-28T06:00:00Z', liveDays: 1 },
 };
 const spentByDay = { '2026-12-28': 250_000 };
+/** `YYYY-MM-DD` for a December 2026 day, counting back into November below the 1st. */
+const isoDay = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10);
 
-describe('amountPlaces — where the best day’s and today’s amounts sit', () => {
-  it('raises today when it is next to the best day, on either side', () => {
-    expect(amountPlaces(7, 5, 6).raised).toBe(true);
-    expect(amountPlaces(7, 6, 5).raised).toBe(true);
-    expect(amountPlaces(30, 12, 13).raised).toBe(true);
+describe('raisedToday — today’s amount goes on the upper line whenever it is not the best day', () => {
+  it('raises today beside the best day, on either side, and at any distance', () => {
+    expect(raisedToday(5, 6)).toBe(true);
+    expect(raisedToday(6, 5)).toBe(true);
+    // The old estimate's threshold: 2 apart on a week and 9 apart on 28 days were left on one line.
+    expect(raisedToday(4, 6)).toBe(true);
+    expect(raisedToday(18, 27)).toBe(true);
+    expect(raisedToday(0, 30)).toBe(true);
   });
 
-  it('keeps one line when the two are far enough apart, or are the same day, or one is missing', () => {
-    expect(amountPlaces(7, 2, 6).raised).toBe(false);
-    expect(amountPlaces(7, 4, 6).raised).toBe(false);
-    expect(amountPlaces(7, 6, 6).raised).toBe(false);
-    expect(amountPlaces(7, -1, 6).raised).toBe(false);
-    expect(amountPlaces(7, 5, -1).raised).toBe(false);
+  it('raises nothing when today is the best day, or there is no best day, or today is not on the chart', () => {
+    expect(raisedToday(6, 6)).toBe(false);
+    expect(raisedToday(-1, 6)).toBe(false);
+    expect(raisedToday(5, -1)).toBe(false);
   });
+});
 
-  it('on a month, a label spans several columns: three days apart still touch, twenty do not', () => {
-    expect(amountPlaces(30, 26, 29).raised).toBe(true);
-    expect(amountPlaces(30, 8, 29).raised).toBe(false);
+describe('insideShift — an amount centred on its bar is slid back inside the chart only when it overhangs', () => {
+  const chart = { left: 16, right: 396 };
+  it('leaves a label that fits where it is', () => {
+    expect(insideShift({ left: 100, right: 140 }, chart)).toBe(0);
+    expect(insideShift({ left: 16, right: 396 }, chart)).toBe(0);
   });
-
-  it('the first and last columns grow inward; the middle ones stay centred', () => {
-    const { side } = amountPlaces(7, 5, 6);
-    expect([0, 1, 2, 3, 4, 5, 6].map(side)).toEqual(['start', null, null, null, null, null, 'end']);
-    const month = amountPlaces(30, 0, 29).side;
-    expect([0, 1, 2, 3, 26, 27, 28, 29].map(month)).toEqual(['start', 'start', 'start', null, null, 'end', 'end', 'end']);
+  it('slides an overhang on the right back left, and on the left back right, by exactly the overhang', () => {
+    expect(insideShift({ left: 370, right: 408 }, chart)).toBe(-12);
+    expect(insideShift({ left: 10, right: 48 }, chart)).toBe(6);
+  });
+  it('a label wider than the chart keeps its start inside', () => {
+    expect(insideShift({ left: 0, right: 420 }, chart)).toBe(16);
+    expect(insideShift({ left: 40, right: 440 }, chart)).toBe(-24);
   });
 });
 
@@ -76,8 +84,7 @@ describe('the Overview chart on the owner’s screen — best day yesterday, tod
       expect(t[5]!.cls).not.toContain('is-raised');
       expect(t[6]!.cls).toContain('is-raised');
       expect(t[6]!.amount).not.toBe('');
-      expect(t[6]!.cls).toContain('is-end');
-      expect(t[0]!.cls).toContain('is-start');
+      expect(t.some((x) => x.cls.includes('is-start') || x.cls.includes('is-end'))).toBe(false);
       expect(html).toMatch(/rr-bars( is-signed)? has-today/);
     });
   }
@@ -96,11 +103,51 @@ describe('the Overview chart on the owner’s screen — best day yesterday, tod
     expect(html).not.toContain('is-raised');
   });
 
-  it('best day and today far apart: both on the same line', () => {
-    const early = { ...overview, byDay: overview.byDay.map((d, i) => ({ ...d, salesMinor: i === 1 ? 3_000_000 : SALES[i]! })) };
-    const t = tops(render(createElement(OverviewTab, { data: early, todayISO: '2026-12-28' })));
-    expect(t[1]!.cls).toContain('is-peak');
-    expect(t.some((x) => x.cls.includes('is-raised'))).toBe(false);
+  it('best day far from today, at the old estimate’s distance and further: today is still raised', () => {
+    for (const at of [0, 1, 4]) {
+      const early = { ...overview, byDay: overview.byDay.map((d, i) => ({ ...d, salesMinor: i === at ? 3_000_000 : SALES[i]! })) };
+      const t = tops(render(createElement(OverviewTab, { data: early, todayISO: '2026-12-28' })));
+      expect(t[at]!.cls, `best in column ${at + 1}`).toContain('is-peak');
+      expect(t[6]!.cls, `best in column ${at + 1}`).toContain('is-raised');
+      expect(t.filter((x) => x.amount !== '')).toHaveLength(2);
+    }
+  });
+
+  it('31 days (and 28): best day yesterday, today last and raised', () => {
+    for (const n of [28, 31]) {
+      const days = Array.from({ length: n }, (_, i) => isoDay(2026, 12, 28 - (n - 1 - i)));
+      const data = { ...overview, window: { ...window, from: days[0]!, days: n }, byDay: days.map((d, i) => ({ day: d, salesMinor: i === n - 2 ? 2_150_000 : i === n - 1 ? 320_000 : 100_000 * (i % 4), profitMinor: 0 })) };
+      const t = tops(render(createElement(OverviewTab, { data, todayISO: '2026-12-28' })));
+      expect(t, `${n} days`).toHaveLength(n);
+      expect(t[n - 2]!.cls).toContain('is-peak');
+      expect(t[n - 1]!.cls).toContain('is-raised');
+    }
+  });
+
+  it('1 day: today is the best day, one amount, nothing raised, the two lines kept', () => {
+    const one = { ...overview, window: { ...window, from: '2026-12-28', days: 1 }, byDay: [{ day: '2026-12-28', salesMinor: 320_000, profitMinor: 80_000 }] };
+    const html = render(createElement(OverviewTab, { data: one, todayISO: '2026-12-28' }));
+    const t = tops(html);
+    expect(t).toHaveLength(1);
+    expect(t[0]!.cls).toContain('is-peak');
+    expect(t[0]!.cls).not.toContain('is-raised');
+    expect(html).toContain('has-today');
+  });
+
+  it('every day at or below ₹0 on Profit: no best day, only today’s amount, not raised', () => {
+    const down = { ...overview, byDay: overview.byDay.map((d) => ({ ...d, profitMinor: -50_000 })) };
+    const html = render(createElement(OverviewTab, { data: down, todayISO: '2026-12-28', spentByDay: {}, chart: 'profit' }));
+    const t = tops(html);
+    expect(t.some((x) => x.cls.includes('is-peak'))).toBe(false);
+    expect(t.filter((x) => x.amount !== '')).toHaveLength(1);
+    expect(t[6]!.amount).toBe('-₹500');
+    expect(t[6]!.cls).not.toContain('is-raised');
+  });
+
+  it('in Hindi too: today raised beside the best day', () => {
+    const t = tops(render(createElement(OverviewTab, { data: overview, todayISO: '2026-12-28', spentByDay, chart: 'profit' }), 'hi'));
+    expect(t[5]!.cls).toContain('is-peak');
+    expect(t[6]!.cls).toContain('is-raised');
   });
 });
 

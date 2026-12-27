@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import AppLink from '../../shared/AppLink';
 import { api } from '../lib/api';
@@ -133,24 +133,36 @@ export function signedScale(max: number, min: number): { step: number; up: numbe
 }
 
 /**
- * Owner, 2026-12-28 — where the two amounts on the day chart (the best day's and today's) sit. Each is wider than its
- * column, so on a 412px phone the best day (Sun 27) and today (Mon 28) side by side drew one on top of the other, and the
- * last column's ran past the card. A label is taken to be at most a fifth of the chart wide (`LABEL_SHARE`: "-₹9,999" at
- * 344px), so it spans `count / 5` columns. Then:
- *   - `edge`: a label in the first or last few columns is aligned to that side of its column (it grows inward), so no
- *     label leaves the chart;
- *   - `raised`: when today is close enough to the best day for the two to touch (always when next to each other),
- *     today's amount goes on a second line above the best day's. The chart keeps that line whenever today is drawn, so
- *     switching Sales ↔ Profit never makes it jump.
+ * Owner, 2026-12-28 — the two amounts on the day chart (the best day's and today's). Each is wider than its column, so on a
+ * 412px phone the best day (Sun 27) and today (Mon 28) side by side drew one on top of the other, and the last column's ran
+ * past the card. With today on the chart there are always two lines for the amounts (on Sales and Profit alike, so the
+ * switch never makes the chart jump), and today's goes on the upper one whenever it is not the best day: the two can never
+ * meet, at any text size, any number of days, any distance apart.
  */
-export const LABEL_SHARE = 1 / 5;
+export function raisedToday(best: number, today: number): boolean {
+  return best >= 0 && today >= 0 && best !== today;
+}
 
-export function amountPlaces(count: number, best: number, today: number): { raised: boolean; side: (i: number) => 'start' | 'end' | null } {
-  const span = count * LABEL_SHARE;
-  const edge = Math.max(1, Math.ceil(span / 2 - 0.5));
-  // A label aligned to an edge and a centred one touch below 1.5 spans less half a column; a quarter column kept between.
-  const raised = best >= 0 && today >= 0 && best !== today && Math.abs(best - today) < Math.max(2, 1.5 * span - 0.25);
-  return { raised, side: (i) => (i < edge ? 'start' : i >= count - edge ? 'end' : null) };
+/**
+ * How far to slide an amount, centred on its bar, so it stays inside the chart: 0 when it fits, else just enough to bring
+ * its overhanging side back to the chart's edge (a label wider than the chart keeps its start inside).
+ */
+export function insideShift(label: { left: number; right: number }, chart: { left: number; right: number }): number {
+  if (label.left < chart.left) return chart.left - label.left;
+  if (label.right > chart.right) return Math.max(chart.right - label.right, chart.left - label.left);
+  return 0;
+}
+
+/** Keeps each drawn amount inside the chart, measured, so it holds at every width and text size; centred where it fits. */
+function keepInside(ul: HTMLUListElement): void {
+  const chart = ul.getBoundingClientRect();
+  for (const el of ul.querySelectorAll<HTMLElement>('.cr-bar-top > span')) {
+    el.style.transform = '';
+    const r = el.getBoundingClientRect();
+    if (r.width === 0) continue;
+    const dx = insideShift(r, chart);
+    if (dx !== 0) el.style.transform = `translateX(${dx}px)`;
+  }
 }
 
 export function Bars({
@@ -184,10 +196,22 @@ export function Bars({
       : [4, 3, 2, 1, 0].map((n) => n * step);
   const pct = (minor: number, of: number) => (of === 0 || minor === 0 ? 0 : Math.max(2, (Math.abs(minor) / of) * 100));
   const now = today ? points.findIndex((p) => p.key === today.key) : -1;
-  const place = amountPlaces(points.length, best, now);
+  const raised = raisedToday(best, now);
+  const ref = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    const ul = ref.current;
+    if (!ul) return;
+    const fit = () => keepInside(ul);
+    fit();
+    // The chart's box changes with the width and with the text size (its heights are rem); a web font can land later.
+    const seen = new ResizeObserver(fit);
+    seen.observe(ul);
+    void document.fonts?.ready.then(fit);
+    return () => seen.disconnect();
+  });
   return (
     <div className="rr-chart">
-      <ul className={`cr-bars cr-bars-day rr-bars${ss ? ' is-signed' : ''}${now >= 0 ? ' has-today' : ''}`} aria-label={label}>
+      <ul ref={ref} className={`cr-bars cr-bars-day rr-bars${ss ? ' is-signed' : ''}${now >= 0 ? ' has-today' : ''}`} aria-label={label}>
         {/* The scale (Y) is the first column, built like the others — the same space above and below its drawing
             area — so each amount sits on its line whatever the fonts measure. */}
         {lines.length ? (
@@ -210,7 +234,7 @@ export function Bars({
             <li key={p.key} className={`cr-bar-col${isToday ? ' is-today' : ''}${p.weekend ? ' is-weekend' : ''}${down ? ' is-loss' : ''}`}>
               {/* Only the best day and today carry their amount: the scale on the left reads the rest. */}
               <span
-                className={`cr-bar-top${i === best ? ' is-peak' : ''}${isToday && i !== best && place.raised ? ' is-raised' : ''}${place.side(i) ? ` is-${place.side(i)}` : ''}`}
+                className={`cr-bar-top${i === best ? ' is-peak' : ''}${isToday && raised ? ' is-raised' : ''}`}
                 aria-hidden="true"
               >
                 {i === best || isToday ? (
