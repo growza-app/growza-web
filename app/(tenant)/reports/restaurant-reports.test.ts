@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import en from '../../../messages/en.json';
 import hi from '../../../messages/hi.json';
 import type { RestaurantCustomersPage, RestaurantItemsPage, RestaurantOverviewPage, RestaurantSalesPage, RestaurantTipsPage } from '../lib/api-types';
-import { CustomersTab, ItemsTab, OverviewTab, ReportWordsContext, rupeesAddingUp, SalesTab, signedScale, TipsTab } from './RestaurantReports';
+import { CustomersTab, ItemsTab, OverviewTab, ReportWordsContext, dayRupee, SalesTab, signedScale, TipsTab } from './RestaurantReports';
 
 /**
  * Jira GRW-758 — the restaurant's Reports tabs, against the owner's rule of 2026-11-24: "very clean and precise, not too
@@ -272,32 +272,36 @@ describe('owner, 2026-12-27 — the Overview chart: "Sales | Profit", profit aft
       .map((x) => Number(x.replace(/ loss$/, '').replace(/^.* (-?)₹([\d,]+)$/, '$1$2').replace(/,/g, '')))
       .reduce((n, v) => n + v, 0);
 
-  it('code review #2 — the bars add up EXACTLY to the figure above them: 7 days of ₹100.50 is ₹704, not 7 × ₹101', () => {
+  it('owner, 2026-12-27 — each bar is its own day’s figure: 7 days of ₹100.50 are ₹101 each, whatever the total says', () => {
     const days = (m: number): RestaurantOverviewPage => ({
       ...overview,
       profit: { ...overview.profit!, profitMinor: 7 * m },
       byDay: overview.byDay.map((d) => ({ ...d, profitMinor: m })),
     });
     const up = render('en', createElement(OverviewTab, { data: days(10_050), chart: 'profit' }));
+    expect(srOf(up).every((x) => x.endsWith(' ₹101'))).toBe(true);
+    // The figure is the range rounded once (₹703.50 → ₹704); the bars add to ₹707. Owner: a rupee or two apart is fine.
     expect(text(up)).toContain('Profit ₹704');
-    expect(sumOf(up)).toBe(704);
-    // Below zero the same way: −₹703.50 is shown as −₹703, and the days add up to it.
+    expect(sumOf(up)).toBe(707);
+    // Below zero the same way: −₹100.50 is −₹101 a day.
     const down = render('en', createElement(OverviewTab, { data: days(-10_050), chart: 'profit' }));
-    expect(text(down)).toContain('Profit -₹703');
-    expect(sumOf(down)).toBe(-703);
-    // With expenses: the figure is profit − expenses, each to the rupee, and the days add up to that.
-    const spent = { '2026-11-19': 33_333, '2026-11-21': 2_500_050 };
-    const after = render('en', createElement(OverviewTab, { data: days(10_050), spentMinor: 2_533_383, spentByDay: spent, chart: 'profit' }));
-    expect(text(after)).toContain('Profit after expenses -₹24,630');
-    expect(sumOf(after)).toBe(704 - 25_334);
+    expect(srOf(down).every((x) => x.endsWith(' -₹101 loss'))).toBe(true);
   });
 
-  it('largest remainder: the same rule both sides of zero, never -0, earlier day first on a tie', () => {
-    expect(rupeesAddingUp(Array(7).fill(10_050), 70_400)).toEqual([10_100, 10_100, 10_100, 10_100, 10_000, 10_000, 10_000]);
-    expect(rupeesAddingUp([-150, 150], 0)).toEqual([-100, 100]);
-    expect(rupeesAddingUp([-40, 0], 0).map((v) => Object.is(v, -0))).toEqual([false, false]);
-    expect(rupeesAddingUp([-40, 0], 0)).toEqual([0, 0]);
-    expect(rupeesAddingUp([], 0)).toEqual([]);
+  it('a day’s bar never moves with the other days: ₹10,871.37 and no expense is ₹10,871', () => {
+    for (const other of [0, 10_050, -2_500_049, 99_999]) {
+      const byDay = overview.byDay.map((d, i) => ({ ...d, profitMinor: i === 1 ? 1_087_137 : other }));
+      const data = { ...overview, byDay, profit: { ...overview.profit!, profitMinor: byDay.reduce((n, d) => n + d.profitMinor, 0) } };
+      const html = render('en', createElement(OverviewTab, { data, spentMinor: 5_000_000, spentByDay: { '2026-11-21': 5_000_000 }, chart: 'profit' }));
+      expect(srOf(html)[1]).toMatch(/19 Nov ₹10,871$/);
+    }
+  });
+
+  it('rounded once to the rupee: half a rupee away from zero on both sides, never -0', () => {
+    expect([10_050, -10_050, 150, -150, 149, -149, 1_087_137, -1_087_137].map(dayRupee)).toEqual([10_100, -10_100, 200, -200, 100, -100, 1_087_100, -1_087_100]);
+    expect(Object.is(dayRupee(-40), -0)).toBe(false);
+    expect(dayRupee(-40)).toBe(0);
+    expect(Object.is(dayRupee(0), -0)).toBe(false);
   });
 
   it('code review #1 — the screen holds Sales | Profit, so new dates or a branch (the tab drawn again) keep the choice', () => {

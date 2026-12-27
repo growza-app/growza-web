@@ -365,25 +365,11 @@ function ProfitFigure({ p, money, spentMinor = null }: { p: NonNullable<Restaura
 export type OverviewChart = 'sales' | 'profit';
 
 /**
- * Code review 2026-12-27 #2 — each day's amount to the rupee, so the bars add up EXACTLY to the figure above them
- * (`total`, whole rupees in paise). Largest remainder: every day rounded down, then the rupees left over go one each to the
- * days with the biggest remainders (an earlier day on a tie). The same rule on both sides of zero; never "-₹0".
+ * Owner, 2026-12-27 — each day's bar shows its OWN figure: that day's profit less its expenses, rounded once to the rupee
+ * (half a rupee away from zero, the same both sides of ₹0), never "-₹0". The bars are not nudged to add up to the figure
+ * above them; a rupee or two apart from it is accepted.
  */
-export function rupeesAddingUp(minors: number[], total: number): number[] {
-  const base = minors.map((m) => Math.floor(m / 100));
-  const order = minors
-    .map((m, i) => ({ i, rem: m / 100 - base[i]! }))
-    .sort((a, b) => b.rem - a.rem || a.i - b.i)
-    .map((x) => x.i);
-  let left = Math.round(total / 100) - base.reduce((n, b) => n + b, 0);
-  for (let k = 0; left !== 0 && order.length > 0; k++) {
-    // Over: the biggest remainders gain a rupee. Under (a figure rounded down past the days): the smallest lose one.
-    const i = left > 0 ? order[k % order.length]! : order[order.length - 1 - (k % order.length)]!;
-    base[i] = base[i]! + (left > 0 ? 1 : -1);
-    left += left > 0 ? -1 : 1;
-  }
-  return base.map((b) => b * 100 || 0);
-}
+export const dayRupee = (minor: number): number => Math.sign(minor) * Math.round(Math.abs(minor) / 100) * 100 || 0;
 
 export function OverviewTab({
   data,
@@ -457,7 +443,7 @@ export function OverviewTab({
   const both = points.some((p) => p.weekend) && points.some((p) => !p.weekend);
   /*
    * Owner, 2026-12-27 — "Sales | Profit": one chart, two ways to read it (one chart per tab). Profit is each day's profit
-   * less that day's expenses, to the rupee as the figures above round, so a day rent was paid is a red loss below ₹0.
+   * less that day's expenses, each day rounded once to the rupee on its own (dayRupee), so a day rent was paid is a red loss below ₹0.
    * The switch is there only when every day has a profit (the viewer sees cost and the days have one). Whoever may not
    * read expenses sees the profit before them, and the words say "Profit", as the figure above does.
    */
@@ -471,11 +457,10 @@ export function OverviewTab({
   const byDaySpent = spentByDay !== null && spentByDay !== 'loading' ? spentByDay : null;
   const afterSpent = spentMinor !== null && spentMinor > 0 && byDaySpent !== null;
   const showing: OverviewChart = hasProfit && !spendLoading ? chart : 'sales';
-  // The figure above the chart, to the rupee (ProfitFigure); the day bars add up to it exactly.
-  const profitTotal = hasProfit ? (afterSpent ? toRupee(data.profit!.profitMinor!) - toRupee(spentMinor!) : toRupee(data.profit!.profitMinor!)) : 0;
-  const dayRupees =
-    showing === 'profit' ? rupeesAddingUp(data.byDay.map((d) => d.profitMinor! - (afterSpent ? (byDaySpent![d.day] ?? 0) : 0)), profitTotal) : null;
-  const shown = dayRupees ? points.map((p, i) => ({ ...p, minor: dayRupees[i]! })) : points;
+  const shown =
+    showing === 'profit'
+      ? points.map((p, i) => ({ ...p, minor: dayRupee(data.byDay[i]!.profitMinor! - (afterSpent ? (byDaySpent![p.key] ?? 0) : 0)) }))
+      : points;
   const profitWord = afterSpent || spendLoading ? t('overview.chartProfitAfter') : t('overview.chartProfit');
   return (
     <>
