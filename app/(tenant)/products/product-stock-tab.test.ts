@@ -10,7 +10,7 @@ import { SessionProvider, type SessionInfo } from '../components/SessionProvider
 import { formatMoney } from '../lib/format';
 import { ExpiryPanel } from './ExpiryPanel';
 import { StockPanel } from './StockPanel';
-import { mayMoveStock, shownMinor, showsAlertLine, stockMoneyLine, wholeRupees } from './stock-money';
+import { marginPercent, mayMoveStock, showsAlertLine, stockMoneyLine } from './stock-money';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {}, push: () => {} }), usePathname: () => '/stock' }));
 
@@ -126,28 +126,32 @@ describe('3 — the header chip only when the count needs a look', () => {
 });
 
 describe('4 — the money line under the count', () => {
-  it('cost, sell price and margin, whole rupees and whole percent', () => {
+  it('cost, sell price and margin, whole percent', () => {
     expect(stockMoneyLine({ costMinor: '60000', priceMinor: '100000' }, true)).toEqual({ kind: 'line', costMinor: 60000, priceMinor: 100000, marginPct: 40 });
     expect(stockMoneyLine({ costMinor: '120000', priceMinor: '100000' }, true)).toMatchObject({ marginPct: -20 });
     expect(stockMoneyLine({ costMinor: '50000', priceMinor: '0' }, true)).toMatchObject({ marginPct: null });
-    expect(wholeRupees(59950)).toBe(60000);
-    expect(stockMoneyLine({ costMinor: '59950', priceMinor: '99999' }, true)).toEqual({ kind: 'line', costMinor: 60000, priceMinor: 100000, marginPct: 40 });
   });
 
-  it('an amount that would round to ₹0 is shown exact, and the margin is worked from what is shown', () => {
-    expect(shownMinor(40)).toBe(40);
-    expect(shownMinor(0)).toBe(0);
-    expect(shownMinor(49)).toBe(49);
-    expect(shownMinor(50)).toBe(100);
-    expect(formatMoney(shownMinor(40), 'INR', 'en')).toBe('₹0.40');
-    // A 40-paise sachet sold at ₹1: ₹0.40 and ₹1 shown, so 60% — not "₹0 · 100%".
-    expect(stockMoneyLine({ costMinor: '40', priceMinor: '100' }, true)).toEqual({ kind: 'line', costMinor: 40, priceMinor: 100, marginPct: 60 });
-    // Sold at 30 paise for a ₹2 cost: both shown as they are, the margin from those.
-    expect(stockMoneyLine({ costMinor: '200', priceMinor: '30' }, true)).toEqual({ kind: 'line', costMinor: 200, priceMinor: 30, marginPct: -567 });
-    // A shown ₹600 and ₹1,000 always read 40%, whatever paise sat behind them.
-    const m = stockMoneyLine({ costMinor: '60049', priceMinor: '99951' }, true);
-    expect(m).toMatchObject({ costMinor: 60000, priceMinor: 100000, marginPct: 40 });
+  it('the margin is worked from the exact paise, with the Details tab\'s own formula', () => {
+    // ₹3.49 / ₹5 is 30%, as Details says — not 40% from rounded rupees (code review, 27 Dec 2026).
+    expect(stockMoneyLine({ costMinor: '349', priceMinor: '500' }, true)).toEqual({ kind: 'line', costMinor: 349, priceMinor: 500, marginPct: 30 });
+    expect(marginPercent(5, 3.49)).toBe(30); // Details passes the typed rupees
+    expect(stockMoneyLine({ costMinor: '1240', priceMinor: '1500' }, true)).toMatchObject({ marginPct: 17 });
+    expect(marginPercent(15, 12.4)).toBe(17);
+    expect(stockMoneyLine({ costMinor: '40', priceMinor: '100' }, true)).toMatchObject({ marginPct: 60 });
+    // The Details tab calls the same function.
+    const sheet = readFileSync(new URL('./ProductSheet.tsx', import.meta.url), 'utf8');
+    expect(sheet).toContain('const marginPct = marginPercent(rupees, costRupees);');
+    expect(marginPercent(1000, null)).toBeNull();
+    expect(marginPercent(0, 5)).toBeNull();
+  });
+
+  it('a whole rupee reads "₹600"; anything else with its paise', () => {
+    expect(text(stockTab(ball()))).toContain('Cost ₹600 a piece · Sells at ₹1,000 · 40% margin');
     expect(text(stockTab(ball({ costMinor: '40', priceMinor: '100' })))).toContain('Cost ₹0.40 a piece · Sells at ₹1 · 60% margin');
+    expect(text(stockTab(ball({ costMinor: '349', priceMinor: '500' })))).toContain('Cost ₹3.49 a piece · Sells at ₹5 · 30% margin');
+    expect(text(stockTab(ball({ costMinor: '1240', priceMinor: '1500' })))).toContain('Cost ₹12.40 a piece · Sells at ₹15 · 17% margin');
+    expect(formatMoney(59950, 'INR', 'en')).toBe('₹599.50');
   });
 
   it('reads "Cost ₹600 a piece · Sells at ₹1,000 · 40% margin" under the count', () => {

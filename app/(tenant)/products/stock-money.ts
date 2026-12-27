@@ -1,44 +1,35 @@
 import type { Product } from '../lib/api-types';
 
 /**
+ * The margin on the sell price, (sell − cost) ÷ sell, in whole percent; null when there is no cost or no sell price. One
+ * formula for the product sheet's Details tab (its "40% margin" beside the prices) and the Stock tab's money line, so the two
+ * never disagree. Any unit, as long as both are the same (Details passes rupees as typed, the Stock tab paise).
+ */
+export function marginPercent(sell: number, cost: number | null): number | null {
+  return cost !== null && sell > 0 && Number.isFinite(cost) ? Math.round(((sell - cost) / sell) * 100) : null;
+}
+
+/**
  * Owner, 27 Dec 2026 — the money line under the count on the Stock tab: "Cost ₹600 a piece · Sells at ₹1,000 · 40% margin".
  *
  * - `hidden`: the viewer is not sent what things cost (`seesCost` false) — nothing is drawn, not even "No cost price yet".
  * - `noCost`: no cost price saved yet — the sheet says so and links to the cost box on Details.
- * - `line`: cost and sell price as shown (whole rupees; see `shownMinor`), and the margin on the sell price,
- *   (sell − cost) ÷ sell, in whole percent, worked from those SAME shown amounts so the line agrees with itself; null when
- *   the sell price is 0 (no margin to say).
+ * - `line`: cost and sell price in paise, exactly as saved: `formatMoney` writes a whole rupee as "₹600" and anything else with
+ *   its paise ("₹3.49"). The margin is `marginPercent` of those exact amounts — the Details tab's own figure (code review,
+ *   27 Dec 2026: margins worked from rounded rupees read ₹3.49 / ₹5 as 40% where Details said 30%).
  */
 export type StockMoneyLine =
   | { kind: 'hidden' }
   | { kind: 'noCost' }
   | { kind: 'line'; costMinor: number; priceMinor: number; marginPct: number | null };
 
-/** Paise rounded to whole rupees. */
-export const wholeRupees = (minor: number): number => Math.round(minor / 100) * 100;
-
-/**
- * Code review, 27 Dec 2026 — the amount as the line shows it: whole rupees, except an amount that is not zero but would
- * round to ₹0 (a 40-paise sachet), which is shown exact ("₹0.40") rather than claiming it costs nothing.
- */
-export const shownMinor = (minor: number): number => {
-  const whole = wholeRupees(minor);
-  return whole === 0 && minor !== 0 ? minor : whole;
-};
-
 export function stockMoneyLine(p: Pick<Product, 'costMinor' | 'priceMinor'>, seesCost: boolean): StockMoneyLine {
   if (!seesCost) return { kind: 'hidden' };
   const cost = p.costMinor === null || p.costMinor === undefined || String(p.costMinor).trim() === '' ? NaN : Number(p.costMinor);
   if (!Number.isFinite(cost)) return { kind: 'noCost' };
   const sell = Number(p.priceMinor);
-  const costShown = shownMinor(cost);
-  const priceShown = shownMinor(Number.isFinite(sell) ? sell : 0);
-  return {
-    kind: 'line',
-    costMinor: costShown,
-    priceMinor: priceShown,
-    marginPct: priceShown > 0 ? Math.round(((priceShown - costShown) / priceShown) * 100) : null,
-  };
+  const price = Number.isFinite(sell) ? sell : 0;
+  return { kind: 'line', costMinor: cost, priceMinor: price, marginPct: marginPercent(price, cost) };
 }
 
 /**

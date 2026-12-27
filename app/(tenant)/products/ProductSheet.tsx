@@ -26,6 +26,7 @@ import { codeHolder } from '../lib/product-match';
 import { useNouns } from '../lib/use-nouns';
 import { MoveSizesEntry } from './MoveSizesEntry';
 import { StockPanel } from './StockPanel';
+import { marginPercent } from './stock-money';
 import { ExpiryPanel } from './ExpiryPanel';
 import { SalesPanel } from './SalesPanel';
 import { RecipePanel } from './RecipePanel';
@@ -361,7 +362,8 @@ export function ProductSheet({
     if (dirty && justSaved) setJustSaved(false);
   }, [dirty, justSaved]);
   const showSaved = justSaved && !dirty && !busy;
-  const marginPct = costRupees !== null && rupees > 0 && Number.isFinite(costRupees) ? Math.round(((rupees - costRupees) / rupees) * 100) : null;
+  // One margin formula with the Stock tab's money line (stock-money.ts), so the two tabs never disagree.
+  const marginPct = marginPercent(rupees, costRupees);
 
   const fail = (err: unknown) => {
     const holder = codeHolder(err);
