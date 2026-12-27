@@ -976,9 +976,12 @@ export function ProductSheet({
               {!counted ? (
                 <span className={`prd-pill prd-pill-${product.active ? 'ok' : 'off'}`}>{product.active ? tp('strip.onMenu') : tp('strip.offMenu')}</span>
               ) : product.active ? (
-                <span className={`prd-pill prd-pill-${stockTone(product)}`}>
-                  {stockTone(product) === 'out' ? tp('outOfStock') : stockTone(product) === 'low' ? tp('lowStock', { n: product.stock }) : tp('inStock')}
-                </span>
+                // Owner, 27 Dec 2026 — "In stock" repeated the big count: the chip is drawn only when the count needs a look.
+                stockTone(product) === 'ok' ? null : (
+                  <span className={`prd-pill prd-pill-${stockTone(product)}`}>
+                    {stockTone(product) === 'out' ? tp('outOfStock') : tp('lowStock', { n: product.stock })}
+                  </span>
+                )
               ) : (
                 <span className="prd-pill prd-pill-off">{tp('retired')}</span>
               )}
@@ -1046,12 +1049,26 @@ export function ProductSheet({
             </AppLink>
           ) : null}
           <MoveSizesEntry product={product} onChanged={onSaved} />
-          <ExpiryPanel product={product} onChanged={onSaved} />
+          {/* Owner, 27 Dec 2026 — the stock by date stays here; the "Has an expiry date" switch is on Details. */}
+          <ExpiryPanel product={product} onChanged={onSaved} part="dates" />
         </div>
       ) : counted && part === 'stock' && product ? (
-        <StockPanel product={product} onChanged={onSaved}>
-          {/* Jira GRW-782 — "Has an expiry date", under the count it splits. */}
-          <ExpiryPanel product={product} onChanged={onSaved} />
+        <StockPanel
+          product={product}
+          onChanged={onSaved}
+          seesCost={seesCost}
+          onSetCost={
+            seesCost
+              ? () => {
+                  setPart('details');
+                  // The cost box is drawn once Details is on the screen.
+                  setTimeout(() => document.getElementById('prd-cost')?.focus(), 0);
+                }
+              : undefined
+          }
+        >
+          {/* Jira GRW-782 — the stock by date, under the count it splits (nothing while the product has no expiry date). */}
+          <ExpiryPanel product={product} onChanged={onSaved} part="dates" />
         </StockPanel>
       ) : part === 'recipe' && product ? (
         <RecipePanel product={product} />
@@ -1357,6 +1374,14 @@ export function ProductSheet({
                 </div>
               ) : null}
             </div>
+
+            {/* Owner, 27 Dec 2026 — "Has an expiry date" is a fact about the product, so it is set here, not on the Stock tab
+                (Jira GRW-782: it saves at once, as it did there). A new product gets it once it is saved. */}
+            {counted && product ? (
+              <div className="prd-form-section prd-expiry-section">
+                <ExpiryPanel product={product} onChanged={onSaved} part="switch" />
+              </div>
+            ) : null}
 
             {/* Owner, 26 Dec 2026 — the usual supplier is set once and rarely touched: it sits after Price & stock, not among
                 the details asked for every product. */}

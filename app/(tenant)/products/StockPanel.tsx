@@ -5,7 +5,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, ApiError } from '../lib/api';
 import { isStockRepeat, newRequestKey } from '../lib/request-key';
 import type { ManualMovementKind, Product, StockMovement } from '../lib/api-types';
-import { intlLocale } from '../lib/format';
+import { formatMoney, intlLocale } from '../lib/format';
+import { stockMoneyLine } from './stock-money';
 import { autoFocusField } from '../../shared/a11y/soft-keyboard';
 import { useSession } from '../components/SessionProvider';
 import { stockTone } from './ProductsList';
@@ -74,11 +75,17 @@ export function StockPanel({
   product,
   onChanged,
   children,
+  seesCost = false,
+  onSetCost,
 }: {
   product: Product;
   onChanged: (p: Product) => void;
-  /** Jira GRW-782 — what sits between the count and its history ("Has an expiry date"). */
+  /** Jira GRW-782 — what sits between the count and its history (the stock by date, when the product has an expiry date). */
   children?: ReactNode;
+  /** Owner, 27 Dec 2026 — the money line under the count is for a viewer the API sends cost to (`shelfSeesCost`) only. */
+  seesCost?: boolean;
+  /** Opens the cost price box (Details) from "No cost price yet". Absent: no link. */
+  onSetCost?: () => void;
 }) {
   const t = useTranslations('products.ledger');
   const tc = useTranslations('common');
@@ -87,8 +94,9 @@ export function StockPanel({
   const branches = session?.branches ?? [];
   const otherBranches = branches.filter((b) => b.id !== product.locationId);
   const hereName = branches.find((b) => b.id === product.locationId)?.name ?? null;
+  // Owner, 27 Dec 2026 — "Move stock" only for a business with 2 or more branches: with one there is nowhere to move it to.
   const canTransfer =
-    (session?.role === null || session?.role === undefined || session?.role === 'owner' || session?.role === 'manager') && otherBranches.length > 0;
+    (session?.role === null || session?.role === undefined || session?.role === 'owner' || session?.role === 'manager') && otherBranches.length > 0 && branches.length >= 2;
 
   const [ledger, setLedger] = useState<StockMovement[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -206,6 +214,8 @@ export function StockPanel({
   };
 
   const tone = stockTone(product);
+  const money = stockMoneyLine(product, seesCost);
+  const rupees = (minor: number) => formatMoney(minor, 'INR', locale);
   // Retail QA, 25 Dec 2026 — Hindi read "7:45 pm": the hour is said the Hindi way, "शाम 7:45", from the locale's own day periods.
   const when = new Intl.DateTimeFormat(intlLocale(locale), {
     day: 'numeric',
@@ -237,7 +247,29 @@ export function StockPanel({
       <div className={`prd-count prd-count-${tone}`}>
         <span className="prd-count-n">{shelfStock}</span>
         <span className="prd-count-l">{tone === 'out' ? t('outNow') : tone === 'low' ? t('lowNow', { at: product.lowStockAt }) : t('onShelf')}</span>
+        {/* Owner, 27 Dec 2026 — the warn line, once. A low count already says it ("you asked to be warned at 5"); out of stock needs none. */}
+        {tone === 'ok' && product.lowStockAt > 0 ? <span className="prd-count-alert">{t('alertAt', { at: product.lowStockAt })}</span> : null}
       </div>
+
+      {/* Owner, 27 Dec 2026 — what one costs, what it sells at and the margin, for whoever may see cost. */}
+      {money.kind === 'line' ? (
+        <p className="prd-money">
+          {[
+            t('money.cost', { cost: rupees(money.costMinor) }),
+            t('money.sells', { price: rupees(money.priceMinor) }),
+            ...(money.marginPct !== null ? [t('money.margin', { pct: money.marginPct })] : []),
+          ].join(' · ')}
+        </p>
+      ) : money.kind === 'noCost' ? (
+        <p className="prd-money prd-money-none">
+          <span>{t('money.noCost')}</span>
+          {onSetCost ? (
+            <button type="button" className="link-btn prd-money-set" onClick={onSetCost}>
+              {t('money.setCost')}
+            </button>
+          ) : null}
+        </p>
+      ) : null}
 
       <div className={`prd-moves ${canTransfer ? 'prd-moves-3' : 'prd-moves-2'}`} role="group" aria-label={t('change')}>
         <button

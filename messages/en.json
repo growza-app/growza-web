@@ -4844,7 +4844,15 @@
       "history": "History",
       "noHistory": "Nothing has happened to this product yet.",
       "afterShort": "{n} left",
-      "loadFailed": "The history did not load. Close this and open it again."
+      "loadFailed": "The history did not load. Close this and open it again.",
+      "alertAt": "Alert at {at} or fewer",
+      "money": {
+        "cost": "Cost {cost} a piece",
+        "sells": "Sells at {price}",
+        "margin": "{pct}% margin",
+        "noCost": "No cost price yet",
+        "setCost": "Add the cost price"
+      }
     },
     "deskPick": "Pick a product to change it or see its stock, or add a new one.",
     "inStock": "In stock",
@@ -5860,7 +5868,8 @@
       "throwAway": "Throw away",
       "heldNoOff": "{n, plural, one {# batch of this product is on hold. Release it on Find a batch first, then switch dates off.} other {# batches of this product are on hold. Release them on Find a batch first, then switch dates off.}}",
       "offOwnerOnly": "Only the owner or a manager can switch this off.",
-      "tooFar": "That date is more than 10 years away. Check the year."
+      "tooFar": "That date is more than 10 years away. Check the year.",
+      "byDate": "Stock by date"
     },
     "expiring": {
       "atCost": "{amount} at cost",
