@@ -6,7 +6,7 @@ import enJson from '../../../../messages/en.json';
 import hiJson from '../../../../messages/hi.json';
 import type { StockReportPage, StockReportQuery, StockReportSize, StockReportStyle, StockReportTotals } from '../../lib/api-types';
 import { stockReportParams } from '../../lib/stock-report-params';
-import { chipCounts, chipLabel, filterStyles, filtersOnlyThePage, foldLine, hasSizes, matchingStyles, PAGE_SIZE, readStockPage, stockQuery, wholeRupees } from './stock-report-view';
+import { chipCounts, chipLabel, filterStyles, filtersOnlyThePage, foldLine, hasSizes, matchingStyles, missingCostLine, PAGE_SIZE, readStockPage, stockQuery, wholeRupees } from './stock-report-view';
 
 /**
  * Owner, 2026-12-27 — Reports › Stock, "enough information, not too much noise".
@@ -201,5 +201,42 @@ describe('a style’s sizes fold to one line', () => {
     // A product with no sizes keeps its count pill in the table (review 2026-12-27): a list of one, nothing to fold.
     expect(client).toContain('{hasSizes(s) ? <SizeFold style={s} count={count} /> : <SizeList style={s} count={count} />}');
     expect(css).toMatch(/\.srp-fold-btn \{[^}]*min-height: 2\.75rem;/);
+  });
+});
+
+describe('the cost card names the sizes and the products, so it agrees with the "Missing cost" chip', () => {
+  type T = (k: string, v: Record<string, number>) => string;
+  const enL = en as unknown as T;
+  const hiL = hiT as unknown as T;
+
+  it('Striker: 11 sizes over 6 products — the card says both, and the chip says 6', () => {
+    const t = totals();
+    expect(missingCostLine(t, enL)).toBe('11 sizes in 6 products have no cost price, so they are not in this worth.');
+    expect(missingCostLine(t, hiL)).toBe('6 प्रोडक्ट के 11 साइज़ की लागत कीमत नहीं है, इसलिए वे इस कीमत में शामिल नहीं हैं।');
+    expect(chipLabel('missing_cost', chipCounts(t).missing_cost, en)).toBe('Missing cost (6)');
+  });
+
+  it('one product: "3 sizes in 1 product"', () => {
+    const t = totals({ sizesWithoutCost: 3, stylesMissingCost: 1 });
+    expect(missingCostLine(t, enL)).toBe('3 sizes in 1 product have no cost price, so they are not in this worth.');
+    expect(missingCostLine(t, hiL)).toBe('1 प्रोडक्ट के 3 साइज़ की लागत कीमत नहीं है, इसलिए वे इस कीमत में शामिल नहीं हैं।');
+  });
+
+  it('as many sizes as products (no sized products): the products only', () => {
+    expect(missingCostLine(totals({ sizesWithoutCost: 6, stylesMissingCost: 6 }), enL)).toBe('6 products have no cost price, so they are not in this worth.');
+    expect(missingCostLine(totals({ sizesWithoutCost: 6, stylesMissingCost: 6 }), hiL)).toBe('6 प्रोडक्ट की लागत कीमत नहीं है, इसलिए वे इस कीमत में शामिल नहीं हैं।');
+    expect(missingCostLine(totals({ sizesWithoutCost: 1, stylesMissingCost: 1 }), enL)).toBe('1 product has no cost price, so it is not in this worth.');
+    expect(missingCostLine(totals({ sizesWithoutCost: 1, stylesMissingCost: 1 }), hiL)).toBe('1 प्रोडक्ट की लागत कीमत नहीं है, इसलिए वह इस कीमत में शामिल नहीं है।');
+  });
+
+  it('fewer sizes than products (a product with no worth at all, its sizes at zero): the products only, never "2 sizes in 3 products"', () => {
+    expect(missingCostLine(totals({ sizesWithoutCost: 2, stylesMissingCost: 3 }), enL)).toBe('3 products have no cost price, so they are not in this worth.');
+  });
+
+  it('an older API that sends no product count keeps the sizes sentence', () => {
+    const old = totals({ stylesMissingCost: undefined, stylesZeroOrBelow: undefined });
+    expect(missingCostLine(old, enL)).toBe('11 sizes have no cost price, so they are not in this worth.');
+    expect(missingCostLine(old, hiL)).toBe('11 साइज़ की लागत कीमत नहीं है, इसलिए वे इस कीमत में शामिल नहीं हैं।');
+    expect(missingCostLine(totals({ sizesWithoutCost: 1, stylesMissingCost: undefined }), enL)).toBe('1 size has no cost price, so it is not in this worth.');
   });
 });

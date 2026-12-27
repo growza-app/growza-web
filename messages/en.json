@@ -5325,6 +5325,8 @@
       "worth": "Stock at cost price",
       "totalsLine": "{styles, plural, one {1 style} other {# styles}} · {sizes, plural, one {1 size} other {# sizes}} · {units} on the shelf",
       "withoutCost": "{count, plural, one {1 size has no cost price, so it is not in this worth.} other {# sizes have no cost price, so they are not in this worth.}}",
+      "withoutCostInProducts": "{sizes, plural, one {1 size} other {# sizes}} in {products, plural, one {1 product} other {# products}} have no cost price, so they are not in this worth.",
+      "withoutCostProducts": "{count, plural, one {1 product has no cost price, so it is not in this worth.} other {# products have no cost price, so they are not in this worth.}}",
       "negative": "{count, plural, one {1 size is below zero. Count it again.} other {# sizes are below zero. Count them again.}}",
       "noCost": "No cost price",
       "noCostShort": "no cost",

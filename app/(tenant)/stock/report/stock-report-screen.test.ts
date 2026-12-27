@@ -40,7 +40,8 @@ describe('one answer, on the screen and in the file (BR-04)', () => {
 
 describe('what is missing is said, what is below zero is shown (AC-02, AC-03)', () => {
   it('says how many sizes are left out of the worth for want of a cost price, per style and in total, and never shows a worth for a style with none', () => {
-    expect(client).toContain("t('withoutCost'");
+    // The total names the sizes and the products, so it agrees with the "Missing cost" chip (stock-report-view.test.ts).
+    expect(client).toContain('missingCostLine(totals, ');
     // A shelf with no cost price anywhere is not "worth ₹0".
     expect(client).toContain("totals.sizesWithCost === 0 ? t('noCost')");
     expect(client).toContain("style.valueMinor === null ? t('noCost') : money(style.valueMinor)");
