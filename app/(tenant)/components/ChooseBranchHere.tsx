@@ -1,8 +1,7 @@
 'use client';
 
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useBranch } from './BranchProvider';
-import { branchInAddress } from '../lib/branch-routes';
+import { usePickBranch } from './usePickBranch';
 
 /**
  * QA 2026-12-12 — a screen that needs one branch said "Choose a branch at the top", but on a laptop the picker is the
@@ -11,16 +10,7 @@ import { branchInAddress } from '../lib/branch-routes';
  */
 export function ChooseBranchHere({ text }: { text: string }) {
   const branch = useBranch();
-  const router = useRouter();
-  const pathname = usePathname();
-  const params = useSearchParams();
-  const go = (id: string) => {
-    branch.setBranch(id);
-    if (!branchInAddress(pathname)) return;
-    const next = new URLSearchParams(params.toString());
-    next.set('branch', id);
-    router.replace(`${pathname}?${next.toString()}`);
-  };
+  const go = usePickBranch();
   return (
     <div className="choose-branch" role="group" aria-label={text}>
       <p className="srp-hint">{text}</p>

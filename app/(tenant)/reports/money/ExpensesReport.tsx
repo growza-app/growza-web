@@ -7,6 +7,7 @@ import { api } from '../../lib/api';
 import type { Expense, ExpensesReportPage } from '../../lib/api-types';
 import { intlLocale } from '../../lib/format';
 import { useBranch } from '../../components/BranchProvider';
+import { usePickBranch } from '../../components/usePickBranch';
 import { ExpenseSheet } from '../../components/ExpenseSheet';
 import { DeskLimit } from '../../components/DeskLimit';
 import { useMayUse, useSession } from '../../components/SessionProvider';
@@ -58,6 +59,7 @@ export function ExpensesReport({ from, to, addSlot = null }: { from?: string; to
   const locale = useLocale();
   const f = useMoneyFormat();
   const branchContext = useBranch();
+  const pickBranch = usePickBranch();
   const branch = branchContext.ready && branchContext.multi ? (branchContext.choice ?? '') : '';
   const mayManage = useMayUse('expense.manage');
   const mayAdd = useMayUse('expense.add');
@@ -141,7 +143,7 @@ export function ExpensesReport({ from, to, addSlot = null }: { from?: string; to
     return (
       <div className="ord-state exp-empty exp-elsewhere" role="status">
         <p>{homeName ? t('ownBranchOnly', { branch: homeName }) : t('ownBranchOnlyUnnamed')}</p>
-        <button type="button" className="btn btn-primary" onClick={() => branchContext.setBranch(home)}>
+        <button type="button" className="btn btn-primary" onClick={() => pickBranch(home)}>
           {homeName ? t('showOwnBranch', { branch: homeName }) : t('showOwnBranchUnnamed')}
         </button>
       </div>
