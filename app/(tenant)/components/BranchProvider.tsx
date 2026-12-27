@@ -1,7 +1,8 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { nextChoice, resolveBranchState, type BranchRef, type BranchState } from '../lib/branch-context';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { branchFromAddress, nextChoice, resolveBranchState, type BranchRef, type BranchState } from '../lib/branch-context';
 import { readBranchChoice, writeBranchChoice } from '../lib/branch-choice';
 
 /**
@@ -60,9 +61,19 @@ export function BranchProvider({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /*
+   * Develop QA 2026-12-27 — on a screen drawn from `?branch=` (Reports, Clients, Stock…) the address is the branch asked
+   * for, in this render, not one tick later when `BranchUrlSync` remembers it. Reports' cards read `choice`; the picker
+   * read the address: `?branch=all` after Sector 17 was picked showed Sector 17's sales under "All branches".
+   */
+  const pathname = usePathname() ?? '';
+  const inAddress = useSearchParams()?.get('branch') ?? null;
+  const fromAddress = branchFromAddress(pathname, inAddress, branches);
+  const asked = fromAddress === undefined ? wanted : fromAddress;
+
   const state = useMemo(
-    () => resolveBranchState({ branches, role, memberLocationId, wanted }),
-    [branches, role, memberLocationId, wanted],
+    () => resolveBranchState({ branches, role, memberLocationId, wanted: asked }),
+    [branches, role, memberLocationId, asked],
   );
 
   const setBranch = useCallback(

@@ -14,13 +14,25 @@
  * its services, its stylists and its till all belong to that branch, so "All branches" would name no till the
  * money could go into.
  */
-const ONE_BRANCH_ONLY = ['/services', '/products', '/stock', '/pos', '/orders/new', '/availability', '/settings', '/appointments/new'];
+const ONE_BRANCH_ONLY = ['/services', '/products', '/stock', '/pos', '/orders/new', '/availability', '/settings', '/inventory', '/appointments/new'];
 
 /**
  * Screens the server draws from `?branch=` (with `BranchUrlSync`). A new pick is written into their address so
  * they redraw; every other screen follows the shared choice in the browser.
  */
-const BRANCH_IN_ADDRESS = ['/customers', '/services', '/products', '/stock', '/reports', '/availability', '/offers', '/packages', '/settings'];
+const BRANCH_IN_ADDRESS = ['/customers', '/services', '/products', '/stock', '/reports', '/availability', '/offers', '/packages', '/settings', '/inventory'];
+
+/*
+ * Code review 2026-12-27 — Inventory (Jira GRW-741) is drawn on the server from `?branch=` (`InventoryScreen`, with
+ * `BranchUrlSync`) but was on neither list: a pick on `/inventory?branch=<Sector 17>` changed the header and not the address,
+ * so the header named one branch over another's stock. Its Stock and Suppliers are one branch's (the server draws
+ * `resolveBranchState(...).one`, the main branch on "all"); its Reports reads "all branches" too (FoodCostReport).
+ *
+ * Not on the list, on purpose: `/appointments` loads every branch's day and narrows it in the browser by the shared choice;
+ * its `?location=` (or `?branch=`) is only turned into that choice on arrival (BookingsList), so the list and the header
+ * already read one answer. `/try-whatsapp?branch=` is where the demo chat starts, not a branch being looked at.
+ */
+const isInventoryReport = (pathname: string) => matches(pathname, '/inventory/reports');
 
 /**
  * Jira GRW-396 — the parts of Settings that exist once for the whole business: its name and logo, its
@@ -50,7 +62,7 @@ function matches(pathname: string, route: string): boolean {
 const isStockReport = (pathname: string) => pathname.startsWith('/stock/');
 
 export function oneBranchOnly(pathname: string): boolean {
-  if (isStockReport(pathname)) return false;
+  if (isStockReport(pathname) || isInventoryReport(pathname)) return false;
   return ONE_BRANCH_ONLY.some((route) => matches(pathname, route));
 }
 

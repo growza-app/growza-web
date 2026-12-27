@@ -1,4 +1,6 @@
 import type { ReturnLine } from './return-line';
+import { branchInAddress } from './branch-routes';
+import { ALL_BRANCHES_PARAM } from './branch-url-sync';
 
 /**
  * Jira GRW-376 · GRW-377 — which branch the dashboard is looking at, decided in one place.
@@ -86,4 +88,25 @@ export function resolveBranchState(input: BranchInputs): BranchState {
 export function nextChoice(state: BranchState, requested: string | null): string | null {
   if (state.pinned || !state.multi) return state.choice;
   return requested !== null && state.branches.some((b) => b.id === requested) ? requested : null;
+}
+
+/**
+ * Develop QA 2026-12-27 — what a screen drawn from `?branch=` is asking for, so the browser reads the branch the server
+ * drew and the picker names.
+ *
+ * Reports opened at `?branch=all` after Sector 17 was picked: the picker said "All branches" (it reads the address)
+ * while the cards fetched Sector 17 (they read the remembered choice), so ₹1,53,603 sat under "All branches". On
+ * these screens the address is the person's `wanted` — the same input the server pages give `resolveBranchState`.
+ *
+ * `undefined`: the address says nothing usable (another screen, no `?branch=`, a closed or mistyped id) and the
+ * remembered choice stands; `BranchUrlSync` puts a bad id back. `null`: "all branches", said on purpose.
+ */
+export function branchFromAddress(
+  pathname: string,
+  inAddress: string | null | undefined,
+  branches: ReadonlyArray<{ id: string }>,
+): string | null | undefined {
+  if (!inAddress || !branchInAddress(pathname)) return undefined;
+  if (inAddress === ALL_BRANCHES_PARAM) return null;
+  return branches.some((b) => b.id === inAddress) ? inAddress : undefined;
 }
