@@ -5332,6 +5332,7 @@
       "filterAllPlain": "सभी",
       "filterMissingCostPlain": "लागत नहीं",
       "filterZeroOrNegPlain": "शून्य / माइनस",
+      "pageOnlyNote": "गिनती के लिए नया अपडेट चाहिए। सिर्फ़ इस पेज के मिलते स्टाइल दिख रहे हैं।",
       "foldSizes": "{count, plural, one {# साइज़} other {# साइज़}}",
       "foldZero": "{count, plural, one {# शून्य पर} other {# शून्य पर}}",
       "foldNegative": "{count, plural, one {# शून्य से नीचे} other {# शून्य से नीचे}}",

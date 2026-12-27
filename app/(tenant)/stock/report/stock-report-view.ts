@@ -44,6 +44,14 @@ export function chipLabel(filter: StockFilter, count: number | null, t: (key: st
   return count === null ? t(`${key}Plain`) : t(key, { count });
 }
 
+/**
+ * An older API sends no chip counts and ignores `filter=`: a chip can then filter only the page in hand, so the screen says so and
+ * keeps the pages, instead of "nothing matches" over a page that was never filtered on the server.
+ */
+export function filtersOnlyThePage(totals: StockReportTotals, filter: StockFilter): boolean {
+  return filter !== 'all' && (totals.stylesMissingCost === undefined || totals.stylesZeroOrBelow === undefined);
+}
+
 /** How many styles the chosen chip holds, for the pages: an older API that ignores `filter` pages every style. */
 export function matchingStyles(totals: StockReportTotals, filter: StockFilter): number {
   return chipCounts(totals)[filter] ?? totals.styles;

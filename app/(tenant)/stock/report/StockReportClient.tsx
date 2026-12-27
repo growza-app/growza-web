@@ -11,7 +11,7 @@ import { SearchClear } from '../../components/SearchClear';
 import { useBranch } from '../../components/BranchProvider';
 import { useSession } from '../../components/SessionProvider';
 import { ThrownAwayCard } from './ThrownAwayCard';
-import { chipCounts, chipLabel, filterStyles, foldLine, hasSizes, matchingStyles, PAGE_SIZE, readStockPage, stockQuery, wholeRupees, type StockFilter } from './stock-report-view';
+import { chipCounts, chipLabel, filterStyles, filtersOnlyThePage, foldLine, hasSizes, matchingStyles, PAGE_SIZE, readStockPage, stockQuery, wholeRupees, type StockFilter } from './stock-report-view';
 
 type StockView = 'cards' | 'table';
 
@@ -147,6 +147,9 @@ export function StockReportClient() {
   // t('filterZeroOrNegPlain')) are picked in `chipLabel`.
   const chip = (f: StockFilter) => chipLabel(f, counts[f], (key, values) => t(key as 'filterAll', values));
   const visibleStyles = filterStyles(data?.styles ?? [], stockFilter);
+  // Re-review 2026-12-27 — an older API ignores `filter=`: page 1 is the top 20 by worth, and filtering it alone often leaves
+  // nothing. Then the chip says it is showing this page's matches, and the pages stay, rather than "nothing matches".
+  const pageOnly = data ? filtersOnlyThePage(data.totals, stockFilter) : false;
   const chooseFilter = (f: StockFilter) => {
     setStockFilter(f);
     setPage(1);
@@ -298,7 +301,7 @@ export function StockReportClient() {
             <li key={i} className="srp-card srp-skeleton" />
           ))}
         </ul>
-      ) : data.totals.styles === 0 || data.neverCounted || visibleStyles.length === 0 ? (
+      ) : data.totals.styles === 0 || data.neverCounted || (visibleStyles.length === 0 && !pageOnly) ? (
         <div className="srp-empty" role="status">
           <p className="srp-empty-title">
             {data.totals.styles === 0 || visibleStyles.length === 0 ? (filtered ? t('noMatch') : t('nothing')) : t('neverCounted')}
@@ -314,7 +317,12 @@ export function StockReportClient() {
         </div>
       ) : (
         <>
-          {view === 'table' ? (
+          {pageOnly ? (
+            <p className="srp-hint" role="status">
+              {t('pageOnlyNote')}
+            </p>
+          ) : null}
+          {visibleStyles.length === 0 ? null : view === 'table' ? (
             <div className="srp-table-card">
               <table className="srp-table">
                 <thead>

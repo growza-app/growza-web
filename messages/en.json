@@ -5332,6 +5332,7 @@
       "filterAllPlain": "All",
       "filterMissingCostPlain": "Missing cost",
       "filterZeroOrNegPlain": "Zero / Below zero",
+      "pageOnlyNote": "Counts need the latest update. Showing matches on this page only.",
       "foldSizes": "{count, plural, one {1 size} other {# sizes}}",
       "foldZero": "{count, plural, one {1 at zero} other {# at zero}}",
       "foldNegative": "{count, plural, one {1 below zero} other {# below zero}}",

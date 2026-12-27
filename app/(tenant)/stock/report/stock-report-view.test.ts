@@ -6,7 +6,7 @@ import enJson from '../../../../messages/en.json';
 import hiJson from '../../../../messages/hi.json';
 import type { StockReportPage, StockReportQuery, StockReportSize, StockReportStyle, StockReportTotals } from '../../lib/api-types';
 import { stockReportParams } from '../../lib/stock-report-params';
-import { chipCounts, chipLabel, filterStyles, foldLine, hasSizes, matchingStyles, PAGE_SIZE, readStockPage, stockQuery, wholeRupees } from './stock-report-view';
+import { chipCounts, chipLabel, filterStyles, filtersOnlyThePage, foldLine, hasSizes, matchingStyles, PAGE_SIZE, readStockPage, stockQuery, wholeRupees } from './stock-report-view';
 
 /**
  * Owner, 2026-12-27 — Reports › Stock, "enough information, not too much noise".
@@ -108,6 +108,22 @@ describe('the chips count every style, and a chip asks the API for its own style
     expect(filterStyles(rows, 'missing_cost').map((s) => s.id)).toEqual(['style-2']);
     expect(filterStyles(rows, 'zero_or_neg').map((s) => s.id)).toEqual(['style-3']);
     expect(filterStyles(rows, 'all')).toHaveLength(3);
+  });
+
+  it('an older API: a chip filters only the page in hand, says so, and keeps the pages instead of "nothing matches"', () => {
+    const old = totals({ stylesMissingCost: undefined, stylesZeroOrBelow: undefined });
+    expect(filtersOnlyThePage(old, 'missing_cost')).toBe(true);
+    expect(filtersOnlyThePage(old, 'zero_or_neg')).toBe(true);
+    expect(filtersOnlyThePage(old, 'all')).toBe(false);
+    expect(filtersOnlyThePage(totals(), 'missing_cost')).toBe(false);
+    // Page 1 of an older API: the top 20 by worth, none with a missing cost. The chip's page is empty, but 78 styles remain to page.
+    const top = Array.from({ length: 20 }, (_, i) => style(i, [size('S', 2, '100')]));
+    expect(filterStyles(top, 'missing_cost')).toEqual([]);
+    expect(matchingStyles(old, 'missing_cost')).toBe(78);
+    expect(client).toContain('data.totals.styles === 0 || data.neverCounted || (visibleStyles.length === 0 && !pageOnly)');
+    expect(client).toMatch(/\{pageOnly \? \(\s*<p className="srp-hint" role="status">\s*\{t\('pageOnlyNote'\)\}/);
+    expect(en('pageOnlyNote')).toBe('Counts need the latest update. Showing matches on this page only.');
+    expect(hiT('pageOnlyNote')).toBe('गिनती के लिए नया अपडेट चाहिए। सिर्फ़ इस पेज के मिलते स्टाइल दिख रहे हैं।');
   });
 
   it('the screen reads one page at a time, the chip in the request, and pages by the chip’s count', () => {
