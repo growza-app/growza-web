@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import en from '../../../messages/en.json';
 import hi from '../../../messages/hi.json';
 import type { RestaurantOverviewPage, SalonOverviewPage } from '../lib/api-types';
-import { insideShift, OverviewTab, raisedToday } from './RestaurantReports';
+import { insideShift, keepInside, OverviewTab, raisedToday } from './RestaurantReports';
 import { SalonOverviewTab } from './SalonReports';
 
 /**
@@ -71,6 +71,34 @@ describe('insideShift — an amount centred on its bar is slid back inside the c
   it('a label wider than the chart keeps its start inside', () => {
     expect(insideShift({ left: 0, right: 420 }, chart)).toBe(16);
     expect(insideShift({ left: 40, right: 440 }, chart)).toBe(-24);
+  });
+});
+
+describe('keepInside — measured against the bars, not the scale beside them', () => {
+  /** A chart as the browser lays it out: the scale 16–60, 31 day columns of 8px from 60 to 308, and two drawn amounts. */
+  const chart = (labels: Array<{ left: number; width: number }>) => {
+    const box = (left: number, right: number) => ({ getBoundingClientRect: () => ({ left, right, width: right - left }) });
+    const cols = Array.from({ length: 31 }, (_, i) => box(60 + i * 8, 68 + i * 8));
+    const spans = labels.map(({ left, width }) => {
+      const el = { style: { transform: 'translateX(99px)' }, getBoundingClientRect: () => ({ left, right: left + width, width }) };
+      return el;
+    });
+    const ul = { querySelectorAll: (q: string) => (q === '.cr-bar-col:not(.rr-ycol)' ? cols : q === '.cr-bar-top > span' ? spans : []) };
+    keepInside(ul as unknown as HTMLElement);
+    return spans.map((x) => x.style.transform);
+  };
+
+  it('a best first day centred on its 8px column (64) slides right to the first column, off the scale', () => {
+    // "₹9,999" 40px wide centred on 64: 44–84, over the scale (which ends at 60) — slid 16px right.
+    expect(chart([{ left: 44, width: 40 }])).toEqual(['translateX(16px)']);
+  });
+
+  it('today on the last column slides left to the last column’s edge; one that fits is left alone (its old slide cleared)', () => {
+    expect(chart([{ left: 284, width: 40 }, { left: 150, width: 40 }])).toEqual(['translateX(-16px)', '']);
+  });
+
+  it('an amount not drawn (the phone’s or the laptop’s twin, display: none) is skipped', () => {
+    expect(chart([{ left: 0, width: 0 }])).toEqual(['']);
   });
 });
 

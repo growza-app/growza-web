@@ -153,14 +153,20 @@ export function insideShift(label: { left: number; right: number }, chart: { lef
   return 0;
 }
 
-/** Keeps each drawn amount inside the chart, measured, so it holds at every width and text size; centred where it fits. */
-function keepInside(ul: HTMLUListElement): void {
-  const chart = ul.getBoundingClientRect();
+/**
+ * Keeps each drawn amount inside the chart's bars, measured, so it holds at every width and text size; centred where it
+ * fits. The bars' area runs from the first day's column to the last day's: not over the scale on the left (re-review
+ * 2026-12-28 — a best first day's "₹9,999" hung over the scale's top amount on 31 days at 344px).
+ */
+export function keepInside(ul: Pick<HTMLElement, 'querySelectorAll'>): void {
+  const cols = [...ul.querySelectorAll<HTMLElement>('.cr-bar-col:not(.rr-ycol)')];
+  if (cols.length === 0) return;
+  const plot = { left: cols[0]!.getBoundingClientRect().left, right: cols[cols.length - 1]!.getBoundingClientRect().right };
   for (const el of ul.querySelectorAll<HTMLElement>('.cr-bar-top > span')) {
     el.style.transform = '';
     const r = el.getBoundingClientRect();
     if (r.width === 0) continue;
-    const dx = insideShift(r, chart);
+    const dx = insideShift(r, plot);
     if (dx !== 0) el.style.transform = `translateX(${dx}px)`;
   }
 }
@@ -203,11 +209,18 @@ export function Bars({
     if (!ul) return;
     const fit = () => keepInside(ul);
     fit();
-    // The chart's box changes with the width and with the text size (its heights are rem); a web font can land later.
-    const seen = new ResizeObserver(fit);
-    seen.observe(ul);
+    // The chart's box changes with the width and with the text size (its heights are rem); a web font can land later, and
+    // a printed page is laid out at the paper's width.
+    const seen = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
+    seen?.observe(ul);
     void document.fonts?.ready.then(fit);
-    return () => seen.disconnect();
+    window.addEventListener('beforeprint', fit);
+    window.addEventListener('afterprint', fit);
+    return () => {
+      seen?.disconnect();
+      window.removeEventListener('beforeprint', fit);
+      window.removeEventListener('afterprint', fit);
+    };
   });
   return (
     <div className="rr-chart">
