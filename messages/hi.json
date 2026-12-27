@@ -2712,7 +2712,7 @@
     "navLabel": "रिपोर्ट",
     "tabs": {
       "todo": "क्या करें",
-      "overview": "ओवरव्यू",
+      "overview": "झलक",
       "customers": "ग्राहक",
       "revenue": "पैसा",
       "bookings": "बुकिंग",
@@ -3151,7 +3151,9 @@
       "busiest": "सबसे व्यस्त समय {from}–{to}",
       "busiestSub": "{n} बिल · सब बिलों का {pct}%",
       "tips": "इस हफ़्ते {n} सुझाव",
-      "tipsSub": "क्या बदला, और क्या करें"
+      "tipsSub": "क्या बदला, और क्या करें",
+      "revenue": "कुल कमाई",
+      "cost": "खाने की लागत और ऐप फ़ीस"
     },
     "sales": {
       "moneyIn": "आया पैसा",
@@ -3549,7 +3551,8 @@
       "busiest": "सबसे व्यस्त समय {from}–{to}",
       "busiestSub": "{n} विज़िट · सब विज़िट का {pct}%",
       "tips": "इस हफ़्ते {n} सुझाव",
-      "tipsSub": "क्या बदला, और क्या करें"
+      "tipsSub": "क्या बदला, और क्या करें",
+      "leftAfterExpenses": "खर्च के बाद बचा"
     },
     "sales": {
       "average": "औसत विज़िट",
@@ -8039,7 +8042,9 @@
       "busiest": "सबसे व्यस्त समय {from}–{to}",
       "busiestSub": "{n} ऑर्डर · सब ऑर्डर का {pct}%",
       "tips": "इस हफ़्ते {n} सुझाव",
-      "tipsSub": "क्या बदला, और क्या करें"
+      "tipsSub": "क्या बदला, और क्या करें",
+      "revenue": "कुल कमाई",
+      "cost": "माल की लागत"
     },
     "sales": {
       "moneyIn": "आया पैसा",
@@ -8780,7 +8785,8 @@
       "saveFailed": "सहेजा नहीं गया। फिर कोशिश करें।",
       "loadFailed": "लोड नहीं हुआ। फिर कोशिश करें।",
       "limitFailed": "सीमा सहेजी नहीं गई। फिर कोशिश करें।",
-      "needBranch": "शाखा चुनें।"
+      "needBranch": "शाखा चुनें।",
+      "amountBad": "रकम ऐसे लिखें: 450, ₹0 से ज़्यादा।"
     },
     "branch": "शाखा",
     "pickBranch": "शाखा चुनें",
@@ -8789,7 +8795,8 @@
     "showOwnBranch": "{branch} दिखाएँ",
     "showOwnBranchUnnamed": "मेरी ब्रांच दिखाएँ",
     "saved": "खर्च सहेज लिया।",
-    "close": "बंद करें"
+    "close": "बंद करें",
+    "beforeExpenses": "खर्च से पहले: {amount}"
   },
   "deliveryPayout": {
     "appLabel": "कौन सा ऐप",

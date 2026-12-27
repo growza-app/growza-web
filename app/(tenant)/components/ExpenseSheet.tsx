@@ -104,6 +104,10 @@ export function ExpenseSheet({
 
   const check = (): { body: ExpenseInput } | Problem => {
     const paise = parseRupees(amount);
+    // QA 2026-12-27 (F5) — blank or ₹0 is "Type the amount."; "-50" or "abc" says how to write it.
+    // Review 2026-12-27 — digits too long to hold are "too big", not "more than ₹0".
+    if (paise === null && /^\d[\d,]*(\.\d{1,2})?$/.test(amount.trim())) return { field: 'amount', text: t('errors.amountTooBig') };
+    if (paise === null && amount.trim() !== '') return { field: 'amount', text: t('errors.amountBad') };
     if (paise === null || paise <= 0) return { field: 'amount', text: t('errors.amountMissing') };
     if (paise > EXPENSE_MAX_MINOR) return { field: 'amount', text: t('errors.amountTooBig') };
     if (desk && deskLimitMinor > 0 && paise > deskLimitMinor) return { field: 'amount', text: t('errors.overDeskLimit', { amount: money(deskLimitMinor) }) };

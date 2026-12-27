@@ -72,6 +72,44 @@ describe('Overview', () => {
     expect(none).toContain('No visits on these days yet.');
   });
 
+  // Owner, 2026-12-27 — "I don't see the expenses": Reports › Expenses for the same days, as the restaurant's Overview.
+  it('what was spent, one tap from Expenses, and what is left after it', () => {
+    const html = render(createElement(SalonOverviewTab, { data: overview, spentMinor: 2_512_000, onOpen: () => undefined }));
+    expect(html).toContain('rr-spent');
+    expect(html).toContain('₹25,120');
+    expect(html).toContain('Left after expenses');
+    expect(html).toContain('₹1,59,380');
+  });
+
+  it('nothing spent, or not allowed to read expenses (null), draws no Expenses line (negative)', () => {
+    for (const spentMinor of [0, null]) {
+      const html = render(createElement(SalonOverviewTab, { data: overview, spentMinor }));
+      expect(html).not.toContain('rr-spent');
+      expect(html).not.toContain('Left after expenses');
+    }
+  });
+
+  it('rent paid and nothing sold: a loss on screen, not an empty page (boundary)', () => {
+    const empty = { ...overview, sales: { value: 0, previous: null, changePct: null }, visits: { value: 0, previous: null, changePct: null }, noShows: { count: 0, minor: 0, previous: null } };
+    const html = render(createElement(SalonOverviewTab, { data: empty, spentMinor: 1_200_000 }));
+    expect(html).toContain('₹12,000');
+    expect(html).toContain('rr-loss');
+    expect(html).toContain('No visits on these days yet.');
+  });
+
+  it('to the paisa, as Reports › Expenses: ₹450.50 is not "₹451", and ₹700 − ₹700.50 is not "−₹0" (QA 2026-12-27)', () => {
+    const day = { ...overview, sales: { value: 70_000, previous: null, changePct: null } };
+    const html = render(createElement(SalonOverviewTab, { data: day, spentMinor: 70_050 }));
+    expect(html).toContain('₹700.50');
+    expect(html).toMatch(/-₹0\.50/);
+    expect(html).not.toMatch(/-₹0</);
+  });
+
+  it('spent and left after it read in Hindi', () => {
+    const html = render(createElement(SalonOverviewTab, { data: overview, spentMinor: 2_512_000 }), 'hi');
+    expect(html).toContain('खर्च के बाद बचा');
+  });
+
   it('reads in Hindi', () => {
     const html = render(createElement(SalonOverviewTab, { data: overview }), 'hi');
     expect(html).toContain('बिक्री कहाँ से आई');

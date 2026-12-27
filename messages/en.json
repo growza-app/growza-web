@@ -3151,7 +3151,9 @@
       "busiest": "Busiest time {from}–{to}",
       "busiestSub": "{n, plural, one {# bill} other {# bills}} · {pct}% of all bills",
       "tips": "{n, plural, one {# tip} other {# tips}} this week",
-      "tipsSub": "What changed, and what to try"
+      "tipsSub": "What changed, and what to try",
+      "revenue": "Total revenue",
+      "cost": "Food cost and app fees"
     },
     "sales": {
       "moneyIn": "Money in",
@@ -3549,7 +3551,8 @@
       "busiest": "Busiest time {from}–{to}",
       "busiestSub": "{n, plural, one {# visit} other {# visits}} · {pct}% of all visits",
       "tips": "{n, plural, one {# tip} other {# tips}} this week",
-      "tipsSub": "What changed, and what to try"
+      "tipsSub": "What changed, and what to try",
+      "leftAfterExpenses": "Left after expenses"
     },
     "sales": {
       "average": "Average visit",
@@ -8039,7 +8042,9 @@
       "busiest": "Busiest time {from}–{to}",
       "busiestSub": "{n, plural, one {# order} other {# orders}} · {pct}% of all orders",
       "tips": "{n, plural, one {# tip} other {# tips}} this week",
-      "tipsSub": "What changed, and what to try"
+      "tipsSub": "What changed, and what to try",
+      "revenue": "Total revenue",
+      "cost": "Cost of goods"
     },
     "sales": {
       "moneyIn": "Money in",
@@ -8780,7 +8785,8 @@
       "saveFailed": "Not saved. Try again.",
       "loadFailed": "Could not load. Try again.",
       "limitFailed": "Limit not saved. Try again.",
-      "needBranch": "Pick the branch."
+      "needBranch": "Pick the branch.",
+      "amountBad": "Write the amount like 450, more than ₹0."
     },
     "branch": "Branch",
     "pickBranch": "Pick a branch",
@@ -8789,7 +8795,8 @@
     "showOwnBranch": "Show {branch}",
     "showOwnBranchUnnamed": "Show my branch",
     "saved": "Expense saved.",
-    "close": "Close"
+    "close": "Close",
+    "beforeExpenses": "Before expenses: {amount}"
   },
   "deliveryPayout": {
     "appLabel": "Which app",
