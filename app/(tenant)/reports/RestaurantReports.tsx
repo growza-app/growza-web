@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import AppLink from '../../shared/AppLink';
 import { api } from '../lib/api';
@@ -132,6 +132,53 @@ export function signedScale(max: number, min: number): { step: number; up: numbe
   return { step, up: Math.ceil(hi / step), down: Math.max(1, Math.ceil(lo / step)) };
 }
 
+/**
+ * Owner, 2026-12-28 — the two amounts on the day chart (the best day's and today's). Each is wider than its column, so on a
+ * 412px phone the best day (Sun 27) and today (Mon 28) side by side drew one on top of the other, and the last column's ran
+ * past the card. With today on the chart there are always two lines for the amounts (on Sales and Profit alike, so the
+ * switch never makes the chart jump), and today's goes on the upper one whenever it is not the best day: the two can never
+ * meet, at any text size, any number of days, any distance apart.
+ */
+export function raisedToday(best: number, today: number): boolean {
+  return best >= 0 && today >= 0 && best !== today;
+}
+
+/**
+ * How far to slide an amount, centred on its bar, so it stays inside the chart: 0 when it fits, else just enough to bring
+ * its overhanging side back to the chart's edge (a label wider than the chart keeps its start inside).
+ */
+export function insideShift(label: { left: number; right: number }, chart: { left: number; right: number }): number {
+  if (label.left < chart.left) return chart.left - label.left;
+  if (label.right > chart.right) return Math.max(chart.right - label.right, chart.left - label.left);
+  return 0;
+}
+
+/**
+ * Keeps each drawn amount inside the chart's bars, measured, so it holds at every width and text size; centred where it
+ * fits. The bars' area runs from the first day's column to the last day's: not over the scale on the left (re-review
+ * 2026-12-28 — a best first day's "₹9,999" hung over the scale's top amount on 31 days at 344px).
+ */
+export function keepInside(ul: Pick<HTMLElement, 'querySelectorAll'>): void {
+  const cols = [...ul.querySelectorAll<HTMLElement>('.cr-bar-col:not(.rr-ycol)')];
+  if (cols.length === 0) return;
+  const plot = { left: cols[0]!.getBoundingClientRect().left, right: cols[cols.length - 1]!.getBoundingClientRect().right };
+  for (const el of ul.querySelectorAll<HTMLElement>('.cr-bar-top > span')) {
+    el.style.transform = '';
+    const r = el.getBoundingClientRect();
+    if (r.width === 0) continue;
+    const dx = insideShift(r, plot);
+    if (dx !== 0) el.style.transform = `translateX(${dx}px)`;
+  }
+}
+
+/**
+ * Printing: `beforeprint` comes while the page still has the screen's layout, so a fit then would only put the screen's
+ * slides back. Each amount prints centred on its bar instead; `afterprint` fits them to the screen again.
+ */
+export function clearShifts(ul: Pick<HTMLElement, 'querySelectorAll'>): void {
+  for (const el of ul.querySelectorAll<HTMLElement>('.cr-bar-top > span')) el.style.transform = '';
+}
+
 export function Bars({
   points,
   money,
@@ -162,9 +209,31 @@ export function Bars({
       ? []
       : [4, 3, 2, 1, 0].map((n) => n * step);
   const pct = (minor: number, of: number) => (of === 0 || minor === 0 ? 0 : Math.max(2, (Math.abs(minor) / of) * 100));
+  const now = today ? points.findIndex((p) => p.key === today.key) : -1;
+  const raised = raisedToday(best, now);
+  const ref = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    const ul = ref.current;
+    if (!ul) return;
+    const fit = () => keepInside(ul);
+    fit();
+    // The chart's box changes with the width and with the text size (its heights are rem); a web font can land later. A
+    // printed page centres every amount (`clearShifts`) and is fitted again after.
+    const seen = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
+    seen?.observe(ul);
+    void document.fonts?.ready.then(fit);
+    const centre = () => clearShifts(ul);
+    window.addEventListener('beforeprint', centre);
+    window.addEventListener('afterprint', fit);
+    return () => {
+      seen?.disconnect();
+      window.removeEventListener('beforeprint', centre);
+      window.removeEventListener('afterprint', fit);
+    };
+  });
   return (
     <div className="rr-chart">
-      <ul className={`cr-bars cr-bars-day rr-bars${ss ? ' is-signed' : ''}`} aria-label={label}>
+      <ul ref={ref} className={`cr-bars cr-bars-day rr-bars${ss ? ' is-signed' : ''}${now >= 0 ? ' has-today' : ''}`} aria-label={label}>
         {/* The scale (Y) is the first column, built like the others — the same space above and below its drawing
             area — so each amount sits on its line whatever the fonts measure. */}
         {lines.length ? (
@@ -186,7 +255,10 @@ export function Bars({
           return (
             <li key={p.key} className={`cr-bar-col${isToday ? ' is-today' : ''}${p.weekend ? ' is-weekend' : ''}${down ? ' is-loss' : ''}`}>
               {/* Only the best day and today carry their amount: the scale on the left reads the rest. */}
-              <span className={`cr-bar-top${i === best ? ' is-peak' : ''}`} aria-hidden="true">
+              <span
+                className={`cr-bar-top${i === best ? ' is-peak' : ''}${isToday && raised ? ' is-raised' : ''}`}
+                aria-hidden="true"
+              >
                 {i === best || isToday ? (
                   <>
                     <span className="rr-amt-short">{short(p.minor)}</span>
@@ -561,7 +633,7 @@ export function OverviewTab({
         {waiting ? (
           // The Sales chart, hidden, holds the exact height the Profit chart will take.
           <div className="rr-chart-wait" aria-busy="true">
-            <Bars points={points} money={money} label={profitWord} />
+            <Bars points={points} money={money} label={profitWord} today={todayISO ? { key: todayISO, word: t('overview.today') } : undefined} />
           </div>
         ) : (
           <Bars
