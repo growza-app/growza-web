@@ -1,5 +1,4 @@
-import { MAX_PAGE_SIZE } from '@growza-app/shared';
-import type { StockReportPage, StockReportStyle } from '../../lib/api-types';
+import type { StockReportPage, StockReportQuery, StockReportStyle, StockReportTotals } from '../../lib/api-types';
 import { formatMoney } from '../../lib/format';
 
 /**
@@ -7,7 +6,8 @@ import { formatMoney } from '../../lib/format';
  *
  * The rules of the screen that are not drawing, kept here so they are tested by what they do:
  *   - the filter chips count EVERY style the search, category and branch let through, not the page in hand ("All (20)" and
- *     "Missing cost (0)" beside "11 sizes have no cost price" over 78 styles);
+ *     "Missing cost (0)" beside "11 sizes have no cost price" over 78 styles). The API counts them (`stylesMissingCost`,
+ *     `stylesZeroOrBelow`) and pages a chip's styles itself (`filter=`), so the screen reads one page at a time;
  *   - every amount is whole rupees, as on every other report;
  *   - a style's sizes fold to one line ("8 sizes · 2 at zero").
  */
@@ -16,52 +16,62 @@ export type StockFilter = 'all' | 'missing_cost' | 'zero_or_neg';
 
 /** Styles per page on the screen. */
 export const PAGE_SIZE = 20;
-/** Styles per read from the API: its own largest page, so a shop of 78 styles is one read. */
-export const READ_PAGE_SIZE = MAX_PAGE_SIZE;
-/** Reads in flight at once when a shop has more styles than one read holds. */
-const READS_AT_ONCE = 4;
 
 /** Owner rule — whole rupees, Indian commas, no paise: the same rounding as `rupees` in RestaurantReports. */
 export const wholeRupees = (minor: string | number | null, locale: string): string =>
   formatMoney(minor === null ? null : Math.round(Number(minor) / 100) * 100, 'INR', locale);
 
-/**
- * Every style that passes the filters, read from the API a page at a time. The API pages the report and sends totals over
- * all of it, but no count of styles with a missing cost or a size at zero, and no filter for them, so the screen reads
- * every page once and counts and filters what it holds. The totals stay the API's own, from the first read.
- */
-export async function readEveryStyle(readPage: (page: number, pageSize: number) => Promise<StockReportPage>): Promise<StockReportPage> {
-  const first = await readPage(1, READ_PAGE_SIZE);
-  const pages = Math.ceil(first.totals.styles / READ_PAGE_SIZE);
-  const styles = [...first.styles];
-  for (let next = 2; next <= pages; next += READS_AT_ONCE) {
-    const batch = Array.from({ length: Math.min(READS_AT_ONCE, pages - next + 1) }, (_, i) => readPage(next + i, READ_PAGE_SIZE));
-    for (const res of await Promise.all(batch)) styles.push(...res.styles);
-  }
-  // A count that changed between two reads can move a style across a page edge: keep each style once.
-  const seen = new Set<string>();
-  const once = styles.filter((s) => (seen.has(s.id) ? false : (seen.add(s.id), true)));
-  return { ...first, styles: once, page: 1, pageSize: once.length };
+/** What the screen asks the API for: one page, and the chip as `filter` (none for "All"). */
+export function stockQuery(o: { branch: string; categoryId: string; q: string; page: number; filter: StockFilter }): StockReportQuery & { page: number } {
+  return {
+    location: o.branch || undefined,
+    categoryId: o.categoryId || undefined,
+    q: o.q,
+    page: o.page,
+    pageSize: PAGE_SIZE,
+    ...(o.filter === 'all' ? {} : { filter: o.filter }),
+  };
 }
 
-/** A style the "Missing cost" chip holds: no worth at all, or a size on the shelf with no cost price. */
+/** How many styles each chip holds, over every style; null where an older API does not say (the chip then shows no number). */
+export function chipCounts(totals: StockReportTotals): Record<StockFilter, number | null> {
+  return { all: totals.styles, missing_cost: totals.stylesMissingCost ?? null, zero_or_neg: totals.stylesZeroOrBelow ?? null };
+}
+
+/** The chip's words: "Missing cost (6)", or "Missing cost" when the count is not known — never a wrong number. */
+export function chipLabel(filter: StockFilter, count: number | null, t: (key: string, values?: { count: number }) => string): string {
+  const key = filter === 'all' ? 'filterAll' : filter === 'missing_cost' ? 'filterMissingCost' : 'filterZeroOrNeg';
+  return count === null ? t(`${key}Plain`) : t(key, { count });
+}
+
+/** How many styles the chosen chip holds, for the pages: an older API that ignores `filter` pages every style. */
+export function matchingStyles(totals: StockReportTotals, filter: StockFilter): number {
+  return chipCounts(totals)[filter] ?? totals.styles;
+}
+
+/**
+ * One page from the API. A page that emptied under the person (a sale or a filter narrowed the list) is not shown as nothing:
+ * the answer is the last page that has styles, to read instead.
+ */
+export async function readStockPage(
+  read: (q: StockReportQuery) => Promise<StockReportPage>,
+  query: StockReportQuery & { page: number },
+  filter: StockFilter,
+): Promise<{ data: StockReportPage } | { stepBackTo: number }> {
+  const res = await read(query);
+  const matching = matchingStyles(res.totals, filter);
+  if (res.styles.length === 0 && matching > 0 && query.page > 1) return { stepBackTo: Math.max(1, Math.ceil(matching / PAGE_SIZE)) };
+  return { data: res };
+}
+
+/** A style the "Missing cost" chip holds: no worth at all, or a size on the shelf with no cost price (the API's own rule). */
 export const isMissingCost = (s: StockReportStyle): boolean => s.valueMinor === null || s.sizesWithoutCost > 0;
 /** A style the "Zero / Below zero" chip holds. */
 export const isZeroOrBelow = (s: StockReportStyle): boolean => s.sizes.some((z) => z.stock <= 0);
 
-export function filterCounts(styles: StockReportStyle[]): Record<StockFilter, number> {
-  return { all: styles.length, missing_cost: styles.filter(isMissingCost).length, zero_or_neg: styles.filter(isZeroOrBelow).length };
-}
-
+/** The page's styles under the chip: what the API already filtered, and the page in hand from an older API that does not filter. */
 export function filterStyles(styles: StockReportStyle[], filter: StockFilter): StockReportStyle[] {
   return filter === 'missing_cost' ? styles.filter(isMissingCost) : filter === 'zero_or_neg' ? styles.filter(isZeroOrBelow) : styles;
-}
-
-/** One page of a list, and the page it really is (a filter that narrowed the list steps back to its last page). */
-export function pageOf<T>(list: T[], page: number, pageSize = PAGE_SIZE): { page: number; rows: T[] } {
-  const last = Math.max(1, Math.ceil(list.length / pageSize));
-  const at = Math.min(Math.max(1, page), last);
-  return { page: at, rows: list.slice((at - 1) * pageSize, at * pageSize) };
 }
 
 /** A product with no sizes is one "size" carrying its own name: it has nothing to fold. */

@@ -2,10 +2,11 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createTranslator } from 'next-intl';
 import { describe, expect, it } from 'vitest';
-import en from '../../../../messages/en.json';
-import hi from '../../../../messages/hi.json';
-import type { StockReportPage, StockReportSize, StockReportStyle } from '../../lib/api-types';
-import { filterCounts, filterStyles, foldLine, hasSizes, pageOf, READ_PAGE_SIZE, readEveryStyle, wholeRupees } from './stock-report-view';
+import enJson from '../../../../messages/en.json';
+import hiJson from '../../../../messages/hi.json';
+import type { StockReportPage, StockReportQuery, StockReportSize, StockReportStyle, StockReportTotals } from '../../lib/api-types';
+import { stockReportParams } from '../../lib/stock-report-params';
+import { chipCounts, chipLabel, filterStyles, foldLine, hasSizes, matchingStyles, PAGE_SIZE, readStockPage, stockQuery, wholeRupees } from './stock-report-view';
 
 /**
  * Owner, 2026-12-27 — Reports › Stock, "enough information, not too much noise".
@@ -39,77 +40,80 @@ function style(n: number, sizes: StockReportSize[]): StockReportStyle {
     sizes,
   };
 }
-/** A shop of `total` styles: the costed ones first (the server ranks by worth), the ones with no cost price last. */
-function shop(total: number, withoutCost: number, zeroAt: number[] = []): StockReportStyle[] {
-  return Array.from({ length: total }, (_, i) =>
-    i >= total - withoutCost
-      ? style(i, [size('S', 3, null), size('M', 2, null)])
-      : style(i, [size('S', zeroAt.includes(i) ? 0 : 4, '35000'), size('M', 6, '35000')]),
-  );
-}
-/** The API: pages of the styles, and totals over every one of them. */
-function serverOf(styles: StockReportStyle[]) {
-  const asked: Array<[number, number]> = [];
-  const readPage = async (page: number, pageSize: number): Promise<StockReportPage> => {
-    asked.push([page, pageSize]);
-    return {
-      styles: styles.slice((page - 1) * pageSize, page * pageSize),
-      totals: { styles: styles.length, sizes: styles.length * 2, units: 0, valueMinor: '0', sizesWithoutCost: 0, sizesWithCost: 0, negativeSizes: 0 },
-      neverCounted: false,
-      page,
-      pageSize,
-    };
+const totals = (o: Partial<StockReportTotals> = {}): StockReportTotals => ({
+  styles: 78, sizes: 312, units: 1_917, valueMinor: '83267377', sizesWithoutCost: 11, sizesWithCost: 301, negativeSizes: 0,
+  stylesMissingCost: 6, stylesZeroOrBelow: 9, ...o,
+});
+/** The API, as the screen calls it: what it was asked, and a page of `rows` with `t` as its totals. */
+function apiOf(rows: StockReportStyle[], t: StockReportTotals) {
+  const asked: StockReportQuery[] = [];
+  const read = async (q: StockReportQuery): Promise<StockReportPage> => {
+    asked.push(q);
+    return { styles: rows, totals: t, neverCounted: false, page: q.page ?? 1, pageSize: q.pageSize ?? PAGE_SIZE };
   };
-  return { readPage, asked };
+  return { read, asked };
 }
+const en = createTranslator({ locale: 'en', messages: enJson, namespace: 'products.stockReport' }) as unknown as (k: string, v?: { count: number }) => string;
+const hiT = createTranslator({ locale: 'hi', messages: hiJson, namespace: 'products.stockReport' }) as unknown as (k: string, v?: { count: number }) => string;
 
-describe('the chips count every style, not the page in hand', () => {
-  it('Striker: 78 styles, the 6 with no cost price at the end — one read, and the chips say 78 and 6', async () => {
-    const { readPage, asked } = serverOf(shop(78, 6, [3, 40]));
-    const all = await readEveryStyle(readPage);
-    expect(asked).toEqual([[1, READ_PAGE_SIZE]]);
-    expect(filterCounts(all.styles)).toEqual({ all: 78, missing_cost: 6, zero_or_neg: 2 });
-    // The old count, over the first 20 only, was "Missing cost (0)".
-    expect(filterCounts(all.styles.slice(0, 20)).missing_cost).toBe(0);
+describe('the chips count every style, and a chip asks the API for its own styles', () => {
+  it('Striker: 78 styles over 4 pages — the chips say the API’s counts, not the 20 in hand', () => {
+    expect(chipCounts(totals())).toEqual({ all: 78, missing_cost: 6, zero_or_neg: 9 });
+    expect(chipLabel('all', 78, en)).toBe('All (78)');
+    expect(chipLabel('missing_cost', 6, en)).toBe('Missing cost (6)');
+    expect(chipLabel('zero_or_neg', 9, hiT)).toBe('शून्य / माइनस (9)');
   });
 
-  it('a shop larger than one read is read page after page, every style once, with the server’s totals', async () => {
-    const styles = shop(2 * READ_PAGE_SIZE + 30, 9);
-    const { readPage, asked } = serverOf(styles);
-    const all = await readEveryStyle(readPage);
-    expect(asked.map(([p]) => p)).toEqual([1, 2, 3]);
-    expect(all.styles.map((s) => s.id)).toEqual(styles.map((s) => s.id));
-    expect(all.totals.styles).toBe(styles.length);
-    expect(filterCounts(all.styles).missing_cost).toBe(9);
+  it('an older API that sends no counts gets chips with no number, never a wrong one', () => {
+    const old = totals({ stylesMissingCost: undefined, stylesZeroOrBelow: undefined });
+    const counts = chipCounts(old);
+    expect(counts).toEqual({ all: 78, missing_cost: null, zero_or_neg: null });
+    expect(chipLabel('missing_cost', counts.missing_cost, en)).toBe('Missing cost');
+    expect(chipLabel('zero_or_neg', counts.zero_or_neg, en)).toBe('Zero / Below zero');
+    expect(chipLabel('missing_cost', null, hiT)).toBe('लागत नहीं');
+    // It ignores `filter`, so the pages are over every style.
+    expect(matchingStyles(old, 'missing_cost')).toBe(78);
   });
 
-  it('a style that moved across a page edge between two reads is kept once', async () => {
-    const styles = shop(READ_PAGE_SIZE + 5, 0);
-    const readPage = async (page: number, pageSize: number): Promise<StockReportPage> => {
-      const base = await serverOf(styles).readPage(page, pageSize);
-      // The second read starts one style early: the last style of page 1 is sent again.
-      return page === 2 ? { ...base, styles: styles.slice(pageSize - 1, 2 * pageSize) } : base;
-    };
-    const all = await readEveryStyle(readPage);
-    expect(all.styles).toHaveLength(styles.length);
+  it('a chip is the request’s `filter`, one page of 20; "All" sends none', async () => {
+    const { read, asked } = apiOf([], totals());
+    await readStockPage(read, stockQuery({ branch: 'b-1', categoryId: '', q: 'jersey', page: 1, filter: 'missing_cost' }), 'missing_cost');
+    await readStockPage(read, stockQuery({ branch: '', categoryId: 'c-9', q: '', page: 1, filter: 'all' }), 'all');
+    expect(asked).toEqual([
+      { location: 'b-1', categoryId: undefined, q: 'jersey', page: 1, pageSize: 20, filter: 'missing_cost' },
+      { location: undefined, categoryId: 'c-9', q: '', page: 1, pageSize: 20 },
+    ]);
+    expect(asked.map(stockReportParams)).toEqual(['location=b-1&q=jersey&page=1&pageSize=20&filter=missing_cost', 'categoryId=c-9&page=1&pageSize=20']);
   });
 
-  it('a filter shows every style it counts, across the screen’s pages', () => {
-    const styles = shop(78, 26);
-    const missing = filterStyles(styles, 'missing_cost');
-    expect(missing).toHaveLength(26);
-    expect(pageOf(missing, 1).rows).toHaveLength(20);
-    expect(pageOf(missing, 2).rows).toHaveLength(6);
-    // Page 4 of All, then the filter narrows to 2 pages: the screen steps back to the last one rather than showing nothing.
-    expect(pageOf(missing, 4)).toMatchObject({ page: 2 });
-    expect(pageOf([], 3)).toEqual({ page: 1, rows: [] });
+  it('pages a chip by its own count: page 2 of "Missing cost" with 26 such styles', async () => {
+    expect(matchingStyles(totals({ stylesMissingCost: 26 }), 'missing_cost')).toBe(26);
+    expect(matchingStyles(totals(), 'all')).toBe(78);
+    const rows = Array.from({ length: 6 }, (_, i) => style(i, [size('S', 2, null)]));
+    const res = await readStockPage(apiOf(rows, totals({ stylesMissingCost: 26 })).read, stockQuery({ branch: '', categoryId: '', q: '', page: 2, filter: 'missing_cost' }), 'missing_cost');
+    expect(res).toEqual({ data: expect.objectContaining({ styles: rows }) });
   });
 
-  it('the screen counts and pages what it read, and turns the page itself', () => {
-    expect(client).toContain('const counts = filterCounts(allStyles);');
-    expect(client).toContain("t('filterMissingCost', { count: counts.missing_cost })");
-    expect(client).toContain('const shown = pageOf(visibleStyles, livePage);');
-    expect(client).not.toContain('pageStyles');
+  it('a page that emptied under the person steps back to the last page with styles', async () => {
+    // Page 4 of All, then "Missing cost" holds 26 styles: 2 pages.
+    const narrowed = await readStockPage(apiOf([], totals({ stylesMissingCost: 26 })).read, stockQuery({ branch: '', categoryId: '', q: '', page: 4, filter: 'missing_cost' }), 'missing_cost');
+    expect(narrowed).toEqual({ stepBackTo: 2 });
+    // Nothing at all matches: page 1 is shown (empty), not a step back.
+    const none = await readStockPage(apiOf([], totals({ stylesZeroOrBelow: 0 })).read, stockQuery({ branch: '', categoryId: '', q: '', page: 1, filter: 'zero_or_neg' }), 'zero_or_neg');
+    expect(none).toEqual({ data: expect.objectContaining({ styles: [] }) });
+  });
+
+  it('an older API sends every style under a chip: the page in hand is filtered as a safety net', () => {
+    const rows = [style(1, [size('S', 2, '100')]), style(2, [size('S', 2, null)]), style(3, [size('S', 0, '100')])];
+    expect(filterStyles(rows, 'missing_cost').map((s) => s.id)).toEqual(['style-2']);
+    expect(filterStyles(rows, 'zero_or_neg').map((s) => s.id)).toEqual(['style-3']);
+    expect(filterStyles(rows, 'all')).toHaveLength(3);
+  });
+
+  it('the screen reads one page at a time, the chip in the request, and pages by the chip’s count', () => {
+    expect(client).toContain('readStockPage(api.stockReport, stockQuery({ branch, categoryId: liveCategory, q, page: livePage, filter: stockFilter }), stockFilter)');
+    expect(client).toContain('<Pagination page={livePage} total={matchingStyles(data.totals, stockFilter)}');
+    expect(client).not.toContain('readEveryStyle');
   });
 });
 
@@ -132,8 +136,8 @@ describe('whole rupees, as every other report', () => {
 });
 
 describe('a style’s sizes fold to one line', () => {
-  const tEn = createTranslator({ locale: 'en', messages: en, namespace: 'products.stockReport' }) as unknown as (k: string, v: { count: number }) => string;
-  const tHi = createTranslator({ locale: 'hi', messages: hi, namespace: 'products.stockReport' }) as unknown as (k: string, v: { count: number }) => string;
+  const tEn = en as (k: string, v: { count: number }) => string;
+  const tHi = hiT as (k: string, v: { count: number }) => string;
   const eight = style(1, [
     size('28', 0, '30000'),
     size('30', 4, '30000'),
@@ -169,7 +173,8 @@ describe('a style’s sizes fold to one line', () => {
     expect(client).toContain('aria-controls={listId}');
     expect(client).toContain("{open ? t('hideSizes') : t('showSizes')}");
     expect(client.match(/<SizeFold style=/g)).toHaveLength(2);
-    expect(client).not.toMatch(/<td className="srp-td-sizes">\s*<SizeList/);
+    // A product with no sizes keeps its count pill in the table (review 2026-12-27): a list of one, nothing to fold.
+    expect(client).toContain('{hasSizes(s) ? <SizeFold style={s} count={count} /> : <SizeList style={s} count={count} />}');
     expect(css).toMatch(/\.srp-fold-btn \{[^}]*min-height: 2\.75rem;/);
   });
 });

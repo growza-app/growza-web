@@ -2275,6 +2275,10 @@ export interface StockReportTotals {
   sizesWithoutCost: number;
   sizesWithCost: number;
   negativeSizes: number;
+  /** Owner, 2026-12-27 — styles the "Missing cost" chip holds, over every style. Absent from an older API: the chip shows no number then. */
+  stylesMissingCost?: number;
+  /** Styles the "Zero / Below zero" chip holds, over every style. Absent from an older API. */
+  stylesZeroOrBelow?: number;
 }
 export interface StockReportPage {
   styles: StockReportStyle[];
@@ -2283,12 +2287,16 @@ export interface StockReportPage {
   page: number;
   pageSize: number;
 }
+/** The screen's two chips, as the API's `filter`. */
+export type StockReportFilter = 'missing_cost' | 'zero_or_neg';
 export interface StockReportQuery {
   location?: string;
   categoryId?: string;
   q?: string;
   page?: number;
   pageSize?: number;
+  /** Only the styles one chip holds, filtered by the API before its paging. */
+  filter?: StockReportFilter;
 }
 
 /** Jira GRW-632 — what sells and what sits. */

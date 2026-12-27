@@ -18,11 +18,11 @@ const list = readFileSync(path.resolve(import.meta.dirname, '../../products/Prod
 const messages = (lang: 'en' | 'hi') => JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../../../messages', `${lang}.json`), 'utf8')).products.stockReport as Record<string, string>;
 
 describe('one answer, on the screen and in the file (BR-04)', () => {
-  // Owner, 2026-12-27 — the chips counted the page in hand: every style is read now (the API's pages, one after the other),
-  // and the pages turn on the screen. The worth and the totals are still the server's own.
-  it('reads every page of styles from the server, with the totals the server worked out over all of them', () => {
-    expect(client).toContain('readEveryStyle((p, size) => api.stockReport({ location: branch || undefined, categoryId: liveCategory || undefined, q, page: p, pageSize: size }))');
-    expect(client).toContain('<Pagination page={shown.page} total={visibleStyles.length}');
+  // Owner, 2026-12-27 — the chips counted the page in hand: a chip now asks the server for its styles (`filter=`), and pages by
+  // the server's count of them. The worth and the totals are still the server's own.
+  it('reads one page of styles at a time from the server, with the totals the server worked out over all of them', () => {
+    expect(client).toContain('readStockPage(api.stockReport, stockQuery({ branch, categoryId: liveCategory, q, page: livePage, filter: stockFilter }), stockFilter)');
+    expect(client).toContain('<Pagination page={livePage} total={matchingStyles(data.totals, stockFilter)}');
     expect(client).not.toMatch(/\.reduce\(/);
   });
 

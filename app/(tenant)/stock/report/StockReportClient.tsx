@@ -11,7 +11,7 @@ import { SearchClear } from '../../components/SearchClear';
 import { useBranch } from '../../components/BranchProvider';
 import { useSession } from '../../components/SessionProvider';
 import { ThrownAwayCard } from './ThrownAwayCard';
-import { filterCounts, filterStyles, foldLine, hasSizes, PAGE_SIZE, pageOf, readEveryStyle, wholeRupees, type StockFilter } from './stock-report-view';
+import { chipCounts, chipLabel, filterStyles, foldLine, hasSizes, matchingStyles, PAGE_SIZE, readStockPage, stockQuery, wholeRupees, type StockFilter } from './stock-report-view';
 
 type StockView = 'cards' | 'table';
 
@@ -20,8 +20,8 @@ type StockView = 'cards' | 'table';
  *
  * One card per style (the biggest value first), its sizes folded to one line under the name ("8 sizes · 2 at zero"), opened by a
  * button — a style with thirty sizes is one short card, never thirty rows. The totals sit above them and are the server's, over every
- * style the filters let through, so they do not change as the pages turn. Every style is read once (the API's pages, one after the
- * other), so the filter chips count and show every style, not the page in hand; the pages turn on the screen. A size with no cost
+ * style the filters let through, so they do not change as the pages turn. The chips' numbers are the API's too, over every style,
+ * and a chip asks the API for its own styles (`filter=`), one page at a time — never the page in hand counted. A size with no cost
  * price is SHOWN, and said to be left out of the worth ("12 sizes have no cost price"): the screen never invents a cost and never
  * hides a count. A count below zero is shown as it is. The file is the server's own answer to the same question, so the screen and
  * the file cannot disagree.
@@ -65,16 +65,18 @@ export function StockReportClient() {
     const mine = ++seq.current;
     setFailed(false);
     try {
-      const res = await readEveryStyle((p, size) => api.stockReport({ location: branch || undefined, categoryId: liveCategory || undefined, q, page: p, pageSize: size }));
+      const res = await readStockPage(api.stockReport, stockQuery({ branch, categoryId: liveCategory, q, page: livePage, filter: stockFilter }), stockFilter);
       if (mine !== seq.current) return;
-      setData(res);
+      // A page that emptied under the person (a sale, or a filter narrowed it) steps back rather than showing nothing.
+      if ('stepBackTo' in res) setPage(res.stepBackTo);
+      else setData(res.data);
     } catch (e) {
       // A category that was removed meanwhile is the server's plain sentence, not a fault: drop the filter and read again.
       if (mine !== seq.current) return;
       if (e instanceof ApiError && e.field === 'categoryId') setCategoryId('');
       else setFailed(true);
     }
-  }, [ready, branch, liveCategory, q]);
+  }, [ready, branch, liveCategory, q, livePage, stockFilter]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -138,11 +140,13 @@ export function StockReportClient() {
     }
   };
 
-  // Owner, 2026-12-27 — the chips counted the page in hand ("Missing cost (0)" beside "11 sizes have no cost price"): now every style.
-  const allStyles = data?.styles ?? [];
-  const counts = filterCounts(allStyles);
-  const visibleStyles = filterStyles(allStyles, stockFilter);
-  const shown = pageOf(visibleStyles, livePage);
+  // Owner, 2026-12-27 — the chips counted the page in hand ("Missing cost (0)" beside "11 sizes have no cost price"): now the API's
+  // count over every style, and no number at all from an older API that does not send one.
+  const counts = data ? chipCounts(data.totals) : { all: null, missing_cost: null, zero_or_neg: null };
+  // The chips' words (t('filterAll'), t('filterMissingCost'), t('filterZeroOrNeg'), t('filterAllPlain'), t('filterMissingCostPlain'),
+  // t('filterZeroOrNegPlain')) are picked in `chipLabel`.
+  const chip = (f: StockFilter) => chipLabel(f, counts[f], (key, values) => t(key as 'filterAll', values));
+  const visibleStyles = filterStyles(data?.styles ?? [], stockFilter);
   const chooseFilter = (f: StockFilter) => {
     setStockFilter(f);
     setPage(1);
@@ -254,7 +258,7 @@ export function StockReportClient() {
             aria-pressed={stockFilter === 'all'}
             onClick={() => chooseFilter('all')}
           >
-            {t('filterAll', { count: counts.all })}
+            {chip('all')}
           </button>
           <button
             type="button"
@@ -262,7 +266,7 @@ export function StockReportClient() {
             aria-pressed={stockFilter === 'missing_cost'}
             onClick={() => chooseFilter('missing_cost')}
           >
-            {t('filterMissingCost', { count: counts.missing_cost })}
+            {chip('missing_cost')}
           </button>
           <button
             type="button"
@@ -270,7 +274,7 @@ export function StockReportClient() {
             aria-pressed={stockFilter === 'zero_or_neg'}
             onClick={() => chooseFilter('zero_or_neg')}
           >
-            {t('filterZeroOrNeg', { count: counts.zero_or_neg })}
+            {chip('zero_or_neg')}
           </button>
         </div>
       </div>
@@ -323,7 +327,7 @@ export function StockReportClient() {
                   </tr>
                 </thead>
                 <tbody>
-                  {shown.rows.map((s) => (
+                  {visibleStyles.map((s) => (
                     <tr key={s.id}>
                       <td className="srp-td-name">
                         <strong>{s.name}</strong>
@@ -342,7 +346,8 @@ export function StockReportClient() {
                         </span>
                       </td>
                       <td className="srp-td-sizes">
-                        <SizeFold style={s} count={count} />
+                        {/* A product with no sizes keeps its one count pill (and its no-cost flag); one with sizes folds. */}
+                        {hasSizes(s) ? <SizeFold style={s} count={count} /> : <SizeList style={s} count={count} />}
                       </td>
                     </tr>
                   ))}
@@ -351,12 +356,12 @@ export function StockReportClient() {
             </div>
           ) : (
             <ul className="srp-list">
-              {shown.rows.map((s) => (
+              {visibleStyles.map((s) => (
                 <StyleCard key={s.id} style={s} showBranch={showBranch} money={money} count={count} />
               ))}
             </ul>
           )}
-          <Pagination page={shown.page} total={visibleStyles.length} pageSize={PAGE_SIZE} noun={t('nounStyles')} onChange={setPage} />
+          <Pagination page={livePage} total={matchingStyles(data.totals, stockFilter)} pageSize={PAGE_SIZE} noun={t('nounStyles')} onChange={setPage} />
         </>
       )}
 
