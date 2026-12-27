@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import en from '../../../messages/en.json';
 import hi from '../../../messages/hi.json';
 import type { RestaurantOverviewPage, SalonOverviewPage } from '../lib/api-types';
-import { insideShift, keepInside, OverviewTab, raisedToday } from './RestaurantReports';
+import { clearShifts, insideShift, keepInside, OverviewTab, raisedToday } from './RestaurantReports';
 import { SalonOverviewTab } from './SalonReports';
 
 /**
@@ -99,6 +99,12 @@ describe('keepInside — measured against the bars, not the scale beside them', 
 
   it('an amount not drawn (the phone’s or the laptop’s twin, display: none) is skipped', () => {
     expect(chart([{ left: 0, width: 0 }])).toEqual(['']);
+  });
+
+  it('printing: clearShifts centres every amount again (the paper is laid out later, at its own width)', () => {
+    const spans = [{ style: { transform: 'translateX(16px)' } }, { style: { transform: 'translateX(-9px)' } }, { style: { transform: '' } }];
+    clearShifts({ querySelectorAll: (q: string) => (q === '.cr-bar-top > span' ? spans : []) } as unknown as HTMLElement);
+    expect(spans.map((x) => x.style.transform)).toEqual(['', '', '']);
   });
 });
 

@@ -171,6 +171,14 @@ export function keepInside(ul: Pick<HTMLElement, 'querySelectorAll'>): void {
   }
 }
 
+/**
+ * Printing: `beforeprint` comes while the page still has the screen's layout, so a fit then would only put the screen's
+ * slides back. Each amount prints centred on its bar instead; `afterprint` fits them to the screen again.
+ */
+export function clearShifts(ul: Pick<HTMLElement, 'querySelectorAll'>): void {
+  for (const el of ul.querySelectorAll<HTMLElement>('.cr-bar-top > span')) el.style.transform = '';
+}
+
 export function Bars({
   points,
   money,
@@ -209,16 +217,17 @@ export function Bars({
     if (!ul) return;
     const fit = () => keepInside(ul);
     fit();
-    // The chart's box changes with the width and with the text size (its heights are rem); a web font can land later, and
-    // a printed page is laid out at the paper's width.
+    // The chart's box changes with the width and with the text size (its heights are rem); a web font can land later. A
+    // printed page centres every amount (`clearShifts`) and is fitted again after.
     const seen = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
     seen?.observe(ul);
     void document.fonts?.ready.then(fit);
-    window.addEventListener('beforeprint', fit);
+    const centre = () => clearShifts(ul);
+    window.addEventListener('beforeprint', centre);
     window.addEventListener('afterprint', fit);
     return () => {
       seen?.disconnect();
-      window.removeEventListener('beforeprint', fit);
+      window.removeEventListener('beforeprint', centre);
       window.removeEventListener('afterprint', fit);
     };
   });
