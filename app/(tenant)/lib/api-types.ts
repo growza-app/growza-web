@@ -2277,6 +2277,11 @@ export interface StockReportTotals {
   negativeSizes: number;
   /** Owner, 2026-12-27 — styles the "Missing cost" chip holds, over every style. Absent from an older API: the chip shows no number then. */
   stylesMissingCost?: number;
+  /**
+   * Owner, 2026-12-27 — styles holding a size on the shelf with no cost price: the products of the cost card's "11 sizes in 6
+   * products". Not the chip's count, which also holds a style with no cost and nothing on the shelf. Absent from an older API.
+   */
+  stylesWithUncostedSizes?: number;
   /** Styles the "Zero / Below zero" chip holds, over every style. Absent from an older API. */
   stylesZeroOrBelow?: number;
 }
