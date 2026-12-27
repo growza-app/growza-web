@@ -71,6 +71,7 @@ const sameDraft = (a: DraftLine[], b: DraftLine[]) =>
 export function OrderView({ id }: { id: string }) {
   const t = useTranslations('buying.orders');
   const tr = useTranslations('buying.receive');
+  const tDel = useTranslations('buying.deliveries');
   const locale = useLocale();
   const session = useSession();
   const canWrite = useWritable();
@@ -645,7 +646,11 @@ export function OrderView({ id }: { id: string }) {
           delivery={null}
           order={order}
           onClose={() => setReceiving(false)}
-          onSaved={(_saved, outcome) => void received(outcome.order)}
+          onSaved={(_saved, outcome) => {
+            void received(outcome.order);
+            // Owner, 2026-12-27 — sell prices chosen on the delivery that did not change.
+            if (outcome.pricesFailed) setError(tDel('pricesFailed', { n: outcome.pricesFailed }));
+          }}
           onOrderClosed={(text) => {
             setReceiving(false);
             setNotice(null);

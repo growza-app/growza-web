@@ -44,7 +44,8 @@ export async function generateMetadata(): Promise<Metadata> {
     icons: { icon: '/icon.png', apple: APP_ICONS.appleTouch },
     appleWebApp: {
       capable: true,
-      statusBarStyle: 'black-translucent',
+      // 2026-12-27 — 'default', as in (tenant)/layout.tsx: black-translucent left the installed iPhone app 62pt short.
+      statusBarStyle: 'default',
       // i18n-ok: brand name
       title: 'Growza',
     },

@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import en from '../../../messages/en.json';
 import hi from '../../../messages/hi.json';
 import type { RestaurantCustomersPage, RestaurantItemsPage, RestaurantOverviewPage, RestaurantSalesPage, RestaurantTipsPage } from '../lib/api-types';
-import { CustomersTab, ItemsTab, OverviewTab, SalesTab, TipsTab } from './RestaurantReports';
+import { busyHourSpan, CustomersTab, dayRupee, ItemsTab, namedBar, OverviewTab, ReportWordsContext, SalesTab, signedScale, TipsTab } from './RestaurantReports';
 
 /**
  * Jira GRW-758 — the restaurant's Reports tabs, against the owner's rule of 2026-11-24: "very clean and precise, not too
@@ -22,7 +22,7 @@ const overview: RestaurantOverviewPage = {
   sales: { value: 28_700_000, previous: 36_400_000, changePct: -21.2 },
   bills: { value: 512, previous: 540, changePct: -5.2 },
   averageBillMinor: { value: 56_055, previous: 67_407 },
-  profit: { profitMinor: 9_870_000, marginPct: 36.7, uncostedSalesMinor: 1_800_000 },
+  profit: { profitMinor: 9_870_000, marginPct: 36.7, uncostedSalesMinor: 1_800_000, costedSalesMinor: 26_900_000, salesMinor: 28_700_000 },
   byDay: ['18', '19', '20', '21', '22', '23', '24'].map((d, i) => ({ day: `2026-11-${d}`, salesMinor: [3_900_000, 4_100_000, 0, 4_800_000, 5_200_000, 6_100_000, 4_600_000][i]! })),
   freshness: fresh,
 };
@@ -81,12 +81,47 @@ describe('Overview', () => {
     expect(out).toContain('↓ 21% vs the days before');
   });
 
-  it('has three small figures — bills, average bill, profit — and one chart', () => {
-    expect(count(html, 'rr-small')).toBe(3);
+  // Owner, 2026-12-27 — "under Orders, the total revenue", and what the food sold cost: bills, revenue, average, cost, profit.
+  it('has five small figures — bills, total revenue, average bill, food cost and app fees, profit — and one chart', () => {
+    expect(count(html, 'rr-small')).toBe(5);
+    expect(out).toMatch(/Average bill ₹561 Food cost and app fees ₹1,70,300 On ₹2,69,000 of ₹2,87,000 sales Profit ₹98,700/);
     expect(out).toContain('Bills 512');
+    expect(out).toMatch(/Bills 512 Total revenue ₹[\d,]+ Average bill/);
     expect(out).toContain('Average bill ₹561');
     expect(out).toContain('Profit ₹98,700');
     expect(count(html, 'cr-bars cr-bars-day rr-bars')).toBe(1);
+  });
+
+  it('owner, 2026-12-27 — with expenses, the figure is the profit after them, red below zero, and the profit before them under it', () => {
+    const html = render('en', createElement(OverviewTab, { data: overview, spentMinor: 1_010_00 }));
+    const t = text(html);
+    expect(t).toContain('Profit after expenses ₹97,690');
+    expect(t).toContain('Before expenses: ₹98,700');
+    expect(t).not.toMatch(/(^| )Profit ₹98,700/);
+    const loss = render('en', createElement(OverviewTab, { data: overview, spentMinor: 10_000_000 }));
+    expect(text(loss)).toContain('Profit after expenses -₹1,300');
+    expect(loss).toContain('rr-loss');
+    expect(text(render('hi', createElement(OverviewTab, { data: overview, spentMinor: 1_010_00 })))).toContain('खर्च से पहले');
+    // Review 2026-12-27 — 40 paise below zero is ₹0, never a red "-₹0".
+    const zero = render('en', createElement(OverviewTab, { data: overview, spentMinor: 9_870_040 }));
+    expect(text(zero)).toContain('Profit after expenses ₹0');
+    expect(text(zero)).not.toContain('-₹0');
+  });
+
+  it('blind QA 2026-12-27 — with paise in cost and expenses, revenue − cost − expenses = profit after expenses on screen', () => {
+    const p = { profitMinor: 8_516_860, marginPct: 39, costedSalesMinor: 21_864_800, salesMinor: 21_864_800, uncostedSalesMinor: 0 };
+    const t = text(render('en', createElement(OverviewTab, { data: { ...overview, sales: { ...overview.sales, value: 21_864_800 }, profit: p }, spentMinor: 166_049 })));
+    expect(t).toContain('Total revenue ₹2,18,648');
+    expect(t).toMatch(/Food cost and app fees ₹1,33,479/);
+    expect(t).toContain('Expenses ₹1,660');
+    expect(t).toContain('Profit after expenses ₹83,509');
+    expect(t).toContain('Before expenses: ₹85,169');
+  });
+
+  it('review 2026-12-27 — tapping Expenses scrolls the page body, the screen’s own scroller, to the top', () => {
+    const src = readFileSync(new URL('./RestaurantReports.tsx', import.meta.url), 'utf8');
+    expect(src).toContain("ev.currentTarget.closest('.page-body')");
+    expect(src).toContain('body?.scrollTo({ top: 0 });');
   });
 
   it('draws no profit for someone who may not see cost', () => {
@@ -106,7 +141,9 @@ describe('Overview', () => {
   it('owner, 2026-11-24 — some dishes have no cost price: the profit says what sales it is over, and how many are missing', () => {
     const p = { profitMinor: 9_870_000, marginPct: 36.7, costedSalesMinor: 26_900_000, salesMinor: 28_700_000, uncostedSalesMinor: 1_800_000, missingDishes: 1, thrownMinor: 0 };
     const part = text(render('en', createElement(OverviewTab, { data: { ...overview, profit: p } })));
-    expect(part).toContain('Profit ₹98,700 On ₹2,69,000 of ₹2,87,000 sales 1 dish has no cost price or recipe');
+    // Review 2026-12-27 — the sales it is over is said once, under the cost figure, not again under the profit.
+    expect(part).toContain('Food cost and app fees ₹1,70,300 On ₹2,69,000 of ₹2,87,000 sales Profit ₹98,700 1 dish has no cost price or recipe');
+    expect(part.match(/On ₹2,69,000 of/g)).toHaveLength(1);
   });
 
   it('every dish has a cost price: no coverage line', () => {
@@ -164,7 +201,239 @@ describe('Overview', () => {
   });
 });
 
+describe('owner, 2026-12-27 — the Overview chart: "Sales | Profit", profit after expenses, a loss below ₹0', () => {
+  // Each day's profit (before expenses) adds up to the figure's ₹98,700. Rent of ₹25,000 is paid on Sat 21 Nov, and
+  // ₹400.40 of tea and snacks on Sun 22.
+  const PROFIT = [1_300_000, 1_400_000, 0, 1_600_000, 1_800_000, 2_100_000, 1_670_000];
+  const withProfit: RestaurantOverviewPage = { ...overview, byDay: overview.byDay.map((d, i) => ({ ...d, profitMinor: PROFIT[i]! })) };
+  const spentByDay = { '2026-11-21': 2_500_000, '2026-11-22': 40_040 };
+  const spentMinor = 2_540_040;
+  const chartOf = (html: string) => html.slice(html.indexOf('<div class="rr-chart">'), html.indexOf('</ul></div>') + 11);
+  const srOf = (html: string) => [...chartOf(html).matchAll(/<span class="sr-only">([^<]*)<\/span>/g)].map((m) => m[1]!.replace(/\s+/g, ' ').trim());
+
+  it('hides the switch when the days carry no profit (a role that cannot see cost, an older API, or one day missing)', () => {
+    for (const data of [overview, { ...overview, profit: null }, { ...withProfit, byDay: withProfit.byDay.map((d, i) => (i === 3 ? { day: d.day, salesMinor: d.salesMinor } : d)) }]) {
+      const html = render('en', createElement(OverviewTab, { data, chart: 'profit' }));
+      expect(html).not.toContain('rr-chart-switch');
+      expect(html).not.toContain('aria-pressed');
+      expect(html).not.toContain('is-signed');
+      expect(chartOf(html)).toBe(chartOf(render('en', createElement(OverviewTab, { data: overview }))));
+    }
+  });
+
+  it('Sales mode is the default and draws the chart exactly as before', () => {
+    const html = render('en', createElement(OverviewTab, { data: withProfit, spentMinor, spentByDay }));
+    expect(html).toMatch(/<button type="button" class="page-tab active" aria-pressed="true">Sales<\/button>/);
+    expect(html).toMatch(/<button type="button" class="page-tab" aria-pressed="false">Profit after expenses<\/button>/);
+    expect(chartOf(html)).toBe(chartOf(render('en', createElement(OverviewTab, { data: overview }))));
+    expect(html).toContain('aria-label="Sales by day"');
+    expect(html).not.toContain('is-loss');
+  });
+
+  it('Profit mode: each bar is that day’s profit less that day’s expenses; the rent day is a red loss below ₹0', () => {
+    const html = render('en', createElement(OverviewTab, { data: withProfit, spentMinor, spentByDay, chart: 'profit' }));
+    expect(html).toMatch(/class="page-tab active" aria-pressed="true">Profit after expenses</);
+    expect(html).toContain('aria-label="Profit after expenses by day"');
+    expect(html).toContain('cr-bars cr-bars-day rr-bars is-signed');
+    const sr = srOf(html);
+    expect(sr).toHaveLength(7);
+    expect(sr[0]).toMatch(/18 Nov ₹13,000$/);
+    expect(sr[2]).toMatch(/20 Nov ₹0$/);
+    // ₹16,000 − ₹25,000 rent.
+    expect(sr[3]).toMatch(/21 Nov -₹9,000 loss$/);
+    // ₹18,000 − ₹400 (₹400.40 to the rupee, as the Expenses figure shows it).
+    expect(sr[4]).toMatch(/22 Nov ₹17,600$/);
+    expect(count(html, 'cr-bar is-loss')).toBe(1);
+    expect(html).toContain('cr-bar-col is-weekend is-loss');
+    // The scale covers the worst day and the best: ₹0 has a line, and one below it.
+    expect(text(chartOf(html))).toMatch(/^₹30k ₹20k ₹10k ₹0 -₹10k /);
+  });
+
+  it('whoever may not read expenses sees the profit before them, and the words say "Profit"', () => {
+    const html = render('en', createElement(OverviewTab, { data: withProfit, chart: 'profit' }));
+    expect(html).toMatch(/aria-pressed="true">Profit<\/button>/);
+    expect(html).toContain('aria-label="Profit by day"');
+    expect(html).not.toContain('Profit after expenses');
+    expect(srOf(html)[3]).toMatch(/21 Nov ₹16,000$/);
+    expect(html).not.toContain('is-signed');
+  });
+
+  it('never "-₹0": ₹400 of profit less ₹400.40 spent is ₹0, and no loss', () => {
+    const byDay = withProfit.byDay.map((d, i) => ({ ...d, profitMinor: i === 4 ? 40_000 : PROFIT[i]! }));
+    const data = { ...withProfit, byDay, profit: { ...withProfit.profit!, profitMinor: byDay.reduce((n, d) => n + d.profitMinor, 0) } };
+    const html = render('en', createElement(OverviewTab, { data, spentMinor: 40_040, spentByDay: { '2026-11-22': 40_040 }, chart: 'profit' }));
+    expect(srOf(html)[4]).toMatch(/22 Nov ₹0$/);
+    expect(text(html)).not.toContain('-₹0');
+    expect(html).not.toContain('is-loss');
+  });
+
+  const sumOf = (html: string) =>
+    srOf(html)
+      .map((x) => Number(x.replace(/ loss$/, '').replace(/^.* (-?)₹([\d,]+)$/, '$1$2').replace(/,/g, '')))
+      .reduce((n, v) => n + v, 0);
+
+  it('owner, 2026-12-27 — each bar is its own day’s figure: 7 days of ₹100.50 are ₹101 each, whatever the total says', () => {
+    const days = (m: number): RestaurantOverviewPage => ({
+      ...overview,
+      profit: { ...overview.profit!, profitMinor: 7 * m },
+      byDay: overview.byDay.map((d) => ({ ...d, profitMinor: m })),
+    });
+    const up = render('en', createElement(OverviewTab, { data: days(10_050), chart: 'profit' }));
+    expect(srOf(up).every((x) => x.endsWith(' ₹101'))).toBe(true);
+    // The figure is the range rounded once (₹703.50 → ₹704); the bars add to ₹707. Owner: a rupee or two apart is fine.
+    expect(text(up)).toContain('Profit ₹704');
+    expect(sumOf(up)).toBe(707);
+    // Below zero the same way: −₹100.50 is −₹101 a day.
+    const down = render('en', createElement(OverviewTab, { data: days(-10_050), chart: 'profit' }));
+    expect(srOf(down).every((x) => x.endsWith(' -₹101 loss'))).toBe(true);
+  });
+
+  it('a day’s bar never moves with the other days: ₹10,871.37 and no expense is ₹10,871', () => {
+    for (const other of [0, 10_050, -2_500_049, 99_999]) {
+      const byDay = overview.byDay.map((d, i) => ({ ...d, profitMinor: i === 1 ? 1_087_137 : other }));
+      const data = { ...overview, byDay, profit: { ...overview.profit!, profitMinor: byDay.reduce((n, d) => n + d.profitMinor, 0) } };
+      const html = render('en', createElement(OverviewTab, { data, spentMinor: 5_000_000, spentByDay: { '2026-11-21': 5_000_000 }, chart: 'profit' }));
+      expect(srOf(html)[1]).toMatch(/19 Nov ₹10,871$/);
+    }
+  });
+
+  it('rounded once to the rupee: half a rupee away from zero on both sides, never -0', () => {
+    expect([10_050, -10_050, 150, -150, 149, -149, 1_087_137, -1_087_137].map(dayRupee)).toEqual([10_100, -10_100, 200, -200, 100, -100, 1_087_100, -1_087_100]);
+    expect(Object.is(dayRupee(-40), -0)).toBe(false);
+    expect(dayRupee(-40)).toBe(0);
+    expect(Object.is(dayRupee(0), -0)).toBe(false);
+  });
+
+  it('code review #1 — the screen holds Sales | Profit, so new dates or a branch (the tab drawn again) keep the choice', () => {
+    const held = render('en', createElement(OverviewTab, { data: withProfit, chart: 'profit', onChart: () => {} }));
+    expect(held).toMatch(/aria-pressed="true">Profit<\/button>/);
+    for (const file of ['./RestaurantReports.tsx', './ShopReports.tsx']) {
+      const src = readFileSync(new URL(file, import.meta.url), 'utf8');
+      expect(src).toContain("const [overviewChart, setOverviewChart] = useState<OverviewChart>('sales');");
+      expect(src).toContain('chart={overviewChart} onChart={setOverviewChart}');
+    }
+  });
+
+  it('code review #3 — on Sales while these days’ expenses are loading, Profit waits (disabled) and the chart stays on Sales', () => {
+    const html = render('en', createElement(OverviewTab, { data: withProfit, spentByDay: 'loading', chart: 'sales', onChart: () => {} }));
+    expect(html).toMatch(/class="page-tab active" aria-pressed="true">Sales<\/button>/);
+    expect(html).toMatch(/<button type="button" class="page-tab" aria-pressed="false" disabled="">Profit after expenses<\/button>/);
+    expect(chartOf(html)).toBe(chartOf(render('en', createElement(OverviewTab, { data: overview }))));
+    // The read failed (null): Profit is the profit before expenses, and says so.
+    const failed = render('en', createElement(OverviewTab, { data: withProfit, spentByDay: null, chart: 'profit', onChart: () => {} }));
+    expect(failed).toMatch(/aria-pressed="true">Profit<\/button>/);
+    expect(srOf(failed)[3]).toMatch(/21 Nov ₹16,000$/);
+  });
+
+  it('re-review — Profit chosen and new dates loading: Profit stays pressed and the chart waits at its height, no Sales flash', () => {
+    const html = render('en', createElement(OverviewTab, { data: withProfit, spentByDay: 'loading', chart: 'profit', onChart: () => {} }));
+    expect(html).toMatch(/<button type="button" class="page-tab" aria-pressed="false">Sales<\/button>/);
+    expect(html).toMatch(/<button type="button" class="page-tab active" aria-pressed="true">Profit after expenses<\/button>/);
+    expect(html).toContain('<div class="rr-chart-wait" aria-busy="true"><div class="rr-chart">');
+    expect(count(html, 'cr-bars cr-bars-day rr-bars')).toBe(1);
+    expect(html).not.toContain('aria-label="Sales by day"');
+    // The rule that hides the bars inside it, so nothing of Sales is seen.
+    const css = readFileSync(new URL('../styles/99-restaurant-reports.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/\.rr-chart-wait \.rr-bars \{\s*visibility: hidden;/);
+  });
+
+  it('the scale for days below ₹0: one round step, at least one line under ₹0', () => {
+    expect(signedScale(2_100_000, -900_000)).toEqual({ step: 1_000_000, up: 3, down: 1 });
+    expect(signedScale(0, -40_000)).toEqual({ step: 10_000, up: 0, down: 4 });
+  });
+
+  it('in Hindi, plain words, for a restaurant and a shop', () => {
+    for (const words of ['restaurantReports', 'shopReports'] as const) {
+      const el = createElement(ReportWordsContext.Provider, { value: words, children: createElement(OverviewTab, { data: withProfit, spentMinor, spentByDay, chart: 'profit' }) });
+      const html = render('hi', el);
+      expect(html).toMatch(/aria-pressed="false">बिक्री<\/button>/);
+      expect(html).toMatch(/aria-pressed="true">खर्च के बाद मुनाफ़ा<\/button>/);
+      expect(html).toContain('aria-label="दिन के हिसाब से खर्च के बाद मुनाफ़ा"');
+      expect(html).toContain('aria-label="चार्ट में दिखाएँ"');
+      expect(srOf(html)[3]).toMatch(/-₹9,000 घाटा$/);
+      for (const english of ['Sales', 'Profit', 'loss', 'The chart shows']) expect(text(html)).not.toContain(english);
+      const shopEn = render('en', createElement(ReportWordsContext.Provider, { value: words, children: createElement(OverviewTab, { data: withProfit, chart: 'profit' }) }));
+      expect(shopEn).toContain('aria-label="The chart shows"');
+    }
+    expect(hi.shopReports.overview.chartProfit).toBe('मुनाफ़ा');
+    expect(Object.keys(hi.shopReports.overview).sort()).toEqual(Object.keys(en.shopReports.overview).sort());
+  });
+});
+
 describe('Sales', () => {
+  describe('owner, 2026-12-27 — Busy times draws no empty night: from the first hour that sold round to the last', () => {
+    const hours = (...h: number[]) => h.map((hour) => ({ hour, salesMinor: 10_000, bills: 1 }));
+    // Lower case: the 'am'/'pm' Node prints depends on its ICU data.
+    const bars = (html: string) => [...html.matchAll(/<span class="sr-only">([^<]+?) ₹/g)].map((m) => m[1]!.trim().toLowerCase());
+
+    it('a shop day runs from its first sale to its last, the unsold hours between kept', () => {
+      expect(busyHourSpan(hours(10, 11, 14, 20))).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+      expect(busyHourSpan(hours(12))).toEqual([12]);
+    });
+
+    it('one bill at 1 am and one at 11 pm draw 10 am round to 1 am, never 2 am–9 am at ₹0', () => {
+      expect(busyHourSpan(hours(1, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 23))).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0, 1]);
+      expect(busyHourSpan(hours(22, 1))).toEqual([22, 23, 0, 1]);
+    });
+
+    it('a refund-only hour, or an hour that sold nothing, does not stretch the day; all 24 sold draws midnight to 11 pm', () => {
+      expect(busyHourSpan([{ hour: 3, salesMinor: -5_000 }, { hour: 4, salesMinor: 0 }, ...hours(12, 13)])).toEqual([12, 13]);
+      expect(busyHourSpan(hours(...Array.from({ length: 24 }, (_, i) => i)))).toEqual(Array.from({ length: 24 }, (_, i) => i));
+      // Two equal stretches (7 am–5 pm and 7 pm–5 am): the clock order wins, 6 am to 6 pm, not 6 pm round to 6 am.
+      expect(busyHourSpan(hours(6, 18))).toEqual(Array.from({ length: 13 }, (_, i) => 6 + i));
+      expect(busyHourSpan([])).toEqual([]);
+    });
+
+    const ticks = (html: string) => [...html.matchAll(/<span class="cr-bar-tick" aria-hidden="true">([^<]*)<\/span>/g)].map((m) => m[1]!.toLowerCase());
+
+    it('on the chart: the bars start at the first sale, run past midnight, and never name two bars side by side', () => {
+      const html = render('en', createElement(SalesTab, { data: { ...sales, busyHours: [...hours(1, 22), { hour: 3, salesMinor: 0, bills: 0 }] } }));
+      expect(bars(html)).toEqual(['10 pm', '11 pm', '12 am', '1 am']);
+      expect(ticks(html)).toEqual(['10 pm', '', '12 am', '']);
+      const hi = render('hi', createElement(SalesTab, { data: { ...sales, busyHours: hours(1, 22) } }));
+      expect(bars(hi)).toHaveLength(4);
+      expect(text(hi)).toMatch(DEVANAGARI);
+    });
+
+    it('blind QA — Striker’s day, 10 am round to 1 am (16 bars): no two names on bars side by side, the last bar unnamed', () => {
+      const striker = hours(1, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 23);
+      const span = busyHourSpan(striker);
+      expect(span).toHaveLength(16);
+      const named = span.map((_, i) => i).filter(namedBar(span.length));
+      expect(named).toEqual([0, 4, 8, 12]);
+      for (let k = 1; k < named.length; k++) expect(named[k]! - named[k - 1]!).toBeGreaterThan(1);
+      const html = render('en', createElement(SalesTab, { data: { ...sales, busyHours: striker } }));
+      expect(ticks(html).filter(Boolean)).toEqual(['10 am', '2 pm', '6 pm', '10 pm']);
+      // Every bar still says its hour to a screen reader, 1 am included.
+      expect(bars(html)).toHaveLength(16);
+      expect(bars(html).at(-1)).toBe('1 am');
+    });
+
+    it('for every length of chart: at most four names, none side by side, a quarter of the chart apart', () => {
+      for (let n = 1; n <= 24; n++) {
+        const named = Array.from({ length: n }, (_, i) => i).filter(namedBar(n));
+        expect(named[0], `${n} bars`).toBe(0);
+        expect(named.length, `${n} bars`).toBeLessThanOrEqual(4);
+        for (let k = 1; k < named.length; k++) {
+          expect(named[k]! - named[k - 1]!, `${n} bars`).toBeGreaterThanOrEqual(Math.max(2, n / 4));
+        }
+        // Code review — the last bar's name is the edge-aligned one that spills: never named, unless it is the only bar.
+        if (n > 1) expect(named, `${n} bars`).not.toContain(n - 1);
+      }
+      expect(Array.from({ length: 24 }, (_, i) => i).filter(namedBar(24))).toEqual([0, 6, 12, 18]);
+      expect(Array.from({ length: 1 }, (_, i) => i).filter(namedBar(1))).toEqual([0]);
+      // 13 bars (5 pm round to 5 am) named its last bar, 5 am, a step after 1 am; 3, 5 and 7 bars did too.
+      expect(Array.from({ length: 13 }, (_, i) => i).filter(namedBar(13))).toEqual([0, 4, 8]);
+      expect(Array.from({ length: 5 }, (_, i) => i).filter(namedBar(5))).toEqual([0, 2]);
+      expect(Array.from({ length: 3 }, (_, i) => i).filter(namedBar(3))).toEqual([0]);
+    });
+
+    it('with no sales at all the tab still says there is nothing yet', () => {
+      const html = render('en', createElement(SalesTab, { data: { ...sales, moneyIn: { value: 0, previous: null, changePct: null }, byOrderType: [], busyHours: [] } }));
+      expect(text(html)).toBe(en.restaurantReports.empty);
+    });
+  });
+
   it('owner, 2026-11-24 — spend per head; with discounts, app cut and per head, Refunds makes way (three small figures)', () => {
     const perHead = { salesMinor: 10_080_000, guests: 312, tables: 118, perHeadMinor: 32_308 };
     const one = text(render('en', createElement(SalesTab, { data: { ...sales, perHead } })));

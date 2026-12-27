@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Product } from './api-types';
-import { planScans } from './scan-plan';
+import { cameraAfterScan, planScans } from './scan-plan';
 
 const prod = (id: string, barcode: string, stock: number): Product => ({ id, name: `P-${id}`, barcode, sku: null, stock, priceMinor: '1000' } as unknown as Product);
 const shelf = [prod('a', '8901', 2), prod('b', '8902', 5), prod('z', '8900', 0)];
@@ -83,3 +83,22 @@ describe('planScans — a size’s barcode lands on the size (GRW-599)', () => {
   });
 });
 
+
+/** Review 2026-12-27 — the till's camera stays open, so after each scan it says what happened, or gives way. */
+describe('what the open camera does after a scan', () => {
+  const none = { asked: false, problem: false, landed: false, refused: false };
+  it('gives way to the size sheet when a product with sizes is scanned by its own code', () => {
+    expect(cameraAfterScan({ ...none, asked: true })).toBe('close');
+    expect(cameraAfterScan({ ...none, asked: true, landed: true })).toBe('close');
+  });
+  it('says why when the code cannot go on, what went on when it did, and that it was refused when the till says why', () => {
+    expect(cameraAfterScan({ ...none, problem: true })).toBe('problem');
+    expect(cameraAfterScan({ ...none, landed: true })).toBe('added');
+    expect(cameraAfterScan({ ...none, refused: true })).toBe('refused');
+    // A refused piece never hides the one that went on in the same batch.
+    expect(cameraAfterScan({ ...none, landed: true, refused: true })).toBe('added');
+  });
+  it('leaves the sheet as it is when nothing happened', () => {
+    expect(cameraAfterScan(none)).toBe('none');
+  });
+});

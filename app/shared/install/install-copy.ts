@@ -79,7 +79,7 @@ export function installBannerCopy(app: InstallApp, mode: InstallMode, lang: 'en'
 }
 
 /**
- * 2026-11-07 — the one-time note to iPhone users that the icon changed (see `iconNoteDue`). Removing a home-screen app on
+ * 2026-11-07 — the one-time note to iPhone users that the icon changed (see `iconNoteFor`). Removing a home-screen app on
  * an iPhone clears its sign-in too (it keeps its own, apart from Safari's), so the note says so rather than surprise them.
  */
 export interface IconNoteCopy {
@@ -89,7 +89,24 @@ export interface IconNoteCopy {
   ok: string;
 }
 
-export function iconNoteCopy(lang: 'en' | 'hi', host: string): IconNoteCopy {
+export function iconNoteCopy(lang: 'en' | 'hi', host: string, reason: 'refit' | 'icon' = 'icon'): IconNoteCopy {
+  if (reason === 'refit') {
+    // 2026-12-27 — the same three steps; a different reason. Adding it again is what makes it fill the screen.
+    if (lang === 'hi') {
+      return {
+        title: 'Growza को फिर से जोड़ें',
+        lead: 'Growza अब पूरी स्क्रीन पर ठीक से दिखेगा, और नया आइकन भी मिलेगा। इसके लिए इसे एक बार हटाकर फिर से जोड़ें। आपको फिर से साइन इन करना होगा।',
+        steps: ['होम स्क्रीन पर Growza आइकन को दबाकर रखें और उसे हटा दें', `Safari में ${host} खोलें`, '“Share” दबाएँ, फिर “Add to Home Screen”'],
+        ok: 'ठीक है',
+      };
+    }
+    return {
+      title: 'Add Growza again',
+      lead: 'Growza now fills your whole screen, with the new icon. To get it, remove Growza once and add it again. You will need to sign in again.',
+      steps: ['Press and hold the Growza icon on your home screen, and remove it', `Open ${host} in Safari`, 'Tap Share, then “Add to Home Screen”'],
+      ok: 'OK',
+    };
+  }
   if (lang === 'hi') {
     return {
       title: 'Growza का नया आइकन',

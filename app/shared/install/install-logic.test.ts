@@ -3,7 +3,8 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { iconNoteCopy, installBannerCopy } from './install-copy';
 import {
-  iconNoteDue,
+  formInUse,
+  iconNoteFor,
   iconNoteKey,
   installModeFor,
   mayOfferOn,
@@ -236,17 +237,40 @@ describe('the offer waits out whatever is open', () => {
   });
 });
 
-describe('the new-icon note (2026-11-07)', () => {
-  const env = { userAgent: UA.iphoneSafari, maxTouchPoints: 5, standalone: true, seen: false };
+describe('the new-icon note (2026-11-07, 2026-12-27)', () => {
+  const key = iconNoteKey('/icons/apple-touch-icon.783d3586.png');
+  const env = {
+    userAgent: UA.iphoneSafari,
+    maxTouchPoints: 5,
+    standalone: true,
+    shortViewport: false,
+    refitSeen: false,
+    installedIcon: key,
+    currentIcon: key,
+    iconSeen: false,
+  };
 
-  it('is due on an iPhone running the installed app, once', () => {
-    expect(iconNoteDue(env)).toBe(true);
-    expect(iconNoteDue({ ...env, seen: true })).toBe(false);
+  it('is not shown to an app that was just added: it already has the current icon and fills the screen', () => {
+    expect(iconNoteFor(env)).toBeNull();
+    // The very first open records no icon yet: still nothing to say.
+    expect(iconNoteFor({ ...env, installedIcon: null })).toBeNull();
+  });
+
+  it('asks an app added before the status bar change to add Growza again, once', () => {
+    expect(iconNoteFor({ ...env, shortViewport: true, installedIcon: null })).toBe('refit');
+    expect(iconNoteFor({ ...env, shortViewport: true, refitSeen: true })).toBeNull();
+  });
+
+  it('tells an install about an icon newer than the one it was added with, once per icon', () => {
+    const old = iconNoteKey('/icons/apple-touch-icon.ef82bef3.png');
+    expect(iconNoteFor({ ...env, installedIcon: old })).toBe('icon');
+    expect(iconNoteFor({ ...env, installedIcon: old, iconSeen: true })).toBeNull();
   });
 
   it('is never due in a browser tab, or where the icon updates by itself (Android, desktop)', () => {
-    expect(iconNoteDue({ ...env, standalone: false })).toBe(false);
-    expect(iconNoteDue({ ...env, userAgent: UA.androidChrome })).toBe(false);
+    const due = { ...env, shortViewport: true, installedIcon: null };
+    expect(iconNoteFor({ ...due, standalone: false })).toBeNull();
+    expect(iconNoteFor({ ...due, userAgent: UA.androidChrome })).toBeNull();
   });
 
   it('is remembered per icon, so the next icon change asks again', () => {
@@ -261,5 +285,49 @@ describe('the new-icon note (2026-11-07)', () => {
     expect(hi.steps.join(' ')).toContain('app.growza.biz');
     expect(hi.steps).toHaveLength(en.steps.length);
     expect(en.lead).toMatch(/sign in again/);
+  });
+
+  it('says why when the reason is the fit, with the same three steps', () => {
+    for (const lang of ['en', 'hi'] as const) {
+      const refit = iconNoteCopy(lang, 'app.growza.biz', 'refit');
+      const icon = iconNoteCopy(lang, 'app.growza.biz', 'icon');
+      expect(refit.title).not.toBe(icon.title);
+      expect(refit.steps).toEqual(icon.steps);
+    }
+    expect(iconNoteCopy('en', 'x', 'refit').lead).toMatch(/whole screen/);
+  });
+});
+
+/** 2026-12-27 — on the iPhone the offer opened over the sign-in form, took the keyboard and covered Sign in. */
+describe('the offer waits while a form is being filled in', () => {
+  const idle = { activeTag: null, activeEditable: false, filledFields: 0 };
+
+  it('opens on an untouched page', () => {
+    expect(formInUse(idle)).toBe(false);
+    expect(formInUse({ ...idle, activeTag: 'BUTTON' })).toBe(false);
+  });
+
+  it('waits while a field has focus, or anything has been typed', () => {
+    for (const tag of ['INPUT', 'TEXTAREA', 'SELECT']) expect(formInUse({ ...idle, activeTag: tag })).toBe(true);
+    expect(formInUse({ ...idle, activeEditable: true })).toBe(true);
+    expect(formInUse({ ...idle, filledFields: 1 })).toBe(true);
+  });
+
+  it('looks again later in both the install offer and the icon note, rather than giving up', () => {
+    for (const file of ['InstallBanner.tsx', 'NewIconNote.tsx']) {
+      const src = readFileSync(resolve(__dirname, file), 'utf8');
+      expect(src).toMatch(/formInUse\(readFormState\(document\)\)\) \{\s*start\(\);\s*return;\s*\}/);
+    }
+  });
+
+  it('is an iPhone rule only: Android and desktop keep the offer as it was, and the note never reads the page there', () => {
+    const banner = readFileSync(resolve(__dirname, 'InstallBanner.tsx'), 'utf8');
+    expect(banner).toMatch(/platformOf\(navigator\.userAgent, navigator\.maxTouchPoints \?\? 0\) === 'ios' && formInUse\(/);
+    const note = readFileSync(resolve(__dirname, 'NewIconNote.tsx'), 'utf8');
+    const gate = note.indexOf('if (!iosApp) return;');
+    expect(gate).toBeGreaterThan(0);
+    for (const after of ['readViewportMetrics()', 'write(ICON_INSTALLED_KEY, key)']) {
+      expect(note.indexOf(after)).toBeGreaterThan(gate);
+    }
   });
 });

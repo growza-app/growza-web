@@ -29,7 +29,7 @@ import { ReportDates } from './ReportDates';
 import { RESTAURANT_TABS, type RestaurantTab } from './restaurant-tabs';
 import { ExpensesReport } from './money/ExpensesReport';
 import { DeliveryPayoutReport } from './DeliveryPayoutReport';
-import { useExpensesTotal } from './money/useExpensesTotal';
+import { useExpensesSpent } from './money/useExpensesTotal';
 import { MissYouSheet } from './MissYouSheet';
 import { GrowthLists } from './GrowthLists';
 import { missYouIn } from './miss-you';
@@ -48,7 +48,9 @@ export type { RestaurantTab };
  * Jira GRW-758 — the restaurant's Reports, in simple tabs: Overview · Sales · Items · Inventory.
  *
  * Owner rule, 2026-11-24 — "very clean and precise, not too much noise", in easy English:
- *   - each tab is ONE big number, at most three small figures, one chart and lists of five;
+ *   - each tab is ONE big number, at most three small figures, one chart and lists of five — except Overview (owner,
+ *     2026-12-27): orders, total revenue, average, cost, expenses and profit after expenses, so the sum reads on screen
+ *     ("Total revenue" repeats the big Sales number on purpose);
  *   - each fact appears once across the tabs;
  *   - a row or figure that is zero or empty is left out, not drawn as "₹0";
  *   - under a figure, one line only ("↑ 8% vs the days before"); no sentences, no advice (advice is the Tips tab's);
@@ -58,6 +60,9 @@ export type { RestaurantTab };
 
 
 type Money = (minor: number | null) => string;
+
+/** Blind QA 2026-12-27 — to the rupee, as `rupees` shows it, so figures worked out from shown figures add up on screen (never -0). */
+const toRupee = (minor: number) => Math.round(minor / 100) * 100 || 0;
 
 /** Owner rule — exact rupees, Indian commas, no paise: every amount on these tabs, the same rounding everywhere. */
 export const rupees = (minor: number | null, locale: string) => formatMoney(minor === null ? null : Math.round(minor / 100) * 100, 'INR', locale);
@@ -114,16 +119,52 @@ export function axisAmount(minor: number, money: Money): string {
   return money(minor);
 }
 
-export function Bars({ points, money, label, today }: { points: Array<{ key: string; tick: string; full: string; minor: number; weekend?: boolean }>; money: Money; label: string; today?: { key: string; word: string } }) {
+/**
+ * Owner, 2026-12-27 — the scale of a chart with days below ₹0 (Profit after expenses on a day rent was paid): one round
+ * step (as `scale`) that, counted up from ₹0 and down from it, covers the best day and the worst. `up` and `down` are how
+ * many steps lie above and below the ₹0 line; there is always at least one below.
+ */
+export function signedScale(max: number, min: number): { step: number; up: number; down: number } {
+  const hi = Math.max(0, max);
+  const lo = Math.max(0, -min);
+  const { step } = scale(hi + lo);
+  if (step === 0) return { step: 0, up: 0, down: 0 };
+  return { step, up: Math.ceil(hi / step), down: Math.max(1, Math.ceil(lo / step)) };
+}
+
+export function Bars({
+  points,
+  money,
+  label,
+  today,
+  loss,
+}: {
+  points: Array<{ key: string; tick: string; full: string; minor: number; weekend?: boolean }>;
+  money: Money;
+  label: string;
+  today?: { key: string; word: string };
+  /** The word a screen reader hears after a day below ₹0 ("loss"). */
+  loss?: string;
+}) {
   const peak = Math.max(0, ...points.map((p) => p.minor));
   const best = points.findIndex((p) => p.minor === peak && peak > 0);
-  const { top, step } = scale(peak);
-  const short = (minor: number) => (minor >= 1_000_000 ? `₹${Math.round(minor / 100_000)}k` : money(minor));
-  // The scale, top line first; the bottom line is ₹0.
-  const lines = top === 0 ? [] : [4, 3, 2, 1, 0].map((n) => n * step);
+  // Owner, 2026-12-27 — a day below ₹0 draws the chart around a ₹0 line: gains above it, losses in red below it. With
+  // none (Sales, always) the chart is drawn exactly as before.
+  const signed = points.some((p) => p.minor < 0);
+  const { top, step } = signed ? { top: 0, step: 0 } : scale(peak);
+  const ss = signed ? signedScale(peak, Math.min(...points.map((p) => p.minor))) : null;
+  const short = (minor: number) => (Math.abs(minor) >= 1_000_000 ? `${minor < 0 ? '-' : ''}₹${Math.round(Math.abs(minor) / 100_000)}k` : money(minor));
+  const axis = (v: number) => (v < 0 ? `-${axisAmount(-v, money)}` : axisAmount(v, money));
+  // The scale, top line first; the bottom line is ₹0 (or, signed, the worst day's step below it).
+  const lines = ss
+    ? Array.from({ length: ss.up + ss.down + 1 }, (_, i) => (ss.up - i) * ss.step)
+    : top === 0
+      ? []
+      : [4, 3, 2, 1, 0].map((n) => n * step);
+  const pct = (minor: number, of: number) => (of === 0 || minor === 0 ? 0 : Math.max(2, (Math.abs(minor) / of) * 100));
   return (
     <div className="rr-chart">
-      <ul className="cr-bars cr-bars-day rr-bars" aria-label={label}>
+      <ul className={`cr-bars cr-bars-day rr-bars${ss ? ' is-signed' : ''}`} aria-label={label}>
         {/* The scale (Y) is the first column, built like the others — the same space above and below its drawing
             area — so each amount sits on its line whatever the fonts measure. */}
         {lines.length ? (
@@ -132,7 +173,7 @@ export function Bars({ points, money, label, today }: { points: Array<{ key: str
             <span className="cr-bar-slot">
               {lines.map((v) => (
                 <span key={v} className="rr-yline">
-                  {axisAmount(v, money)}
+                  {axis(v)}
                 </span>
               ))}
             </span>
@@ -141,8 +182,9 @@ export function Bars({ points, money, label, today }: { points: Array<{ key: str
         ) : null}
         {points.map((p, i) => {
           const isToday = p.key === today?.key;
+          const down = p.minor < 0;
           return (
-            <li key={p.key} className={`cr-bar-col${isToday ? ' is-today' : ''}${p.weekend ? ' is-weekend' : ''}`}>
+            <li key={p.key} className={`cr-bar-col${isToday ? ' is-today' : ''}${p.weekend ? ' is-weekend' : ''}${down ? ' is-loss' : ''}`}>
               {/* Only the best day and today carry their amount: the scale on the left reads the rest. */}
               <span className={`cr-bar-top${i === best ? ' is-peak' : ''}`} aria-hidden="true">
                 {i === best || isToday ? (
@@ -154,12 +196,24 @@ export function Bars({ points, money, label, today }: { points: Array<{ key: str
                   ''
                 )}
               </span>
-              <span className="cr-bar-slot">
-                <span className={`cr-bar${i === best ? ' is-peak' : ''}`} style={{ height: `${top === 0 || p.minor <= 0 ? 0 : Math.max(2, (p.minor / top) * 100)}%` }} />
-              </span>
+              {ss ? (
+                <span className="cr-bar-slot" style={{ backgroundSize: `100% ${100 / (ss.up + ss.down)}%` }}>
+                  <span className="rr-up" style={{ flexGrow: ss.up }}>
+                    {down ? null : <span className={`cr-bar${i === best ? ' is-peak' : ''}`} style={{ height: `${pct(p.minor, ss.up * ss.step)}%` }} />}
+                  </span>
+                  <span className="rr-down" style={{ flexGrow: ss.down }}>
+                    {down ? <span className="cr-bar is-loss" style={{ height: `${pct(p.minor, ss.down * ss.step)}%` }} /> : null}
+                  </span>
+                </span>
+              ) : (
+                <span className="cr-bar-slot">
+                  <span className={`cr-bar${i === best ? ' is-peak' : ''}`} style={{ height: `${top === 0 || p.minor <= 0 ? 0 : Math.max(2, (p.minor / top) * 100)}%` }} />
+                </span>
+              )}
               <span className="cr-bar-tick" aria-hidden="true">{isToday ? today!.word : p.tick}</span>
               <span className="sr-only">
                 {p.full} {money(p.minor)}
+                {down && loss ? ` ${loss}` : null}
               </span>
             </li>
           );
@@ -180,6 +234,53 @@ export function namedHour(first: number, last: number): (h: number) => boolean {
   return (h) => (h - first) % step === 0;
 }
 
+/**
+ * Blind QA, 2026-12-27 — which bars of the busy-times chart carry their hour's name. Every 3rd bar from the first named a
+ * shop day of 10 am round to 1 am (16 bars) as 10 am, 1 pm, 4 pm, 7 pm, 10 pm and 1 am, and at 344px the last two touched
+ * ("10 pm1 am"): a name is wider than its bar, and a phone keeps the first and last names inside the card by aligning them
+ * inward, so an edge name reaches a bar further toward its neighbour than a centred one.
+ *
+ * Every Nth bar from the first, N being a quarter of the bars rounded up and never under 2: at most four names, never on two
+ * bars side by side, and at least a quarter of the chart between two — at 344px about 60px, against the 55px an edge name and
+ * a centred one need (measured: "10 am" 35px, "1 pm" 29px). 16 bars: 10 am, 2 pm, 6 pm, 10 pm. All 24: 12 am, 6 am, 12 pm,
+ * 6 pm. Every bar still says its hour to a screen reader.
+ *
+ * Code review, 2026-12-27 — the last bar is never named (unless it is the only one): its name is the one aligned inward from
+ * the card's edge, and with the phone's text at 150% it can reach the name before it even a quarter of the chart away (13
+ * bars, 5 pm round to 5 am, named 5 am).
+ */
+export function namedBar(count: number): (i: number) => boolean {
+  const step = Math.max(2, Math.ceil(count / 4));
+  return (i) => i % step === 0 && (i === 0 || i !== count - 1);
+}
+
+/**
+ * Owner, 2026-12-27 — "enough information, not too much noise": the hours the busy-times chart draws, in order. They ran
+ * from the first hour that sold to the last, so one bill at 1 am and one at 11 pm drew 23 bars and 2 am–9 am read ₹0. The
+ * day is a circle now: the chart starts after the longest stretch of hours that sold nothing and runs round to the last
+ * hour that sold, so a late-night bill follows 11 pm. Unsold hours between two that sold are kept. Where two stretches are
+ * as long, the one that keeps the hours in clock order wins. Nothing sold: no hours.
+ */
+export function busyHourSpan(hours: ReadonlyArray<{ hour: number; salesMinor: number }>): number[] {
+  const sold = new Set(hours.filter((h) => h.salesMinor > 0 && h.hour >= 0 && h.hour < 24).map((h) => h.hour));
+  if (sold.size === 0) return [];
+  let start = 0;
+  let gap = 0;
+  for (let s = 0; s < 24; s++) {
+    // A stretch begins at an unsold hour that follows a sold one.
+    if (sold.has(s) || !sold.has((s + 23) % 24)) continue;
+    let len = 0;
+    while (!sold.has((s + len) % 24)) len++;
+    const from = (s + len) % 24;
+    const inOrder = from + (24 - len) <= 24;
+    if (len > gap || (len === gap && inOrder)) {
+      gap = len;
+      start = from;
+    }
+  }
+  return Array.from({ length: 24 - gap }, (_, i) => (start + i) % 24);
+}
+
 /** A small figure: its name, its amount. */
 export function Small({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
   return (
@@ -192,7 +293,7 @@ export function Small({ label, value, sub }: { label: string; value: ReactNode; 
 }
 
 /** Overview's Expenses figure: built like Small, and a button to the Expenses tab when there is a way there. */
-function SpentFigure({ minor, money, onOpen }: { minor: number; money: Money; onOpen?: () => void }) {
+export function SpentFigure({ minor, money, onOpen }: { minor: number; money: Money; onOpen?: () => void }) {
   const e = useTranslations('expenses');
   const inner = (
     <>
@@ -208,7 +309,18 @@ function SpentFigure({ minor, money, onOpen }: { minor: number; money: Money; on
     </>
   );
   return onOpen ? (
-    <button type="button" className="rr-small rr-spent" onClick={onOpen}>
+    // QA 2026-12-27 (F6) — the Expenses tab opens at its top, with its dates in view, not where the Overview was scrolled to.
+    <button
+      type="button"
+      className="rr-small rr-spent"
+      onClick={(ev) => {
+        // The screen scrolls inside its page body, not the window.
+        const body = ev.currentTarget.closest('.page-body');
+        onOpen();
+        body?.scrollTo({ top: 0 });
+        window.scrollTo({ top: 0 });
+      }}
+    >
       {inner}
     </button>
   ) : (
@@ -268,23 +380,27 @@ function ProfitFigure({ p, money, spentMinor = null }: { p: NonNullable<Restaura
   const fix = '/stock?show=noCost';
   const missing = p.missingDishes ?? 0;
   const missingWords = t('overview.missingDishes', { n: missing });
+  const pr = useTranslations('moneyReports.profit');
+  const afterSpent = spentMinor !== null && spentMinor > 0;
   const missingLine = missing > 0 ? (mayOpen(fix) ? <AppLink className="rr-fix" href={fix}>{missingWords}</AppLink> : missingWords) : null;
   if (p.profitMinor === null) {
     return <Small label={t('overview.profit')} value={<span className="rr-none">{t('overview.noCostYet')}</span>} sub={missingLine} />;
   }
+  // Review 2026-12-27 — "On ₹X of ₹Y sales" is said once, under the cost figure above (each fact once).
   const lines = [
-    p.uncostedSalesMinor > 0 && p.costedSalesMinor !== undefined && p.salesMinor !== undefined
-      ? t('overview.profitOn', { part: money(p.costedSalesMinor), all: money(p.salesMinor) })
-      : null,
     missingLine,
     (p.thrownMinor ?? 0) > 0 ? t('overview.thrown', { amount: money(p.thrownMinor!) }) : null,
-    // Owner, 2026-12-12 — what is left once Reports › Expenses is paid, in the same days.
-    spentMinor !== null && spentMinor > 0 ? e('afterExpenses', { amount: money(p.profitMinor - spentMinor) }) : null,
+    // Owner, 2026-12-27 — "profit after removing expenses" is the figure; the profit before them is the line under it.
+    afterSpent ? e('beforeExpenses', { amount: money(p.profitMinor) }) : null,
   ].filter((x) => x !== null && x !== '');
+  // Review 2026-12-27 — rounded as the screen shows it, and a minus nothing is ₹0, never "-₹0" in red.
+  // Blind QA 2026-12-27 — from the shown figures: "Before expenses" − Expenses, each to the rupee, so ₹85,169 − ₹1,660 reads
+  // ₹83,509, not ₹83,508 from ₹85,168.60 − ₹1,660.49 rounded once.
+  const shown = afterSpent ? toRupee(p.profitMinor) - toRupee(spentMinor!) : toRupee(p.profitMinor);
   return (
     <Small
-      label={t('overview.profit')}
-      value={money(p.profitMinor)}
+      label={afterSpent ? pr('afterExpensesLabel') : t('overview.profit')}
+      value={shown < 0 ? <span className="rr-loss">{money(shown)}</span> : money(shown)}
       sub={lines.length ? lines.map((l, i) => <span key={i} className="rr-sub-line">{l}</span>) : null}
     />
   );
@@ -292,17 +408,41 @@ function ProfitFigure({ p, money, spentMinor = null }: { p: NonNullable<Restaura
 
 /* ───────────────────────────── Overview ───────────────────────────── */
 
+/** Owner, 2026-12-27 — what the Overview's one chart shows: each day's Sales, or each day's profit. */
+export type OverviewChart = 'sales' | 'profit';
+
+/**
+ * Owner, 2026-12-27 — each day's bar shows its OWN figure: that day's profit less its expenses, rounded once to the rupee
+ * (half a rupee away from zero, the same both sides of ₹0), never "-₹0". The bars are not nudged to add up to the figure
+ * above them; a rupee or two apart from it is accepted.
+ */
+export const dayRupee = (minor: number): number => Math.sign(minor) * Math.round(Math.abs(minor) / 100) * 100 || 0;
+
 export function OverviewTab({
   data,
   todayISO,
   tipCount = null,
   onOpen,
   spentMinor = null,
+  spentByDay = null,
+  chart: chartProp,
+  onChart,
 }: {
   data: RestaurantOverviewPage;
   todayISO?: string;
   /** Owner, 2026-12-12 — Reports › Expenses for the same days, for the Profit figure's "After expenses" line. */
   spentMinor?: number | null;
+  /**
+   * Owner, 2026-12-27 — the same read's spending by day (`YYYY-MM-DD` → paise), for the chart's Profit. Null: none to take
+   * off (may not read expenses, or the read failed). `'loading'`: not back yet for these days.
+   */
+  spentByDay?: Record<string, number> | 'loading' | null;
+  /**
+   * What the chart shows: Sales (the default) or Profit. Code review 2026-12-27 #1 — held by the screen (with `onChart`),
+   * so it outlives the tab being drawn again for other dates or another branch. Without `onChart`, the tab holds it.
+   */
+  chart?: OverviewChart;
+  onChart?: (chart: OverviewChart) => void;
   /** How many tips this week; null while unread, or when the Tips tab cannot be opened. */
   tipCount?: number | null;
   onOpen?: (tab: RestaurantTab) => void;
@@ -311,6 +451,9 @@ export function OverviewTab({
   const pr = useTranslations('moneyReports.profit');
   const locale = useLocale();
   const money: Money = (m) => rupees(m, locale);
+  const [ownChart, setOwnChart] = useState<OverviewChart>(chartProp ?? 'sales');
+  const chart = onChart ? (chartProp ?? 'sales') : ownChart;
+  const setChart = onChart ?? setOwnChart;
   if (data.sales.value === 0 && data.bills.value === 0) {
     // Develop QA 2026-12-16 — a week with rent paid and nothing sold is a loss, not an empty page: what was spent, and
     // what is left after it (below zero), stay on screen. Nothing spent either: the plain empty line.
@@ -345,6 +488,27 @@ export function OverviewTab({
     weekend: [0, 6].includes(asDate(d.day).getUTCDay()),
   }));
   const both = points.some((p) => p.weekend) && points.some((p) => !p.weekend);
+  /*
+   * Owner, 2026-12-27 — "Sales | Profit": one chart, two ways to read it (one chart per tab). Profit is each day's profit
+   * less that day's expenses, each day rounded once to the rupee on its own (dayRupee), so a day rent was paid is a red loss below ₹0.
+   * The switch is there only when every day has a profit (the viewer sees cost and the days have one). Whoever may not
+   * read expenses sees the profit before them, and the words say "Profit", as the figure above does.
+   */
+  const hasProfit = data.byDay.length > 0 && data.byDay.every((d) => typeof d.profitMinor === 'number') && data.profit?.profitMinor != null;
+  // Code review 2026-12-27 #3 — until the expenses for these days are back, Profit cannot be drawn without a jump: its
+  // button waits (disabled) and the chart stays on Sales. A failed read is null, and Profit is the profit before expenses.
+  // Re-review — with Profit already chosen (new dates, another branch), Profit stays pressed and the chart area waits as a
+  // blank of the same height: no flash of Sales, no jump.
+  const spendLoading = spentByDay === 'loading';
+  const waiting = hasProfit && spendLoading && chart === 'profit';
+  const byDaySpent = spentByDay !== null && spentByDay !== 'loading' ? spentByDay : null;
+  const afterSpent = spentMinor !== null && spentMinor > 0 && byDaySpent !== null;
+  const showing: OverviewChart = hasProfit && !spendLoading ? chart : 'sales';
+  const shown =
+    showing === 'profit'
+      ? points.map((p, i) => ({ ...p, minor: dayRupee(data.byDay[i]!.profitMinor! - (afterSpent ? (byDaySpent![p.key] ?? 0) : 0)) }))
+      : points;
+  const profitWord = afterSpent || spendLoading ? t('overview.chartProfitAfter') : t('overview.chartProfit');
   return (
     <>
       <section className="cr-card rr-card" aria-labelledby="rr-sales-h">
@@ -355,12 +519,59 @@ export function OverviewTab({
         </div>
         <div className="rr-smalls">
           <Small label={t('overview.bills')} value={data.bills.value.toLocaleString(intlLocale(locale))} />
+          {/* Owner, 2026-12-27 — "under Orders, the total revenue these 103 brought", then the average, the expenses, and the
+              profit once they are taken off: the figures read top to bottom as one sum. */}
+          <Small label={t('overview.revenue')} value={money(data.sales.value)} />
           {data.averageBillMinor.value !== null ? <Small label={t('overview.average')} value={money(data.averageBillMinor.value)} /> : null}
+          {/* Owner, 2026-12-27 — "₹85,000 appears out of nowhere": what was taken off the sales to reach the profit, so
+              revenue − cost − expenses = profit reads on screen. It is what the API takes off: the cost price of what sold, food thrown
+              away and app commission (restaurant words say so). Only where a profit is shown. When some sales have no cost price, the
+              cost and profit cover only the rest, and the line under the cost says so (review 2026-12-27). */}
+          {data.profit && data.profit.profitMinor !== null && typeof data.profit.costedSalesMinor === 'number' ? (
+            <Small
+              label={t('overview.cost')}
+              value={money(toRupee(data.profit.costedSalesMinor) - toRupee(data.profit.profitMinor))}
+              sub={
+                data.profit.uncostedSalesMinor > 0 && data.profit.salesMinor !== undefined
+                  ? t('overview.profitOn', { part: money(data.profit.costedSalesMinor), all: money(data.profit.salesMinor) })
+                  : null
+              }
+            />
+          ) : null}
           {/* Owner, 2026-12-12 — what the "After expenses" line takes off, one tap from its tab, and Profit under it. Hidden with nothing spent. */}
           {spentMinor !== null && spentMinor > 0 ? <SpentFigure minor={spentMinor} money={money} onOpen={onOpen ? () => onOpen('expenses') : undefined} /> : null}
           {data.profit ? <ProfitFigure p={data.profit} money={money} spentMinor={spentMinor} /> : null}
         </div>
-        <Bars points={points} money={money} label={t('overview.byDay')} today={todayISO ? { key: todayISO, word: t('overview.today') } : undefined} />
+        {hasProfit ? (
+          <div className="page-tabs rr-chart-switch" role="group" aria-label={t('overview.chartShows')}>
+            {(['sales', 'profit'] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                className={`page-tab${(waiting ? 'profit' : showing) === k ? ' active' : ''}`}
+                aria-pressed={(waiting ? 'profit' : showing) === k}
+                disabled={k === 'profit' && spendLoading && !waiting}
+                onClick={() => setChart(k)}
+              >
+                {k === 'sales' ? t('overview.chartSales') : profitWord}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {waiting ? (
+          // The Sales chart, hidden, holds the exact height the Profit chart will take.
+          <div className="rr-chart-wait" aria-busy="true">
+            <Bars points={points} money={money} label={profitWord} />
+          </div>
+        ) : (
+          <Bars
+            points={shown}
+            money={money}
+            label={showing === 'profit' ? (afterSpent ? t('overview.profitAfterByDay') : t('overview.profitByDay')) : t('overview.byDay')}
+            today={todayISO ? { key: todayISO, word: t('overview.today') } : undefined}
+            loss={t('overview.loss')}
+          />
+        )}
         {both ? (
           <p className="rr-legend" aria-hidden="true">
             <span className="rr-key">{t('overview.weekdays')}</span>
@@ -492,13 +703,11 @@ export function SalesTab({ data }: { data: RestaurantSalesPage }) {
   if (data.moneyIn.value === 0 && data.byOrderType.length === 0) return <p className="rr-empty">{t('empty')}</p>;
   const hour = new Intl.DateTimeFormat(intlLocale(locale), { hour: 'numeric', timeZone: 'UTC' });
   const hourName = (h: number) => hour.format(new Date(Date.UTC(2026, 0, 5, h)));
-  const sold = data.busyHours.filter((h) => h.salesMinor > 0);
-  const first = sold.length ? sold[0]!.hour : 0;
-  const last = sold.length ? sold[sold.length - 1]!.hour : -1;
+  const span = busyHourSpan(data.busyHours);
   const by = new Map(data.busyHours.map((h) => [h.hour, h.salesMinor]));
-  const hourNamed = namedHour(first, last);
-  const points = [];
-  for (let h = first; h <= last; h++) points.push({ key: String(h), tick: hourNamed(h) ? hourName(h) : '', full: hourName(h), minor: by.get(h) ?? 0 });
+  // The axis counts bars, not clock hours: past midnight the hours start again at 12 am.
+  const hourNamed = namedBar(span.length);
+  const points = span.map((h, i) => ({ key: String(h), tick: hourNamed(i) ? hourName(h) : '', full: hourName(h), minor: by.get(h) ?? 0 }));
   const named = (group: 'mode' | 'type', key: string) => {
     const words: Record<string, (typeof MODE_WORDS)[keyof typeof MODE_WORDS] | (typeof TYPE_WORDS)[keyof typeof TYPE_WORDS]> = group === 'mode' ? MODE_WORDS : TYPE_WORDS;
     return words[key] ? t(words[key]) : key;
@@ -1337,7 +1546,11 @@ export function RestaurantReports({ initialTab = 'overview' }: { initialTab?: Re
   }, [tab]);
   const [dates, setDates] = useState(() => defaultReportRange(todayISO));
   const [expSlot, setExpSlot] = useState<HTMLElement | null>(null);
-  const spentMinor = useExpensesTotal(dates.fromISO, dates.toISO, branch, tab === 'overview');
+  const spent = useExpensesSpent(dates.fromISO, dates.toISO, branch, tab === 'overview');
+  const spentMinor = spent !== null && spent !== 'loading' ? spent.totalMinor : null;
+  const spentByDay = spent === 'loading' ? 'loading' : (spent?.byDay ?? null);
+  // Code review 2026-12-27 #1 — the Overview chart's Sales | Profit, kept here so new dates or a branch do not reset it.
+  const [overviewChart, setOverviewChart] = useState<OverviewChart>('sales');
   /*
    * The data is kept WITH the tab, dates and branch it was read for. Found by the restaurant browser suite: on a tab switch
    * React draws once with the new tab before the effect clears the old data, and the Sales tab drew the Overview's payload
@@ -1487,7 +1700,7 @@ export function RestaurantReports({ initialTab = 'overview' }: { initialTab?: Re
       ) : data === null ? (
         <div className="cr-card cr-skeleton" aria-busy="true" />
       ) : tab === 'overview' ? (
-        <OverviewTab data={data as RestaurantOverviewPage} todayISO={todayISO} tipCount={tipCount} onOpen={choose} spentMinor={spentMinor} />
+        <OverviewTab data={data as RestaurantOverviewPage} todayISO={todayISO} tipCount={tipCount} onOpen={choose} spentMinor={spentMinor} spentByDay={spentByDay} chart={overviewChart} onChart={setOverviewChart} />
       ) : tab === 'sales' ? (
         <SalesTab data={data as RestaurantSalesPage} />
       ) : tab === 'items' ? (

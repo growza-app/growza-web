@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { Product } from './api-types';
 import { productByCode, productMatchable, sizeWords } from './product-match';
 import { matchItems } from './service-match';
+import { mayMoveStock } from '../products/stock-money';
 
 /**
  * Jira GRW-574 (part 1) — a product found by its SKU or barcode, and a scan at the till adding it.
@@ -179,9 +180,13 @@ describe('StockPanel — Move to another branch (GRW-574 part 3)', () => {
 
   it('offers Move stock only to an owner/manager with at least one other branch, alongside Add stock and Remove stock tiles', () => {
     expect(panel).toMatch(/otherBranches = branches\.filter\(\(b\) => b\.id !== product\.locationId\)/);
-    expect(panel).toMatch(
-      /canTransfer =\s*\(session\?\.role === null \|\| session\?\.role === undefined \|\| session\?\.role === 'owner' \|\| session\?\.role === 'manager'\) && otherBranches\.length > 0/,
-    );
+    // Owner, 27 Dec 2026 — the rule is `mayMoveStock` now, tested by behaviour in products/product-stock-tab.test.ts.
+    const two = [{ id: 'a' }, { id: 'b' }];
+    expect(mayMoveStock({ role: 'owner', branches: two, productBranchId: 'a' })).toBe(true);
+    expect(mayMoveStock({ role: 'manager', branches: two, productBranchId: 'a' })).toBe(true);
+    expect(mayMoveStock({ role: 'stylist', branches: two, productBranchId: 'a' })).toBe(false);
+    expect(mayMoveStock({ role: 'owner', branches: [{ id: 'a' }], productBranchId: 'a' })).toBe(false);
+    expect(panel).toContain('const canTransfer = mayMoveStock({ role: session?.role, branches, productBranchId: product.locationId });');
     expect(panel).toMatch(/export const ADD_KINDS: readonly ManualMovementKind\[\] = \['received', 'returned', 'adjusted'\];/);
     expect(panel).toMatch(/export const REMOVE_KINDS: readonly ManualMovementKind\[\] = \['used', 'damaged', 'adjusted'\];/);
     expect(panel).toMatch(/if \(r === kind\) return;/);

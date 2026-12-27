@@ -1,13 +1,13 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { useEffect } from 'react';
 import { useBranch } from './BranchProvider';
 import { useSession } from './SessionProvider';
 import { IconChevronDown, IconMapPin } from './icons';
-import { branchInAddress, oneBranchOnly, wholeBusiness } from '../lib/branch-routes';
-import { ALL_BRANCHES_PARAM } from '../lib/branch-url-sync';
+import { oneBranchOnly, wholeBusiness } from '../lib/branch-routes';
+import { usePickBranch } from './usePickBranch';
 
 /**
  * Jira GRW-395 — the one branch picker, in the header of every screen.
@@ -34,9 +34,8 @@ let pickedAt = 0;
 export function HeaderBranchPicker({ variant = 'pill' }: { variant?: 'pill' | 'line' | 'chip' } = {}) {
   const t = useTranslations('chrome.branchPicker');
   const branch = useBranch();
-  const router = useRouter();
   const pathname = usePathname();
-  const params = useSearchParams();
+  const pick = usePickBranch();
   const { pickerOpen: open, setPickerOpen: setOpen } = branch;
   const home = useSession()?.homeBranchId ?? null;
 
@@ -104,26 +103,19 @@ export function HeaderBranchPicker({ variant = 'pill' }: { variant?: 'pill' | 'l
 
   const oneOnly = oneBranchOnly(pathname);
   /*
-   * A screen drawn from its address shows the address's branch, so the header names that one. Free times does not
-   * make an address's branch everyone's (its form always sends one, and that undid an "All" chosen elsewhere), so
-   * a link to Koramangala's free times, or Back onto one, showed Koramangala's times under "Indiranagar"
-   * (GRW-395 QA).
+   * A screen drawn from its address shows the address's branch, and `BranchProvider` already reads it there: the
+   * header names exactly the branch every card on the screen fetched (develop QA 2026-12-27 — it read the address
+   * itself while Reports' cards read the remembered choice, and said "All branches" over Sector 17's sales). Free
+   * times is one such screen (GRW-395 QA: a link to Koramangala's showed Koramangala's times under "Indiranagar").
    */
-  const inAddress = branchInAddress(pathname) ? params.get('branch') : null;
-  const addressed = inAddress && branch.branches.some((b) => b.id === inAddress) ? inAddress : null;
-  const shownId =
-    addressed ?? (inAddress === ALL_BRANCHES_PARAM && !oneOnly ? null : oneOnly ? branch.one : branch.choice);
+  const shownId = oneOnly ? branch.one : branch.choice;
   const shown = branch.branches.find((b) => b.id === shownId) ?? null;
 
   const go = (id: string | null) => {
     setOpen(false);
     refocus();
     pickedAt = Date.now();
-    branch.setBranch(id);
-    if (!branchInAddress(pathname)) return;
-    const next = new URLSearchParams(params.toString());
-    next.set('branch', id ?? ALL_BRANCHES_PARAM);
-    router.replace(`${pathname}?${next.toString()}`);
+    pick(id);
   };
 
   return (

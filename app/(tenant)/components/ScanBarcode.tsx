@@ -50,9 +50,32 @@ export function cameraProblem(err: unknown): Exclude<CameraProblem, 'insecure'> 
   return 'failed';
 }
 
+/**
+ * Owner, 2026-12-27 — "when I scan a barcode the product goes on and the scanner closes; to scan many I open it again
+ * each time". At the till the sheet stays open until Done. The camera sees one barcode several times a second, so the
+ * same code counts once until it has been out of sight this long: a second piece is shown again after a moment.
+ */
+export const SAME_CODE_GAP_MS = 1200;
+export type LastScan = { code: string; at: number } | null;
+/** True when `code` is the one just seen, still in front of the camera: not a new piece. */
+export function isRepeatScan(last: LastScan, code: string, now: number, gap = SAME_CODE_GAP_MS): boolean {
+  return last !== null && last.code === code && now - last.at < gap;
+}
+
 const BACK_CAMERA: MediaStreamConstraints = { audio: false, video: { facingMode: { ideal: 'environment' } } };
 
-function ScanSheet({ onScan, onClose }: { onScan: (code: string) => void; onClose: () => void }) {
+function ScanSheet({
+  onScan,
+  onClose,
+  keepOpen = false,
+  status = null,
+}: {
+  onScan: (code: string) => void;
+  onClose: () => void;
+  keepOpen?: boolean;
+  /** keepOpen: what the last scan did ("Banarasi Silk Suit ×2 · Bill ₹9,998"), since the bill is behind the camera. */
+  status?: string | null;
+}) {
   const t = useTranslations('scan');
   const video = useRef<HTMLVideoElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
@@ -69,11 +92,23 @@ function ScanSheet({ onScan, onClose }: { onScan: (code: string) => void; onClos
     let stream: MediaStream | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let zxingStop: (() => void) | null = null;
-    const done = (code: string) => {
+    let last: LastScan = null;
+    const done = (raw: string) => {
       if (stopped) return;
-      stopped = true;
+      const code = raw.trim();
+      if (!keepOpen) {
+        stopped = true;
+        navigator.vibrate?.(40);
+        onScanRef.current(code);
+        return;
+      }
+      if (!code) return;
+      const now = performance.now();
+      const again = isRepeatScan(last, code, now);
+      last = { code, at: now };
+      if (again) return;
       navigator.vibrate?.(40);
-      onScanRef.current(code.trim());
+      onScanRef.current(code);
     };
     const start = async () => {
       const el = video.current;
@@ -100,7 +135,8 @@ function ScanSheet({ onScan, onClose }: { onScan: (code: string) => void; onClos
             try {
               const found = el.readyState >= 2 ? await detector.detect(el) : [];
               const code = found.find((f) => f.rawValue.trim())?.rawValue;
-              if (code) return done(code);
+              if (code) done(code);
+              if (stopped) return;
             } catch {
               // A frame the reader could not read: try the next one.
             }
@@ -130,6 +166,8 @@ function ScanSheet({ onScan, onClose }: { onScan: (code: string) => void; onClos
       zxingStop?.();
       stream?.getTracks().forEach((track) => track.stop());
     };
+    // keepOpen is fixed for one opening: the camera is started once, not again for it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
@@ -151,11 +189,22 @@ function ScanSheet({ onScan, onClose }: { onScan: (code: string) => void; onClos
             </p>
           ) : null}
         </div>
-        {problem ? null : <p className="scan-hint">{t('hint')}</p>}
+        {keepOpen && !problem ? (
+          <p className="scan-status" role="status" aria-live="polite">
+            {status ?? ''}
+          </p>
+        ) : null}
+        {problem ? null : <p className="scan-hint">{t(keepOpen ? 'hintMany' : 'hint')}</p>}
         <div className="modal-actions">
-          <button type="button" className="btn btn-ghost" onClick={onClose}>
-            {t('cancel')}
-          </button>
+          {keepOpen && !problem ? (
+            <button type="button" className="btn btn-primary" onClick={onClose}>
+              {t('done')}
+            </button>
+          ) : (
+            <button type="button" className="btn btn-ghost" onClick={onClose}>
+              {t('cancel')}
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -163,7 +212,8 @@ function ScanSheet({ onScan, onClose }: { onScan: (code: string) => void; onClos
 }
 
 /**
- * The Scan button and its sheet. `onScan` gets the code once and the sheet closes. Always drawn once the page is in a
+ * The Scan button and its sheet. `onScan` gets the code once and the sheet closes — or, with `keepOpen` (the till),
+ * every new code until Done, with `status` shown in the sheet and `onOpen` called each time it opens. Always drawn once the page is in a
  * browser (owner, 2026-11-30: on a phone it looked as if there were no scanner): where no camera can be opened, the
  * sheet says why. `label` shows a word beside the mark (the product sheet), else the mark alone with the word for a reader.
  */
@@ -171,14 +221,27 @@ export function ScanBarcodeButton({
   onScan,
   className,
   label,
+  keepOpen = false,
+  status = null,
+  onOpen,
+  closeN = 0,
 }: {
-  onScan: (code: string) => void;
+  /** keepOpen: return 'close' to close the sheet after this code (review 2026-12-27: a size sheet has to be seen). */
+  onScan: (code: string) => 'close' | undefined | void;
   className?: string;
   label?: string;
+  keepOpen?: boolean;
+  status?: string | null;
+  onOpen?: () => void;
+  /** keepOpen: a change closes the sheet from outside (review 2026-12-27: a queued scan opened a size sheet). */
+  closeN?: number;
 }) {
   const t = useTranslations('scan');
   const [possible, setPossible] = useState(false);
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (closeN > 0) setOpen(false);
+  }, [closeN]);
   useEffect(() => setPossible(typeof window !== 'undefined'), []);
   if (!possible) return null;
   return (
@@ -188,17 +251,22 @@ export function ScanBarcodeButton({
         className={`scan-btn ${className ?? ''}`}
         aria-label={label ? undefined : t('button')}
         title={t('button')}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          onOpen?.();
+          setOpen(true);
+        }}
       >
         <IconBarcode />
         {label ? <span>{label}</span> : null}
       </button>
       {open ? (
         <ScanSheet
+          keepOpen={keepOpen}
+          status={status}
           onClose={() => setOpen(false)}
           onScan={(code) => {
-            setOpen(false);
-            if (code) onScan(code);
+            if (!keepOpen) setOpen(false);
+            if (code && onScan(code) === 'close') setOpen(false);
           }}
         />
       ) : null}

@@ -15,6 +15,7 @@ import {
 import { copy } from '../lib/copy';
 import { LoadErrorBanner } from '../components/LoadErrorBanner';
 import { PageHeader } from '../components/PageHeader';
+import { BranchUrlSync } from '../components/BranchUrlSync';
 import { areasOf } from '../lib/areas';
 import { gridCanSee } from '../lib/nav-policy';
 import { loadErrorKind, type LoadErrorKind } from '../lib/load-error';
@@ -194,6 +195,9 @@ export default async function ReportsPage({
             ) : undefined
           }
         />
+        {/* Develop QA 2026-12-27 — the address's branch becomes everyone's, and arriving with none puts the chosen one in it,
+            as on every screen drawn from `?branch=` (the older tabs have it in ReportsShell). */}
+        <BranchUrlSync />
         <div className="page-body srp-page">
           {mayOpenShopReports && areasOf(me).tables ? (
             /* Jira GRW-758 — a restaurant (the vertical that seats guests) reads its Reports as simple tabs. */
@@ -269,6 +273,7 @@ export default async function ReportsPage({
     return (
       <>
         <PageHeader title={t('title')} />
+        <BranchUrlSync />
         <div className="page-body srp-page">
           {/* The salon reads its Reports as the restaurant does (Jira GRW-758's layout): Overview · Sales · Services · Team ·
               Clients · Tips. The older tabs still answer a link by name (`?tab=`); nothing on the screen points at them. */}

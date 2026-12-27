@@ -17,7 +17,7 @@ import type {
   SalonTip,
   SalonTipsPage,
 } from '../lib/api-types';
-import { intlLocale } from '../lib/format';
+import { formatMoney, intlLocale } from '../lib/format';
 import { IconChevronRight, IconClock, IconLightbulb, IconScissors, IconUser, IconWhatsApp } from '../components/icons';
 import { whatsappHref } from '../lib/receipt-text';
 import { useNoProvider } from '../lib/use-no-provider';
@@ -27,9 +27,10 @@ import { Avatar } from '../components/home/parts';
 import { useBranch } from '../components/BranchProvider';
 import { useMayOpen, useSession } from '../components/SessionProvider';
 import { ReportDates } from './ReportDates';
-import { Bars, List, namedHour, rupees, Small } from './RestaurantReports';
+import { Bars, List, namedHour, rupees, Small, SpentFigure } from './RestaurantReports';
 import { FIXED_WINDOW_TABS, SALON_TABS, type SalonTab } from './salon-tabs';
 import { ExpensesReport } from './money/ExpensesReport';
+import { useExpensesTotal } from './money/useExpensesTotal';
 import { Heatmap } from './charts/Heatmap';
 import { fetchOnce, freshFor, isFresh, peek } from './report-cache';
 import { type ChangedEnd, clampReportRange, defaultReportRange, todayInZone } from '../lib/report-dates';
@@ -135,6 +136,7 @@ export function SalonOverviewTab({
   tipCount = null,
   onOpen,
   hasTeam = true,
+  spentMinor = null,
 }: {
   data: SalonOverviewPage;
   todayISO?: string;
@@ -142,11 +144,41 @@ export function SalonOverviewTab({
   onOpen?: (tab: SalonTab) => void;
   /** Whether the Team tab exists (a clinic ranks no doctor): "earned most" opens it only then. */
   hasTeam?: boolean;
+  /** Owner, 2026-12-27 — Reports › Expenses for the same days and branch, as the restaurant's and shop's Overview show it. */
+  spentMinor?: number | null;
 }) {
   const t = useTranslations('salonReports');
   const locale = useLocale();
   const money: Money = (m) => rupees(m, locale);
-  if (data.sales.value === 0 && data.visits.value === 0 && data.noShows.count === 0) return <p className="rr-empty">{t('empty')}</p>;
+  // Owner, 2026-12-27 — "I don't see the expenses": what was spent, one tap from its tab, and what is left after it.
+  // Hidden with nothing spent, or for whoever may not read expenses (null). A week with rent paid and nothing sold
+  // still shows them: a loss, not an empty page (as the restaurant's Overview, Develop QA 2026-12-16).
+  const spent = spentMinor !== null && spentMinor > 0 ? spentMinor : null;
+  // QA 2026-12-27 (F1) — to the paisa, as Reports › Expenses says it: rounded to the rupee each on its own, ₹450.50 read
+  // "₹451" here and "₹450.50" there, and ₹700 − ₹700.50 read "−₹0" in red.
+  const exact: Money = (m) => formatMoney(m, 'INR', locale);
+  // Review 2026-12-27 — from the Sales as shown above (whole rupees), so ₹1,235 − ₹1,000 reads ₹235 on screen.
+  const left = spent !== null ? Math.round(data.sales.value / 100) * 100 - spent : 0;
+  const spentFigures =
+    spent !== null ? (
+      <>
+        <SpentFigure minor={spent} money={exact} onOpen={onOpen ? () => onOpen('expenses') : undefined} />
+        <Small label={t('overview.leftAfterExpenses')} value={left < 0 ? <span className="rr-loss">{exact(left)}</span> : exact(left)} />
+      </>
+    ) : null;
+  if (data.sales.value === 0 && data.visits.value === 0 && data.noShows.count === 0) {
+    if (spent === null) return <p className="rr-empty">{t('empty')}</p>;
+    return (
+      <section className="cr-card rr-card" aria-labelledby="sr-sales-h">
+        <div className="rr-lead">
+          <h2 className="cr-label" id="sr-sales-h">{t('overview.sales')}</h2>
+          <p className="cr-hero">{money(0)}</p>
+          <p className="rr-empty">{t('empty')}</p>
+        </div>
+        <div className="rr-smalls">{spentFigures}</div>
+      </section>
+    );
+  }
   const points = dayPoints(data.byDay, locale);
   const both = points.some((p) => p.weekend) && points.some((p) => !p.weekend);
   const n = (v: number) => v.toLocaleString(intlLocale(locale));
@@ -167,6 +199,7 @@ export function SalonOverviewTab({
               sub={t('overview.noShowsSub')}
             />
           ) : null}
+          {spentFigures}
         </div>
         <Bars points={points} money={money} label={t('overview.byDay')} today={todayISO ? { key: todayISO, word: t('overview.today') } : undefined} />
         {both ? (
@@ -945,6 +978,7 @@ export function SalonReports({ initialTab = 'overview', hasTeam = true }: { init
   const tabs = SALON_TABS.filter((k) => ((k !== 'team' && k !== 'chairs') || hasTeam) && (k !== 'expenses' || mayOpen('/reports/expenses')));
   const [tab, setTab] = useState<SalonTab>(tabs.includes(initialTab) ? initialTab : 'overview');
   const [dates, setDates] = useState(() => defaultReportRange(todayISO));
+  const spentMinor = useExpensesTotal(dates.fromISO, dates.toISO, branch, tab === 'overview');
   // Data is kept WITH the tab, dates and branch it was read for: a tab never draws another tab's payload (restaurant, d60ef035).
   const key = `${tab}|${dates.fromISO}|${dates.toISO}|${branch}`;
   const [loaded, setLoaded] = useState<{ key: string; value: unknown } | null>(null);
@@ -1048,7 +1082,7 @@ export function SalonReports({ initialTab = 'overview', hasTeam = true }: { init
       ) : data === null ? (
         <div className="cr-card cr-skeleton" aria-busy="true" />
       ) : tab === 'overview' ? (
-        <SalonOverviewTab data={data as SalonOverviewPage} todayISO={todayISO} tipCount={tipCount} onOpen={choose} hasTeam={hasTeam} />
+        <SalonOverviewTab data={data as SalonOverviewPage} todayISO={todayISO} tipCount={tipCount} onOpen={choose} hasTeam={hasTeam} spentMinor={spentMinor} />
       ) : tab === 'sales' ? (
         <SalonSalesTab data={data as SalonSalesPage} />
       ) : tab === 'services' ? (

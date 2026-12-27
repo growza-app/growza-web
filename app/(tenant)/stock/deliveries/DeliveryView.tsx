@@ -29,7 +29,7 @@ import { batchDate } from '../../products/expiry-words';
  * `sendBackLine` (Jira GRW-787) — opened from the Stock list's "Send back to supplier" on an expired batch: once the delivery is read,
  * Send back opens on that line with the reason Expired, if the line is on this delivery and the person may send back (as the button).
  */
-export function DeliveryView({ id, photoFailed = false, sendBackLine }: { id: string; photoFailed?: boolean; sendBackLine?: string }) {
+export function DeliveryView({ id, photoFailed = false, pricesFailed = 0, sendBackLine }: { id: string; photoFailed?: boolean; pricesFailed?: number; sendBackLine?: string }) {
   const t = useTranslations('buying.deliveries');
   const tBack = useTranslations('buying.sendBack');
   const session = useSession();
@@ -51,6 +51,8 @@ export function DeliveryView({ id, photoFailed = false, sendBackLine }: { id: st
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [photoNote, setPhotoNote] = useState<string | null>(photoFailed ? t('photoFailed') : null);
+  /** Owner, 2026-12-27 — sell prices chosen on the delivery that did not change (the delivery itself saved). */
+  const [priceNote, setPriceNote] = useState<string | null>(pricesFailed > 0 ? t('pricesFailed', { n: pricesFailed }) : null);
   // Jira GRW-781 — the Send back sheet, the owner's Undo, and what the last send-back did.
   const [sending, setSending] = useState(false);
   const [undoing, setUndoing] = useState<SendBack | null>(null);
@@ -185,6 +187,11 @@ export function DeliveryView({ id, photoFailed = false, sendBackLine }: { id: st
                     : tDate('line', { qty: b.qty, date: batchDate(b.expiresOn, locale) })}
                 </span>
               ))}
+              {/* Owner, 2026-12-27 — landed cost: what one piece really cost, when GST or transport went into it. Under the name, not in
+                  the right-hand sums: QA (344px) — there it squeezed the name to three or four lines. */}
+              {typeof l.unitCostMinor === 'number' && typeof l.priceMinor === 'number' && l.unitCostMinor !== l.priceMinor ? (
+                <span className="ks-meta">{t('costPaid', { cost: money(l.unitCostMinor)! })}</span>
+              ) : null}
             </span>
             <span className="dlv-line-sum">
               <span>
@@ -201,6 +208,11 @@ export function DeliveryView({ id, photoFailed = false, sendBackLine }: { id: st
         ))}
       </ul>
 
+      {priceNote ? (
+        <p className="dlv-field-error" role="alert">
+          {priceNote}
+        </p>
+      ) : null}
       {typeof delivery.totalMinor === 'number' ? (
         <dl className="dlv-totals">
           <div>
@@ -213,10 +225,23 @@ export function DeliveryView({ id, photoFailed = false, sendBackLine }: { id: st
               <dd>{money(delivery.gstMinor)}</dd>
             </div>
           ) : null}
+          {/* Owner, 2026-12-27 — the transport: on the supplier's bill (in the total), or paid to someone else (beside it). */}
+          {delivery.transportMinor && delivery.transportOnBill !== false ? (
+            <div>
+              <dt>{t('transportLine')}</dt>
+              <dd>{money(delivery.transportMinor)}</dd>
+            </div>
+          ) : null}
           <div className="dlv-total">
             <dt>{t('total')}</dt>
             <dd>{money(delivery.totalMinor)}</dd>
           </div>
+          {delivery.transportMinor && delivery.transportOnBill === false ? (
+            <div>
+              <dt>{t('transportElseLine')}</dt>
+              <dd>{money(delivery.transportMinor)}</dd>
+            </div>
+          ) : null}
           {/* Jira GRW-781 — what went back came off the bill. */}
           {typeof delivery.sentBackMinor === 'number' && delivery.sentBackMinor > 0 ? (
             <>
@@ -446,6 +471,7 @@ export function DeliveryView({ id, photoFailed = false, sendBackLine }: { id: st
             setError(null);
             if (saved) setDelivery(saved);
             if (outcome.photoFailed) setPhotoNote(t('photoFailed'));
+            if (outcome.pricesFailed) setPriceNote(t('pricesFailed', { n: outcome.pricesFailed }));
             // Read again without the skeleton: the photo (sent after the save) and the counts as they are now.
             void api.delivery(id).then((r) => setDelivery(r.delivery)).catch(() => {});
           }}

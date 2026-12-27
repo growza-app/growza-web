@@ -6,9 +6,12 @@ import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { installBannerCopy } from './install-copy';
 import {
+  formInUse,
   installModeFor,
   mayOfferOn,
   parseDismissedAt,
+  platformOf,
+  readFormState,
   SHOW_DELAY_MS,
   SOMETHING_OPEN_SELECTOR,
   storageKeys,
@@ -120,6 +123,13 @@ export function InstallBanner({ app }: { app: InstallApp }) {
         // that window was never offered the app for as long as they stayed on the page. Look again in
         // another 2.5 s, until whatever is open has closed; the effect's cleanup clears whichever is pending.
         if (document.querySelector(SOMETHING_OPEN_SELECTOR)) {
+          start();
+          return;
+        }
+        // 2026-12-27 — nor over a form being filled in: on the iPhone it took the keyboard from the phone number
+        // and covered Sign in. Wait until no field has focus or holds anything (see `formInUse`). iPhone only
+        // (review 2026-12-27): Android and desktop keep the offer exactly as it was.
+        if (platformOf(navigator.userAgent, navigator.maxTouchPoints ?? 0) === 'ios' && formInUse(readFormState(document))) {
           start();
           return;
         }

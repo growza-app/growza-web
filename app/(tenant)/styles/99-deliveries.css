@@ -201,3 +201,67 @@
     min-height: 2.75rem;
   }
 }
+
+/* Owner, 2026-12-27 — landed cost: "Cost you paid" a piece, the markup box and the sell price it suggests. */
+.dlv-cost {
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.dlv-cost h3 {
+  margin: 0;
+}
+.dlv-markup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.dlv-markup-input {
+  max-width: 8rem;
+}
+.dlv-cost-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dlv-cost-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding-top: var(--sp-2);
+  border-top: 1px solid var(--border);
+  min-width: 0;
+}
+.dlv-cost-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.dlv-cost-sum {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.dlv-cost-use {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  align-self: flex-start;
+  min-height: 44px;
+}
+
+/* Owner, 2026-12-27 — the new price and, under it, how much less than now (Use for all warns). */
+.dlv-cost-will {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+/* Its own class, not .dlv-field-error: it is said by the row's status around it, so it carries no live region of its own. */
+.dlv-cost-cut {
+  color: var(--danger);
+  font-size: var(--fs-2);
+}

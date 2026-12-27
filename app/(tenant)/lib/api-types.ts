@@ -2275,6 +2275,15 @@ export interface StockReportTotals {
   sizesWithoutCost: number;
   sizesWithCost: number;
   negativeSizes: number;
+  /** Owner, 2026-12-27 — styles the "Missing cost" chip holds, over every style. Absent from an older API: the chip shows no number then. */
+  stylesMissingCost?: number;
+  /**
+   * Owner, 2026-12-27 — styles holding a size on the shelf with no cost price: the products of the cost card's "11 sizes in 6
+   * products". Not the chip's count, which also holds a style with no cost and nothing on the shelf. Absent from an older API.
+   */
+  stylesWithUncostedSizes?: number;
+  /** Styles the "Zero / Below zero" chip holds, over every style. Absent from an older API. */
+  stylesZeroOrBelow?: number;
 }
 export interface StockReportPage {
   styles: StockReportStyle[];
@@ -2283,12 +2292,16 @@ export interface StockReportPage {
   page: number;
   pageSize: number;
 }
+/** The screen's two chips, as the API's `filter`. */
+export type StockReportFilter = 'missing_cost' | 'zero_or_neg';
 export interface StockReportQuery {
   location?: string;
   categoryId?: string;
   q?: string;
   page?: number;
   pageSize?: number;
+  /** Only the styles one chip holds, filtered by the API before its paging. */
+  filter?: StockReportFilter;
 }
 
 /** Jira GRW-632 — what sells and what sits. */
@@ -2899,6 +2912,11 @@ export interface DeliveryLine {
   /** Paise a piece, before GST. Absent for a viewer who may not see what things cost. */
   priceMinor?: number | null;
   totalMinor?: number | null;
+  /**
+   * Owner, 2026-12-27 — what ONE piece really cost: its price plus its share of the bill's GST (when counted) and transport.
+   * Equal to `priceMinor` on a delivery saved before landed cost; absent from an older API and for a viewer without cost.
+   */
+  unitCostMinor?: number | null;
   /** The count on the shelf now (the size's, or the product's). */
   stock: number;
   /**
@@ -2929,9 +2947,15 @@ export interface DeliverySummary {
   boughtOn: string;
   billNo: string | null;
   gstMinor?: number | null;
+  /** Owner, 2026-12-27 — transport and other charges (null = none); absent from an older API and for a viewer without cost. */
+  transportMinor?: number | null;
+  /** True = on the supplier's bill (in `totalMinor`, owed to them); false = paid to someone else. Absent from an older API. */
+  transportOnBill?: boolean;
+  /** The cost rule it was saved under: its GST in each piece's cost, or only owed. Absent from an older API. */
+  gstInCost?: boolean;
   /** The lines before GST. */
   goodsMinor?: number;
-  /** The bill: the lines plus GST. */
+  /** The bill: the lines, its GST and the transport the supplier charged on it. */
   totalMinor?: number;
   lineCount: number;
   units: number;
@@ -3094,6 +3118,12 @@ export interface DeliveryInput {
   boughtOn: string;
   billNo: string | null;
   gstMinor: number | null;
+  /** Owner, 2026-12-27 — landed cost: transport and other charges on the delivery (null = none). Absent on a correction = kept. */
+  transportMinor?: number | null;
+  /** True = the supplier charged the transport on this bill (owed to them); false = paid to someone else. */
+  transportOnBill?: boolean;
+  /** True = the bill's GST is part of each piece's cost (the shop does not claim it back). */
+  gstInCost?: boolean;
   /** `batches` — Jira GRW-783: the dates on the packs of a product kept by date, adding up to `qty`. */
   lines: Array<{ id?: string; productId: string; variantId: string | null; qty: number; priceMinor: number; batches?: ReceivedDate[] }>;
   /** "Save anyway" after the same bill was warned about. */
@@ -3479,7 +3509,11 @@ export interface RestaurantOverviewPage {
     missingDishes?: number;
     thrownMinor?: number;
   } | null;
-  byDay: Array<{ day: string; salesMinor: number }>;
+  /**
+   * Owner, 2026-12-27 — `profitMinor` is that day's profit (before expenses), for the "Sales | Profit" chart. Sent only to
+   * someone who sees cost, and only when the days have a profit at all; absent otherwise and from an older API.
+   */
+  byDay: Array<{ day: string; salesMinor: number; profitMinor?: number }>;
   /**
    * Owner, 2026-11-24 — Sales by where the order came from (dine_in · takeaway · delivery for the restaurant's own,
    * swiggy · zomato for an app), the top dish and the busiest hour, for "Where sales came from" and "Worth a look".

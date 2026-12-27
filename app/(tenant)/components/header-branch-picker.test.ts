@@ -177,7 +177,9 @@ describe('the header picker', () => {
   });
 
   it('writes the pick into the address of a screen the server draws from it, and "all" out loud', () => {
-    expect(picker).toMatch(/next\.set\('branch', id \?\? ALL_BRANCHES_PARAM\);/);
+    // Develop QA 2026-12-27 — through the one pick (`usePickBranch`), which ChooseBranchHere and Expenses use too.
+    expect(picker).toMatch(/const pick = usePickBranch\(\);[\s\S]*?pick\(id\);/);
+    expect(src('usePickBranch.ts')).toMatch(/next\.set\('branch', id \?\? ALL_BRANCHES_PARAM\);/);
     for (const route of ['/customers', '/services', '/reports', '/availability', '/offers']) expect(branchInAddress(route)).toBe(true);
     for (const route of ['/', '/appointments', '/attendance', '/providers']) expect(branchInAddress(route)).toBe(false);
   });
@@ -262,9 +264,10 @@ describe('the picker, as the layout pass left it', () => {
 
 describe('the header and the screen agree', () => {
   it('a screen drawn from its address names the address’s branch — a link to Koramangala’s free times says Koramangala', () => {
+    // Develop QA 2026-12-27 — the provider reads the address (for every card on the screen too); the picker names its answer.
     const picker = src('HeaderBranchPicker.tsx');
-    expect(picker).toMatch(/const inAddress = branchInAddress\(pathname\) \? params\.get\('branch'\) : null;/);
-    expect(picker).toMatch(/const shownId =\s*addressed \?\?/);
+    expect(src('BranchProvider.tsx')).toMatch(/branchFromAddress\(pathname, inAddress, branches\)/);
+    expect(picker).toMatch(/const shownId = oneOnly \? branch\.one : branch\.choice;/);
   });
 });
 

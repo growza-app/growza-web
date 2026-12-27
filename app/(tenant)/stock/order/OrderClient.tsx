@@ -13,6 +13,7 @@ import { useAreas, useMayOpen, useSeesCost, useSession, useWritable } from '../.
 import { isStockRepeat, keyForBody } from '../../lib/request-key';
 import { orderQty } from '../orders/order-text';
 import { MakeOrdersSheet } from './MakeOrdersSheet';
+import { shelfDaysLeft } from './days-left';
 import { mayWriteOrders } from '../orders/receipt-words';
 
 const PAGE_SIZE = 20;
@@ -307,6 +308,10 @@ export function OrderClient() {
       : r.soldLastYear === null
         ? t('noBasis', { stock: count(r.stock) })
         : t('basis', { sold: count(r.soldLastYear), from: day(r.lastYearFrom), to: day(r.lastYearTo), stock: count(r.stock) });
+  const runsOut = (r: ReorderRow) => {
+    const out = shelfDaysLeft(r);
+    return out === null ? null : out === 'out' ? { text: t('outOfStock'), out: true } : { text: t('runsOut', { days: out }), out: false };
+  };
 
   return (
     <div className="srp ro">
@@ -368,6 +373,7 @@ export function OrderClient() {
           <ul className="srp-list">
             {data.rows.map((r) => {
               const edit = edits[r.id];
+              const why = runsOut(r);
               return (
                 <li key={r.id} className="srp-card ro-row">
                   {canMake ? (
@@ -395,6 +401,8 @@ export function OrderClient() {
                       ) : null}
                     </h2>
                     <p className="srp-hint">{reason(r)}</p>
+                    {/* Owner, 2026-12-27 — why order with 50 on the shelf: how long the shelf lasts at the last 30 days' pace. */}
+                    {why ? <p className={`ro-runs${why.out ? ' is-out' : ''}`}>{why.text}</p> : null}
                     {/* Jira GRW-778 AC-03 — already asked for on an open order; the suggestion is already lowered by it. */}
                     {(r.onOrder ?? 0) > 0 ? <p className="sor-on-order">{t('onOrder', { n: count(r.onOrder ?? 0) })}</p> : null}
                     {r.soldOutLastYear ? <p className="srp-warn">{t('soldOut')}</p> : null}

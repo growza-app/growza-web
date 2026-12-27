@@ -63,6 +63,15 @@ describe('the sheet', () => {
     expect(sheet).toContain("if (paise === null || paise <= 0) return { field: 'amount', text: t('errors.amountMissing') };");
     expect(sheet).toContain("if (paise > EXPENSE_MAX_MINOR) return { field: 'amount', text: t('errors.amountTooBig') };");
   });
+  it('review 2026-12-27 — "-50" or "abc" is said as badly written; too many digits as too big; blank or 0 as missing', () => {
+    const bad = sheet.indexOf("text: t('errors.amountBad')");
+    const big = sheet.indexOf("/^\\d[\\d,]*(\\.\\d{1,2})?$/.test(amount.trim())) return { field: 'amount', text: t('errors.amountTooBig') }");
+    const missing = sheet.indexOf("text: t('errors.amountMissing')");
+    expect(big).toBeGreaterThan(0);
+    expect(sheet).toContain("if (paise === null && amount.trim() !== '') return { field: 'amount', text: t('errors.amountBad') };");
+    expect(big).toBeLessThan(bad);
+    expect(bad).toBeLessThan(missing);
+  });
   it('refuses a day after today, and the date field cannot pick one', () => {
     expect(sheet).toContain("day > today) return { field: 'date', text: t('errors.futureDate') };");
     expect(sheet).toContain('max={today}');
@@ -163,7 +172,7 @@ describe('QA 2026-12-12 — another branch picked: say why, not "could not open"
   const hi = JSON.parse(src('../../../messages/hi.json'));
   it('a non-owner on a branch that is not theirs sees their own branch offered, before any report is drawn', () => {
     expect(report).toMatch(/const elsewhere = Boolean\(home && branch && branch !== home\);/);
-    expect(report).toMatch(/if \(elsewhere\) \{[\s\S]*?t\('ownBranchOnly', \{ branch: homeName \}\)[\s\S]*?branchContext\.setBranch\(home\)[\s\S]*?\}\s*\n\s*return \(\s*<>\s*<MoneyShell/);
+    expect(report).toMatch(/if \(elsewhere\) \{[\s\S]*?t\('ownBranchOnly', \{ branch: homeName \}\)[\s\S]*?pickBranch\(home\)[\s\S]*?\}\s*\n\s*return \(\s*<>\s*<MoneyShell/);
   });
   it('has the words in English and Hindi', () => {
     for (const k of ['ownBranchOnly', 'ownBranchOnlyUnnamed', 'showOwnBranch', 'showOwnBranchUnnamed']) {

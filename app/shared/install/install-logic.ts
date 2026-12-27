@@ -94,6 +94,47 @@ export function mayOfferOn(app: InstallApp, pathname: string): boolean {
 export const SOMETHING_OPEN_SELECTOR =
   '[role="dialog"]:not(.install-banner), dialog[open], .sheet-backdrop, .modal-backdrop, .admin-dialog-backdrop, .fab-menu';
 
+/**
+ * 2026-12-27 — the offer never opens over a form someone is filling in. On an iPhone it opened on the sign-in page
+ * 2.5 s after load: over the phone number being typed, taking the keyboard and covering the Sign in button. It waits
+ * while a field has focus or holds anything typed, and looks again later; once the owner has signed in, Home offers it.
+ */
+export interface FormState {
+  /** The focused element's tag (`INPUT`, `TEXTAREA`, `SELECT`, …), or null. */
+  activeTag: string | null;
+  /** The focused element is `contenteditable`. */
+  activeEditable: boolean;
+  /** How many visible fields on the page hold a value. */
+  filledFields: number;
+}
+
+export function formInUse(f: FormState): boolean {
+  if (f.activeEditable) return true;
+  if (f.activeTag === 'INPUT' || f.activeTag === 'TEXTAREA' || f.activeTag === 'SELECT') return true;
+  return f.filledFields > 0;
+}
+
+/** The fields a person types into. A date picker or a checkbox that comes pre-set is not someone mid-sentence. */
+const TYPED_INPUT = /^(text|tel|email|password|search|number|url)$/;
+
+/** Reads the page for `formInUse`. */
+export function readFormState(doc: Document): FormState {
+  const active = doc.activeElement as HTMLElement | null;
+  let filledFields = 0;
+  for (const el of Array.from(doc.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea'))) {
+    if (el instanceof HTMLInputElement && !TYPED_INPUT.test(el.type)) continue;
+    // Only what is on the page: a hidden field keeping a value is not someone typing (review 2026-12-27).
+    if (el.getClientRects().length === 0) continue;
+    if (el.closest('.install-banner')) continue;
+    if (el.value.trim() !== '') filledFields += 1;
+  }
+  return {
+    activeTag: active && active !== doc.body ? active.tagName : null,
+    activeEditable: Boolean(active?.isContentEditable),
+    filledFields,
+  };
+}
+
 export function isSnoozed(dismissedAt: number | null, now: number): boolean {
   return dismissedAt !== null && Number.isFinite(dismissedAt) && now - dismissedAt < SNOOZE_MS;
 }
@@ -142,6 +183,39 @@ export function iconNoteKey(appleTouchUrl: string): string {
   return `growza.icon-note.${hash}`;
 }
 
-export function iconNoteDue(env: { userAgent: string; maxTouchPoints: number; standalone: boolean; seen: boolean }): boolean {
-  return env.standalone && !env.seen && platformOf(env.userAgent, env.maxTouchPoints) === 'ios';
+/** Where this install records the icon it was added with, so a later change can be told from a fresh install. */
+export const ICON_INSTALLED_KEY = 'growza.icon.installed';
+
+/** 2026-12-27 — once per device: "add Growza again so it fills the screen" (see `iconNoteFor`). */
+export const REFIT_NOTE_KEY = 'growza.refit-note.2026-12';
+
+export type IconNoteReason = 'refit' | 'icon';
+
+/**
+ * 2026-12-27 — which note, if any, an iPhone running the installed app should see.
+ *
+ * - `refit`: the app was added while the status bar was `black-translucent`, so iOS reports it 62pt short (see
+ *   ios-viewport.ts). Only removing and adding it again changes that, and it brings the new icon with it.
+ * - `icon`: the icon changed since THIS install recorded the one it was added with.
+ *
+ * It used to be due on every install that had not pressed OK, a brand-new one included: someone who had just added
+ * Growza was told, on first open, to remove it and add it again. A fresh install records the current icon and has
+ * the `default` bar, so it is due neither.
+ */
+export function iconNoteFor(env: {
+  userAgent: string;
+  maxTouchPoints: number;
+  standalone: boolean;
+  /** The viewport is the short one (`isShortIosStandalone`). */
+  shortViewport: boolean;
+  refitSeen: boolean;
+  /** The icon this install recorded, or null when it recorded none. */
+  installedIcon: string | null;
+  currentIcon: string;
+  iconSeen: boolean;
+}): IconNoteReason | null {
+  if (!env.standalone || platformOf(env.userAgent, env.maxTouchPoints) !== 'ios') return null;
+  if (env.shortViewport && !env.refitSeen) return 'refit';
+  if (env.installedIcon !== null && env.installedIcon !== env.currentIcon && !env.iconSeen) return 'icon';
+  return null;
 }

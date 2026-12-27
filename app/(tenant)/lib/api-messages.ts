@@ -113,6 +113,8 @@ export const API_MESSAGES_HI: Record<string, string> = {
   'A GSTIN has 15 letters and numbers': 'GSTIN में 15 अक्षर और अंक होते हैं',
   "Price can't be below zero": 'दाम शून्य से कम नहीं हो सकता',
   "GST can't be below zero": 'GST शून्य से कम नहीं हो सकता',
+  "Transport can't be below zero": 'भाड़ा शून्य से कम नहीं हो सकता',
+  'Type the transport in rupees, or leave it blank': 'भाड़ा रुपयों में लिखें, या ख़ाली छोड़ दें',
   'Type a price like 250': '250 जैसा दाम लिखें',
   'Pick why it was wasted': 'चुनें कि यह क्यों बर्बाद हुआ',
   'Say what happened': 'बताएँ कि क्या हुआ',

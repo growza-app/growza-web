@@ -420,6 +420,27 @@
   font-weight: 600;
 }
 
+/* Owner, 27 Dec 2026 — the warn line under the count ("Alert at 5 or fewer"), quieter than the count's own words. */
+.prd-count-alert {
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+/* Owner, 27 Dec 2026 — "Cost ₹600 a piece · Sells at ₹1,000 · 40% margin", under the count. */
+.prd-money {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--sp-2);
+  margin: var(--sp-2) 0 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.prd-money-set {
+  min-height: 2.75rem;
+}
+
 .prd-moves {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -465,41 +486,23 @@
   flex: none;
 }
 
-.prd-move-add {
-  border-color: transparent;
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-}
-
-.prd-move-add .prd-tile-icon {
-  color: var(--accent-deep);
-}
-
-.prd-move-add.is-on {
+.prd-move-tile.is-on {
   border-color: var(--accent-deep);
   box-shadow: inset 0 0 0 1px var(--accent-deep);
 }
 
-.prd-move-remove {
-  border-color: transparent;
-  background: var(--danger-soft);
+/* Owner, 27 Dec 2026 — the three tiles are one neutral style (the .prd-move-tile above): the colour is on the icon only, so
+   "Remove stock" no longer reads as a danger button. */
+.prd-move-add .prd-tile-icon {
+  color: var(--accent-deep);
+}
+
+.prd-move-remove .prd-tile-icon {
   color: var(--danger);
 }
 
-.prd-move-remove.is-on {
-  border-color: var(--danger);
-  box-shadow: inset 0 0 0 1px var(--danger);
-}
-
-.prd-move-transfer {
-  border-color: transparent;
-  background: var(--slate-soft);
-  color: var(--text);
-}
-
-.prd-move-transfer.is-on {
-  border-color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--text);
+.prd-move-transfer .prd-tile-icon {
+  color: var(--muted);
 }
 
 .prd-reasons {

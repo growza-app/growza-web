@@ -18,9 +18,11 @@ const list = readFileSync(path.resolve(import.meta.dirname, '../../products/Prod
 const messages = (lang: 'en' | 'hi') => JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../../../messages', `${lang}.json`), 'utf8')).products.stockReport as Record<string, string>;
 
 describe('one answer, on the screen and in the file (BR-04)', () => {
+  // Owner, 2026-12-27 — the chips counted the page in hand: a chip now asks the server for its styles (`filter=`), and pages by
+  // the server's count of them. The worth and the totals are still the server's own.
   it('reads one page of styles at a time from the server, with the totals the server worked out over all of them', () => {
-    expect(client).toContain('api.stockReport({ location: branch || undefined, categoryId: liveCategory || undefined, q, page: livePage, pageSize: PAGE_SIZE })');
-    expect(client).toContain('<Pagination page={livePage} total={data.totals.styles}');
+    expect(client).toContain('readStockPage(api.stockReport, stockQuery({ branch, categoryId: liveCategory, q, page: livePage, filter: stockFilter }), stockFilter)');
+    expect(client).toContain('<Pagination page={livePage} total={matchingStyles(data.totals, stockFilter)}');
     expect(client).not.toMatch(/\.reduce\(/);
   });
 
@@ -38,7 +40,8 @@ describe('one answer, on the screen and in the file (BR-04)', () => {
 
 describe('what is missing is said, what is below zero is shown (AC-02, AC-03)', () => {
   it('says how many sizes are left out of the worth for want of a cost price, per style and in total, and never shows a worth for a style with none', () => {
-    expect(client).toContain("t('withoutCost'");
+    // The total names the sizes and the products, so it agrees with the "Missing cost" chip (stock-report-view.test.ts).
+    expect(client).toContain('missingCostLine(totals, ');
     // A shelf with no cost price anywhere is not "worth ₹0".
     expect(client).toContain("totals.sizesWithCost === 0 ? t('noCost')");
     expect(client).toContain("style.valueMinor === null ? t('noCost') : money(style.valueMinor)");
@@ -88,7 +91,10 @@ describe('laid out for a thumb at 344px', () => {
     expect(css).toMatch(/\.srp-sizes\s*\{[^}]*flex-wrap: wrap/);
     // The sideways scrollers in this sheet are the report tab bar on a phone (owner's review 2026-11-13) and, since
     // 2026-11-28, the one line of filters ("taking too much space"); the sizes themselves still wrap.
-    expect(css.replace(/\.srp-nav \{[^}]*\}/g, '').replace(/\.srp-toolbar \.srp-filter-pills \{[^}]*\}/g, '')).not.toMatch(/overflow-x:\s*(auto|scroll)/);
+    // Blind QA 2026-12-27 — and the Table view's box, which scrolls its own wide table (never the page) so the Sizes column is reached.
+    expect(
+      css.replace(/\.srp-nav \{[^}]*\}/g, '').replace(/\.srp-toolbar \.srp-filter-pills \{[^}]*\}/g, '').replace(/\n\.srp-table-card \{[^}]*\}/g, ''),
+    ).not.toMatch(/overflow-x:\s*(auto|scroll)/);
   });
 
   it('the toolbar is two lines and no card on a phone: layout and export are 44px icon buttons that keep their words for a screen reader', () => {

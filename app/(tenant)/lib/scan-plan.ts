@@ -70,3 +70,21 @@ export function planScans(
   }
   return { add, problem };
 }
+
+/**
+ * Review 2026-12-27 — what the till's open camera sheet does after a scan, since the bill is behind it:
+ * - `close`: a product with sizes (or choices) was scanned by its own code — the size sheet has to be seen, so the
+ *   camera gives way to it instead of hiding it until Done;
+ * - `problem`: the code is unknown, out of stock or the bill is full — say why;
+ * - `added`: something went on — say what, how many, and the bill;
+ * - `refused`: it could not go on for a reason the till shows under the bill (e.g. past its date) — say so;
+ * - `none`: nothing happened.
+ */
+export type CameraAfterScan = 'close' | 'problem' | 'added' | 'refused' | 'none';
+export function cameraAfterScan(r: { asked: boolean; problem: boolean; landed: boolean; refused: boolean }): CameraAfterScan {
+  if (r.asked) return 'close';
+  if (r.problem) return 'problem';
+  if (r.landed) return 'added';
+  if (r.refused) return 'refused';
+  return 'none';
+}
