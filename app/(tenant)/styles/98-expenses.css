@@ -292,11 +292,16 @@ button.exp-open {
     margin-top: auto;
   }
 
-  /* One line a row on a wide screen: what, when and who, how much. */
+  /* One line a row on a wide screen: what, when and who, how much. The amount column has one width in every row
+     (room for ₹1,00,000.00), so the date column starts at the same place down the list (QA, 2026-12-28). */
   .exp-line {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(9rem, auto);
     grid-template-areas: 'what meta amt';
+  }
+
+  .exp-line .exp-amt {
+    justify-self: end;
   }
 
   .exp-meta {

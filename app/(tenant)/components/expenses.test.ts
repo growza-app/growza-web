@@ -208,7 +208,7 @@ describe('QA 2026-12-28 — Every expense: rows read on one or two lines, not on
     expect(css).toMatch(/@media \(min-width: 861px\)[\s\S]*?\.exp-meta \{\s*order: 0;\s*\}/);
     expect(block('.exp-line .exp-amt')).toContain('margin-inline-start: auto;');
     // A laptop keeps its one line a row: what, when and who, how much.
-    expect(css).toMatch(/@media \(min-width: 861px\)[\s\S]*?\.exp-line \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\) auto;\s*grid-template-areas: 'what meta amt';/);
+    expect(css).toMatch(/@media \(min-width: 861px\)[\s\S]*?\.exp-line \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\) minmax\(9rem, auto\);\s*grid-template-areas: 'what meta amt';/);
   });
   it('a long name or date line wraps inside its own column instead of running over the next', () => {
     for (const sel of ['.exp-what', '.exp-meta']) {
