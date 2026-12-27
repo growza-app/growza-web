@@ -139,7 +139,10 @@ describe('owner, 2026-12-27 — each row says why to order: how long the shelf l
     // A seasonal size: 1 sold lately, 20 on the shelf — "about 600 days" beside an Order suggestion from last year.
     expect(shelfDaysLeft(row(20, 1, 'last_year'))).toBeNull();
     expect(shelfDaysLeft(row(50, 43, 'last_year'))).toBeNull();
-    expect(shelfDaysLeft(row(0, 12, 'last_year'))).toBeNull();
+    // Re-review — "Out of stock" never depended on the 30 days' count: a last-year row with an empty shelf still says it.
+    expect(shelfDaysLeft(row(0, 12, 'last_year'))).toBe('out');
+    expect(shelfDaysLeft(row(0, 0, 'last_year'))).toBe('out');
+    expect(shelfDaysLeft(row(-1, 0, 'last_year'))).toBe('out');
     expect(shelfDaysLeft(row(0, 0, 'none'))).toBeNull();
   });
 
