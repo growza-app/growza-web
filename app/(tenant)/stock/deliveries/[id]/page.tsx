@@ -11,7 +11,7 @@ export const metadata = screenTitle('Delivery');
  * Jira GRW-776 — one delivery's own page. `?photo=failed`: it was just saved and its photo did not go up ("Photo not added — try again").
  * Jira GRW-787 — `?sendBack=<line id>`: opened from an expired batch on the Stock list; Send back opens on that line, reason Expired.
  */
-export default async function Page({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ photo?: string; sendBack?: string }> }) {
+export default async function Page({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ photo?: string; prices?: string; sendBack?: string }> }) {
   await guardScreen('/stock/deliveries');
   const { id } = await params;
   const query = await searchParams;
@@ -20,7 +20,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
     <>
       <PageHeader title={t('title')} />
       <div className="page-body srp-page">
-        <DeliveryView id={id} photoFailed={query.photo === 'failed'} sendBackLine={typeof query.sendBack === 'string' ? query.sendBack : undefined} />
+        <DeliveryView id={id} photoFailed={query.photo === 'failed'} pricesFailed={Number(query.prices) > 0 ? Math.min(999, Math.floor(Number(query.prices))) : 0} sendBackLine={typeof query.sendBack === 'string' ? query.sendBack : undefined} />
       </div>
     </>
   );

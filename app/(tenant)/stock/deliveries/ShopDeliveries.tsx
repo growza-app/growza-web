@@ -153,8 +153,12 @@ export function ShopDeliveries({ startNew = false }: { startNew?: boolean }) {
           onClose={() => setAdding(false)}
           onSaved={(saved, outcome) => {
             setAdding(false);
-            if (saved) return router.push(`/stock/deliveries/${saved.id}${outcome.photoFailed ? '?photo=failed' : ''}`);
-            setNote(t('repeat'));
+            if (saved) {
+              // Owner, 2026-12-27 — and how many chosen sell prices did not change, said on the delivery's page.
+              const q = new URLSearchParams({ ...(outcome.photoFailed ? { photo: 'failed' } : {}), ...(outcome.pricesFailed ? { prices: String(outcome.pricesFailed) } : {}) }).toString();
+              return router.push(`/stock/deliveries/${saved.id}${q ? `?${q}` : ''}`);
+            }
+            setNote(outcome.pricesFailed ? `${t('repeat')} ${t('pricesFailed', { n: outcome.pricesFailed })}` : t('repeat'));
             void load();
           }}
         />
