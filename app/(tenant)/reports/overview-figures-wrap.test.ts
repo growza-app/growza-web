@@ -88,6 +88,11 @@ describe('Overview — the small figures wrap on a laptop instead of running pas
     expect(laptop).toMatch(/\.rr-card > \.rr-smalls > \.rr-small::before\s*\{\s*align-self: last baseline;/);
   });
 
+  it('a card with no big number (Salon "No visits", rebook with no rate) has no strut to push its numbers down', () => {
+    const none = rule(laptop, '.rr-card:not(:has(> .rr-lead > .cr-hero)) > .rr-smalls > .rr-small::before');
+    expect(none.content).toBe('none');
+  });
+
   it('no type is made smaller to make room: rem sizes only', () => {
     expect(laptop).not.toMatch(/font-size:\s*[\d.]+px/);
   });

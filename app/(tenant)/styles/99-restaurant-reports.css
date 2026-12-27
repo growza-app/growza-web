@@ -603,6 +603,12 @@
     pointer-events: none;
   }
 
+  /* A card whose lead has no big number (Salon › Sales "No visits", rebook with no rate) has no baseline to stand on:
+     no strut, so its small numbers sit straight under their names. */
+  .rr-card:not(:has(> .rr-lead > .cr-hero)) > .rr-smalls > .rr-small::before {
+    content: none;
+  }
+
   .rr-card > .rr-lead > .cr-hero,
   .rr-card > .rr-smalls > .rr-small > .rr-small-value,
   .rr-card > .rr-smalls > .rr-small::before {
