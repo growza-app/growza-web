@@ -12,7 +12,7 @@ import { mayChangeShelf, mayThrowAway, mayTurnExpiryOff } from './throw-away-wor
 import { noteKey, ThrowAwayDialog, ThrowAwayNote, type ThrowAwayBatch, type ThrowAwayOutcome } from './ThrowAwayDialog';
 
 /**
- * Jira GRW-782 (epic GRW-774) — "Has an expiry date", under the product sheet's Stock tab.
+ * Jira GRW-782 (epic GRW-774) — "Has an expiry date" (the switch, on the product sheet's Details tab) and the stock by date (Stock tab).
  *
  * The switch (FR-01): on, the stock on the shelf becomes one "Date not known" batch (per size); off, refused while a batch has a
  * date unless the owner says "Forget the dates" (one confirm). Under it, the batches by date, "Date not known" last (FR-05), per
@@ -30,7 +30,13 @@ let rowSeq = 0;
 const newRowKey = () => `r${++rowSeq}`;
 const groupKey = (g: Pick<BatchGroup, 'variantId'>) => g.variantId ?? 'product';
 
-export function ExpiryPanel({ product, onChanged }: { product: Product; onChanged: (p: Product) => void }) {
+/**
+ * Owner, 27 Dec 2026 — the switch is a fact about the product, so it sits on the Details tab (`part="switch"`); the stock by date
+ * is what is on the shelf, so it stays on the Stock tab (`part="dates"`, nothing while the switch is off). No `part`: both, as before.
+ */
+export type ExpiryPart = 'switch' | 'dates';
+
+export function ExpiryPanel({ product, onChanged, part }: { product: Product; onChanged: (p: Product) => void; part?: ExpiryPart }) {
   const t = useTranslations('products.expiry');
   const tc = useTranslations('common');
   const locale = useLocale();
@@ -38,6 +44,8 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
   // Jira GRW-782 fix pass — the switch, the split and the window are the owner's, a manager's, or a Stock-at-Change role's (the API's rule).
   const writable = useWritable() && mayChangeShelf(session?.role, session?.areas?.pages);
   const on = product.hasExpiry === true;
+  const showSwitch = part !== 'dates';
+  const showDates = part !== 'switch';
   const mayThrow = writable && mayThrowAway(session?.role, session?.areas?.pages);
   // QA hunt #1 — a role that may switch dates on may not switch them off: shown the state instead of the switch.
   const mayFlip = writable && (!on || mayTurnExpiryOff(session?.role, session?.areas?.pages));
@@ -89,12 +97,12 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
   }, [product.id]);
   // Read again whenever the count moves (a delivery or a sale on the tiles above changes the batches too).
   useEffect(() => {
-    if (!on) {
+    if (!on || !showDates) {
       setData(null);
       return;
     }
     void load();
-  }, [product.id, product.stock, on]);
+  }, [product.id, product.stock, on, showDates]);
 
   const switchTo = async (next: boolean, forgetDates = false) => {
     if (switching) return;
@@ -212,9 +220,17 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
   const setRow = (key: string, patch: Partial<SplitRow>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const sized = (data?.groups.length ?? 0) > 0 && data!.groups[0]!.variantId !== null;
 
+  if (!showSwitch && !on) return null;
   return (
-    <section className="exp-panel" aria-labelledby="exp-title">
-      {mayFlip ? (
+    <section
+      className={`exp-panel${part ? ` exp-panel-${part}` : ''}`}
+      aria-labelledby={showSwitch ? 'exp-title' : 'exp-dates-title'}
+    >
+      {!showSwitch ? (
+        <h3 id="exp-dates-title" className="prd-ledger-h exp-dates-h">
+          {t('byDate')}
+        </h3>
+      ) : mayFlip ? (
         /* Retail QA, 25 Dec 2026 — the whole row is the switch's label: the 36×21 track alone was the only place a tap worked. */
         <label className="exp-switch-row is-tap">
           <span className="exp-switch-copy">
@@ -252,14 +268,14 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
           <span className="exp-state">{on ? t('stateOn') : t('stateOff')}</span>
         </div>
       )}
-      {writable && !mayFlip ? <p className="field-hint">{t('offOwnerOnly')}</p> : null}
-      {switchError ? (
+      {showSwitch && writable && !mayFlip ? <p className="field-hint">{t('offOwnerOnly')}</p> : null}
+      {showSwitch && switchError ? (
         <p className="sheet-foot sheet-foot-error" role="alert">
           {switchError}
         </p>
       ) : null}
 
-      {on ? (
+      {on && showDates ? (
         loadFailed ? (
           <div className="sheet-foot sheet-foot-error exp-failed" role="alert">
             <span>{t('loadFailed')}</span>
@@ -447,8 +463,8 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
         )
       ) : null}
 
-      {thrown ? <ThrowAwayNote key={noteKey(thrown)} outcome={thrown} isOwner={isOwner} onChanged={() => void reloadAfterThrow()} /> : null}
-      {throwing ? (
+      {showDates && thrown ? <ThrowAwayNote key={noteKey(thrown)} outcome={thrown} isOwner={isOwner} onChanged={() => void reloadAfterThrow()} /> : null}
+      {showDates && throwing ? (
         <ThrowAwayDialog
           batch={throwing}
           onClose={() => setThrowing(null)}
@@ -460,7 +476,7 @@ export function ExpiryPanel({ product, onChanged }: { product: Product; onChange
         />
       ) : null}
 
-      {forgetAsk !== null ? (
+      {showSwitch && forgetAsk !== null ? (
         <ConfirmDialog
           title={t('forgetTitle')}
           body={t('forgetBody', { n: forgetAsk })}

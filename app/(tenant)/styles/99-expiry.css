@@ -13,6 +13,17 @@
   border-top: 1px solid var(--border);
 }
 
+/* Owner, 27 Dec 2026 — on Details the switch sits in its own form section, which already draws the box. */
+.exp-panel-switch {
+  margin: 0;
+  padding-top: 0;
+  border-top: none;
+}
+
+.exp-panel-dates .exp-dates-h {
+  margin: 0;
+}
+
 .exp-switch-row {
   display: flex;
   align-items: center;
