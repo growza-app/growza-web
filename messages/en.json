@@ -8335,7 +8335,9 @@
       "costPaid": "Cost you paid {cost} a piece",
       "transportLine": "Transport",
       "transportElseLine": "Transport paid to someone else",
-      "hasSizes": "It has sizes. Change its sell price on the product, so each size gets the right price."
+      "hasSizes": "It has sizes. Change its sell price on the product, so each size gets the right price.",
+      "lowerThanNow": "{amount} less than now ({price})",
+      "lowerCount": "{n, plural, one {# product} other {# products}} will sell for less than now. Tap “Keep the old price” to stop it."
     },
     "cost": {
       "title": "Cost price",

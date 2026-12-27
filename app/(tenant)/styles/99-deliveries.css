@@ -253,3 +253,15 @@
   align-self: flex-start;
   min-height: 44px;
 }
+
+/* Owner, 2026-12-27 — the new price and, under it, how much less than now (Use for all warns). */
+.dlv-cost-will {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+/* Its own class, not .dlv-field-error: it is said by the row's status around it, so it carries no live region of its own. */
+.dlv-cost-cut {
+  color: var(--danger);
+  font-size: var(--fs-2);
+}
