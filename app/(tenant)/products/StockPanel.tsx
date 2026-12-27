@@ -6,7 +6,7 @@ import { api, ApiError } from '../lib/api';
 import { isStockRepeat, newRequestKey } from '../lib/request-key';
 import type { ManualMovementKind, Product, StockMovement } from '../lib/api-types';
 import { formatMoney, intlLocale } from '../lib/format';
-import { stockMoneyLine } from './stock-money';
+import { mayMoveStock, showsAlertLine, stockMoneyLine } from './stock-money';
 import { autoFocusField } from '../../shared/a11y/soft-keyboard';
 import { useSession } from '../components/SessionProvider';
 import { stockTone } from './ProductsList';
@@ -95,8 +95,7 @@ export function StockPanel({
   const otherBranches = branches.filter((b) => b.id !== product.locationId);
   const hereName = branches.find((b) => b.id === product.locationId)?.name ?? null;
   // Owner, 27 Dec 2026 — "Move stock" only for a business with 2 or more branches: with one there is nowhere to move it to.
-  const canTransfer =
-    (session?.role === null || session?.role === undefined || session?.role === 'owner' || session?.role === 'manager') && otherBranches.length > 0 && branches.length >= 2;
+  const canTransfer = mayMoveStock({ role: session?.role, branches, productBranchId: product.locationId });
 
   const [ledger, setLedger] = useState<StockMovement[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -247,8 +246,8 @@ export function StockPanel({
       <div className={`prd-count prd-count-${tone}`}>
         <span className="prd-count-n">{shelfStock}</span>
         <span className="prd-count-l">{tone === 'out' ? t('outNow') : tone === 'low' ? t('lowNow', { at: product.lowStockAt }) : t('onShelf')}</span>
-        {/* Owner, 27 Dec 2026 — the warn line, once. A low count already says it ("you asked to be warned at 5"); out of stock needs none. */}
-        {tone === 'ok' && product.lowStockAt > 0 ? <span className="prd-count-alert">{t('alertAt', { at: product.lowStockAt })}</span> : null}
+        {/* Owner, 27 Dec 2026 — the warn line, once: a low count's label already says it ("you asked to be warned at 5"). */}
+        {showsAlertLine(tone, product.lowStockAt) ? <span className="prd-count-alert">{t('alertAt', { at: product.lowStockAt })}</span> : null}
       </div>
 
       {/* Owner, 27 Dec 2026 — what one costs, what it sells at and the margin, for whoever may see cost. */}
