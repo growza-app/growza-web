@@ -19,7 +19,7 @@ import { businessToday, parseRupees } from '../../lib/kitchen-units';
 import { isStockRepeat, newRequestKey } from '../../lib/request-key';
 import { defaultDue, defaultPaid, refusedWords, tillChoice } from '../to-pay/pay-words';
 import type { Rounding } from '../prices/price-math';
-import { costRows, gstInCostDefault, parseMarkup, suggestedPrice } from './landed-cost';
+import { costRows, gstInCostDefault, parseMarkup, priceCuts, suggestedPrice } from './landed-cost';
 import { addOne, allCame, findCode, groupOf, groupsFromOrder, groupsOf, isAllCame, readDraft, stillOf, withLastPrices, type DraftProblem, type GroupDraft, type SizeDraft } from './delivery-draft';
 
 /**
@@ -209,6 +209,8 @@ export function DeliverySheet({
     () => (seesCost && products ? costRows(draft.lines, products, { gstMinor, transportMinor, gstInCost }, new Map(groups.map((g) => [g.productId, g.name]))) : []),
     [seesCost, products, draft.lines, gstMinor, transportMinor, gstInCost, groups],
   );
+  /** Owner, 2026-12-27 — the chosen new prices that sell for less than now, and by how much ("Use for all" warns). */
+  const cuts = useMemo(() => priceCuts(costList, newPrices), [costList, newPrices]);
   const markupPct = parseMarkup(markup);
   const suggestionFor = (costMinor: number) => (markupPct === null ? null : suggestedPrice(costMinor, markupPct, rounding));
   const paidMinor = paidAmount.trim() === '' ? null : parseRupees(paidAmount);
@@ -737,7 +739,14 @@ export function DeliverySheet({
                           ) : null}
                           {chosen !== undefined ? (
                             <span className="dlv-cost-use">
-                              <span role="status">{t('willUse', { price: formatMoney(chosen, 'INR', locale) })}</span>
+                              {/* Owner, 2026-12-27 — "Use for all" warns: a new price below today's is said on its row, with the way back beside it.
+                                  Inside the status, so a screen reader says the cut with the new price (review 2026-12-27). */}
+                              <span role="status" className="dlv-cost-will">
+                                <span>{t('willUse', { price: formatMoney(chosen, 'INR', locale) })}</span>
+                                {cuts.has(r.productId) && r.sellsAtMinor !== null ? (
+                                  <span className="dlv-cost-cut">{t('lowerThanNow', { amount: formatMoney(cuts.get(r.productId)!, 'INR', locale), price: formatMoney(r.sellsAtMinor, 'INR', locale) })}</span>
+                                ) : null}
+                              </span>
                               <button
                                 type="button"
                                 className="btn btn-ghost"
@@ -761,6 +770,12 @@ export function DeliverySheet({
                       );
                     })}
                   </ul>
+                  {/* Owner, 2026-12-27 — and once for the whole delivery, so a cut on a row out of view is not missed. */}
+                  {cuts.size > 0 ? (
+                    <p className="dlv-field-error" role="alert">
+                      {t('lowerCount', { n: cuts.size })}
+                    </p>
+                  ) : null}
                   {markupPct !== null && costList.filter((r) => !r.hasSizes && suggestionFor(r.cost.costMinor) !== null).length > 1 ? (
                     <button
                       type="button"

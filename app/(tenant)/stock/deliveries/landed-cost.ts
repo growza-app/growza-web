@@ -111,3 +111,16 @@ export function costRows(lines: DeliveryInput['lines'], products: readonly Produ
   }
   return [...rows.values()];
 }
+
+/**
+ * Owner, 2026-12-27 — "Use for all" warns: each product whose chosen new price is below what it sells for now, and by how
+ * much. A product with no sell price (sizes) or no new price is never a cut.
+ */
+export function priceCuts(rows: ReadonlyArray<{ productId: string; sellsAtMinor: number | null }>, chosen: ReadonlyMap<string, number>): Map<string, number> {
+  const cuts = new Map<string, number>();
+  for (const r of rows) {
+    const p = chosen.get(r.productId);
+    if (p !== undefined && r.sellsAtMinor !== null && p < r.sellsAtMinor) cuts.set(r.productId, r.sellsAtMinor - p);
+  }
+  return cuts;
+}

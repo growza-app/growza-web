@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import en from '../../../messages/en.json';
 import hi from '../../../messages/hi.json';
 import type { RestaurantCustomersPage, RestaurantItemsPage, RestaurantOverviewPage, RestaurantSalesPage, RestaurantTipsPage } from '../lib/api-types';
-import { CustomersTab, ItemsTab, OverviewTab, ReportWordsContext, dayRupee, SalesTab, signedScale, TipsTab } from './RestaurantReports';
+import { busyHourSpan, CustomersTab, dayRupee, ItemsTab, namedBar, OverviewTab, ReportWordsContext, SalesTab, signedScale, TipsTab } from './RestaurantReports';
 
 /**
  * Jira GRW-758 — the restaurant's Reports tabs, against the owner's rule of 2026-11-24: "very clean and precise, not too
@@ -361,6 +361,79 @@ describe('owner, 2026-12-27 — the Overview chart: "Sales | Profit", profit aft
 });
 
 describe('Sales', () => {
+  describe('owner, 2026-12-27 — Busy times draws no empty night: from the first hour that sold round to the last', () => {
+    const hours = (...h: number[]) => h.map((hour) => ({ hour, salesMinor: 10_000, bills: 1 }));
+    // Lower case: the 'am'/'pm' Node prints depends on its ICU data.
+    const bars = (html: string) => [...html.matchAll(/<span class="sr-only">([^<]+?) ₹/g)].map((m) => m[1]!.trim().toLowerCase());
+
+    it('a shop day runs from its first sale to its last, the unsold hours between kept', () => {
+      expect(busyHourSpan(hours(10, 11, 14, 20))).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+      expect(busyHourSpan(hours(12))).toEqual([12]);
+    });
+
+    it('one bill at 1 am and one at 11 pm draw 10 am round to 1 am, never 2 am–9 am at ₹0', () => {
+      expect(busyHourSpan(hours(1, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 23))).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0, 1]);
+      expect(busyHourSpan(hours(22, 1))).toEqual([22, 23, 0, 1]);
+    });
+
+    it('a refund-only hour, or an hour that sold nothing, does not stretch the day; all 24 sold draws midnight to 11 pm', () => {
+      expect(busyHourSpan([{ hour: 3, salesMinor: -5_000 }, { hour: 4, salesMinor: 0 }, ...hours(12, 13)])).toEqual([12, 13]);
+      expect(busyHourSpan(hours(...Array.from({ length: 24 }, (_, i) => i)))).toEqual(Array.from({ length: 24 }, (_, i) => i));
+      // Two equal stretches (7 am–5 pm and 7 pm–5 am): the clock order wins, 6 am to 6 pm, not 6 pm round to 6 am.
+      expect(busyHourSpan(hours(6, 18))).toEqual(Array.from({ length: 13 }, (_, i) => 6 + i));
+      expect(busyHourSpan([])).toEqual([]);
+    });
+
+    const ticks = (html: string) => [...html.matchAll(/<span class="cr-bar-tick" aria-hidden="true">([^<]*)<\/span>/g)].map((m) => m[1]!.toLowerCase());
+
+    it('on the chart: the bars start at the first sale, run past midnight, and never name two bars side by side', () => {
+      const html = render('en', createElement(SalesTab, { data: { ...sales, busyHours: [...hours(1, 22), { hour: 3, salesMinor: 0, bills: 0 }] } }));
+      expect(bars(html)).toEqual(['10 pm', '11 pm', '12 am', '1 am']);
+      expect(ticks(html)).toEqual(['10 pm', '', '12 am', '']);
+      const hi = render('hi', createElement(SalesTab, { data: { ...sales, busyHours: hours(1, 22) } }));
+      expect(bars(hi)).toHaveLength(4);
+      expect(text(hi)).toMatch(DEVANAGARI);
+    });
+
+    it('blind QA — Striker’s day, 10 am round to 1 am (16 bars): no two names on bars side by side, the last bar unnamed', () => {
+      const striker = hours(1, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 23);
+      const span = busyHourSpan(striker);
+      expect(span).toHaveLength(16);
+      const named = span.map((_, i) => i).filter(namedBar(span.length));
+      expect(named).toEqual([0, 4, 8, 12]);
+      for (let k = 1; k < named.length; k++) expect(named[k]! - named[k - 1]!).toBeGreaterThan(1);
+      const html = render('en', createElement(SalesTab, { data: { ...sales, busyHours: striker } }));
+      expect(ticks(html).filter(Boolean)).toEqual(['10 am', '2 pm', '6 pm', '10 pm']);
+      // Every bar still says its hour to a screen reader, 1 am included.
+      expect(bars(html)).toHaveLength(16);
+      expect(bars(html).at(-1)).toBe('1 am');
+    });
+
+    it('for every length of chart: at most four names, none side by side, a quarter of the chart apart', () => {
+      for (let n = 1; n <= 24; n++) {
+        const named = Array.from({ length: n }, (_, i) => i).filter(namedBar(n));
+        expect(named[0], `${n} bars`).toBe(0);
+        expect(named.length, `${n} bars`).toBeLessThanOrEqual(4);
+        for (let k = 1; k < named.length; k++) {
+          expect(named[k]! - named[k - 1]!, `${n} bars`).toBeGreaterThanOrEqual(Math.max(2, n / 4));
+        }
+        // Code review — the last bar's name is the edge-aligned one that spills: never named, unless it is the only bar.
+        if (n > 1) expect(named, `${n} bars`).not.toContain(n - 1);
+      }
+      expect(Array.from({ length: 24 }, (_, i) => i).filter(namedBar(24))).toEqual([0, 6, 12, 18]);
+      expect(Array.from({ length: 1 }, (_, i) => i).filter(namedBar(1))).toEqual([0]);
+      // 13 bars (5 pm round to 5 am) named its last bar, 5 am, a step after 1 am; 3, 5 and 7 bars did too.
+      expect(Array.from({ length: 13 }, (_, i) => i).filter(namedBar(13))).toEqual([0, 4, 8]);
+      expect(Array.from({ length: 5 }, (_, i) => i).filter(namedBar(5))).toEqual([0, 2]);
+      expect(Array.from({ length: 3 }, (_, i) => i).filter(namedBar(3))).toEqual([0]);
+    });
+
+    it('with no sales at all the tab still says there is nothing yet', () => {
+      const html = render('en', createElement(SalesTab, { data: { ...sales, moneyIn: { value: 0, previous: null, changePct: null }, byOrderType: [], busyHours: [] } }));
+      expect(text(html)).toBe(en.restaurantReports.empty);
+    });
+  });
+
   it('owner, 2026-11-24 — spend per head; with discounts, app cut and per head, Refunds makes way (three small figures)', () => {
     const perHead = { salesMinor: 10_080_000, guests: 312, tables: 118, perHeadMinor: 32_308 };
     const one = text(render('en', createElement(SalesTab, { data: { ...sales, perHead } })));

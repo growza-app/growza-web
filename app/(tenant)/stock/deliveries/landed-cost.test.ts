@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Product } from '../../lib/api-types';
-import { costRows, gstInCostDefault, parseMarkup, pieceCosts, suggestedPrice } from './landed-cost';
+import { costRows, gstInCostDefault, parseMarkup, pieceCosts, suggestedPrice, priceCuts } from './landed-cost';
 
 /** Owner, 2026-12-27 — landed cost on Stock came in: what one piece really cost, and the price a markup suggests. */
 describe('what one piece cost you', () => {
@@ -87,5 +87,25 @@ describe('the Check list: one row a product', () => {
       ['Chikankari kurti', 10, 61_856, true, null, false],
       ['Silk stole', 2, 206_186, false, -3, true],
     ]);
+  });
+});
+
+// Owner, 2026-12-27 — "Use for all" warns when a new price is below what the product sells for now.
+describe('priceCuts', () => {
+  const rows = [
+    { productId: 'tube', sellsAtMinor: 115_000 },
+    { productId: 'ball', sellsAtMinor: 79_900 },
+    { productId: 'kurta', sellsAtMinor: null },
+  ];
+  it('names each product whose new price is lower, and by how much', () => {
+    const cuts = priceCuts(rows, new Map([['tube', 60_900], ['ball', 94_700]]));
+    expect([...cuts]).toEqual([['tube', 54_100]]);
+  });
+  it('the same price, a higher one, no new price or no sell price (sizes) is never a cut (negative)', () => {
+    expect(priceCuts(rows, new Map([['tube', 115_000], ['kurta', 1]])).size).toBe(0);
+    expect(priceCuts(rows, new Map()).size).toBe(0);
+  });
+  it('one paisa lower is a cut (boundary)', () => {
+    expect(priceCuts(rows, new Map([['ball', 79_899]])).get('ball')).toBe(1);
   });
 });
