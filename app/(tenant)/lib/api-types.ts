@@ -2899,6 +2899,11 @@ export interface DeliveryLine {
   /** Paise a piece, before GST. Absent for a viewer who may not see what things cost. */
   priceMinor?: number | null;
   totalMinor?: number | null;
+  /**
+   * Owner, 2026-12-27 — what ONE piece really cost: its price plus its share of the bill's GST (when counted) and transport.
+   * Equal to `priceMinor` on a delivery saved before landed cost; absent from an older API and for a viewer without cost.
+   */
+  unitCostMinor?: number | null;
   /** The count on the shelf now (the size's, or the product's). */
   stock: number;
   /**
@@ -2929,9 +2934,15 @@ export interface DeliverySummary {
   boughtOn: string;
   billNo: string | null;
   gstMinor?: number | null;
+  /** Owner, 2026-12-27 — transport and other charges (null = none); absent from an older API and for a viewer without cost. */
+  transportMinor?: number | null;
+  /** True = on the supplier's bill (in `totalMinor`, owed to them); false = paid to someone else. Absent from an older API. */
+  transportOnBill?: boolean;
+  /** The cost rule it was saved under: its GST in each piece's cost, or only owed. Absent from an older API. */
+  gstInCost?: boolean;
   /** The lines before GST. */
   goodsMinor?: number;
-  /** The bill: the lines plus GST. */
+  /** The bill: the lines, its GST and the transport the supplier charged on it. */
   totalMinor?: number;
   lineCount: number;
   units: number;
@@ -3094,6 +3105,12 @@ export interface DeliveryInput {
   boughtOn: string;
   billNo: string | null;
   gstMinor: number | null;
+  /** Owner, 2026-12-27 — landed cost: transport and other charges on the delivery (null = none). Absent on a correction = kept. */
+  transportMinor?: number | null;
+  /** True = the supplier charged the transport on this bill (owed to them); false = paid to someone else. */
+  transportOnBill?: boolean;
+  /** True = the bill's GST is part of each piece's cost (the shop does not claim it back). */
+  gstInCost?: boolean;
   /** `batches` — Jira GRW-783: the dates on the packs of a product kept by date, adding up to `qty`. */
   lines: Array<{ id?: string; productId: string; variantId: string | null; qty: number; priceMinor: number; batches?: ReceivedDate[] }>;
   /** "Save anyway" after the same bill was warned about. */

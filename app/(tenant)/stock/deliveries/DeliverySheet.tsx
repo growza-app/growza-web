@@ -18,6 +18,8 @@ import { formatDate } from '../../lib/format';
 import { businessToday, parseRupees } from '../../lib/kitchen-units';
 import { isStockRepeat, newRequestKey } from '../../lib/request-key';
 import { defaultDue, defaultPaid, refusedWords, tillChoice } from '../to-pay/pay-words';
+import type { Rounding } from '../prices/price-math';
+import { costRows, gstInCostDefault, parseMarkup, suggestedPrice } from './landed-cost';
 import { addOne, allCame, findCode, groupOf, groupsFromOrder, groupsOf, isAllCame, readDraft, stillOf, withLastPrices, type DraftProblem, type GroupDraft, type SizeDraft } from './delivery-draft';
 
 /**
@@ -59,7 +61,7 @@ export function DeliverySheet({
    * Saved. `photoFailed`: the delivery is in, its photo is not. `repeat`: an earlier tap already saved it. `order`: the order it was
    * received against, as it stands after the save (Jira GRW-779).
    */
-  onSaved: (saved: DeliveryDetail | null, outcome: { photoFailed: boolean; repeat: boolean; order?: SupplierOrderDetail | null }) => void;
+  onSaved: (saved: DeliveryDetail | null, outcome: { photoFailed: boolean; repeat: boolean; order?: SupplierOrderDetail | null; pricesFailed?: number }) => void;
 }) {
   const t = useTranslations('buying.deliveries');
   const tr = useTranslations('buying.receive');
@@ -77,6 +79,18 @@ export function DeliverySheet({
   const [boughtOn, setBoughtOn] = useState(delivery?.boughtOn ?? today);
   const [billNo, setBillNo] = useState(delivery?.billNo ?? '');
   const [gst, setGst] = useState(typeof delivery?.gstMinor === 'number' && delivery.gstMinor > 0 ? String(delivery.gstMinor / 100) : '');
+  // Owner, 2026-12-27 — landed cost: the transport typed once on the delivery, who was paid it, and whether the GST is a cost.
+  const [transport, setTransport] = useState(typeof delivery?.transportMinor === 'number' && delivery.transportMinor > 0 ? String(delivery.transportMinor / 100) : '');
+  const [transportOnBill, setTransportOnBill] = useState(delivery?.transportOnBill ?? true);
+  /** Null = not touched: a new delivery follows the shop's GST registration; a saved one keeps the rule it was saved under. */
+  const [gstInCostChoice, setGstInCostChoice] = useState<boolean | null>(delivery ? (delivery.gstInCost ?? false) : null);
+  const [shopGst, setShopGst] = useState<'regular' | 'composition' | 'unregistered' | null>(null);
+  /** Code review, 2026-12-27 — the GST registration was asked for and answered (or refused): Save waits for it, so the default holds. */
+  const [shopGstRead, setShopGstRead] = useState(false);
+  /** The markup box ("Add 40%") and its rounding; the sell prices the owner chose to use, set after the delivery saves. */
+  const [markup, setMarkup] = useState('');
+  const [rounding, setRounding] = useState<Rounding>('rupee');
+  const [newPrices, setNewPrices] = useState<Map<string, number>>(new Map());
   const [groups, setGroups] = useState<GroupDraft[]>([]);
   const [find, setFind] = useState('');
   const [note, setNote] = useState<string | null>(null);
@@ -107,6 +121,12 @@ export function DeliverySheet({
       try {
         const [p, s] = await Promise.all([api.products(branchId), api.suppliers(branchId)]);
         if (!live) return;
+        // The shop's GST registration sets whether GST counts in cost by default; not readable (or an older API) = it does not.
+        void api
+          .settings(branchId)
+          .then((x) => live && setShopGst(x.gst?.status ?? null))
+          .catch(() => {})
+          .finally(() => live && setShopGstRead(true));
         setProducts(p);
         setSuppliers(s.suppliers);
         if (delivery) setGroups(groupsOf(delivery, p));
@@ -175,11 +195,22 @@ export function DeliverySheet({
 
   const draft = useMemo(() => readDraft(groups, today), [groups, today]);
   const gstMinor = gst.trim() === '' ? null : parseRupees(gst);
-  const totalMinor = draft.goodsMinor + (gstMinor ?? 0);
+  const transportMinor = transport.trim() === '' ? null : parseRupees(transport);
+  const gstInCost = gstInCostChoice ?? gstInCostDefault(shopGst);
+  // The transport is on the bill (and the Save total) unless it went to someone else; bought from the market, it is what was paid.
+  const transportOwed = supplierId && !transportOnBill ? 0 : (transportMinor ?? 0);
+  const totalMinor = draft.goodsMinor + (gstMinor ?? 0) + transportOwed;
   const supplier = suppliers?.find((s) => s.id === supplierId) ?? null;
   const paidNow = paidChoice ?? defaultPaid(supplier?.paysInDays);
   // Paying is for whoever may see what it costs (the API drops it for anyone else): their products come without `costMinor`.
   const seesCost = products !== null && products.some((p) => 'costMinor' in p);
+  /** Owner, 2026-12-27 — "Cost you paid": one row a product, from the bill as typed so far. */
+  const costList = useMemo(
+    () => (seesCost && products ? costRows(draft.lines, products, { gstMinor, transportMinor, gstInCost }, new Map(groups.map((g) => [g.productId, g.name]))) : []),
+    [seesCost, products, draft.lines, gstMinor, transportMinor, gstInCost, groups],
+  );
+  const markupPct = parseMarkup(markup);
+  const suggestionFor = (costMinor: number) => (markupPct === null ? null : suggestedPrice(costMinor, markupPct, rounding));
   const paidMinor = paidAmount.trim() === '' ? null : parseRupees(paidAmount);
   // QA round 3 (#3, #16) — cash paid now asks whether it came out of the till. Asked on a back-dated bill too: cash from the till
   // left it today, so the API dates that payment today (the drawer and the Payments report agree).
@@ -208,6 +239,25 @@ export function DeliverySheet({
     return g?.key ?? null;
   };
 
+  /**
+   * Owner, 2026-12-27 — the sell prices the owner chose from the markup, set once the delivery is in; how many did not change
+   * (said on the page the sheet goes back to; the delivery is saved either way). Code review, 2026-12-27 — only for products still
+   * on the bill: one taken off after "Use" is not changed, since nothing on the sheet says it would be.
+   */
+  const applyPrices = async (): Promise<number> => {
+    let failed = 0;
+    for (const r of costList) {
+      const priceMinor = newPrices.get(r.productId);
+      if (priceMinor === undefined || r.hasSizes) continue;
+      try {
+        await api.updateProduct(r.productId, { priceMinor });
+      } catch {
+        failed++;
+      }
+    }
+    return failed;
+  };
+
   const save = async (anyway = false) => {
     if (busy) return;
     setFieldError(null);
@@ -222,6 +272,7 @@ export function DeliverySheet({
     // Validations — every line at 0 on an order.
     if (against && draft.lines.length === 0) return setLineError({ key: null, text: tr('nothingCame') });
     if (gstMinor === null && gst.trim() !== '') return setFieldError({ field: 'gstMinor', text: t('badGst') });
+    if (transportMinor === null && transport.trim() !== '') return setFieldError({ field: 'transportMinor', text: t('badTransport') });
     if (!boughtOn || boughtOn > today) return setFieldError({ field: 'boughtOn', text: t('futureDate') });
     if (supplierId && dueTouched !== null && (!dueTouched || dueTouched < boughtOn)) return setFieldError({ field: 'dueOn', text: t('dueBeforeBill') });
     const paying = !delivery && supplierId !== '' && seesCost;
@@ -232,6 +283,8 @@ export function DeliverySheet({
       boughtOn,
       billNo: billNo.trim() || null,
       gstMinor,
+      // Owner, 2026-12-27 — landed cost, for whoever may see what things cost (anyone else's save sends the bill as before).
+      ...(seesCost ? { transportMinor, transportOnBill: supplierId ? transportOnBill : true, gstInCost } : {}),
       lines: draft.lines,
       ...(anyway ? { anyway: true } : {}),
       ...(against ? { orderId: against.id, orderSeen: against.receipts ?? 0 } : {}),
@@ -252,12 +305,15 @@ export function DeliverySheet({
           photoFailed = true;
         }
       }
+      const pricesFailed = await applyPrices();
       await leave();
-      onSaved(saved, { photoFailed, repeat: false, order: answer.order ?? null });
+      onSaved(saved, { photoFailed, repeat: false, order: answer.order ?? null, ...(pricesFailed > 0 ? { pricesFailed } : {}) });
     } catch (err) {
       if (isStockRepeat(err)) {
+        // Code review, 2026-12-27 — an earlier tap saved it: the sell prices chosen on it are set now, as on any save.
+        const pricesFailed = await applyPrices();
         await leave();
-        return onSaved(null, { photoFailed: false, repeat: true });
+        return onSaved(null, { photoFailed: false, repeat: true, ...(pricesFailed > 0 ? { pricesFailed } : {}) });
       }
       const fresh = err instanceof ApiError && err.code === 'order_moved' ? (err.body as { order?: SupplierOrderDetail } | undefined)?.order : undefined;
       if (fresh && products) {
@@ -298,7 +354,7 @@ export function DeliverySheet({
   };
 
   const title = delivery ? t('editTitle') : against ? tr('sheetTitle', { n: against.number }) : t('newTitle');
-  const ready = products !== null && suppliers !== null;
+  const ready = products !== null && suppliers !== null && (shopGstRead || delivery !== null || !seesCost);
   const problemText = (p: DraftProblem) => (isDateProblem(p) ? td(p) : t(p));
   /** Jira GRW-783 — the API's date refusals, from their fields. */
   const dateRefusal = (err: ApiError): string => {
@@ -577,7 +633,155 @@ export function DeliverySheet({
                 />
                 <span className="ks-hint">{t('gstHint')}</span>
                 {fieldErr('gstMinor')}
+                {seesCost ? (
+                  <label className="pay-till">
+                    <input type="checkbox" checked={gstInCost} onChange={(e) => setGstInCostChoice(e.target.checked)} />
+                    <span>
+                      <span className="pay-till-label">{t('gstInCost')}</span>
+                      <span className="ks-hint">{t(gstInCost ? 'gstInCostOn' : 'gstInCostOff')}</span>
+                    </span>
+                  </label>
+                ) : null}
               </div>
+
+              {seesCost ? (
+                <div className="prd-field">
+                  <label className="prd-field-label" htmlFor="dlv-transport">
+                    {t('transport')}
+                  </label>
+                  <input
+                    id="dlv-transport"
+                    className="prd-input ks-field"
+                    inputMode="decimal"
+                    value={transport}
+                    maxLength={14}
+                    placeholder={t('optional')}
+                    aria-invalid={fieldError?.field === 'transportMinor' || undefined}
+                    onChange={(e) => setTransport(e.target.value)}
+                  />
+                  <span className="ks-hint">{t('transportHint')}</span>
+                  {fieldErr('transportMinor')}
+                  {supplierId && (transportMinor ?? 0) > 0 ? (
+                    <div role="group" aria-label={t('transportWho')}>
+                      <span className="prd-field-label">{t('transportWho')}</span>
+                      <div className="pay-modes">
+                        <button type="button" className="btn btn-ghost pay-mode" aria-pressed={transportOnBill} onClick={() => setTransportOnBill(true)}>
+                          {t('transportOnBill')}
+                        </button>
+                        <button type="button" className="btn btn-ghost pay-mode" aria-pressed={!transportOnBill} onClick={() => setTransportOnBill(false)}>
+                          {t('transportElse')}
+                        </button>
+                      </div>
+                      <span className="ks-hint">{t(transportOnBill ? 'transportOnBillHint' : 'transportElseHint')}</span>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {costList.length > 0 ? (
+                <section className="prd-field dlv-cost" aria-labelledby="dlv-cost-title">
+                  <h3 id="dlv-cost-title" className="prd-field-label">
+                    {t('costTitle')}
+                  </h3>
+                  <div className="dlv-markup">
+                    <label className="prd-field-label" htmlFor="dlv-markup">
+                      {t('markup')}
+                    </label>
+                    <input
+                      id="dlv-markup"
+                      className="prd-input ks-field dlv-markup-input"
+                      inputMode="decimal"
+                      value={markup}
+                      maxLength={7}
+                      placeholder="40"
+                      aria-invalid={(markup.trim() !== '' && markupPct === null) || undefined}
+                      aria-describedby="dlv-markup-hint"
+                      onChange={(e) => setMarkup(e.target.value)}
+                    />
+                    <div className="pay-modes" role="group" aria-label={t('rounding')}>
+                      {(['rupee', 'end9', 'end49'] as const).map((r) => (
+                        <button key={r} type="button" className="btn btn-ghost pay-mode" aria-pressed={rounding === r} onClick={() => setRounding(r)}>
+                          {t(`round.${r}`)}
+                        </button>
+                      ))}
+                    </div>
+                    <span id="dlv-markup-hint" className={markup.trim() !== '' && markupPct === null ? 'dlv-field-error' : 'ks-hint'}>
+                      {markup.trim() !== '' && markupPct === null ? t('badMarkup') : t('markupHint')}
+                    </span>
+                  </div>
+                  <ul className="dlv-cost-list">
+                    {costList.map((r) => {
+                      const c = r.cost;
+                      const parts = [formatMoney(c.priceMinor, 'INR', locale)];
+                      if (c.gstMinor > 0) parts.push(t('costGst', { amount: formatMoney(c.gstMinor, 'INR', locale) }));
+                      if (c.transportMinor > 0) parts.push(t('costTransport', { amount: formatMoney(c.transportMinor, 'INR', locale) }));
+                      const suggested = suggestionFor(c.costMinor);
+                      const chosen = newPrices.get(r.productId);
+                      return (
+                        <li key={r.productId} className="dlv-cost-row">
+                          <span className="dlv-cost-name">
+                            {r.name} · {t('pieces', { n: r.pieces })}
+                          </span>
+                          <span className="dlv-cost-sum">
+                            {parts.length > 1
+                              ? t('costSum', { parts: parts.join(' + '), cost: formatMoney(c.costMinor, 'INR', locale) })
+                              : t('costOnly', { cost: formatMoney(c.costMinor, 'INR', locale) })}
+                          </span>
+                          {r.hasSizes ? <span className="ks-hint">{t('hasSizes')}</span> : null}
+                          {r.sellsAtMinor !== null ? (
+                            <span className={r.belowCost ? 'dlv-field-error' : 'ks-hint'}>
+                              {r.belowCost
+                                ? t('belowCost', { price: formatMoney(r.sellsAtMinor, 'INR', locale) })
+                                : t('sellsAt', { price: formatMoney(r.sellsAtMinor, 'INR', locale), pct: r.marginPct ?? 0 })}
+                            </span>
+                          ) : null}
+                          {chosen !== undefined ? (
+                            <span className="dlv-cost-use">
+                              <span role="status">{t('willUse', { price: formatMoney(chosen, 'INR', locale) })}</span>
+                              <button
+                                type="button"
+                                className="btn btn-ghost"
+                                onClick={() =>
+                                  setNewPrices((m) => {
+                                    const n = new Map(m);
+                                    n.delete(r.productId);
+                                    return n;
+                                  })
+                                }
+                              >
+                                {t('keepPrice')}
+                              </button>
+                            </span>
+                          ) : !r.hasSizes && suggested !== null && suggested !== r.sellsAtMinor ? (
+                            <button type="button" className="btn btn-ghost dlv-cost-use" onClick={() => setNewPrices((m) => new Map(m).set(r.productId, suggested))}>
+                              {t('usePrice', { price: formatMoney(suggested, 'INR', locale) })}
+                            </button>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {markupPct !== null && costList.filter((r) => !r.hasSizes && suggestionFor(r.cost.costMinor) !== null).length > 1 ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() =>
+                        setNewPrices(() => {
+                          const n = new Map<string, number>();
+                          for (const r of costList) {
+                            if (r.hasSizes) continue;
+                            const p = suggestionFor(r.cost.costMinor);
+                            if (p !== null && p !== r.sellsAtMinor) n.set(r.productId, p);
+                          }
+                          return n;
+                        })
+                      }
+                    >
+                      {t('useAll')}
+                    </button>
+                  ) : null}
+                </section>
+              ) : null}
 
               {supplierId ? (
                 <div className="prd-field">
