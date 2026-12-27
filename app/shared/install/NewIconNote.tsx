@@ -6,11 +6,25 @@ import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { iconNoteCopy } from './install-copy';
 import { chromeOffset } from './InstallBanner';
-import { iconNoteDue, iconNoteKey, mayOfferOn, SHOW_DELAY_MS, SOMETHING_OPEN_SELECTOR, type InstallApp } from './install-logic';
+import {
+  ICON_INSTALLED_KEY,
+  iconNoteFor,
+  iconNoteKey,
+  mayOfferOn,
+  platformOf,
+  readFormState,
+  formInUse,
+  REFIT_NOTE_KEY,
+  SHOW_DELAY_MS,
+  SOMETHING_OPEN_SELECTOR,
+  type IconNoteReason,
+  type InstallApp,
+} from './install-logic';
+import { isShortIosStandalone, readViewportMetrics } from '../ios-viewport';
 
 /**
  * 2026-11-07 — tells an iPhone running the installed app that Growza's icon changed, and how to get it: iOS never
- * refreshes a home-screen icon by itself (see `iconNoteDue`). Once per icon per device; laid out as the install banner
+ * refreshes a home-screen icon by itself (see `iconNoteFor`). Once per icon per device; laid out as the install banner
  * is, and offered under the same rule — on Home, with nothing else open, a moment after the page settles.
  */
 function read(key: string): string | null {
@@ -38,6 +52,7 @@ function runningInstalled(): boolean {
 
 export function NewIconNote({ app }: { app: InstallApp }) {
   const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState<IconNoteReason>('icon');
   const [host, setHost] = useState('');
   const [offset, setOffset] = useState(0);
   const pathname = usePathname() ?? '/';
@@ -46,17 +61,34 @@ export function NewIconNote({ app }: { app: InstallApp }) {
   useEffect(() => {
     setHost(window.location.host);
     setOpen(false);
-    const due = iconNoteDue({
+    const standalone = runningInstalled();
+    // Review 2026-12-27 — nothing below reads the page or writes storage anywhere but an installed iPhone app:
+    // Android and desktop keep exactly what they had.
+    const iosApp = standalone && platformOf(navigator.userAgent, navigator.maxTouchPoints ?? 0) === 'ios';
+    if (!iosApp) return;
+    const due = iconNoteFor({
       userAgent: navigator.userAgent,
       maxTouchPoints: navigator.maxTouchPoints ?? 0,
-      standalone: runningInstalled(),
-      seen: read(key) === '1',
+      standalone,
+      shortViewport: isShortIosStandalone(readViewportMetrics()),
+      refitSeen: read(REFIT_NOTE_KEY) === '1',
+      installedIcon: read(ICON_INSTALLED_KEY),
+      currentIcon: key,
+      iconSeen: read(key) === '1',
     });
+    // 2026-12-27 — an install with no record of its icon is recording the one it was added with, right now. That is
+    // what tells a fresh install (which has the current icon) from one that outlives the next icon change.
+    if (read(ICON_INSTALLED_KEY) === null) write(ICON_INSTALLED_KEY, key);
     if (!due || !mayOfferOn(app, pathname)) return;
+    setReason(due);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const start = () => {
       timer = setTimeout(() => {
         if (document.querySelector(SOMETHING_OPEN_SELECTOR)) {
+          start();
+          return;
+        }
+        if (formInUse(readFormState(document))) {
           start();
           return;
         }
@@ -81,9 +113,11 @@ export function NewIconNote({ app }: { app: InstallApp }) {
 
   if (!open) return null;
 
-  const copy = iconNoteCopy(document.documentElement.lang === 'hi' ? 'hi' : 'en', host);
+  const copy = iconNoteCopy(document.documentElement.lang === 'hi' ? 'hi' : 'en', host, reason);
   const done = () => {
+    // Either note covers both: adding the app again fixes the fit and brings the new icon.
     write(key, '1');
+    write(REFIT_NOTE_KEY, '1');
     setOpen(false);
   };
 
