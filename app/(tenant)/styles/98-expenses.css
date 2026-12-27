@@ -218,8 +218,10 @@
   white-space: nowrap;
 }
 
-/* Every expense: the same left edge as every other card (the button carries the card's own padding). */
-.srp-card.exp-row {
+/* Every expense: the same left edge as every other card (the button carries the card's own padding).
+   Own class name, not .exp-row: that one is the expiry date rows' grid (99-expiry.css), which loads later and put
+   this row's button in its 11rem date column, so the words stood one or two letters a line (QA, 2026-12-28). */
+.srp-card.exp-entry {
   padding: 0;
   gap: 0;
 }
@@ -240,29 +242,36 @@ button.exp-open {
   cursor: pointer;
 }
 
+/* A phone: the name with the amount at its end, the date and who under them. A name too long to share its line with the
+   amount (a salary with the person and the month, at large text) takes the whole width and the amount goes under it, so
+   the name is not squeezed into a narrow column beside the amount (QA, 2026-12-28: five lines at 320px, 150% text). */
 .exp-line {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-    'what amt'
-    'meta meta';
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--sp-1) var(--sp-3);
   align-items: baseline;
 }
 
 .exp-what {
   grid-area: what;
+  flex: 1 1 auto;
+  min-width: 0;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .exp-meta {
   grid-area: meta;
+  flex: 1 1 100%;
   color: var(--muted);
   font-size: var(--fs-3);
+  overflow-wrap: anywhere;
 }
 
 .exp-line .exp-amt {
   grid-area: amt;
+  flex: none;
+  margin-inline-start: auto;
   color: var(--accent-deep);
 }
 
@@ -283,6 +292,7 @@ button.exp-open {
 
   /* One line a row on a wide screen: what, when and who, how much. */
   .exp-line {
+    display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
     grid-template-areas: 'what meta amt';
   }
