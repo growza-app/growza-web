@@ -5426,6 +5426,8 @@
       "toSellers": "Top sellers",
       "fixBeforeExport": "Some numbers have not been saved. Fix them or try again before you export.",
       "recentBasis": "Sold {sold} in the last 30 days · {stock} on the shelf",
+      "runsOut": "{days, plural, =0 {Runs out in less than a day} one {Runs out in about 1 day} other {Runs out in about # days}}",
+      "outOfStock": "Out of stock",
       "fromRecent": "No sales last year to compare yet, so these numbers come from your last 30 days.",
       "onOrder": "On order: {n}",
       "tick": "Order {name}",

@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { createTranslator } from 'next-intl';
+import { shelfDaysLeft } from './days-left';
 
 /**
  * Jira GRW-633 — what to order before the season, pinned at the source.
@@ -112,5 +114,67 @@ describe('the words, in both languages', () => {
       for (const key of used) expect(have[key], `${lang}.${key}`).toBeTruthy();
     }
     expect(Object.keys(messages('hi')).sort()).toEqual(Object.keys(messages('en')).sort());
+  });
+});
+
+describe('owner, 2026-12-27 — each row says why to order: how long the shelf lasts', () => {
+  const row = (stock: number, soldRecent: number | undefined, basis?: 'last_year' | 'recent' | 'none') => ({ stock, soldRecent, basis: basis ?? 'recent' });
+  const words = (lang: 'en' | 'hi') => createTranslator({ locale: lang, messages: { r: messages(lang) }, namespace: 'r' });
+
+  it('days left = on the shelf ÷ (sold in 30 days ÷ 30), rounded down', () => {
+    expect(shelfDaysLeft(row(50, 43))).toBe(34);
+    expect(shelfDaysLeft(row(3, 30))).toBe(3);
+    expect(shelfDaysLeft(row(1, 2))).toBe(15);
+    expect(shelfDaysLeft(row(1, 60))).toBe(0);
+  });
+
+  it('nothing on the shelf is out of stock; no pace has no line', () => {
+    expect(shelfDaysLeft(row(0, 12))).toBe('out');
+    expect(shelfDaysLeft(row(-2, 12))).toBe('out');
+    expect(shelfDaysLeft(row(8, 0))).toBeNull();
+    expect(shelfDaysLeft(row(8, undefined))).toBeNull();
+  });
+
+  it('code review #1 — only a row whose number came from the last 30 days: a last-year row shows last year’s count', () => {
+    // A seasonal size: 1 sold lately, 20 on the shelf — "about 600 days" beside an Order suggestion from last year.
+    expect(shelfDaysLeft(row(20, 1, 'last_year'))).toBeNull();
+    expect(shelfDaysLeft(row(50, 43, 'last_year'))).toBeNull();
+    // Re-review — "Out of stock" never depended on the 30 days' count: a last-year row with an empty shelf still says it.
+    expect(shelfDaysLeft(row(0, 12, 'last_year'))).toBe('out');
+    expect(shelfDaysLeft(row(0, 0, 'last_year'))).toBe('out');
+    expect(shelfDaysLeft(row(-1, 0, 'last_year'))).toBe('out');
+    expect(shelfDaysLeft(row(0, 0, 'none'))).toBeNull();
+  });
+
+  it('code review #2 — past a year there is no line; a year exactly still says so', () => {
+    expect(shelfDaysLeft(row(366, 30))).toBeNull();
+    expect(shelfDaysLeft(row(365, 30))).toBe(365);
+    expect(shelfDaysLeft(row(500, 1))).toBeNull();
+  });
+
+  it('code review #3 — an older API (no basis): the row says "None left", and no "Out of stock" under it', () => {
+    expect(shelfDaysLeft({ stock: 0, soldRecent: undefined, basis: undefined })).toBeNull();
+    expect(shelfDaysLeft({ stock: 10, soldRecent: undefined, basis: undefined })).toBeNull();
+  });
+
+  it('the words, in English and Hindi', () => {
+    const en = words('en');
+    const hi = words('hi');
+    expect(en('runsOut', { days: 34 })).toBe('Runs out in about 34 days');
+    expect(en('runsOut', { days: 3 })).toBe('Runs out in about 3 days');
+    expect(en('runsOut', { days: 1 })).toBe('Runs out in about 1 day');
+    expect(en('runsOut', { days: 0 })).toBe('Runs out in less than a day');
+    expect(en('outOfStock')).toBe('Out of stock');
+    expect(hi('runsOut', { days: 34 })).toBe('लगभग 34 दिन में ख़त्म');
+    expect(hi('runsOut', { days: 1 })).toBe('लगभग 1 दिन में ख़त्म');
+    expect(hi('runsOut', { days: 0 })).toMatch(/[ऀ-ॿ]/);
+    expect(hi('outOfStock')).toBe('स्टॉक ख़त्म');
+  });
+
+  it('the line sits under the numbers it came from, and does not change which rows are listed', () => {
+    expect(client).toContain('const why = runsOut(r);');
+    expect(client).toMatch(/<p className="srp-hint">\{reason\(r\)\}<\/p>\s*(\{\/\*[^]*?\*\/\}\s*)?\{why \?/);
+    expect(client).toContain("{data.rows.map((r) => {");
+    expect(css).toMatch(/\.ro-runs\s*\{[^}]*font-size: var\(--fs-3\)/);
   });
 });
