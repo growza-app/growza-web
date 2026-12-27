@@ -137,6 +137,18 @@
   color: var(--muted);
 }
 
+/* Owner, 2026-12-27 — the till's camera stays open; this line says what the last scan did. Its room is kept when
+   empty, so the sheet does not jump at the first scan. */
+.scan-status {
+  min-height: 1.5rem;
+  margin: var(--sp-2) 0 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
 /* In the till's one-row tools (a salon's desk), the search row takes the room the search box used to. */
 .pf-wide-tools > .pos-search-row {
   flex: 1;

@@ -43,7 +43,7 @@ import { PosBillRows } from './PosBillRows';
 import { DeskServiceGrid } from './DeskServiceGrid';
 import { DeskUnpaid } from './DeskUnpaid';
 import { useBarcodeScan } from '../../lib/barcode-scan';
-import { planScans, type ScanProblem } from '../../lib/scan-plan';
+import { cameraAfterScan, planScans, type ScanProblem } from '../../lib/scan-plan';
 import { flyToBill, scanTone, toneFor, wakeScanSound } from '../../lib/scan-feedback';
 
 type ScanAddLike = ReturnType<typeof planScans>['add'][number];
@@ -1150,33 +1150,55 @@ export function PayFlow({
     const id = window.setTimeout(() => setScanNote(null), 5000);
     return () => window.clearTimeout(id);
   }, [scanNote]);
+  /*
+   * Owner, 2026-12-27 — the camera sheet stays open for the next scan and covers the bill, so it says what the last
+   * scan did: the product and how many are on the bill now, and the bill's total — or why it could not go on.
+   */
+  /** Bumped to close the till's camera from outside it: a queued scan that opened a size sheet. */
+  const [cameraCloseN, setCameraCloseN] = useState(0);
+  const [cameraLast, setCameraLast] = useState<{ productId: string; variantId?: string; name: string } | { note: string } | null>(null);
   const scanWords = (p: ScanProblem) => (p.kind === 'miss' ? t('desk.scanMiss', { code: p.code }) : p.kind === 'stock' ? t('desk.scanNoStock', { name: p.name }) : t('desk.scanFull'));
   /** One scan or a queue of them: each that can go on does, and the last that cannot is said out loud. */
-  const onScans = (codes: readonly string[]) => {
+  /**
+   * `fromCamera` (blind QA 2026-12-27, F1): the open camera sheet already says a code is unknown, so the till's own
+   * answer for a scanner — the code put in the search, the products panel opened — would only wait behind the sheet.
+   */
+  const onScans = (codes: readonly string[], fromCamera = false): 'close' | undefined => {
     const { add, problem } = planScans(codes, products, productCountOf, lines.length, MAX_LINES, counted);
     // addProduct would refuse these quietly; a scan has no tile to show why, so it says.
     if (problem) felt(BUZZ.tooMany);
     setScanNote(problem ? scanWords(problem) : null);
-    if (problem?.kind === 'miss' && !wide) setMenuOpen(true);
+    if (problem?.kind === 'miss' && !wide && !fromCamera) setMenuOpen(true);
     let landed: ScanAddLike | null = null;
     let refused = Boolean(problem);
+    let asked = false;
+    let refusedName: string | null = null;
     for (const a of add) {
       const did = addProduct(a.product, a.size);
       if (did === 'added') landed = a;
-      else if (did === 'refused') refused = true;
+      else if (did === 'refused') {
+        refused = true;
+        refusedName = a.size ? sizedName(a.product, a.size) : a.product.name;
+      } else if (did === 'asked') asked = true;
     }
     // A missed code goes in the box; a good scan after it empties the box again (blind QA: it kept the grid empty).
     const seedN = nextSeedN();
-    setSearchSeed((prev) => seedAfterScans(prev, problem?.kind === 'miss' ? problem.code : null, landed !== null, seedN));
+    setSearchSeed((prev) => seedAfterScans(prev, problem?.kind === 'miss' && !fromCamera ? problem.code : null, landed !== null, seedN));
     // Retail QA, 25 Dec 2026 — heard and seen: a beep and the product onto the bill, or the low tone for one that could not go on.
     const tone = toneFor(refused, landed !== null);
     if (sound && tone) scanTone(tone);
+    const camera = cameraAfterScan({ asked, problem: Boolean(problem), landed: landed !== null, refused: refusedName !== null });
+    if (camera === 'problem' && problem) setCameraLast({ note: scanWords(problem) });
+    else if (camera === 'added' && landed)
+      setCameraLast({ productId: landed.product.id, variantId: landed.size?.id, name: landed.size ? sizedName(landed.product, landed.size) : landed.product.name });
+    else if (camera === 'refused' && refusedName) setCameraLast({ note: t('desk.scanRefused', { name: refusedName }) });
     if (landed) {
       flyToBill(
         { name: landed.size ? sizedName(landed.product, landed.size) : landed.product.name, imageUrl: landed.product.imageUrl ?? null, plus: t('desk.scanPlusOne') },
         ['.pf-wide-total .pf-total-figure', '.pf-total .pf-total-figure'],
       );
     }
+    return camera === 'close' ? 'close' : undefined;
   };
   // Only on the screen where products are picked: on 'how', 'qr' and 'done' a scan would change a bill being paid.
   // Listening from the first moment, not from when the shelf is in: a bottle scanned while it loads waits in the queue.
@@ -1218,8 +1240,11 @@ export function PayFlow({
     const waiting = takeScans();
     if (waiting.length === 0) return;
     // A shelf that failed to load is empty, not a shelf with nothing on it: say so rather than call each bottle unknown.
-    if (productsFailed) setScanNote(t('desk.scanShelfFailed'));
-    else onScans(waiting);
+    // Review 2026-12-27 — the open camera says so too, and gives way to a size sheet the queued scan opened.
+    if (productsFailed) {
+      setScanNote(t('desk.scanShelfFailed'));
+      setCameraLast({ note: t('desk.scanShelfFailed') });
+    } else if (onScans(waiting) === 'close') setCameraCloseN((n) => n + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productsOnly, productsLoaded]);
   // No buzz on the way down: the count and the total both drop, and a removal that felt like an addition is a lie.
@@ -1364,6 +1389,19 @@ export function PayFlow({
   const toggleSound = () => setSoundOn(!sound);
 
   const money = (minor: number) => formatMoney(String(minor));
+  const cameraStatus =
+    cameraLast === null
+      ? null
+      : 'note' in cameraLast
+        ? cameraLast.note
+        : t('desk.scanAdded', { name: cameraLast.name, n: productCountOf(cameraLast.productId, cameraLast.variantId), total: money(totalMinor) });
+  /** A code from the till's camera: onto the bill now, or — shelf still loading — queued, and the sheet says it waits. */
+  const cameraScan = (code: string): 'close' | undefined => {
+    if (productsLoaded) return onScans([code], true);
+    queueScan(code);
+    setCameraLast({ note: t('desk.scanWaiting') });
+    return undefined;
+  };
   const modeWord = (mode: PaymentMode) => (PAYMENT_MODES.some((m) => m.value === mode) ? tcr(`pay.${mode}`) : mode);
   /** The ways this bill is paid when the tile `mode` is tapped: two when a first way is held and differs, else one. */
   // Jira GRW-648 — `dueMinor`, not `totalMinor`: the ways of paying add up to the money that crossed the
@@ -3061,7 +3099,10 @@ export function PayFlow({
               productsOnly={productsOnly}
               productCategory={productCategory}
               searchSeed={searchSeed}
-              onCameraScan={counted ? (code) => (productsLoaded ? onScans([code]) : queueScan(code)) : undefined}
+              onCameraScan={counted ? cameraScan : undefined}
+              cameraStatus={cameraStatus}
+              onCameraOpen={() => setCameraLast(null)}
+              cameraCloseN={cameraCloseN}
               categoryBar={
                 productsOnly ? (
                   <DeskProductCategories
@@ -3464,7 +3505,14 @@ export function PayFlow({
               {/* Owner, 2026-11-30 — the phone's camera scans onto the bill exactly as a USB scanner does (onScans). A
                   kitchen's dishes carry no codes, so its slot stays empty. */}
               {counted ? (
-                <ScanBarcodeButton className="pf-who-add pf-who-scan" onScan={(code) => (productsLoaded ? onScans([code]) : queueScan(code))} />
+                <ScanBarcodeButton
+                  className="pf-who-add pf-who-scan"
+                  keepOpen
+                  status={cameraStatus}
+                  onOpen={() => setCameraLast(null)}
+                  closeN={cameraCloseN}
+                  onScan={cameraScan}
+                />
               ) : (
                 <span className="pf-who-add pf-who-gap" aria-hidden="true" />
               )}
