@@ -103,3 +103,16 @@ export function foldLine(s: StockReportStyle, t: (key: string, values: { count: 
   if (sum.negative > 0) parts.push(t('foldNegative', { count: sum.negative }));
   return { line: parts.join(' · '), noCost: sum.withoutCost > 0 ? t('foldNoCost', { count: sum.withoutCost }) : null };
 }
+
+/**
+ * Owner, 2026-12-27 — the cost card said "11 sizes have no cost price" beside the chip "Missing cost (6)": sizes beside products,
+ * so one looked wrong. The chip keeps counting products (its number is the cards it shows); the card names the sizes and the
+ * products that hold them: "11 sizes in 6 products have no cost price". Its products are `stylesWithUncostedSizes`, not the chip's
+ * `stylesMissingCost`: the chip also holds a product with no cost and nothing on the shelf, which holds none of the sizes. An older
+ * API that sends no such count keeps the sizes sentence.
+ */
+export function missingCostLine(totals: StockReportTotals, t: (key: string, values: Record<string, number>) => string): string {
+  const products = totals.stylesWithUncostedSizes;
+  if (products === undefined) return t('withoutCost', { count: totals.sizesWithoutCost });
+  return t('withoutCostInProducts', { sizes: totals.sizesWithoutCost, products });
+}

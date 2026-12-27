@@ -11,7 +11,7 @@ import { SearchClear } from '../../components/SearchClear';
 import { useBranch } from '../../components/BranchProvider';
 import { useSession } from '../../components/SessionProvider';
 import { ThrownAwayCard } from './ThrownAwayCard';
-import { chipCounts, chipLabel, filterStyles, filtersOnlyThePage, foldLine, hasSizes, matchingStyles, PAGE_SIZE, readStockPage, stockQuery, wholeRupees, type StockFilter } from './stock-report-view';
+import { chipCounts, chipLabel, filterStyles, filtersOnlyThePage, foldLine, hasSizes, matchingStyles, missingCostLine, PAGE_SIZE, readStockPage, stockQuery, wholeRupees, type StockFilter } from './stock-report-view';
 
 type StockView = 'cards' | 'table';
 
@@ -401,7 +401,7 @@ function Totals({ data, money, count }: { data: StockReportPage; money: (m: stri
           <p className="srp-worth-label">{t('kpiHealthLabel')}</p>
           <p className="srp-kpi-num">{count(totals.sizesWithoutCost + totals.negativeSizes)}</p>
           <div className="srp-kpi-warns">
-            {totals.sizesWithoutCost > 0 ? <p className="srp-warn">{t('withoutCost', { count: totals.sizesWithoutCost })}</p> : null}
+            {totals.sizesWithoutCost > 0 ? <p className="srp-warn">{missingCostLine(totals, (key, values) => t(key as 'withoutCost', values))}</p> : null}
             {totals.negativeSizes > 0 ? <p className="srp-warn srp-warn-danger">{t('negative', { count: totals.negativeSizes })}</p> : null}
           </div>
         </div>
