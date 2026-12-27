@@ -327,6 +327,60 @@
   color: var(--text);
 }
 
+/* Owner, 2026-12-27 — "Sales | Profit" over the Overview's one chart: the segmented filter (35-segmented-filter.css),
+   each button a thumb's height, the pair as wide as the card. The words may wrap rather than scroll at 344px. */
+.rr-chart-switch.page-tabs {
+  display: flex;
+  margin: var(--sp-3) 0 0;
+}
+
+.rr-chart-switch .page-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 2.75rem;
+  white-space: normal;
+}
+
+/* A chart with days below ₹0 (Profit after expenses): each column is split at the ₹0 line — gains stand on it, losses
+   hang from it in red. The step lines are spaced by the component (inline background size). */
+.rr-bars.is-signed.cr-bars .cr-bar-col:not(.rr-ycol) .cr-bar-slot {
+  flex-direction: column;
+  align-items: stretch;
+  border-bottom-color: var(--border);
+}
+
+.rr-up,
+.rr-down {
+  display: flex;
+  flex-direction: column;
+  flex-basis: 0;
+  min-height: 0;
+}
+
+.rr-up {
+  justify-content: flex-end;
+  /* The ₹0 line, a shade darker than the step lines, as the baseline is on the Sales chart. */
+  border-bottom: 1px solid color-mix(in srgb, var(--muted) 55%, transparent);
+}
+
+.rr-down {
+  justify-content: flex-start;
+}
+
+.rr-bars .cr-bar-col .cr-bar.is-loss {
+  background: var(--danger);
+  border-radius: 0 0 3px 3px;
+}
+
+.rr-bars .is-today .cr-bar.is-loss {
+  background: color-mix(in srgb, var(--danger) 22%, var(--surface));
+  outline-color: var(--danger);
+}
+
+.rr-bars .cr-bar-col.is-loss .cr-bar-top {
+  color: var(--danger);
+}
+
 /* The two colours' names, under the chart. */
 .rr-legend {
   display: flex;

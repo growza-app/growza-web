@@ -3496,7 +3496,11 @@ export interface RestaurantOverviewPage {
     missingDishes?: number;
     thrownMinor?: number;
   } | null;
-  byDay: Array<{ day: string; salesMinor: number }>;
+  /**
+   * Owner, 2026-12-27 — `profitMinor` is that day's profit (before expenses), for the "Sales | Profit" chart. Sent only to
+   * someone who sees cost, and only when the days have a profit at all; absent otherwise and from an older API.
+   */
+  byDay: Array<{ day: string; salesMinor: number; profitMinor?: number }>;
   /**
    * Owner, 2026-11-24 — Sales by where the order came from (dine_in · takeaway · delivery for the restaurant's own,
    * swiggy · zomato for an app), the top dish and the busiest hour, for "Where sales came from" and "Worth a look".
