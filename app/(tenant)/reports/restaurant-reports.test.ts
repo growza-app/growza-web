@@ -258,8 +258,15 @@ describe('Sales', () => {
         for (let k = 1; k < named.length; k++) {
           expect(named[k]! - named[k - 1]!, `${n} bars`).toBeGreaterThanOrEqual(Math.max(2, n / 4));
         }
+        // Code review — the last bar's name is the edge-aligned one that spills: never named, unless it is the only bar.
+        if (n > 1) expect(named, `${n} bars`).not.toContain(n - 1);
       }
       expect(Array.from({ length: 24 }, (_, i) => i).filter(namedBar(24))).toEqual([0, 6, 12, 18]);
+      expect(Array.from({ length: 1 }, (_, i) => i).filter(namedBar(1))).toEqual([0]);
+      // 13 bars (5 pm round to 5 am) named its last bar, 5 am, a step after 1 am; 3, 5 and 7 bars did too.
+      expect(Array.from({ length: 13 }, (_, i) => i).filter(namedBar(13))).toEqual([0, 4, 8]);
+      expect(Array.from({ length: 5 }, (_, i) => i).filter(namedBar(5))).toEqual([0, 2]);
+      expect(Array.from({ length: 3 }, (_, i) => i).filter(namedBar(3))).toEqual([0]);
     });
 
     it('with no sales at all the tab still says there is nothing yet', () => {

@@ -195,10 +195,14 @@ export function namedHour(first: number, last: number): (h: number) => boolean {
  * bars side by side, and at least a quarter of the chart between two — at 344px about 60px, against the 55px an edge name and
  * a centred one need (measured: "10 am" 35px, "1 pm" 29px). 16 bars: 10 am, 2 pm, 6 pm, 10 pm. All 24: 12 am, 6 am, 12 pm,
  * 6 pm. Every bar still says its hour to a screen reader.
+ *
+ * Code review, 2026-12-27 — the last bar is never named (unless it is the only one): its name is the one aligned inward from
+ * the card's edge, and with the phone's text at 150% it can reach the name before it even a quarter of the chart away (13
+ * bars, 5 pm round to 5 am, named 5 am).
  */
 export function namedBar(count: number): (i: number) => boolean {
   const step = Math.max(2, Math.ceil(count / 4));
-  return (i) => i % step === 0;
+  return (i) => i % step === 0 && (i === 0 || i !== count - 1);
 }
 
 /**
