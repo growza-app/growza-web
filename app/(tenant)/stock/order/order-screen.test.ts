@@ -118,7 +118,7 @@ describe('the words, in both languages', () => {
 });
 
 describe('owner, 2026-12-27 — each row says why to order: how long the shelf lasts', () => {
-  const row = (stock: number, soldRecent: number | undefined, basis: 'last_year' | 'recent' | 'none' = 'recent') => ({ stock, soldRecent, basis });
+  const row = (stock: number, soldRecent: number | undefined, basis?: 'last_year' | 'recent' | 'none') => ({ stock, soldRecent, basis: basis ?? 'recent' });
   const words = (lang: 'en' | 'hi') => createTranslator({ locale: lang, messages: { r: messages(lang) }, namespace: 'r' });
 
   it('days left = on the shelf ÷ (sold in 30 days ÷ 30), rounded down', () => {
@@ -126,16 +126,32 @@ describe('owner, 2026-12-27 — each row says why to order: how long the shelf l
     expect(shelfDaysLeft(row(3, 30))).toBe(3);
     expect(shelfDaysLeft(row(1, 2))).toBe(15);
     expect(shelfDaysLeft(row(1, 60))).toBe(0);
-    // A last-year row has the last 30 days too.
-    expect(shelfDaysLeft(row(50, 43, 'last_year'))).toBe(34);
   });
 
-  it('nothing on the shelf is out of stock; no pace, or a row that already says "None left", has no line', () => {
+  it('nothing on the shelf is out of stock; no pace has no line', () => {
     expect(shelfDaysLeft(row(0, 12))).toBe('out');
-    expect(shelfDaysLeft(row(-2, 12, 'last_year'))).toBe('out');
+    expect(shelfDaysLeft(row(-2, 12))).toBe('out');
+    expect(shelfDaysLeft(row(8, 0))).toBeNull();
+    expect(shelfDaysLeft(row(8, undefined))).toBeNull();
+  });
+
+  it('code review #1 — only a row whose number came from the last 30 days: a last-year row shows last year’s count', () => {
+    // A seasonal size: 1 sold lately, 20 on the shelf — "about 600 days" beside an Order suggestion from last year.
+    expect(shelfDaysLeft(row(20, 1, 'last_year'))).toBeNull();
+    expect(shelfDaysLeft(row(50, 43, 'last_year'))).toBeNull();
+    expect(shelfDaysLeft(row(0, 12, 'last_year'))).toBeNull();
     expect(shelfDaysLeft(row(0, 0, 'none'))).toBeNull();
-    expect(shelfDaysLeft(row(8, 0, 'last_year'))).toBeNull();
-    expect(shelfDaysLeft(row(8, undefined, 'last_year'))).toBeNull();
+  });
+
+  it('code review #2 — past a year there is no line; a year exactly still says so', () => {
+    expect(shelfDaysLeft(row(366, 30))).toBeNull();
+    expect(shelfDaysLeft(row(365, 30))).toBe(365);
+    expect(shelfDaysLeft(row(500, 1))).toBeNull();
+  });
+
+  it('code review #3 — an older API (no basis): the row says "None left", and no "Out of stock" under it', () => {
+    expect(shelfDaysLeft({ stock: 0, soldRecent: undefined, basis: undefined })).toBeNull();
+    expect(shelfDaysLeft({ stock: 10, soldRecent: undefined, basis: undefined })).toBeNull();
   });
 
   it('the words, in English and Hindi', () => {

@@ -735,6 +735,9 @@
 }
 
 /* Owner's review 2026-11-13 — the "no sales last year" line on the reorder list sits flush under the tab bar. */
+.ro-warn {
+  margin-top: 0;
+}
 /* Owner, 2026-12-27 — the row's reason to order, one plain line under the numbers it came from. */
 .ro-runs {
   margin: 0;
@@ -744,9 +747,6 @@
 }
 .ro-runs.is-out {
   color: var(--danger);
-}
-.ro-warn {
-  margin-top: 0;
 }
 
 /* Owner, 2026-11-14 — Profit, Payments, Discounts & free (reports/money). The rest is the srp cards above. */
