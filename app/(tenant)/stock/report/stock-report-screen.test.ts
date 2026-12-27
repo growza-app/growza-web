@@ -90,7 +90,10 @@ describe('laid out for a thumb at 344px', () => {
     expect(css).toMatch(/\.srp-sizes\s*\{[^}]*flex-wrap: wrap/);
     // The sideways scrollers in this sheet are the report tab bar on a phone (owner's review 2026-11-13) and, since
     // 2026-11-28, the one line of filters ("taking too much space"); the sizes themselves still wrap.
-    expect(css.replace(/\.srp-nav \{[^}]*\}/g, '').replace(/\.srp-toolbar \.srp-filter-pills \{[^}]*\}/g, '')).not.toMatch(/overflow-x:\s*(auto|scroll)/);
+    // Blind QA 2026-12-27 — and the Table view's box, which scrolls its own wide table (never the page) so the Sizes column is reached.
+    expect(
+      css.replace(/\.srp-nav \{[^}]*\}/g, '').replace(/\.srp-toolbar \.srp-filter-pills \{[^}]*\}/g, '').replace(/\n\.srp-table-card \{[^}]*\}/g, ''),
+    ).not.toMatch(/overflow-x:\s*(auto|scroll)/);
   });
 
   it('the toolbar is two lines and no card on a phone: layout and export are 44px icon buttons that keep their words for a screen reader', () => {

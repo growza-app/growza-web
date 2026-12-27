@@ -323,7 +323,7 @@ export function StockReportClient() {
             </p>
           ) : null}
           {visibleStyles.length === 0 ? null : view === 'table' ? (
-            <div className="srp-table-card">
+            <div className="srp-table-card" role="region" aria-label={t('tableLabel')} tabIndex={0}>
               <table className="srp-table">
                 <thead>
                   <tr>

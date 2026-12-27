@@ -184,6 +184,15 @@ describe('a style’s sizes fold to one line', () => {
     expect(hasSizes(eight)).toBe(true);
   });
 
+  it('at 344px the wide table scrolls inside its own box, so the Sizes column and its button are reached (blind QA 2026-12-27)', () => {
+    const box = /\n\.srp-table-card \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(box).toContain('overflow-x: auto;');
+    expect(box).not.toMatch(/overflow:\s*hidden/);
+    expect(client).toContain(`<div className="srp-table-card" role="region" aria-label={t('tableLabel')} tabIndex={0}>`);
+    expect(en('tableLabel')).toBe('Stock by style (scrolls sideways)');
+    expect(hiT('tableLabel')).toBe('स्टाइल के हिसाब से स्टॉक (बगल में खिसकाएँ)');
+  });
+
   it('the card and the table row show the line, and a 44px button opens the full list', () => {
     expect(client).toContain('aria-expanded={open}');
     expect(client).toContain('aria-controls={listId}');
