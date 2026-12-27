@@ -244,7 +244,8 @@ button.exp-open {
 
 /* A phone: the name with the amount at its end, the date and who under them. A name too long to share its line with the
    amount (a salary with the person and the month, at large text) takes the whole width and the amount goes under it, so
-   the name is not squeezed into a narrow column beside the amount (QA, 2026-12-28: five lines at 320px, 150% text). */
+   the name is not squeezed into a narrow column beside the amount (QA, 2026-12-28: five lines at 320px, 150% text).
+   In the DOM the date line comes before the amount; `order: 1` puts it after, so the amount stays on the name's line. */
 .exp-line {
   display: flex;
   flex-wrap: wrap;
@@ -263,6 +264,7 @@ button.exp-open {
 .exp-meta {
   grid-area: meta;
   flex: 1 1 100%;
+  order: 1;
   color: var(--muted);
   font-size: var(--fs-3);
   overflow-wrap: anywhere;
@@ -295,6 +297,10 @@ button.exp-open {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
     grid-template-areas: 'what meta amt';
+  }
+
+  .exp-meta {
+    order: 0;
   }
 }
 
