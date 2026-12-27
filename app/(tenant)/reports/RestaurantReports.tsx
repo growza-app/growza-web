@@ -364,6 +364,27 @@ function ProfitFigure({ p, money, spentMinor = null }: { p: NonNullable<Restaura
 /** Owner, 2026-12-27 — what the Overview's one chart shows: each day's Sales, or each day's profit. */
 export type OverviewChart = 'sales' | 'profit';
 
+/**
+ * Code review 2026-12-27 #2 — each day's amount to the rupee, so the bars add up EXACTLY to the figure above them
+ * (`total`, whole rupees in paise). Largest remainder: every day rounded down, then the rupees left over go one each to the
+ * days with the biggest remainders (an earlier day on a tie). The same rule on both sides of zero; never "-₹0".
+ */
+export function rupeesAddingUp(minors: number[], total: number): number[] {
+  const base = minors.map((m) => Math.floor(m / 100));
+  const order = minors
+    .map((m, i) => ({ i, rem: m / 100 - base[i]! }))
+    .sort((a, b) => b.rem - a.rem || a.i - b.i)
+    .map((x) => x.i);
+  let left = Math.round(total / 100) - base.reduce((n, b) => n + b, 0);
+  for (let k = 0; left !== 0 && order.length > 0; k++) {
+    // Over: the biggest remainders gain a rupee. Under (a figure rounded down past the days): the smallest lose one.
+    const i = left > 0 ? order[k % order.length]! : order[order.length - 1 - (k % order.length)]!;
+    base[i] = base[i]! + (left > 0 ? 1 : -1);
+    left += left > 0 ? -1 : 1;
+  }
+  return base.map((b) => b * 100 || 0);
+}
+
 export function OverviewTab({
   data,
   todayISO,
@@ -371,16 +392,24 @@ export function OverviewTab({
   onOpen,
   spentMinor = null,
   spentByDay = null,
-  chart: firstChart = 'sales',
+  chart: chartProp,
+  onChart,
 }: {
   data: RestaurantOverviewPage;
   todayISO?: string;
   /** Owner, 2026-12-12 — Reports › Expenses for the same days, for the Profit figure's "After expenses" line. */
   spentMinor?: number | null;
-  /** Owner, 2026-12-27 — the same read's spending by day (`YYYY-MM-DD` → paise), for the chart's Profit. Null: none to take off. */
-  spentByDay?: Record<string, number> | null;
-  /** Which the chart shows first: Sales (the default), or Profit. */
+  /**
+   * Owner, 2026-12-27 — the same read's spending by day (`YYYY-MM-DD` → paise), for the chart's Profit. Null: none to take
+   * off (may not read expenses, or the read failed). `'loading'`: not back yet for these days.
+   */
+  spentByDay?: Record<string, number> | 'loading' | null;
+  /**
+   * What the chart shows: Sales (the default) or Profit. Code review 2026-12-27 #1 — held by the screen (with `onChart`),
+   * so it outlives the tab being drawn again for other dates or another branch. Without `onChart`, the tab holds it.
+   */
   chart?: OverviewChart;
+  onChart?: (chart: OverviewChart) => void;
   /** How many tips this week; null while unread, or when the Tips tab cannot be opened. */
   tipCount?: number | null;
   onOpen?: (tab: RestaurantTab) => void;
@@ -389,7 +418,9 @@ export function OverviewTab({
   const pr = useTranslations('moneyReports.profit');
   const locale = useLocale();
   const money: Money = (m) => rupees(m, locale);
-  const [chart, setChart] = useState<OverviewChart>(firstChart);
+  const [ownChart, setOwnChart] = useState<OverviewChart>(chartProp ?? 'sales');
+  const chart = onChart ? (chartProp ?? 'sales') : ownChart;
+  const setChart = onChart ?? setOwnChart;
   if (data.sales.value === 0 && data.bills.value === 0) {
     // Develop QA 2026-12-16 — a week with rent paid and nothing sold is a loss, not an empty page: what was spent, and
     // what is left after it (below zero), stay on screen. Nothing spent either: the plain empty line.
@@ -430,14 +461,19 @@ export function OverviewTab({
    * The switch is there only when every day has a profit (the viewer sees cost and the days have one). Whoever may not
    * read expenses sees the profit before them, and the words say "Profit", as the figure above does.
    */
-  const hasProfit = data.byDay.length > 0 && data.byDay.every((d) => typeof d.profitMinor === 'number');
-  const afterSpent = spentMinor !== null && spentMinor > 0 && spentByDay !== null;
-  const showing: OverviewChart = hasProfit ? chart : 'sales';
-  const shown =
-    showing === 'profit'
-      ? points.map((p, i) => ({ ...p, minor: toRupee(data.byDay[i]!.profitMinor!) - (afterSpent ? toRupee(spentByDay![p.key] ?? 0) : 0) }))
-      : points;
-  const profitWord = afterSpent ? t('overview.chartProfitAfter') : t('overview.chartProfit');
+  const hasProfit = data.byDay.length > 0 && data.byDay.every((d) => typeof d.profitMinor === 'number') && data.profit?.profitMinor != null;
+  // Code review 2026-12-27 #3 — until the expenses for these days are back, Profit cannot be drawn without a jump: its
+  // button waits (disabled) and the chart stays on Sales. A failed read is null, and Profit is the profit before expenses.
+  const spendLoading = spentByDay === 'loading';
+  const byDaySpent = spentByDay !== null && spentByDay !== 'loading' ? spentByDay : null;
+  const afterSpent = spentMinor !== null && spentMinor > 0 && byDaySpent !== null;
+  const showing: OverviewChart = hasProfit && !spendLoading ? chart : 'sales';
+  // The figure above the chart, to the rupee (ProfitFigure); the day bars add up to it exactly.
+  const profitTotal = hasProfit ? (afterSpent ? toRupee(data.profit!.profitMinor!) - toRupee(spentMinor!) : toRupee(data.profit!.profitMinor!)) : 0;
+  const dayRupees =
+    showing === 'profit' ? rupeesAddingUp(data.byDay.map((d) => d.profitMinor! - (afterSpent ? (byDaySpent![d.day] ?? 0) : 0)), profitTotal) : null;
+  const shown = dayRupees ? points.map((p, i) => ({ ...p, minor: dayRupees[i]! })) : points;
+  const profitWord = afterSpent || spendLoading ? t('overview.chartProfitAfter') : t('overview.chartProfit');
   return (
     <>
       <section className="cr-card rr-card" aria-labelledby="rr-sales-h">
@@ -474,7 +510,14 @@ export function OverviewTab({
         {hasProfit ? (
           <div className="page-tabs rr-chart-switch" role="group" aria-label={t('overview.chartShows')}>
             {(['sales', 'profit'] as const).map((k) => (
-              <button key={k} type="button" className={`page-tab${showing === k ? ' active' : ''}`} aria-pressed={showing === k} onClick={() => setChart(k)}>
+              <button
+                key={k}
+                type="button"
+                className={`page-tab${showing === k ? ' active' : ''}`}
+                aria-pressed={showing === k}
+                disabled={k === 'profit' && spendLoading}
+                onClick={() => setChart(k)}
+              >
                 {k === 'sales' ? t('overview.chartSales') : profitWord}
               </button>
             ))}
@@ -1464,7 +1507,10 @@ export function RestaurantReports({ initialTab = 'overview' }: { initialTab?: Re
   const [dates, setDates] = useState(() => defaultReportRange(todayISO));
   const [expSlot, setExpSlot] = useState<HTMLElement | null>(null);
   const spent = useExpensesSpent(dates.fromISO, dates.toISO, branch, tab === 'overview');
-  const spentMinor = spent?.totalMinor ?? null;
+  const spentMinor = spent !== null && spent !== 'loading' ? spent.totalMinor : null;
+  const spentByDay = spent === 'loading' ? 'loading' : (spent?.byDay ?? null);
+  // Code review 2026-12-27 #1 — the Overview chart's Sales | Profit, kept here so new dates or a branch do not reset it.
+  const [overviewChart, setOverviewChart] = useState<OverviewChart>('sales');
   /*
    * The data is kept WITH the tab, dates and branch it was read for. Found by the restaurant browser suite: on a tab switch
    * React draws once with the new tab before the effect clears the old data, and the Sales tab drew the Overview's payload
@@ -1614,7 +1660,7 @@ export function RestaurantReports({ initialTab = 'overview' }: { initialTab?: Re
       ) : data === null ? (
         <div className="cr-card cr-skeleton" aria-busy="true" />
       ) : tab === 'overview' ? (
-        <OverviewTab data={data as RestaurantOverviewPage} todayISO={todayISO} tipCount={tipCount} onOpen={choose} spentMinor={spentMinor} spentByDay={spent?.byDay ?? null} />
+        <OverviewTab data={data as RestaurantOverviewPage} todayISO={todayISO} tipCount={tipCount} onOpen={choose} spentMinor={spentMinor} spentByDay={spentByDay} chart={overviewChart} onChart={setOverviewChart} />
       ) : tab === 'sales' ? (
         <SalesTab data={data as RestaurantSalesPage} />
       ) : tab === 'items' ? (

@@ -26,7 +26,7 @@ import dynamic from 'next/dynamic';
 const loadingCard = () => <div className="cr-card cr-skeleton" aria-busy="true" />;
 const StockReportClient = dynamic(() => import('../stock/report/StockReportClient').then((m) => m.StockReportClient), { loading: loadingCard });
 const OrderClient = dynamic(() => import('../stock/order/OrderClient').then((m) => m.OrderClient), { loading: loadingCard });
-import { CustomersTab, ItemsTab, List, OverviewTab, ReportWordsContext, rupees, SalesTab, Small } from './RestaurantReports';
+import { CustomersTab, ItemsTab, List, type OverviewChart, OverviewTab, ReportWordsContext, rupees, SalesTab, Small } from './RestaurantReports';
 import type { RestaurantTab } from './restaurant-tabs';
 import { SHOP_TABS, type ShopTab } from './shop-tabs';
 import { ExpensesReport } from './money/ExpensesReport';
@@ -78,7 +78,10 @@ export function ShopReports({ initialTab = 'overview', from, to }: { initialTab?
   const [dates, setDates] = useState(() => (from && to ? clampReportRange(from, to, todayISO, 'to') : defaultReportRange(todayISO)));
   const [expSlot, setExpSlot] = useState<HTMLElement | null>(null);
   const spent = useExpensesSpent(dates.fromISO, dates.toISO, branch, tab === 'overview');
-  const spentMinor = spent?.totalMinor ?? null;
+  const spentMinor = spent !== null && spent !== 'loading' ? spent.totalMinor : null;
+  const spentByDay = spent === 'loading' ? 'loading' : (spent?.byDay ?? null);
+  // Code review 2026-12-27 #1 — the Overview chart's Sales | Profit, kept here so new dates or a branch do not reset it.
+  const [overviewChart, setOverviewChart] = useState<OverviewChart>('sales');
   // The Stock report and the Reorder list read their own data, and a shelf is counted now: no dates for either.
   // Expenses reads its own data, but on the same dates as the tabs beside it (design review 2026-12-12).
   const own = tab === 'stock' || tab === 'reorder' || tab === 'expenses';
@@ -202,7 +205,7 @@ export function ShopReports({ initialTab = 'overview', from, to }: { initialTab?
         ) : data === null ? (
           <div className="cr-card cr-skeleton" aria-busy="true" />
         ) : tab === 'overview' ? (
-          <OverviewTab data={data as RestaurantOverviewPage} todayISO={todayISO} onOpen={openFromOverview} spentMinor={spentMinor} spentByDay={spent?.byDay ?? null} />
+          <OverviewTab data={data as RestaurantOverviewPage} todayISO={todayISO} onOpen={openFromOverview} spentMinor={spentMinor} spentByDay={spentByDay} chart={overviewChart} onChart={setOverviewChart} />
         ) : tab === 'sales' ? (
           <SalesTab data={data as RestaurantSalesPage} />
         ) : tab === 'customers' ? (

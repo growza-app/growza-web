@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import en from '../../../messages/en.json';
 import hi from '../../../messages/hi.json';
 import type { RestaurantCustomersPage, RestaurantItemsPage, RestaurantOverviewPage, RestaurantSalesPage, RestaurantTipsPage } from '../lib/api-types';
-import { CustomersTab, ItemsTab, OverviewTab, ReportWordsContext, SalesTab, signedScale, TipsTab } from './RestaurantReports';
+import { CustomersTab, ItemsTab, OverviewTab, ReportWordsContext, rupeesAddingUp, SalesTab, signedScale, TipsTab } from './RestaurantReports';
 
 /**
  * Jira GRW-758 — the restaurant's Reports tabs, against the owner's rule of 2026-11-24: "very clean and precise, not too
@@ -259,11 +259,66 @@ describe('owner, 2026-12-27 — the Overview chart: "Sales | Profit", profit aft
   });
 
   it('never "-₹0": ₹400 of profit less ₹400.40 spent is ₹0, and no loss', () => {
-    const data = { ...withProfit, byDay: withProfit.byDay.map((d, i) => ({ ...d, profitMinor: i === 4 ? 40_000 : PROFIT[i]! })) };
-    const html = render('en', createElement(OverviewTab, { data, spentMinor, spentByDay: { '2026-11-22': 40_040 }, chart: 'profit' }));
+    const byDay = withProfit.byDay.map((d, i) => ({ ...d, profitMinor: i === 4 ? 40_000 : PROFIT[i]! }));
+    const data = { ...withProfit, byDay, profit: { ...withProfit.profit!, profitMinor: byDay.reduce((n, d) => n + d.profitMinor, 0) } };
+    const html = render('en', createElement(OverviewTab, { data, spentMinor: 40_040, spentByDay: { '2026-11-22': 40_040 }, chart: 'profit' }));
     expect(srOf(html)[4]).toMatch(/22 Nov ₹0$/);
     expect(text(html)).not.toContain('-₹0');
     expect(html).not.toContain('is-loss');
+  });
+
+  const sumOf = (html: string) =>
+    srOf(html)
+      .map((x) => Number(x.replace(/ loss$/, '').replace(/^.* (-?)₹([\d,]+)$/, '$1$2').replace(/,/g, '')))
+      .reduce((n, v) => n + v, 0);
+
+  it('code review #2 — the bars add up EXACTLY to the figure above them: 7 days of ₹100.50 is ₹704, not 7 × ₹101', () => {
+    const days = (m: number): RestaurantOverviewPage => ({
+      ...overview,
+      profit: { ...overview.profit!, profitMinor: 7 * m },
+      byDay: overview.byDay.map((d) => ({ ...d, profitMinor: m })),
+    });
+    const up = render('en', createElement(OverviewTab, { data: days(10_050), chart: 'profit' }));
+    expect(text(up)).toContain('Profit ₹704');
+    expect(sumOf(up)).toBe(704);
+    // Below zero the same way: −₹703.50 is shown as −₹703, and the days add up to it.
+    const down = render('en', createElement(OverviewTab, { data: days(-10_050), chart: 'profit' }));
+    expect(text(down)).toContain('Profit -₹703');
+    expect(sumOf(down)).toBe(-703);
+    // With expenses: the figure is profit − expenses, each to the rupee, and the days add up to that.
+    const spent = { '2026-11-19': 33_333, '2026-11-21': 2_500_050 };
+    const after = render('en', createElement(OverviewTab, { data: days(10_050), spentMinor: 2_533_383, spentByDay: spent, chart: 'profit' }));
+    expect(text(after)).toContain('Profit after expenses -₹24,630');
+    expect(sumOf(after)).toBe(704 - 25_334);
+  });
+
+  it('largest remainder: the same rule both sides of zero, never -0, earlier day first on a tie', () => {
+    expect(rupeesAddingUp(Array(7).fill(10_050), 70_400)).toEqual([10_100, 10_100, 10_100, 10_100, 10_000, 10_000, 10_000]);
+    expect(rupeesAddingUp([-150, 150], 0)).toEqual([-100, 100]);
+    expect(rupeesAddingUp([-40, 0], 0).map((v) => Object.is(v, -0))).toEqual([false, false]);
+    expect(rupeesAddingUp([-40, 0], 0)).toEqual([0, 0]);
+    expect(rupeesAddingUp([], 0)).toEqual([]);
+  });
+
+  it('code review #1 — the screen holds Sales | Profit, so new dates or a branch (the tab drawn again) keep the choice', () => {
+    const held = render('en', createElement(OverviewTab, { data: withProfit, chart: 'profit', onChart: () => {} }));
+    expect(held).toMatch(/aria-pressed="true">Profit<\/button>/);
+    for (const file of ['./RestaurantReports.tsx', './ShopReports.tsx']) {
+      const src = readFileSync(new URL(file, import.meta.url), 'utf8');
+      expect(src).toContain("const [overviewChart, setOverviewChart] = useState<OverviewChart>('sales');");
+      expect(src).toContain('chart={overviewChart} onChart={setOverviewChart}');
+    }
+  });
+
+  it('code review #3 — while these days’ expenses are loading, Profit waits (disabled) and the chart stays on Sales', () => {
+    const html = render('en', createElement(OverviewTab, { data: withProfit, spentByDay: 'loading', chart: 'profit', onChart: () => {} }));
+    expect(html).toMatch(/class="page-tab active" aria-pressed="true">Sales<\/button>/);
+    expect(html).toMatch(/<button type="button" class="page-tab" aria-pressed="false" disabled="">Profit after expenses<\/button>/);
+    expect(chartOf(html)).toBe(chartOf(render('en', createElement(OverviewTab, { data: overview }))));
+    // The read failed (null): Profit is the profit before expenses, and says so.
+    const failed = render('en', createElement(OverviewTab, { data: withProfit, spentByDay: null, chart: 'profit', onChart: () => {} }));
+    expect(failed).toMatch(/aria-pressed="true">Profit<\/button>/);
+    expect(srOf(failed)[3]).toMatch(/21 Nov ₹16,000$/);
   });
 
   it('the scale for days below ₹0: one round step, at least one line under ₹0', () => {
