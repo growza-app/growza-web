@@ -297,6 +297,27 @@
   color: var(--rr-end-best);
 }
 
+/* Owner, 2026-12-28 — the best day's and today's amounts never on top of each other, and never past the card. With
+   today on the chart there are two lines for the amounts (on Sales and on Profit alike, so the switch does not make the
+   chart jump): each sits on the lower one, and today's moves up when it is close to the best day (`amountPlaces`). */
+.rr-bars.has-today .cr-bar-col .cr-bar-top {
+  height: 2.5rem;
+  align-items: flex-end;
+}
+
+.rr-bars .cr-bar-col .cr-bar-top.is-raised {
+  align-items: flex-start;
+}
+
+/* A label in the first or last columns grows inward from its column's outer side, so it stays inside the chart. */
+.rr-bars .cr-bar-col .cr-bar-top.is-start {
+  justify-content: flex-start;
+}
+
+.rr-bars .cr-bar-col .cr-bar-top.is-end {
+  justify-content: flex-end;
+}
+
 /* Every column's name sits on a line of one height, named or not — a named one was 4px taller, and pushed its
    bar up off the baseline. */
 .rr-bars .cr-bar-tick {

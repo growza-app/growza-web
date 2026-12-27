@@ -132,6 +132,27 @@ export function signedScale(max: number, min: number): { step: number; up: numbe
   return { step, up: Math.ceil(hi / step), down: Math.max(1, Math.ceil(lo / step)) };
 }
 
+/**
+ * Owner, 2026-12-28 — where the two amounts on the day chart (the best day's and today's) sit. Each is wider than its
+ * column, so on a 412px phone the best day (Sun 27) and today (Mon 28) side by side drew one on top of the other, and the
+ * last column's ran past the card. A label is taken to be at most a fifth of the chart wide (`LABEL_SHARE`: "-₹9,999" at
+ * 344px), so it spans `count / 5` columns. Then:
+ *   - `edge`: a label in the first or last few columns is aligned to that side of its column (it grows inward), so no
+ *     label leaves the chart;
+ *   - `raised`: when today is close enough to the best day for the two to touch (always when next to each other),
+ *     today's amount goes on a second line above the best day's. The chart keeps that line whenever today is drawn, so
+ *     switching Sales ↔ Profit never makes it jump.
+ */
+export const LABEL_SHARE = 1 / 5;
+
+export function amountPlaces(count: number, best: number, today: number): { raised: boolean; side: (i: number) => 'start' | 'end' | null } {
+  const span = count * LABEL_SHARE;
+  const edge = Math.max(1, Math.ceil(span / 2 - 0.5));
+  // A label aligned to an edge and a centred one touch below 1.5 spans less half a column; a quarter column kept between.
+  const raised = best >= 0 && today >= 0 && best !== today && Math.abs(best - today) < Math.max(2, 1.5 * span - 0.25);
+  return { raised, side: (i) => (i < edge ? 'start' : i >= count - edge ? 'end' : null) };
+}
+
 export function Bars({
   points,
   money,
@@ -162,9 +183,11 @@ export function Bars({
       ? []
       : [4, 3, 2, 1, 0].map((n) => n * step);
   const pct = (minor: number, of: number) => (of === 0 || minor === 0 ? 0 : Math.max(2, (Math.abs(minor) / of) * 100));
+  const now = today ? points.findIndex((p) => p.key === today.key) : -1;
+  const place = amountPlaces(points.length, best, now);
   return (
     <div className="rr-chart">
-      <ul className={`cr-bars cr-bars-day rr-bars${ss ? ' is-signed' : ''}`} aria-label={label}>
+      <ul className={`cr-bars cr-bars-day rr-bars${ss ? ' is-signed' : ''}${now >= 0 ? ' has-today' : ''}`} aria-label={label}>
         {/* The scale (Y) is the first column, built like the others — the same space above and below its drawing
             area — so each amount sits on its line whatever the fonts measure. */}
         {lines.length ? (
@@ -186,7 +209,10 @@ export function Bars({
           return (
             <li key={p.key} className={`cr-bar-col${isToday ? ' is-today' : ''}${p.weekend ? ' is-weekend' : ''}${down ? ' is-loss' : ''}`}>
               {/* Only the best day and today carry their amount: the scale on the left reads the rest. */}
-              <span className={`cr-bar-top${i === best ? ' is-peak' : ''}`} aria-hidden="true">
+              <span
+                className={`cr-bar-top${i === best ? ' is-peak' : ''}${isToday && i !== best && place.raised ? ' is-raised' : ''}${place.side(i) ? ` is-${place.side(i)}` : ''}`}
+                aria-hidden="true"
+              >
                 {i === best || isToday ? (
                   <>
                     <span className="rr-amt-short">{short(p.minor)}</span>
@@ -561,7 +587,7 @@ export function OverviewTab({
         {waiting ? (
           // The Sales chart, hidden, holds the exact height the Profit chart will take.
           <div className="rr-chart-wait" aria-busy="true">
-            <Bars points={points} money={money} label={profitWord} />
+            <Bars points={points} money={money} label={profitWord} today={todayISO ? { key: todayISO, word: t('overview.today') } : undefined} />
           </div>
         ) : (
           <Bars
