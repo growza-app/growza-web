@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import en from '../../../messages/en.json';
 import hi from '../../../messages/hi.json';
 import type { RestaurantCustomersPage, RestaurantItemsPage, RestaurantOverviewPage, RestaurantSalesPage, RestaurantTipsPage } from '../lib/api-types';
-import { CustomersTab, ItemsTab, OverviewTab, SalesTab, TipsTab } from './RestaurantReports';
+import { busyHourSpan, CustomersTab, ItemsTab, OverviewTab, SalesTab, TipsTab } from './RestaurantReports';
 
 /**
  * Jira GRW-758 — the restaurant's Reports tabs, against the owner's rule of 2026-11-24: "very clean and precise, not too
@@ -202,6 +202,44 @@ describe('Overview', () => {
 });
 
 describe('Sales', () => {
+  describe('owner, 2026-12-27 — Busy times draws no empty night: from the first hour that sold round to the last', () => {
+    const hours = (...h: number[]) => h.map((hour) => ({ hour, salesMinor: 10_000, bills: 1 }));
+    // Lower case: the 'am'/'pm' Node prints depends on its ICU data.
+    const bars = (html: string) => [...html.matchAll(/<span class="sr-only">([^<]+?) ₹/g)].map((m) => m[1]!.trim().toLowerCase());
+
+    it('a shop day runs from its first sale to its last, the unsold hours between kept', () => {
+      expect(busyHourSpan(hours(10, 11, 14, 20))).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+      expect(busyHourSpan(hours(12))).toEqual([12]);
+    });
+
+    it('one bill at 1 am and one at 11 pm draw 10 am round to 1 am, never 2 am–9 am at ₹0', () => {
+      expect(busyHourSpan(hours(1, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 23))).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0, 1]);
+      expect(busyHourSpan(hours(22, 1))).toEqual([22, 23, 0, 1]);
+    });
+
+    it('a refund-only hour, or an hour that sold nothing, does not stretch the day; all 24 sold draws midnight to 11 pm', () => {
+      expect(busyHourSpan([{ hour: 3, salesMinor: -5_000 }, { hour: 4, salesMinor: 0 }, ...hours(12, 13)])).toEqual([12, 13]);
+      expect(busyHourSpan(hours(...Array.from({ length: 24 }, (_, i) => i)))).toEqual(Array.from({ length: 24 }, (_, i) => i));
+      // Two equal stretches (7 am–5 pm and 7 pm–5 am): the clock order wins, 6 am to 6 pm, not 6 pm round to 6 am.
+      expect(busyHourSpan(hours(6, 18))).toEqual(Array.from({ length: 13 }, (_, i) => 6 + i));
+      expect(busyHourSpan([])).toEqual([]);
+    });
+
+    it('on the chart: the bars start at the first sale, run past midnight, and the axis names every 3rd bar', () => {
+      const html = render('en', createElement(SalesTab, { data: { ...sales, busyHours: [...hours(1, 22), { hour: 3, salesMinor: 0, bills: 0 }] } }));
+      expect(bars(html)).toEqual(['10 pm', '11 pm', '12 am', '1 am']);
+      expect([...html.matchAll(/<span class="cr-bar-tick" aria-hidden="true">([^<]*)<\/span>/g)].map((m) => m[1]!.toLowerCase())).toEqual(['10 pm', '', '', '1 am']);
+      const hi = render('hi', createElement(SalesTab, { data: { ...sales, busyHours: hours(1, 22) } }));
+      expect(bars(hi)).toHaveLength(4);
+      expect(text(hi)).toMatch(DEVANAGARI);
+    });
+
+    it('with no sales at all the tab still says there is nothing yet', () => {
+      const html = render('en', createElement(SalesTab, { data: { ...sales, moneyIn: { value: 0, previous: null, changePct: null }, byOrderType: [], busyHours: [] } }));
+      expect(text(html)).toBe(en.restaurantReports.empty);
+    });
+  });
+
   it('owner, 2026-11-24 — spend per head; with discounts, app cut and per head, Refunds makes way (three small figures)', () => {
     const perHead = { salesMinor: 10_080_000, guests: 312, tables: 118, perHeadMinor: 32_308 };
     const one = text(render('en', createElement(SalesTab, { data: { ...sales, perHead } })));

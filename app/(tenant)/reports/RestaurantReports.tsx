@@ -185,6 +185,33 @@ export function namedHour(first: number, last: number): (h: number) => boolean {
   return (h) => (h - first) % step === 0;
 }
 
+/**
+ * Owner, 2026-12-27 — "enough information, not too much noise": the hours the busy-times chart draws, in order. They ran
+ * from the first hour that sold to the last, so one bill at 1 am and one at 11 pm drew 23 bars and 2 am–9 am read ₹0. The
+ * day is a circle now: the chart starts after the longest stretch of hours that sold nothing and runs round to the last
+ * hour that sold, so a late-night bill follows 11 pm. Unsold hours between two that sold are kept. Where two stretches are
+ * as long, the one that keeps the hours in clock order wins. Nothing sold: no hours.
+ */
+export function busyHourSpan(hours: ReadonlyArray<{ hour: number; salesMinor: number }>): number[] {
+  const sold = new Set(hours.filter((h) => h.salesMinor > 0 && h.hour >= 0 && h.hour < 24).map((h) => h.hour));
+  if (sold.size === 0) return [];
+  let start = 0;
+  let gap = 0;
+  for (let s = 0; s < 24; s++) {
+    // A stretch begins at an unsold hour that follows a sold one.
+    if (sold.has(s) || !sold.has((s + 23) % 24)) continue;
+    let len = 0;
+    while (!sold.has((s + len) % 24)) len++;
+    const from = (s + len) % 24;
+    const inOrder = from + (24 - len) <= 24;
+    if (len > gap || (len === gap && inOrder)) {
+      gap = len;
+      start = from;
+    }
+  }
+  return Array.from({ length: 24 - gap }, (_, i) => (start + i) % 24);
+}
+
 /** A small figure: its name, its amount. */
 export function Small({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
   return (
@@ -530,13 +557,11 @@ export function SalesTab({ data }: { data: RestaurantSalesPage }) {
   if (data.moneyIn.value === 0 && data.byOrderType.length === 0) return <p className="rr-empty">{t('empty')}</p>;
   const hour = new Intl.DateTimeFormat(intlLocale(locale), { hour: 'numeric', timeZone: 'UTC' });
   const hourName = (h: number) => hour.format(new Date(Date.UTC(2026, 0, 5, h)));
-  const sold = data.busyHours.filter((h) => h.salesMinor > 0);
-  const first = sold.length ? sold[0]!.hour : 0;
-  const last = sold.length ? sold[sold.length - 1]!.hour : -1;
+  const span = busyHourSpan(data.busyHours);
   const by = new Map(data.busyHours.map((h) => [h.hour, h.salesMinor]));
-  const hourNamed = namedHour(first, last);
-  const points = [];
-  for (let h = first; h <= last; h++) points.push({ key: String(h), tick: hourNamed(h) ? hourName(h) : '', full: hourName(h), minor: by.get(h) ?? 0 });
+  // The axis counts bars, not clock hours: past midnight the hours start again at 12 am.
+  const hourNamed = namedHour(0, span.length - 1);
+  const points = span.map((h, i) => ({ key: String(h), tick: hourNamed(i) ? hourName(h) : '', full: hourName(h), minor: by.get(h) ?? 0 }));
   const named = (group: 'mode' | 'type', key: string) => {
     const words: Record<string, (typeof MODE_WORDS)[keyof typeof MODE_WORDS] | (typeof TYPE_WORDS)[keyof typeof TYPE_WORDS]> = group === 'mode' ? MODE_WORDS : TYPE_WORDS;
     return words[key] ? t(words[key]) : key;

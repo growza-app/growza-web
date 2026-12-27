@@ -735,6 +735,16 @@
 }
 
 /* Owner's review 2026-11-13 — the "no sales last year" line on the reorder list sits flush under the tab bar. */
+/* Owner, 2026-12-27 — the row's reason to order, one plain line under the numbers it came from. */
+.ro-runs {
+  margin: 0;
+  font-size: var(--fs-3);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ro-runs.is-out {
+  color: var(--danger);
+}
 .ro-warn {
   margin-top: 0;
 }
