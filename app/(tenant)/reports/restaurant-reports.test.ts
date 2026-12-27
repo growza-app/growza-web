@@ -22,7 +22,7 @@ const overview: RestaurantOverviewPage = {
   sales: { value: 28_700_000, previous: 36_400_000, changePct: -21.2 },
   bills: { value: 512, previous: 540, changePct: -5.2 },
   averageBillMinor: { value: 56_055, previous: 67_407 },
-  profit: { profitMinor: 9_870_000, marginPct: 36.7, uncostedSalesMinor: 1_800_000 },
+  profit: { profitMinor: 9_870_000, marginPct: 36.7, uncostedSalesMinor: 1_800_000, costedSalesMinor: 26_900_000, salesMinor: 28_700_000 },
   byDay: ['18', '19', '20', '21', '22', '23', '24'].map((d, i) => ({ day: `2026-11-${d}`, salesMinor: [3_900_000, 4_100_000, 0, 4_800_000, 5_200_000, 6_100_000, 4_600_000][i]! })),
   freshness: fresh,
 };
@@ -81,12 +81,47 @@ describe('Overview', () => {
     expect(out).toContain('↓ 21% vs the days before');
   });
 
-  it('has three small figures — bills, average bill, profit — and one chart', () => {
-    expect(count(html, 'rr-small')).toBe(3);
+  // Owner, 2026-12-27 — "under Orders, the total revenue", and what the food sold cost: bills, revenue, average, cost, profit.
+  it('has five small figures — bills, total revenue, average bill, food cost and app fees, profit — and one chart', () => {
+    expect(count(html, 'rr-small')).toBe(5);
+    expect(out).toMatch(/Average bill ₹561 Food cost and app fees ₹1,70,300 On ₹2,69,000 of ₹2,87,000 sales Profit ₹98,700/);
     expect(out).toContain('Bills 512');
+    expect(out).toMatch(/Bills 512 Total revenue ₹[\d,]+ Average bill/);
     expect(out).toContain('Average bill ₹561');
     expect(out).toContain('Profit ₹98,700');
     expect(count(html, 'cr-bars cr-bars-day rr-bars')).toBe(1);
+  });
+
+  it('owner, 2026-12-27 — with expenses, the figure is the profit after them, red below zero, and the profit before them under it', () => {
+    const html = render('en', createElement(OverviewTab, { data: overview, spentMinor: 1_010_00 }));
+    const t = text(html);
+    expect(t).toContain('Profit after expenses ₹97,690');
+    expect(t).toContain('Before expenses: ₹98,700');
+    expect(t).not.toMatch(/(^| )Profit ₹98,700/);
+    const loss = render('en', createElement(OverviewTab, { data: overview, spentMinor: 10_000_000 }));
+    expect(text(loss)).toContain('Profit after expenses -₹1,300');
+    expect(loss).toContain('rr-loss');
+    expect(text(render('hi', createElement(OverviewTab, { data: overview, spentMinor: 1_010_00 })))).toContain('खर्च से पहले');
+    // Review 2026-12-27 — 40 paise below zero is ₹0, never a red "-₹0".
+    const zero = render('en', createElement(OverviewTab, { data: overview, spentMinor: 9_870_040 }));
+    expect(text(zero)).toContain('Profit after expenses ₹0');
+    expect(text(zero)).not.toContain('-₹0');
+  });
+
+  it('blind QA 2026-12-27 — with paise in cost and expenses, revenue − cost − expenses = profit after expenses on screen', () => {
+    const p = { profitMinor: 8_516_860, marginPct: 39, costedSalesMinor: 21_864_800, salesMinor: 21_864_800, uncostedSalesMinor: 0 };
+    const t = text(render('en', createElement(OverviewTab, { data: { ...overview, sales: { ...overview.sales, value: 21_864_800 }, profit: p }, spentMinor: 166_049 })));
+    expect(t).toContain('Total revenue ₹2,18,648');
+    expect(t).toMatch(/Food cost and app fees ₹1,33,479/);
+    expect(t).toContain('Expenses ₹1,660');
+    expect(t).toContain('Profit after expenses ₹83,509');
+    expect(t).toContain('Before expenses: ₹85,169');
+  });
+
+  it('review 2026-12-27 — tapping Expenses scrolls the page body, the screen’s own scroller, to the top', () => {
+    const src = readFileSync(new URL('./RestaurantReports.tsx', import.meta.url), 'utf8');
+    expect(src).toContain("ev.currentTarget.closest('.page-body')");
+    expect(src).toContain('body?.scrollTo({ top: 0 });');
   });
 
   it('draws no profit for someone who may not see cost', () => {
@@ -106,7 +141,9 @@ describe('Overview', () => {
   it('owner, 2026-11-24 — some dishes have no cost price: the profit says what sales it is over, and how many are missing', () => {
     const p = { profitMinor: 9_870_000, marginPct: 36.7, costedSalesMinor: 26_900_000, salesMinor: 28_700_000, uncostedSalesMinor: 1_800_000, missingDishes: 1, thrownMinor: 0 };
     const part = text(render('en', createElement(OverviewTab, { data: { ...overview, profit: p } })));
-    expect(part).toContain('Profit ₹98,700 On ₹2,69,000 of ₹2,87,000 sales 1 dish has no cost price or recipe');
+    // Review 2026-12-27 — the sales it is over is said once, under the cost figure, not again under the profit.
+    expect(part).toContain('Food cost and app fees ₹1,70,300 On ₹2,69,000 of ₹2,87,000 sales Profit ₹98,700 1 dish has no cost price or recipe');
+    expect(part.match(/On ₹2,69,000 of/g)).toHaveLength(1);
   });
 
   it('every dish has a cost price: no coverage line', () => {

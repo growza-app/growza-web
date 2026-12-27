@@ -48,7 +48,9 @@ export type { RestaurantTab };
  * Jira GRW-758 — the restaurant's Reports, in simple tabs: Overview · Sales · Items · Inventory.
  *
  * Owner rule, 2026-11-24 — "very clean and precise, not too much noise", in easy English:
- *   - each tab is ONE big number, at most three small figures, one chart and lists of five;
+ *   - each tab is ONE big number, at most three small figures, one chart and lists of five — except Overview (owner,
+ *     2026-12-27): orders, total revenue, average, cost, expenses and profit after expenses, so the sum reads on screen
+ *     ("Total revenue" repeats the big Sales number on purpose);
  *   - each fact appears once across the tabs;
  *   - a row or figure that is zero or empty is left out, not drawn as "₹0";
  *   - under a figure, one line only ("↑ 8% vs the days before"); no sentences, no advice (advice is the Tips tab's);
@@ -58,6 +60,9 @@ export type { RestaurantTab };
 
 
 type Money = (minor: number | null) => string;
+
+/** Blind QA 2026-12-27 — to the rupee, as `rupees` shows it, so figures worked out from shown figures add up on screen (never -0). */
+const toRupee = (minor: number) => Math.round(minor / 100) * 100 || 0;
 
 /** Owner rule — exact rupees, Indian commas, no paise: every amount on these tabs, the same rounding everywhere. */
 export const rupees = (minor: number | null, locale: string) => formatMoney(minor === null ? null : Math.round(minor / 100) * 100, 'INR', locale);
@@ -192,7 +197,7 @@ export function Small({ label, value, sub }: { label: string; value: ReactNode; 
 }
 
 /** Overview's Expenses figure: built like Small, and a button to the Expenses tab when there is a way there. */
-function SpentFigure({ minor, money, onOpen }: { minor: number; money: Money; onOpen?: () => void }) {
+export function SpentFigure({ minor, money, onOpen }: { minor: number; money: Money; onOpen?: () => void }) {
   const e = useTranslations('expenses');
   const inner = (
     <>
@@ -208,7 +213,18 @@ function SpentFigure({ minor, money, onOpen }: { minor: number; money: Money; on
     </>
   );
   return onOpen ? (
-    <button type="button" className="rr-small rr-spent" onClick={onOpen}>
+    // QA 2026-12-27 (F6) — the Expenses tab opens at its top, with its dates in view, not where the Overview was scrolled to.
+    <button
+      type="button"
+      className="rr-small rr-spent"
+      onClick={(ev) => {
+        // The screen scrolls inside its page body, not the window.
+        const body = ev.currentTarget.closest('.page-body');
+        onOpen();
+        body?.scrollTo({ top: 0 });
+        window.scrollTo({ top: 0 });
+      }}
+    >
       {inner}
     </button>
   ) : (
@@ -268,23 +284,27 @@ function ProfitFigure({ p, money, spentMinor = null }: { p: NonNullable<Restaura
   const fix = '/stock?show=noCost';
   const missing = p.missingDishes ?? 0;
   const missingWords = t('overview.missingDishes', { n: missing });
+  const pr = useTranslations('moneyReports.profit');
+  const afterSpent = spentMinor !== null && spentMinor > 0;
   const missingLine = missing > 0 ? (mayOpen(fix) ? <AppLink className="rr-fix" href={fix}>{missingWords}</AppLink> : missingWords) : null;
   if (p.profitMinor === null) {
     return <Small label={t('overview.profit')} value={<span className="rr-none">{t('overview.noCostYet')}</span>} sub={missingLine} />;
   }
+  // Review 2026-12-27 — "On ₹X of ₹Y sales" is said once, under the cost figure above (each fact once).
   const lines = [
-    p.uncostedSalesMinor > 0 && p.costedSalesMinor !== undefined && p.salesMinor !== undefined
-      ? t('overview.profitOn', { part: money(p.costedSalesMinor), all: money(p.salesMinor) })
-      : null,
     missingLine,
     (p.thrownMinor ?? 0) > 0 ? t('overview.thrown', { amount: money(p.thrownMinor!) }) : null,
-    // Owner, 2026-12-12 — what is left once Reports › Expenses is paid, in the same days.
-    spentMinor !== null && spentMinor > 0 ? e('afterExpenses', { amount: money(p.profitMinor - spentMinor) }) : null,
+    // Owner, 2026-12-27 — "profit after removing expenses" is the figure; the profit before them is the line under it.
+    afterSpent ? e('beforeExpenses', { amount: money(p.profitMinor) }) : null,
   ].filter((x) => x !== null && x !== '');
+  // Review 2026-12-27 — rounded as the screen shows it, and a minus nothing is ₹0, never "-₹0" in red.
+  // Blind QA 2026-12-27 — from the shown figures: "Before expenses" − Expenses, each to the rupee, so ₹85,169 − ₹1,660 reads
+  // ₹83,509, not ₹83,508 from ₹85,168.60 − ₹1,660.49 rounded once.
+  const shown = afterSpent ? toRupee(p.profitMinor) - toRupee(spentMinor!) : toRupee(p.profitMinor);
   return (
     <Small
-      label={t('overview.profit')}
-      value={money(p.profitMinor)}
+      label={afterSpent ? pr('afterExpensesLabel') : t('overview.profit')}
+      value={shown < 0 ? <span className="rr-loss">{money(shown)}</span> : money(shown)}
       sub={lines.length ? lines.map((l, i) => <span key={i} className="rr-sub-line">{l}</span>) : null}
     />
   );
@@ -355,7 +375,25 @@ export function OverviewTab({
         </div>
         <div className="rr-smalls">
           <Small label={t('overview.bills')} value={data.bills.value.toLocaleString(intlLocale(locale))} />
+          {/* Owner, 2026-12-27 — "under Orders, the total revenue these 103 brought", then the average, the expenses, and the
+              profit once they are taken off: the figures read top to bottom as one sum. */}
+          <Small label={t('overview.revenue')} value={money(data.sales.value)} />
           {data.averageBillMinor.value !== null ? <Small label={t('overview.average')} value={money(data.averageBillMinor.value)} /> : null}
+          {/* Owner, 2026-12-27 — "₹85,000 appears out of nowhere": what was taken off the sales to reach the profit, so
+              revenue − cost − expenses = profit reads on screen. It is what the API takes off: the cost price of what sold, food thrown
+              away and app commission (restaurant words say so). Only where a profit is shown. When some sales have no cost price, the
+              cost and profit cover only the rest, and the line under the cost says so (review 2026-12-27). */}
+          {data.profit && data.profit.profitMinor !== null && typeof data.profit.costedSalesMinor === 'number' ? (
+            <Small
+              label={t('overview.cost')}
+              value={money(toRupee(data.profit.costedSalesMinor) - toRupee(data.profit.profitMinor))}
+              sub={
+                data.profit.uncostedSalesMinor > 0 && data.profit.salesMinor !== undefined
+                  ? t('overview.profitOn', { part: money(data.profit.costedSalesMinor), all: money(data.profit.salesMinor) })
+                  : null
+              }
+            />
+          ) : null}
           {/* Owner, 2026-12-12 — what the "After expenses" line takes off, one tap from its tab, and Profit under it. Hidden with nothing spent. */}
           {spentMinor !== null && spentMinor > 0 ? <SpentFigure minor={spentMinor} money={money} onOpen={onOpen ? () => onOpen('expenses') : undefined} /> : null}
           {data.profit ? <ProfitFigure p={data.profit} money={money} spentMinor={spentMinor} /> : null}
