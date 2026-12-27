@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import en from '../../../messages/en.json';
 import hi from '../../../messages/hi.json';
 import type { RestaurantCustomersPage, RestaurantItemsPage, RestaurantOverviewPage, RestaurantSalesPage, RestaurantTipsPage } from '../lib/api-types';
-import { busyHourSpan, CustomersTab, ItemsTab, OverviewTab, SalesTab, TipsTab } from './RestaurantReports';
+import { busyHourSpan, CustomersTab, namedBar, ItemsTab, OverviewTab, SalesTab, TipsTab } from './RestaurantReports';
 
 /**
  * Jira GRW-758 — the restaurant's Reports tabs, against the owner's rule of 2026-11-24: "very clean and precise, not too
@@ -225,13 +225,41 @@ describe('Sales', () => {
       expect(busyHourSpan([])).toEqual([]);
     });
 
-    it('on the chart: the bars start at the first sale, run past midnight, and the axis names every 3rd bar', () => {
+    const ticks = (html: string) => [...html.matchAll(/<span class="cr-bar-tick" aria-hidden="true">([^<]*)<\/span>/g)].map((m) => m[1]!.toLowerCase());
+
+    it('on the chart: the bars start at the first sale, run past midnight, and never name two bars side by side', () => {
       const html = render('en', createElement(SalesTab, { data: { ...sales, busyHours: [...hours(1, 22), { hour: 3, salesMinor: 0, bills: 0 }] } }));
       expect(bars(html)).toEqual(['10 pm', '11 pm', '12 am', '1 am']);
-      expect([...html.matchAll(/<span class="cr-bar-tick" aria-hidden="true">([^<]*)<\/span>/g)].map((m) => m[1]!.toLowerCase())).toEqual(['10 pm', '', '', '1 am']);
+      expect(ticks(html)).toEqual(['10 pm', '', '12 am', '']);
       const hi = render('hi', createElement(SalesTab, { data: { ...sales, busyHours: hours(1, 22) } }));
       expect(bars(hi)).toHaveLength(4);
       expect(text(hi)).toMatch(DEVANAGARI);
+    });
+
+    it('blind QA — Striker’s day, 10 am round to 1 am (16 bars): no two names on bars side by side, the last bar unnamed', () => {
+      const striker = hours(1, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 23);
+      const span = busyHourSpan(striker);
+      expect(span).toHaveLength(16);
+      const named = span.map((_, i) => i).filter(namedBar(span.length));
+      expect(named).toEqual([0, 4, 8, 12]);
+      for (let k = 1; k < named.length; k++) expect(named[k]! - named[k - 1]!).toBeGreaterThan(1);
+      const html = render('en', createElement(SalesTab, { data: { ...sales, busyHours: striker } }));
+      expect(ticks(html).filter(Boolean)).toEqual(['10 am', '2 pm', '6 pm', '10 pm']);
+      // Every bar still says its hour to a screen reader, 1 am included.
+      expect(bars(html)).toHaveLength(16);
+      expect(bars(html).at(-1)).toBe('1 am');
+    });
+
+    it('for every length of chart: at most four names, none side by side, a quarter of the chart apart', () => {
+      for (let n = 1; n <= 24; n++) {
+        const named = Array.from({ length: n }, (_, i) => i).filter(namedBar(n));
+        expect(named[0], `${n} bars`).toBe(0);
+        expect(named.length, `${n} bars`).toBeLessThanOrEqual(4);
+        for (let k = 1; k < named.length; k++) {
+          expect(named[k]! - named[k - 1]!, `${n} bars`).toBeGreaterThanOrEqual(Math.max(2, n / 4));
+        }
+      }
+      expect(Array.from({ length: 24 }, (_, i) => i).filter(namedBar(24))).toEqual([0, 6, 12, 18]);
     });
 
     it('with no sales at all the tab still says there is nothing yet', () => {

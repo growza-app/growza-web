@@ -186,6 +186,22 @@ export function namedHour(first: number, last: number): (h: number) => boolean {
 }
 
 /**
+ * Blind QA, 2026-12-27 — which bars of the busy-times chart carry their hour's name. Every 3rd bar from the first named a
+ * shop day of 10 am round to 1 am (16 bars) as 10 am, 1 pm, 4 pm, 7 pm, 10 pm and 1 am, and at 344px the last two touched
+ * ("10 pm1 am"): a name is wider than its bar, and a phone keeps the first and last names inside the card by aligning them
+ * inward, so an edge name reaches a bar further toward its neighbour than a centred one.
+ *
+ * Every Nth bar from the first, N being a quarter of the bars rounded up and never under 2: at most four names, never on two
+ * bars side by side, and at least a quarter of the chart between two — at 344px about 60px, against the 55px an edge name and
+ * a centred one need (measured: "10 am" 35px, "1 pm" 29px). 16 bars: 10 am, 2 pm, 6 pm, 10 pm. All 24: 12 am, 6 am, 12 pm,
+ * 6 pm. Every bar still says its hour to a screen reader.
+ */
+export function namedBar(count: number): (i: number) => boolean {
+  const step = Math.max(2, Math.ceil(count / 4));
+  return (i) => i % step === 0;
+}
+
+/**
  * Owner, 2026-12-27 — "enough information, not too much noise": the hours the busy-times chart draws, in order. They ran
  * from the first hour that sold to the last, so one bill at 1 am and one at 11 pm drew 23 bars and 2 am–9 am read ₹0. The
  * day is a circle now: the chart starts after the longest stretch of hours that sold nothing and runs round to the last
@@ -560,7 +576,7 @@ export function SalesTab({ data }: { data: RestaurantSalesPage }) {
   const span = busyHourSpan(data.busyHours);
   const by = new Map(data.busyHours.map((h) => [h.hour, h.salesMinor]));
   // The axis counts bars, not clock hours: past midnight the hours start again at 12 am.
-  const hourNamed = namedHour(0, span.length - 1);
+  const hourNamed = namedBar(span.length);
   const points = span.map((h, i) => ({ key: String(h), tick: hourNamed(i) ? hourName(h) : '', full: hourName(h), minor: by.get(h) ?? 0 }));
   const named = (group: 'mode' | 'type', key: string) => {
     const words: Record<string, (typeof MODE_WORDS)[keyof typeof MODE_WORDS] | (typeof TYPE_WORDS)[keyof typeof TYPE_WORDS]> = group === 'mode' ? MODE_WORDS : TYPE_WORDS;
