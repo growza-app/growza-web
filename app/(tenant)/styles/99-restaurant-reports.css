@@ -497,14 +497,19 @@
     min-width: 0;
   }
 
+  /* Black-box QA 2026-12-28 — a row that never wrapped nor shrank: a shop's seven tabs are 758px, and at 861px the page
+     has 729px, so the page scrolled sideways. One row where they fit; where they do not, the laptop's wrapping row
+     (99-stock-report.css), never wider than the page. */
   .cr.rr > .rr-tabs {
-    flex: 0 0 auto;
-    flex-wrap: nowrap;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    max-width: 100%;
     margin-bottom: 0;
   }
 
   .cr.rr > .cr-toolbar {
     flex: 0 0 auto;
+    max-width: 100%;
     margin-left: auto;
   }
 
@@ -541,34 +546,71 @@
   }
 
   /* A thin line between the big number and each small figure, and every number on ONE line (owner, 2026-11-24:
-     "numbers are not aligned"). The small figures share the card's three rows — name, number, note — through a
-     subgrid, so each number sits in the big number's row and stands on its baseline, whatever the sizes. */
+     "numbers are not aligned").
+     Black-box QA 2026-12-28 — the figures used to be one row of max-content columns that never wrapped: at 861px
+     (up to about 1024px) the shop's six Overview figures needed 814px and had 520px, and the page scrolled
+     sideways. Now they wrap: as many to a line as fit beside the big number, the rest on the next line, in the
+     owner's order. Where they all fit (1440px) it is the row it was. Each figure keeps its name, number and note
+     rows, and draws its own line on its left (the first one is the line beside the big number). */
   .rr-card > .rr-smalls:not(:empty) {
-    display: grid;
-    grid-template-columns: none;
-    grid-template-rows: subgrid;
-    grid-auto-flow: column;
-    grid-auto-columns: max-content;
-    justify-content: start;
+    display: flex;
+    flex-wrap: wrap;
     align-self: stretch;
-    gap: 0;
-    border-left: 1px solid var(--border);
+    gap: var(--sp-4) 0;
   }
 
   .rr-card > .rr-smalls > .rr-small {
     display: grid;
-    grid-row: 1 / span 3;
-    grid-template-rows: subgrid;
+    grid-template-columns: minmax(0, max-content);
+    /* Name and number, and the note when there is one (row 3, made by it): the card's own rows and gap, as the
+       big number has them. */
+    grid-template-rows: auto auto;
+    row-gap: var(--sp-2);
+    align-content: start;
+    flex: 0 1 auto;
+    /* Its own width, not the phone's full-width Expenses button (98-expenses.css). */
+    width: auto;
+    min-width: 0;
+    max-width: 100%;
     padding-inline: var(--sp-6);
-  }
-
-  .rr-card > .rr-smalls > .rr-small + .rr-small {
     border-left: 1px solid var(--border);
   }
 
-  .rr-card > .rr-lead > .cr-hero,
+  .rr-card > .rr-smalls > .rr-small > .rr-small-label {
+    grid-area: 1 / 1;
+  }
+
   .rr-card > .rr-smalls > .rr-small > .rr-small-value {
+    grid-area: 2 / 1;
+  }
+
+  .rr-card > .rr-smalls > .rr-small > .rr-small-sub {
+    grid-area: 3 / 1;
+  }
+
+  /* The number stands on the big number's baseline: an empty line of the big number's own size (`.cr-hero` at this
+     width: --fs-12, line-height 1.1, --sp-1 above and below; overview-figures-wrap.test.ts keeps the two the same) sits
+     in the number's row, and the number shares its baseline. Its name above is one line of the big number's name's
+     size, and the gap under it is the card's (--sp-2), so the rows start level. Each line of figures reads level the same way. */
+  .rr-card > .rr-smalls > .rr-small::before {
+    content: '\200b';
+    content: '\200b' / '';
+    grid-area: 2 / 1;
+    justify-self: start;
+    margin-block: var(--sp-1);
+    font-size: var(--fs-12);
+    line-height: 1.1;
+    pointer-events: none;
+  }
+
+  .rr-card > .rr-lead > .cr-hero,
+  .rr-card > .rr-smalls > .rr-small > .rr-small-value,
+  .rr-card > .rr-smalls > .rr-small::before {
     align-self: last baseline;
+  }
+
+  .rr-card > .rr-smalls > .rr-small > :is(.rr-small-label, .rr-small-sub) {
+    overflow-wrap: anywhere;
   }
 
   .rr-card > .rr-smalls > .rr-small > :is(.rr-small-value, .rr-small-sub) {
