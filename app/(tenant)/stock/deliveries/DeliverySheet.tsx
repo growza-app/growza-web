@@ -744,7 +744,7 @@ export function DeliverySheet({
                               <span role="status" className="dlv-cost-will">
                                 <span>{t('willUse', { price: formatMoney(chosen, 'INR', locale) })}</span>
                                 {cuts.has(r.productId) && r.sellsAtMinor !== null ? (
-                                  <span className="dlv-field-error">{t('lowerThanNow', { amount: formatMoney(cuts.get(r.productId)!, 'INR', locale), price: formatMoney(r.sellsAtMinor, 'INR', locale) })}</span>
+                                  <span className="dlv-cost-cut">{t('lowerThanNow', { amount: formatMoney(cuts.get(r.productId)!, 'INR', locale), price: formatMoney(r.sellsAtMinor, 'INR', locale) })}</span>
                                 ) : null}
                               </span>
                               <button
