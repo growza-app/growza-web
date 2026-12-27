@@ -464,7 +464,10 @@ export function OverviewTab({
   const hasProfit = data.byDay.length > 0 && data.byDay.every((d) => typeof d.profitMinor === 'number') && data.profit?.profitMinor != null;
   // Code review 2026-12-27 #3 — until the expenses for these days are back, Profit cannot be drawn without a jump: its
   // button waits (disabled) and the chart stays on Sales. A failed read is null, and Profit is the profit before expenses.
+  // Re-review — with Profit already chosen (new dates, another branch), Profit stays pressed and the chart area waits as a
+  // blank of the same height: no flash of Sales, no jump.
   const spendLoading = spentByDay === 'loading';
+  const waiting = hasProfit && spendLoading && chart === 'profit';
   const byDaySpent = spentByDay !== null && spentByDay !== 'loading' ? spentByDay : null;
   const afterSpent = spentMinor !== null && spentMinor > 0 && byDaySpent !== null;
   const showing: OverviewChart = hasProfit && !spendLoading ? chart : 'sales';
@@ -513,9 +516,9 @@ export function OverviewTab({
               <button
                 key={k}
                 type="button"
-                className={`page-tab${showing === k ? ' active' : ''}`}
-                aria-pressed={showing === k}
-                disabled={k === 'profit' && spendLoading}
+                className={`page-tab${(waiting ? 'profit' : showing) === k ? ' active' : ''}`}
+                aria-pressed={(waiting ? 'profit' : showing) === k}
+                disabled={k === 'profit' && spendLoading && !waiting}
                 onClick={() => setChart(k)}
               >
                 {k === 'sales' ? t('overview.chartSales') : profitWord}
@@ -523,13 +526,20 @@ export function OverviewTab({
             ))}
           </div>
         ) : null}
-        <Bars
-          points={shown}
-          money={money}
-          label={showing === 'profit' ? (afterSpent ? t('overview.profitAfterByDay') : t('overview.profitByDay')) : t('overview.byDay')}
-          today={todayISO ? { key: todayISO, word: t('overview.today') } : undefined}
-          loss={t('overview.loss')}
-        />
+        {waiting ? (
+          // The Sales chart, hidden, holds the exact height the Profit chart will take.
+          <div className="rr-chart-wait" aria-busy="true">
+            <Bars points={points} money={money} label={profitWord} />
+          </div>
+        ) : (
+          <Bars
+            points={shown}
+            money={money}
+            label={showing === 'profit' ? (afterSpent ? t('overview.profitAfterByDay') : t('overview.profitByDay')) : t('overview.byDay')}
+            today={todayISO ? { key: todayISO, word: t('overview.today') } : undefined}
+            loss={t('overview.loss')}
+          />
+        )}
         {both ? (
           <p className="rr-legend" aria-hidden="true">
             <span className="rr-key">{t('overview.weekdays')}</span>

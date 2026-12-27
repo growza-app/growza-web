@@ -310,8 +310,8 @@ describe('owner, 2026-12-27 — the Overview chart: "Sales | Profit", profit aft
     }
   });
 
-  it('code review #3 — while these days’ expenses are loading, Profit waits (disabled) and the chart stays on Sales', () => {
-    const html = render('en', createElement(OverviewTab, { data: withProfit, spentByDay: 'loading', chart: 'profit', onChart: () => {} }));
+  it('code review #3 — on Sales while these days’ expenses are loading, Profit waits (disabled) and the chart stays on Sales', () => {
+    const html = render('en', createElement(OverviewTab, { data: withProfit, spentByDay: 'loading', chart: 'sales', onChart: () => {} }));
     expect(html).toMatch(/class="page-tab active" aria-pressed="true">Sales<\/button>/);
     expect(html).toMatch(/<button type="button" class="page-tab" aria-pressed="false" disabled="">Profit after expenses<\/button>/);
     expect(chartOf(html)).toBe(chartOf(render('en', createElement(OverviewTab, { data: overview }))));
@@ -319,6 +319,18 @@ describe('owner, 2026-12-27 — the Overview chart: "Sales | Profit", profit aft
     const failed = render('en', createElement(OverviewTab, { data: withProfit, spentByDay: null, chart: 'profit', onChart: () => {} }));
     expect(failed).toMatch(/aria-pressed="true">Profit<\/button>/);
     expect(srOf(failed)[3]).toMatch(/21 Nov ₹16,000$/);
+  });
+
+  it('re-review — Profit chosen and new dates loading: Profit stays pressed and the chart waits at its height, no Sales flash', () => {
+    const html = render('en', createElement(OverviewTab, { data: withProfit, spentByDay: 'loading', chart: 'profit', onChart: () => {} }));
+    expect(html).toMatch(/<button type="button" class="page-tab" aria-pressed="false">Sales<\/button>/);
+    expect(html).toMatch(/<button type="button" class="page-tab active" aria-pressed="true">Profit after expenses<\/button>/);
+    expect(html).toContain('<div class="rr-chart-wait" aria-busy="true"><div class="rr-chart">');
+    expect(count(html, 'cr-bars cr-bars-day rr-bars')).toBe(1);
+    expect(html).not.toContain('aria-label="Sales by day"');
+    // The rule that hides the bars inside it, so nothing of Sales is seen.
+    const css = readFileSync(new URL('../styles/99-restaurant-reports.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/\.rr-chart-wait \.rr-bars \{\s*visibility: hidden;/);
   });
 
   it('the scale for days below ₹0: one round step, at least one line under ₹0', () => {
