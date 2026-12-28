@@ -384,7 +384,7 @@ describe('Sales', () => {
       expect(busyHourSpan([])).toEqual([]);
     });
 
-    const ticks = (html: string) => [...html.matchAll(/<span class="cr-bar-tick" aria-hidden="true">([^<]*)<\/span>/g)].map((m) => m[1]!.toLowerCase());
+    const ticks = (html: string) => [...html.matchAll(/<span class="cr-bar-tick rr-xname" aria-hidden="true">(?:<span class="rr-tick">([^<]*)<\/span>)?<\/span>/g)].map((m) => (m[1] ?? '').toLowerCase());
 
     it('on the chart: the bars start at the first sale, run past midnight, and never name two bars side by side', () => {
       const html = render('en', createElement(SalesTab, { data: { ...sales, busyHours: [...hours(1, 22), { hour: 3, salesMinor: 0, bills: 0 }] } }));

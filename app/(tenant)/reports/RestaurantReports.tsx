@@ -179,6 +179,76 @@ export function clearShifts(ul: Pick<HTMLElement, 'querySelectorAll'>): void {
   for (const el of ul.querySelectorAll<HTMLElement>('.cr-bar-top > span')) el.style.transform = '';
 }
 
+/**
+ * Blind QA, 2026-12-28 — the day chart's dates under the bars ran into each other on a long range: on This month at 344px
+ * the week name before today ("21 Dec", centred on its bar) and "Today" (pushed to the card's edge) were drawn on top of
+ * each other ("21 DeToday"), and more so at 150% text and in Hindi. A date is wider than a day's column, so which ones fit
+ * is measured, not guessed.
+ *
+ * `boxes` is each column's drawn date (null where it has none), `gap` the least space between two, `plot` the bars' area.
+ * Kept always: the last named column, and `keep` (today). Then the first named one, when it is clear of those. Then the
+ * names between, counted back from the last: all of them, else every 2nd, every 3rd… — the first step where none of them
+ * touches another or the kept ones, and none leaves the bars' area (over the scale, or past the card). Returns which to show.
+ */
+export function pickTicks(
+  boxes: ReadonlyArray<{ left: number; right: number } | null>,
+  gap: number,
+  plot: { left: number; right: number },
+  keep: readonly number[] = [],
+): boolean[] {
+  const named = boxes.flatMap((b, i) => (b ? [i] : []));
+  const shown = boxes.map(() => false);
+  if (named.length === 0) return shown;
+  const box = (i: number) => boxes[i]!;
+  const clear = (i: number, of: readonly number[]) => of.every((j) => box(i).right + gap <= box(j).left || box(j).right + gap <= box(i).left);
+  const fixed = [...new Set([named[named.length - 1]!, ...keep.filter((i) => boxes[i])])];
+  const first = named[0]!;
+  if (!fixed.includes(first) && clear(first, fixed)) fixed.push(first);
+  const inside = (i: number) => box(i).left >= plot.left - 0.5 && box(i).right <= plot.right + 0.5;
+  // Nearest the last first, so every step keeps the names a whole number of steps back from it.
+  const between = named.filter((i) => !fixed.includes(i) && i !== first && inside(i)).reverse();
+  for (let step = 1; step <= between.length; step++) {
+    const pick = between.filter((_, n) => (n + 1) % step === 0).filter((i) => clear(i, fixed));
+    if (pick.every((i, n) => n === 0 || box(i).right + gap <= box(pick[n - 1]!).left)) {
+      for (const i of [...fixed, ...pick]) shown[i] = true;
+      return shown;
+    }
+  }
+  for (const i of fixed) shown[i] = true;
+  return shown;
+}
+
+/**
+ * Shows only the dates `pickTicks` keeps, measured as drawn (each centred on its bar; the first and last grow inward only when
+ * wider than their column). The rest are hidden from sight only (`visibility`, so they still measure): the list items keep
+ * every day's full date for a screen reader. `gap` is in px (a quarter of the root text size).
+ */
+export function thinTicks(ul: Pick<HTMLElement, 'querySelectorAll'>, gap: number): void {
+  const cols = [...ul.querySelectorAll<HTMLElement>('.cr-bar-col:not(.rr-ycol)')];
+  if (cols.length === 0) return;
+  const names = cols.map((c) => c.querySelector<HTMLElement>('.rr-tick'));
+  for (const n of names) n?.classList.remove('is-thinned');
+  const plot = { left: cols[0]!.getBoundingClientRect().left, right: cols[cols.length - 1]!.getBoundingClientRect().right };
+  const boxes = names.map((n) => {
+    const r = n?.getBoundingClientRect();
+    return r && r.width > 0 ? { left: r.left, right: r.right } : null;
+  });
+  const today = cols.findIndex((c) => c.classList.contains('is-today'));
+  const shown = pickTicks(boxes, gap, plot, today >= 0 ? [today] : []);
+  names.forEach((n, i) => {
+    if (n && boxes[i] && !shown[i]) n.classList.add('is-thinned');
+  });
+}
+
+/**
+ * Printing: the paper is laid out later, at its own width, so the screen's choice may not fit it. Only the first date and
+ * the last (or today) print; `afterprint` measures for the screen again.
+ */
+export function printTicks(ul: Pick<HTMLElement, 'querySelectorAll'>): void {
+  const names = [...ul.querySelectorAll<HTMLElement>('.cr-bar-col:not(.rr-ycol) .rr-tick')];
+  names.forEach((n, i) => n.classList.toggle('is-thinned', i !== 0 && i !== names.length - 1 && !n.closest('.is-today')));
+}
+
 export function Bars({
   points,
   money,
@@ -215,18 +285,27 @@ export function Bars({
   useLayoutEffect(() => {
     const ul = ref.current;
     if (!ul) return;
-    const fit = () => keepInside(ul);
+    const fit = () => {
+      keepInside(ul);
+      thinTicks(ul, (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 4);
+    };
     fit();
     // The chart's box changes with the width and with the text size (its heights are rem); a web font can land later. A
-    // printed page centres every amount (`clearShifts`) and is fitted again after.
+    // printed page centres every amount (`clearShifts`), prints the first and last date only, and is fitted again after.
+    // Without ResizeObserver (an older browser), a resize of the window re-measures.
     const seen = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
     seen?.observe(ul);
+    if (!seen) window.addEventListener('resize', fit);
     void document.fonts?.ready.then(fit);
-    const centre = () => clearShifts(ul);
+    const centre = () => {
+      clearShifts(ul);
+      printTicks(ul);
+    };
     window.addEventListener('beforeprint', centre);
     window.addEventListener('afterprint', fit);
     return () => {
       seen?.disconnect();
+      window.removeEventListener('resize', fit);
       window.removeEventListener('beforeprint', centre);
       window.removeEventListener('afterprint', fit);
     };
@@ -282,7 +361,10 @@ export function Bars({
                   <span className={`cr-bar${i === best ? ' is-peak' : ''}`} style={{ height: `${top === 0 || p.minor <= 0 ? 0 : Math.max(2, (p.minor / top) * 100)}%` }} />
                 </span>
               )}
-              <span className="cr-bar-tick" aria-hidden="true">{isToday ? today!.word : p.tick}</span>
+              {/* The date, in a box of its own so it can be measured and centred on its bar (`thinTicks`). */}
+              <span className="cr-bar-tick rr-xname" aria-hidden="true">
+                {isToday || p.tick ? <span className="rr-tick">{isToday ? today!.word : p.tick}</span> : null}
+              </span>
               <span className="sr-only">
                 {p.full} {money(p.minor)}
                 {down && loss ? ` ${loss}` : null}
