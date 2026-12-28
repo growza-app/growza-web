@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import en from '../../../messages/en.json';
 import hi from '../../../messages/hi.json';
@@ -181,5 +181,39 @@ describe('QA 2026-12-12 — another branch picked: say why, not "could not open"
     }
     expect(en.expenses.ownBranchOnly).toContain('{branch}');
     expect(hi.expenses.showOwnBranch).toContain('{branch}');
+  });
+});
+
+describe('QA 2026-12-28 — Every expense: rows read on one or two lines, not one letter a line', () => {
+  const list = report.slice(report.indexOf("t('listTitle')"), report.indexOf('exp-foot'));
+  const own = [...new Set([...list.matchAll(/className="([^"]+)"/g)].flatMap((m) => (m[1] ?? '').split(/\s+/)).filter((c) => c.startsWith('exp-')))];
+  const dir = new URL('../styles/', import.meta.url);
+  const others = readdirSync(dir)
+    .filter((f) => f.endsWith('.css') && f !== '98-expenses.css')
+    .map((f) => [f, readFileSync(new URL(f, dir), 'utf8')] as const);
+  it("the list's own classes are styled by the expenses sheet alone (.exp-row was the expiry rows' 11rem grid)", () => {
+    expect(own).toEqual(expect.arrayContaining(['exp-list', 'exp-entry', 'exp-open', 'exp-line', 'exp-what', 'exp-meta', 'exp-amt']));
+    for (const c of own) {
+      const sel = new RegExp(`\\.${c}(?![\\w-])`);
+      for (const [f, text] of others) expect(sel.test(text), `.${c} in ${f}`).toBe(false);
+    }
+  });
+  it('a phone: a name too long for its line with the amount takes the whole width, the amount goes under it', () => {
+    const block = (sel: string) => css.slice(css.indexOf(`${sel} {`), css.indexOf('}', css.indexOf(`${sel} {`)));
+    expect(block('.exp-line')).toContain('flex-wrap: wrap;');
+    expect(block('.exp-what')).toContain('flex: 1 1 auto;');
+    expect(block('.exp-meta')).toContain('flex: 1 1 100%;');
+    // The DOM reads name, date line, amount: the date line goes last, so the amount stays at the end of the name's line.
+    expect(block('.exp-meta')).toContain('order: 1;');
+    expect(css).toMatch(/@media \(min-width: 861px\)[\s\S]*?\.exp-meta \{\s*order: 0;\s*\}/);
+    expect(block('.exp-line .exp-amt')).toContain('margin-inline-start: auto;');
+    // A laptop keeps its one line a row: what, when and who, how much.
+    expect(css).toMatch(/@media \(min-width: 861px\)[\s\S]*?\.exp-line \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\) minmax\(9rem, auto\);\s*grid-template-areas: 'what meta amt';/);
+  });
+  it('a long name or date line wraps inside its own column instead of running over the next', () => {
+    for (const sel of ['.exp-what', '.exp-meta']) {
+      const at = css.indexOf(`${sel} {`);
+      expect(css.slice(at, css.indexOf('}', at)), sel).toContain('overflow-wrap: anywhere;');
+    }
   });
 });
