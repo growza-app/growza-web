@@ -233,7 +233,7 @@ export function ExpensesReport({ from, to, addSlot = null }: { from?: string; to
                       </span>
                     );
                     return (
-                      <li key={x.id} className="srp-card exp-row">
+                      <li key={x.id} className="srp-card exp-entry">
                         {mayManage ? (
                           <button type="button" className="exp-open" onClick={() => setSheet({ expense: x })}>
                             {body}
