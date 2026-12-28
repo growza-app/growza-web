@@ -347,7 +347,14 @@
 /* A name not shown: hidden from sight and taking no room, so it never reaches past the card (a 400-day range at 344px).
    `thinTicks` clears this before measuring. Until the chart is first fitted (the page as the server drew it, before the
    script runs, or a chart drawn hidden), only the first and last date show. */
-.rr-tick.is-thinned,
+.rr-tick.is-thinned {
+  width: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+/* Its own rule, never in one list with the one above: a browser that cannot read this selector (Chrome before 88,
+   Samsung Internet 14 and older) drops only this rule, and the thinning still hides (code review, 2026-12-28). */
 .rr-bars:not(.is-fitted) .cr-bar-col:not(:first-child, .rr-ycol + .cr-bar-col, :last-child) .rr-tick {
   width: 0;
   overflow: hidden;

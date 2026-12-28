@@ -411,3 +411,13 @@ describe('Bars — a name that can drop its month carries both forms; the server
     expect(html).not.toContain('is-fitted');
   });
 });
+
+describe('the thinning rule stands alone', () => {
+  it('.rr-tick.is-thinned is never in one selector list with a :not() list, which old browsers drop whole', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync(new URL('../styles/99-restaurant-reports.css', import.meta.url), 'utf8');
+    const plain = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    const preludes = [...plain.matchAll(/([^{}]*)\{/g)].map((m) => m[1]?.trim() ?? '').filter((p) => p.includes('.rr-tick.is-thinned'));
+    expect(preludes).toEqual(['.rr-tick.is-thinned']);
+  });
+});
