@@ -216,7 +216,10 @@
 
 /* Salary by person: the name with the amount at the end of its line. QA 2026-12-28 — at 150% text on a phone a long
    name ("Venkataramanan Subramaniam Iyer") left the amount no room: "₹14,750.50" ran out of the card, cut to "₹14,750.".
-   The name keeps at least 8rem beside the amount; with less, the amount goes on its own line under the name. */
+   The amount goes on its own line under the name only when the two cannot share one: when the name's longest word, or
+   5rem if that is less, does not fit beside the amount. A short name ("Ravi Kumar ₹9,500") keeps one line at any text
+   size; a long one wraps beside the amount while that leaves it 5rem (code review, 2026-12-28: a flat 8rem basis
+   dropped even "₹9,500" under "Ravi Kumar" at 150% on 320px). */
 .exp-mini li {
   display: flex;
   flex-wrap: wrap;
@@ -227,10 +230,19 @@
   font-size: var(--fs-4);
 }
 
+/* Grows into the line's room from nothing, so the line breaks on its smallest width: its min-content, which is its
+   longest word and never under the 5rem the empty block below holds open (capped at the row, so a word wider than the
+   row breaks instead of pushing it out). `break-word`, not `anywhere`: that would make the min-content one letter. */
 .exp-mini li > :first-child {
-  flex: 1 1 8rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
+  flex: 1 1 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+.exp-mini li > :first-child::after {
+  content: '';
+  display: block;
+  width: min(5rem, 100%);
 }
 
 .exp-mini .exp-amt {

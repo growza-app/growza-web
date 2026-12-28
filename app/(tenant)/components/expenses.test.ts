@@ -226,8 +226,13 @@ describe('QA 2026-12-28 — Expenses at 150% text: every amount whole, nothing s
   };
   it('Salary by person: a long name leaves the amount its own line rather than push it out of the card', () => {
     expect(block('.exp-mini li')).toContain('flex-wrap: wrap;');
-    expect(block('.exp-mini li > :first-child')).toContain('flex: 1 1 8rem;');
-    expect(block('.exp-mini li > :first-child')).toContain('min-width: 0;');
+    // The line breaks on the name's smallest width (its longest word, at least 5rem), not on a fixed basis: a short name
+    // keeps its amount beside it at any text size.
+    expect(block('.exp-mini li > :first-child')).toContain('flex: 1 1 0;');
+    expect(block('.exp-mini li > :first-child')).toContain('max-width: 100%;');
+    expect(block('.exp-mini li > :first-child')).toContain('overflow-wrap: break-word;');
+    expect(block('.exp-mini li > :first-child')).not.toContain('anywhere');
+    expect(block('.exp-mini li > :first-child::after')).toContain('width: min(5rem, 100%);');
     expect(block('.exp-mini .exp-amt')).toContain('flex: none;');
     expect(block('.exp-mini .exp-amt')).toContain('margin-inline-start: auto;');
     // The amount itself never wraps or shrinks.
@@ -236,7 +241,7 @@ describe('QA 2026-12-28 — Expenses at 150% text: every amount whole, nothing s
   it('the Spent figure may break after a comma, and its block may be narrower than the number', () => {
     expect(block('.exp-card .cr-hero')).toContain('overflow-wrap: anywhere;');
     expect(block('.exp-card-head > div')).toContain('min-width: 0;');
-    expect(report).toContain('{breakableAmount(f.money(r.totalMinor))}');
+    expect(report).toContain('<BreakableFigure text={f.money(r.totalMinor)} />');
     expect(css).not.toMatch(/\.exp-card \.cr-hero \{[^}]*font-size/);
   });
 });
@@ -257,5 +262,15 @@ describe('breakableAmount', () => {
     expect(src).not.toMatch(/\(\?<[=!]/);
     const { breakableAmount } = await import('../reports/money/ExpensesReport');
     expect(breakableAmount('-₹1,00,00,000').filter((p) => typeof p === 'string')).toEqual(['-₹1,', '00,', '00,', '000']);
+  });
+});
+
+describe('BreakableFigure — a screen reader hears the figure once, whole', () => {
+  it('the drawn, breakable figure is hidden from it; the whole figure is .sr-only text', async () => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { BreakableFigure } = await import('../reports/money/ExpensesReport');
+    const html = renderToStaticMarkup(createElement(BreakableFigure, { text: '₹1,17,031.50' }));
+    expect(html).toBe('<span aria-hidden="true">₹1,<wbr/>17,<wbr/>031.50</span><span class="sr-only">₹1,17,031.50</span>');
   });
 });

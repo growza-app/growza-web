@@ -64,6 +64,19 @@ export function breakableAmount(text: string): ReactNode[] {
 }
 
 /**
+ * Code review 2026-12-28 — the figure as `breakableAmount` draws it is several text nodes, and a screen reader may read
+ * "₹1,17," and "031" apart. The drawn figure is hidden from it; the whole figure is read once, from `.sr-only` text.
+ */
+export function BreakableFigure({ text }: { text: string }) {
+  return (
+    <>
+      <span aria-hidden="true">{breakableAmount(text)}</span>
+      <span className="sr-only">{text}</span>
+    </>
+  );
+}
+
+/**
  * Jira GRW-789 — Reports › Expenses: what the business spent in the chosen days, at the chosen branch.
  *
  * Owner, 2026-12-12: the amount only — no way of paying, no cash-in-hand, nothing in Profit or on Home. One tab, the same
@@ -200,7 +213,9 @@ export function ExpensesReport({ from, to, addSlot = null }: { from?: string; to
                         <h2 className="cr-label" id="exp-spent-h">
                           {t('total')}
                         </h2>
-                        <p className="cr-hero">{breakableAmount(f.money(r.totalMinor))}</p>
+                        <p className="cr-hero">
+                          <BreakableFigure text={f.money(r.totalMinor)} />
+                        </p>
                         <p className="srp-hint">{t('count', { count: r.rows.length })}</p>
                       </div>
                       {mayAdd && !addSlot ? addButton : null}
