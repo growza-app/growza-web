@@ -190,6 +190,12 @@
   min-width: 0;
 }
 
+/* The figure's whole, for a screen reader (BreakableFigure): never copied, or a copy of the figure gives it twice. */
+.exp-card .cr-hero > .sr-only {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .exp-card-head {
   display: flex;
   flex-wrap: wrap;
@@ -239,10 +245,14 @@
   overflow-wrap: break-word;
 }
 
+/* A length, not min(5rem, 100%): a percentage width counts as auto when the min-content is worked out, so that strut held
+   nothing open and "Md Ali Khan" sat squeezed beside "₹1,00,000" in 94px at 150% on 320px (re-review, 2026-12-28). The
+   max-width keeps it inside a row narrower than 5rem. */
 .exp-mini li > :first-child::after {
   content: '';
   display: block;
-  width: min(5rem, 100%);
+  width: 5rem;
+  max-width: 100%;
 }
 
 .exp-mini .exp-amt {

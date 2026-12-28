@@ -232,7 +232,10 @@ describe('QA 2026-12-28 — Expenses at 150% text: every amount whole, nothing s
     expect(block('.exp-mini li > :first-child')).toContain('max-width: 100%;');
     expect(block('.exp-mini li > :first-child')).toContain('overflow-wrap: break-word;');
     expect(block('.exp-mini li > :first-child')).not.toContain('anywhere');
-    expect(block('.exp-mini li > :first-child::after')).toContain('width: min(5rem, 100%);');
+    // A length: a percentage width counts as auto in the min-content, and the strut would hold nothing open.
+    expect(block('.exp-mini li > :first-child::after')).toContain('width: 5rem;');
+    expect(block('.exp-mini li > :first-child::after')).toContain('max-width: 100%;');
+    expect(block('.exp-mini li > :first-child::after')).not.toMatch(/width: [^;]*%[^;]*;\s*max/);
     expect(block('.exp-mini .exp-amt')).toContain('flex: none;');
     expect(block('.exp-mini .exp-amt')).toContain('margin-inline-start: auto;');
     // The amount itself never wraps or shrinks.
@@ -272,5 +275,13 @@ describe('BreakableFigure — a screen reader hears the figure once, whole', () 
     const { BreakableFigure } = await import('../reports/money/ExpensesReport');
     const html = renderToStaticMarkup(createElement(BreakableFigure, { text: '₹1,17,031.50' }));
     expect(html).toBe('<span aria-hidden="true">₹1,<wbr/>17,<wbr/>031.50</span><span class="sr-only">₹1,17,031.50</span>');
+  });
+  it("the reader's copy is never selected, so copying the figure gives it once", () => {
+    const at = css.indexOf('.exp-card .cr-hero > .sr-only {');
+    expect(at).toBeGreaterThan(-1);
+    const rule = css.slice(at, css.indexOf('}', at));
+    expect(rule).toContain('user-select: none;');
+    expect(rule).toContain('-webkit-user-select: none;');
+    expect(report).toContain('<p className="cr-hero">');
   });
 });
