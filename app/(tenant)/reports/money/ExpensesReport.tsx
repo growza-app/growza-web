@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocale, useTranslations } from 'next-intl';
 import { api } from '../../lib/api';
@@ -41,11 +41,39 @@ export function dayPoints(from: string, to: string, byDay: Array<{ date: string;
   const last = days.length - 1;
   return days.map((iso, i) => ({
     key: iso,
-    tick: i === 0 || i === last ? day.format(at(iso)) : days.length <= 8 ? dateOnly.format(at(iso)) : (last - i) % 7 === 0 && i >= 3 ? day.format(at(iso)) : '',
+    tick: day.format(at(iso)),
+    short: i === 0 || i === last || days.length > 8 ? undefined : dateOnly.format(at(iso)),
+    month: iso.slice(0, 7),
     full: weekday.format(at(iso)),
     minor: spent.get(iso) ?? 0,
     weekend: [0, 6].includes(at(iso).getUTCDay()),
   }));
+}
+
+/**
+ * QA 2026-12-28 — a figure that may break after each digit group's comma ("₹1,17," / "031"), for the Spent figure at large
+ * text on a phone, where the whole number is wider than its card. Unchanged wherever it fits on one line.
+ */
+export function breakableAmount(text: string): ReactNode[] {
+  // Plain split, no look-behind regex: that is a syntax error in Safari before 16.4 and would break the whole page.
+  const parts = text.split(',');
+  return parts.flatMap((part, i) => {
+    const piece = i < parts.length - 1 ? `${part},` : part;
+    return i === 0 ? [piece] : [<wbr key={i} />, piece];
+  });
+}
+
+/**
+ * Code review 2026-12-28 — the figure as `breakableAmount` draws it is several text nodes, and a screen reader may read
+ * "₹1,17," and "031" apart. The drawn figure is hidden from it; the whole figure is read once, from `.sr-only` text.
+ */
+export function BreakableFigure({ text }: { text: string }) {
+  return (
+    <>
+      <span aria-hidden="true">{breakableAmount(text)}</span>
+      <span className="sr-only">{text}</span>
+    </>
+  );
 }
 
 /**
@@ -185,7 +213,9 @@ export function ExpensesReport({ from, to, addSlot = null }: { from?: string; to
                         <h2 className="cr-label" id="exp-spent-h">
                           {t('total')}
                         </h2>
-                        <p className="cr-hero">{f.money(r.totalMinor)}</p>
+                        <p className="cr-hero">
+                          <BreakableFigure text={f.money(r.totalMinor)} />
+                        </p>
                         <p className="srp-hint">{t('count', { count: r.rows.length })}</p>
                       </div>
                       {mayAdd && !addSlot ? addButton : null}

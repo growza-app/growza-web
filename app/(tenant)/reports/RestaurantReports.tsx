@@ -179,6 +179,264 @@ export function clearShifts(ul: Pick<HTMLElement, 'querySelectorAll'>): void {
   for (const el of ul.querySelectorAll<HTMLElement>('.cr-bar-top > span')) el.style.transform = '';
 }
 
+/**
+ * A column's drawn name, measured: its box with the month ("28 Nov"); for a name that can drop its month ("28"), that
+ * box too (`short`); and the month it falls in (`month`, "2026-11").
+ */
+export type TickBox = { left: number; right: number; short?: { left: number; right: number }; month?: string };
+
+/**
+ * Code review, 2026-12-28 — which shown names drop their month: never the first shown, and only one in the same month as
+ * the name shown before it. "28 · 30 · 2 · Today" lost November and read "30 → 2" as one month; now "28 Nov · 30 · 2 Dec ·
+ * Today". `shown` in order, left to right.
+ */
+export function shortForms(boxes: ReadonlyArray<TickBox | null>, shown: readonly number[]): boolean[] {
+  const out = boxes.map(() => false);
+  let before: string | undefined | null = null;
+  for (const i of shown) {
+    const b = boxes[i]!;
+    if (before !== null && b.short && b.month !== undefined && b.month === before) out[i] = true;
+    before = b.month;
+  }
+  return out;
+}
+
+/**
+ * Blind QA, 2026-12-28 — the day chart's dates under the bars ran into each other on a long range: on This month at 344px
+ * the week name before today ("21 Dec", centred on its bar) and "Today" (pushed to the card's edge) were drawn on top of
+ * each other ("21 DeToday"), and more so at 150% text and in Hindi. A date is wider than a day's column, so which ones fit
+ * is measured, not guessed.
+ *
+ * Every day is named, and the names shown are evenly spaced: every k-th name counted back from the last (today), k the
+ * smallest step (1, 2, 3…) at which the names left are apart (`gap`), each in the form it is drawn in (`shortForms`). For
+ * each step, a name at either end that would leave the bars' area (over the scale, past the card) is dropped, and so is
+ * the first day when it touches the name after it (code review: not the whole step). The first day is added off the step
+ * when it clears the name after it. `keep` (today) is always kept. `boxes` is each column's name (null where it has none),
+ * `plot` the bars' area. Returns which to show.
+ */
+export function pickTicks(boxes: ReadonlyArray<TickBox | null>, gap: number, plot: { left: number; right: number }, keep: readonly number[] = []): boolean[] {
+  const named = boxes.flatMap((b, i) => (b ? [i] : []));
+  const shown = boxes.map(() => false);
+  if (named.length === 0) return shown;
+  const box = (i: number) => boxes[i]!;
+  const inside = (i: number) => box(i).left >= plot.left - 0.5 && box(i).right <= plot.right + 0.5;
+  /** Each name of `pick` as it would be drawn among them (with or without its month). */
+  const drawn = (pick: readonly number[]) => {
+    const short = shortForms(boxes, pick);
+    return (i: number) => (short[i] ? box(i).short! : box(i));
+  };
+  const apart = (pick: readonly number[]) => {
+    const b = drawn(pick);
+    return pick.every((i, n) => n === 0 || b(pick[n - 1]!).right + gap <= b(i).left);
+  };
+  const last = named.length - 1;
+  const first = named[0]!;
+  const forced = [...new Set([named[last]!, ...keep.filter((i) => boxes[i])])];
+  for (let step = 1; step <= named.length; step++) {
+    let pick = [...new Set([...named.filter((_, n) => (last - n) % step === 0), ...forced])].sort((a, b) => a - b);
+    const ends = () => {
+      while (pick.length > 1 && !forced.includes(pick[0]!) && !inside(pick[0]!)) pick.shift();
+      while (pick.length > 1 && !forced.includes(pick[pick.length - 1]!) && !inside(pick[pick.length - 1]!)) pick.pop();
+    };
+    ends();
+    if (pick[0] === first && !forced.includes(first) && pick.length > 1 && !apart(pick.slice(0, 2))) {
+      pick.shift();
+      ends();
+    }
+    if (!apart(pick)) continue;
+    if (!pick.includes(first) && inside(first) && apart([first, ...pick])) pick = [first, ...pick];
+    for (const i of pick) shown[i] = true;
+    return shown;
+  }
+  for (const i of forced) shown[i] = true;
+  return shown;
+}
+
+/**
+ * Shows only the dates `pickTicks` keeps, measured as drawn (each centred on its bar; the first and last grow inward only when
+ * wider than their column), with and without the month where a name can drop it. The rest are hidden from sight and take no
+ * room (so a hidden name never reaches past the card); the list items keep every day's full date for a screen reader.
+ * `gap` is in px (a quarter of the root text size). Marks the chart fitted: until then only the first and last date show
+ * (the page as the server drew it, before the script runs).
+ */
+export function thinTicks(ul: Pick<HTMLElement, 'querySelectorAll'>, gap: number): 'measured' | 'unseen' | 'none' {
+  const cols = [...ul.querySelectorAll<HTMLElement>('.cr-bar-col:not(.rr-ycol)')];
+  if (cols.length === 0) return 'none';
+  const names = cols.map((c) => c.querySelector<HTMLElement>('.rr-tick'));
+  const fitted = (ul as Partial<HTMLElement>).classList;
+  // Every name drawn in full while measuring (the first fit lifts the server page's first-and-last-only).
+  fitted?.add('is-fitted');
+  for (const n of names) n?.classList.remove('is-thinned', 'is-short');
+  const plot = { left: cols[0]!.getBoundingClientRect().left, right: cols[cols.length - 1]!.getBoundingClientRect().right };
+  const edges = (r: { left: number; right: number }) => ({ left: r.left, right: r.right });
+  const boxes: Array<TickBox | null> = names.map((n) => {
+    const r = n?.getBoundingClientRect();
+    if (!n || !r || r.width === 0) return null;
+    const b: TickBox = { ...edges(r), month: n.dataset?.month };
+    if (n.querySelector?.('.rr-short')) {
+      n.classList.add('is-short');
+      b.short = edges(n.getBoundingClientRect());
+      n.classList.remove('is-short');
+    }
+    return b;
+  });
+  // Every date 0 wide: the chart is not laid out yet (drawn hidden, in a closed tab). Nothing is hidden; measure again later.
+  if (names.some(Boolean) && boxes.every((b) => b === null)) {
+    fitted?.remove('is-fitted');
+    return 'unseen';
+  }
+  const today = cols.findIndex((c) => c.classList.contains('is-today'));
+  const shown = pickTicks(boxes, gap, plot, today >= 0 ? [today] : []);
+  const short = shortForms(boxes, shown.flatMap((on, i) => (on ? [i] : [])));
+  names.forEach((n, i) => {
+    if (!n || !boxes[i]) return;
+    if (!shown[i]) n.classList.add('is-thinned');
+    else if (short[i]) n.classList.add('is-short');
+  });
+  return names.some(Boolean) ? 'measured' : 'none';
+}
+
+/**
+ * Printing: the paper is laid out later, at its own width, so the screen's choice may not fit it. Only the first date and
+ * the last (or today) print; `afterprint` measures for the screen again.
+ */
+export function printTicks(ul: Pick<HTMLElement, 'querySelectorAll'>): void {
+  const names = [...ul.querySelectorAll<HTMLElement>('.cr-bar-col:not(.rr-ycol) .rr-tick')];
+  names.forEach((n, i) => {
+    n.classList.remove('is-short');
+    n.classList.toggle('is-thinned', i !== 0 && i !== names.length - 1 && !n.closest('.is-today'));
+  });
+  (ul as Partial<HTMLElement>).classList?.add('is-fitted');
+}
+
+/**
+ * Code review, 2026-12-28 — what fits a chart, and when. `fit` slides the amounts inside (`keepInside`) and picks the dates
+ * (`thinTicks`). While the page prints (`state.printing`, from `beforeprint` until `afterprint`, or the print media itself)
+ * it gives the paper's choice instead: amounts centred (`clearShifts`), the first and last date only (`printTicks`) — also
+ * for dates React adds while printing, and for a chart that mounts then. A chart measured before it is laid out (every
+ * date 0 wide: drawn hidden) asks `later` to measure again, at most `retries` times in a row. Once `alive` says no (the
+ * chart's effect was cleaned up), a late call does nothing.
+ */
+export function chartFitter(
+  ul: Pick<HTMLElement, 'querySelectorAll'>,
+  state: { printing: boolean },
+  opts: { gap: () => number; later: (again: () => void) => void; retries?: number; alive?: () => boolean; printMedia?: () => boolean },
+): { fit: () => void; beforePrint: () => void; afterPrint: () => void } {
+  let tries = 0;
+  const paper = () => {
+    clearShifts(ul);
+    printTicks(ul);
+  };
+  const fit = () => {
+    if (opts.alive && !opts.alive()) return;
+    if (state.printing || opts.printMedia?.()) return paper();
+    keepInside(ul);
+    const saw = thinTicks(ul, opts.gap());
+    if (saw !== 'unseen') tries = 0;
+    else if (tries < (opts.retries ?? 40)) {
+      tries++;
+      opts.later(fit);
+    }
+  };
+  return {
+    fit,
+    beforePrint: () => {
+      state.printing = true;
+      paper();
+    },
+    afterPrint: () => {
+      state.printing = false;
+      fit();
+    },
+  };
+}
+
+/** Page-wide: is the page printing? Set by `beforeprint` / `afterprint` (`watchPrinting`), read by every chart. */
+export const pagePrint = { printing: false };
+let printWatched = false;
+
+/** Listens once for the page's `beforeprint` / `afterprint`, so a chart that mounts while printing prints too. */
+export function watchPrinting(win: Pick<Window, 'addEventListener'> | undefined = typeof window === 'undefined' ? undefined : window): void {
+  if (printWatched || !win) return;
+  printWatched = true;
+  win.addEventListener('beforeprint', () => (pagePrint.printing = true));
+  win.addEventListener('afterprint', () => (pagePrint.printing = false));
+}
+
+/** What `watchChart` needs from the browser — the real one in the chart, a stand-in in a test. */
+export type ChartEnv = {
+  ResizeObserver: { new (cb: () => void): { observe: (el: Element) => void; disconnect: () => void } } | null;
+  IntersectionObserver: { new (cb: (seen: Array<{ isIntersecting: boolean }>) => void): { observe: (el: Element) => void; disconnect: () => void } } | null;
+  setTimeout: (fn: () => void, ms: number) => number;
+  clearTimeout: (id: number) => void;
+  on: (type: 'resize' | 'beforeprint' | 'afterprint', fn: () => void) => void;
+  off: (type: 'resize' | 'beforeprint' | 'afterprint', fn: () => void) => void;
+  fontsReady: Promise<unknown> | undefined;
+  rootPx: () => number;
+  printMedia: () => boolean;
+};
+
+/**
+ * Fits one chart and keeps it fitted; returns the cleanup. The chart's box changes with the width and with the text size
+ * (its heights are rem): a ResizeObserver re-measures; a web font can land later. Without ResizeObserver (an older
+ * browser), a resize of the window re-measures, and a chart drawn hidden is measured again when it comes into view
+ * (IntersectionObserver) or, failing that, every 250ms for 10s. After the cleanup, a late call (the fonts, a timer) does
+ * nothing: no observer reused, no timer left behind (re-review 2026-12-28).
+ */
+export function watchChart(ul: HTMLElement, env: ChartEnv, state: { printing: boolean } = pagePrint): () => void {
+  let live = true;
+  const timers: number[] = [];
+  let view: InstanceType<NonNullable<ChartEnv['IntersectionObserver']>> | null = null;
+  const later = (again: () => void) => {
+    if (!live || env.ResizeObserver) return; // the ResizeObserver sees the chart's box appear
+    if (env.IntersectionObserver) {
+      view ??= new env.IntersectionObserver((seen) => {
+        if (seen.some((e) => e.isIntersecting)) again();
+      });
+      view.observe(ul);
+      return;
+    }
+    timers.push(env.setTimeout(again, 250));
+  };
+  const { fit, beforePrint, afterPrint } = chartFitter(ul, state, {
+    gap: () => env.rootPx() / 4,
+    later,
+    alive: () => live,
+    printMedia: env.printMedia,
+  });
+  fit();
+  const seen = env.ResizeObserver ? new env.ResizeObserver(fit) : null;
+  seen?.observe(ul);
+  if (!seen) env.on('resize', fit);
+  void env.fontsReady?.then(fit);
+  env.on('beforeprint', beforePrint);
+  env.on('afterprint', afterPrint);
+  return () => {
+    live = false;
+    seen?.disconnect();
+    view?.disconnect();
+    for (const t of timers) env.clearTimeout(t);
+    env.off('resize', fit);
+    env.off('beforeprint', beforePrint);
+    env.off('afterprint', afterPrint);
+  };
+}
+
+/** The browser as `watchChart` uses it. */
+function browserEnv(): ChartEnv {
+  return {
+    ResizeObserver: typeof ResizeObserver === 'undefined' ? null : ResizeObserver,
+    IntersectionObserver: typeof IntersectionObserver === 'undefined' ? null : (IntersectionObserver as unknown as ChartEnv['IntersectionObserver']),
+    setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+    clearTimeout: (id) => window.clearTimeout(id),
+    on: (type, fn) => window.addEventListener(type, fn),
+    off: (type, fn) => window.removeEventListener(type, fn),
+    fontsReady: document.fonts?.ready,
+    rootPx: () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16,
+    printMedia: () => window.matchMedia?.('print').matches ?? false,
+  };
+}
+
 export function Bars({
   points,
   money,
@@ -186,7 +444,9 @@ export function Bars({
   today,
   loss,
 }: {
-  points: Array<{ key: string; tick: string; full: string; minor: number; weekend?: boolean }>;
+  /** `tick`: the name under the bar ("28 Nov"); `short`: the same without its month ("28"), drawn where the month is not
+   * needed (`shortForms`); `month`: "2026-11". */
+  points: Array<{ key: string; tick: string; short?: string; month?: string; full: string; minor: number; weekend?: boolean }>;
   money: Money;
   label: string;
   today?: { key: string; word: string };
@@ -215,21 +475,9 @@ export function Bars({
   useLayoutEffect(() => {
     const ul = ref.current;
     if (!ul) return;
-    const fit = () => keepInside(ul);
-    fit();
-    // The chart's box changes with the width and with the text size (its heights are rem); a web font can land later. A
-    // printed page centres every amount (`clearShifts`) and is fitted again after.
-    const seen = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
-    seen?.observe(ul);
-    void document.fonts?.ready.then(fit);
-    const centre = () => clearShifts(ul);
-    window.addEventListener('beforeprint', centre);
-    window.addEventListener('afterprint', fit);
-    return () => {
-      seen?.disconnect();
-      window.removeEventListener('beforeprint', centre);
-      window.removeEventListener('afterprint', fit);
-    };
+    // The page-wide print listeners go first, so a chart's own `afterprint` fit finds the page no longer printing.
+    watchPrinting();
+    return watchChart(ul, browserEnv());
   });
   return (
     <div className="rr-chart">
@@ -282,7 +530,23 @@ export function Bars({
                   <span className={`cr-bar${i === best ? ' is-peak' : ''}`} style={{ height: `${top === 0 || p.minor <= 0 ? 0 : Math.max(2, (p.minor / top) * 100)}%` }} />
                 </span>
               )}
-              <span className="cr-bar-tick" aria-hidden="true">{isToday ? today!.word : p.tick}</span>
+              {/* The date, in a box of its own so it can be measured and centred on its bar (`thinTicks`). */}
+              <span className="cr-bar-tick rr-xname" aria-hidden="true">
+                {isToday || p.tick ? (
+                  <span className="rr-tick" data-month={p.month}>
+                    {isToday ? (
+                      today!.word
+                    ) : p.short ? (
+                      <>
+                        <span className="rr-long">{p.tick}</span>
+                        <span className="rr-short">{p.short}</span>
+                      </>
+                    ) : (
+                      p.tick
+                    )}
+                  </span>
+                ) : null}
+              </span>
               <span className="sr-only">
                 {p.full} {money(p.minor)}
                 {down && loss ? ` ${loss}` : null}
@@ -548,13 +812,14 @@ export function OverviewTab({
   const weekday = new Intl.DateTimeFormat(intlLocale(locale), { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   const dateOnly = new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', timeZone: 'UTC' });
   const asDate = (iso: string) => new Date(`${iso}T00:00:00Z`);
-  // The first and last day carry the month; up to 8 days, the days between carry their date alone ("19"). Seven
-  // "19 Nov"s are wider than a 344px card and ran into each other. Longer, one name a week counted back from
-  // the last day ("17 Nov"), never within three days of the first.
+  // Every day is named, with its month ("17 Nov"); up to 8 days, a day between may drop it ("19") where the name before it
+  // is in the same month (`shortForms`). Which names fit is measured (`pickTicks`), an even step back from today.
   const last = data.byDay.length - 1;
   const points = data.byDay.map((d, i) => ({
     key: d.day,
-    tick: i === 0 || i === last ? day.format(asDate(d.day)) : data.byDay.length <= 8 ? dateOnly.format(asDate(d.day)) : (last - i) % 7 === 0 && i >= 3 ? day.format(asDate(d.day)) : '',
+    tick: day.format(asDate(d.day)),
+    short: i === 0 || i === last || data.byDay.length > 8 ? undefined : dateOnly.format(asDate(d.day)),
+    month: d.day.slice(0, 7),
     full: weekday.format(asDate(d.day)),
     minor: d.salesMinor,
     weekend: [0, 6].includes(asDate(d.day).getUTCDay()),
