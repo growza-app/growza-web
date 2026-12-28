@@ -223,9 +223,9 @@ export function pickTicks(
  * wider than their column). The rest are hidden from sight only (`visibility`, so they still measure): the list items keep
  * every day's full date for a screen reader. `gap` is in px (a quarter of the root text size).
  */
-export function thinTicks(ul: Pick<HTMLElement, 'querySelectorAll'>, gap: number): void {
+export function thinTicks(ul: Pick<HTMLElement, 'querySelectorAll'>, gap: number): 'measured' | 'unseen' | 'none' {
   const cols = [...ul.querySelectorAll<HTMLElement>('.cr-bar-col:not(.rr-ycol)')];
-  if (cols.length === 0) return;
+  if (cols.length === 0) return 'none';
   const names = cols.map((c) => c.querySelector<HTMLElement>('.rr-tick'));
   for (const n of names) n?.classList.remove('is-thinned');
   const plot = { left: cols[0]!.getBoundingClientRect().left, right: cols[cols.length - 1]!.getBoundingClientRect().right };
@@ -233,11 +233,14 @@ export function thinTicks(ul: Pick<HTMLElement, 'querySelectorAll'>, gap: number
     const r = n?.getBoundingClientRect();
     return r && r.width > 0 ? { left: r.left, right: r.right } : null;
   });
+  // Every date 0 wide: the chart is not laid out yet (drawn hidden, in a closed tab). Nothing is hidden; measure again later.
+  if (names.some(Boolean) && boxes.every((b) => b === null)) return 'unseen';
   const today = cols.findIndex((c) => c.classList.contains('is-today'));
   const shown = pickTicks(boxes, gap, plot, today >= 0 ? [today] : []);
   names.forEach((n, i) => {
     if (n && boxes[i] && !shown[i]) n.classList.add('is-thinned');
   });
+  return names.some(Boolean) ? 'measured' : 'none';
 }
 
 /**
@@ -247,6 +250,42 @@ export function thinTicks(ul: Pick<HTMLElement, 'querySelectorAll'>, gap: number
 export function printTicks(ul: Pick<HTMLElement, 'querySelectorAll'>): void {
   const names = [...ul.querySelectorAll<HTMLElement>('.cr-bar-col:not(.rr-ycol) .rr-tick')];
   names.forEach((n, i) => n.classList.toggle('is-thinned', i !== 0 && i !== names.length - 1 && !n.closest('.is-today')));
+}
+
+/**
+ * Code review, 2026-12-28 — what fits a chart, and when. `fit` slides the amounts inside (`keepInside`) and picks the dates
+ * (`thinTicks`). While printing (`beforePrint` until `afterPrint`) it does nothing: the paper keeps the centred amounts and
+ * the first and last date (`printTicks`), even when the print layout makes a ResizeObserver fire. A chart measured before it
+ * is laid out (every date 0 wide: drawn hidden) asks `later` to measure again, at most `retries` times in a row.
+ */
+export function chartFitter(
+  ul: Pick<HTMLElement, 'querySelectorAll'>,
+  state: { printing: boolean },
+  opts: { gap: () => number; later: (again: () => void) => void; retries?: number },
+): { fit: () => void; beforePrint: () => void; afterPrint: () => void } {
+  let tries = 0;
+  const fit = () => {
+    if (state.printing) return;
+    keepInside(ul);
+    const saw = thinTicks(ul, opts.gap());
+    if (saw !== 'unseen') tries = 0;
+    else if (tries < (opts.retries ?? 40)) {
+      tries++;
+      opts.later(fit);
+    }
+  };
+  return {
+    fit,
+    beforePrint: () => {
+      state.printing = true;
+      clearShifts(ul);
+      printTicks(ul);
+    },
+    afterPrint: () => {
+      state.printing = false;
+      fit();
+    },
+  };
 }
 
 export function Bars({
@@ -282,32 +321,47 @@ export function Bars({
   const now = today ? points.findIndex((p) => p.key === today.key) : -1;
   const raised = raisedToday(best, now);
   const ref = useRef<HTMLUListElement>(null);
+  // Kept across renders: a render while the page prints must not put the screen's choice back on the paper.
+  const printing = useRef({ printing: false });
   useLayoutEffect(() => {
     const ul = ref.current;
     if (!ul) return;
-    const fit = () => {
-      keepInside(ul);
-      thinTicks(ul, (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 4);
-    };
-    fit();
     // The chart's box changes with the width and with the text size (its heights are rem); a web font can land later. A
-    // printed page centres every amount (`clearShifts`), prints the first and last date only, and is fitted again after.
-    // Without ResizeObserver (an older browser), a resize of the window re-measures.
-    const seen = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit);
+    // printed page centres every amount and prints the first and last date only, and is fitted again after.
+    // Without ResizeObserver (an older browser), a resize of the window re-measures, and a chart drawn hidden (every date
+    // 0 wide) is measured again when it comes into view (IntersectionObserver) or, failing that, every 250ms for 10s.
+    const RO = typeof ResizeObserver === 'undefined' ? null : ResizeObserver;
+    const timers: number[] = [];
+    let view: IntersectionObserver | null = null;
+    const later = (again: () => void) => {
+      if (RO) return; // the ResizeObserver sees the chart's box appear
+      if (typeof IntersectionObserver !== 'undefined') {
+        view ??= new IntersectionObserver((seen) => {
+          if (seen.some((e) => e.isIntersecting)) again();
+        });
+        view.observe(ul);
+        return;
+      }
+      timers.push(window.setTimeout(again, 250));
+    };
+    const { fit, beforePrint, afterPrint } = chartFitter(ul, printing.current, {
+      gap: () => (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 4,
+      later,
+    });
+    fit();
+    const seen = RO ? new RO(fit) : null;
     seen?.observe(ul);
     if (!seen) window.addEventListener('resize', fit);
     void document.fonts?.ready.then(fit);
-    const centre = () => {
-      clearShifts(ul);
-      printTicks(ul);
-    };
-    window.addEventListener('beforeprint', centre);
-    window.addEventListener('afterprint', fit);
+    window.addEventListener('beforeprint', beforePrint);
+    window.addEventListener('afterprint', afterPrint);
     return () => {
       seen?.disconnect();
+      view?.disconnect();
+      for (const t of timers) window.clearTimeout(t);
       window.removeEventListener('resize', fit);
-      window.removeEventListener('beforeprint', centre);
-      window.removeEventListener('afterprint', fit);
+      window.removeEventListener('beforeprint', beforePrint);
+      window.removeEventListener('afterprint', afterPrint);
     };
   });
   return (

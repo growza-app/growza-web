@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { Bars, pickTicks, printTicks, thinTicks } from './RestaurantReports';
+import { Bars, chartFitter, pickTicks, printTicks, thinTicks } from './RestaurantReports';
 
 /**
  * Blind QA, 2026-12-28 — on a long range the dates under the day chart ran into each other ("21 DeToday" at 344px), and a
@@ -88,7 +88,7 @@ describe('pickTicks — which dates fit under the bars', () => {
 });
 
 /** A chart as the browser lays it out: `n` columns across the plot, a date in the columns `named` names. */
-const laidOut = (n: number, named: number[], width: number, todayAt = n - 1) => {
+const laidOut = (n: number, named: number[], width: number, todayAt = n - 1, drawn = { hidden: false }) => {
   const col = (PLOT.right - PLOT.left) / n;
   const rect = (left: number, right: number) => ({ left, right, width: right - left });
   const ticks = new Map<number, { classList: Set<string> & { add: (c: string) => void; remove: (c: string) => void; toggle: (c: string, on: boolean) => void }; getBoundingClientRect: () => ReturnType<typeof rect>; closest: (q: string) => unknown }>();
@@ -103,7 +103,7 @@ const laidOut = (n: number, named: number[], width: number, todayAt = n - 1) => 
       const cls = new Set<string>() as Set<string> & { add: (c: string) => void; remove: (c: string) => void; toggle: (c: string, on: boolean) => void };
       cls.remove = (c: string) => void cls.delete(c);
       cls.toggle = (c: string, on: boolean) => void (on ? cls.add(c) : cls.delete(c));
-      ticks.set(i, { classList: cls, getBoundingClientRect: () => rect(b.left, b.right), closest: (q: string) => (q === '.is-today' && i === todayAt ? li : null) });
+      ticks.set(i, { classList: cls, getBoundingClientRect: () => (drawn.hidden ? rect(0, 0) : rect(b.left, b.right)), closest: (q: string) => (q === '.is-today' && i === todayAt ? li : null) });
     }
     return li;
   });
@@ -112,7 +112,7 @@ const laidOut = (n: number, named: number[], width: number, todayAt = n - 1) => 
       q === '.cr-bar-col:not(.rr-ycol)' ? cols : q === '.cr-bar-col:not(.rr-ycol) .rr-tick' ? [...ticks.entries()].sort(([a], [b]) => a - b).map(([, t]) => t) : [],
   };
   const hidden = () => [...ticks.entries()].filter(([, t]) => t.classList.has('is-thinned')).map(([i]) => i);
-  return { ul: ul as unknown as HTMLElement, hidden, ticks };
+  return { ul: ul as unknown as HTMLElement, hidden, ticks, drawn };
 };
 
 describe('thinTicks — measures the drawn dates and hides the ones that would touch, from sight only', () => {
@@ -147,5 +147,61 @@ describe('Bars — each date in a box of its own, still read in full by a screen
     expect(html).toContain('<span class="rr-tick">Today</span>');
     expect(html).not.toContain('28 Dec</span></span>');
     for (const d of [26, 27, 28]) expect(html).toContain(`Mon ${d} Dec`);
+  });
+});
+
+describe('chartFitter — when the chart is measured', () => {
+  const fitter = (c: ReturnType<typeof laidOut>, state = { printing: false }) => {
+    const queued: Array<() => void> = [];
+    const f = chartFitter(c.ul, state, { gap: () => 4, later: (again) => queued.push(again), retries: 3 });
+    return { ...f, queued, state };
+  };
+
+  it('printing: a fit while the page prints (a ResizeObserver on the print layout) keeps the first and last date', () => {
+    const c = laidOut(31, [0, 9, 16, 23, 30], 10);
+    const f = fitter(c);
+    f.fit();
+    expect(c.hidden()).toEqual([]);
+    f.beforePrint();
+    expect(c.hidden()).toEqual([9, 16, 23]);
+    f.fit();
+    expect(c.hidden()).toEqual([9, 16, 23]);
+    expect(f.state.printing).toBe(true);
+    f.afterPrint();
+    expect(f.state.printing).toBe(false);
+    expect(c.hidden()).toEqual([]);
+  });
+
+  it('a new fitter on a render during printing reads the same flag, so it keeps the print choice too', () => {
+    const c = laidOut(31, [0, 9, 16, 23, 30], 10);
+    const state = { printing: false };
+    fitter(c, state).beforePrint();
+    fitter(c, state).fit();
+    expect(c.hidden()).toEqual([9, 16, 23]);
+  });
+
+  it('a chart drawn hidden (every date 0 wide) is measured again later, and thinned once it shows', () => {
+    const c = laidOut(31, [0, 9, 16, 23, 30], 40, 30, { hidden: true });
+    const f = fitter(c);
+    f.fit();
+    expect(c.hidden()).toEqual([]);
+    expect(f.queued).toHaveLength(1);
+    c.drawn.hidden = false;
+    f.queued.shift()!();
+    expect(c.hidden()).toEqual([23]);
+    expect(f.queued).toHaveLength(0);
+  });
+
+  it('a chart that stays hidden asks again at most `retries` times in a row', () => {
+    const c = laidOut(7, [0, 1, 2, 3, 4, 5, 6], 20, 6, { hidden: true });
+    const f = fitter(c);
+    f.fit();
+    while (f.queued.length) f.queued.shift()!();
+    // The first fit and three more.
+    expect(f.queued).toHaveLength(0);
+    const calls: number[] = [];
+    const counted = chartFitter(c.ul, { printing: false }, { gap: () => 4, later: (again) => (calls.push(1), calls.length < 10 ? again() : undefined), retries: 3 });
+    counted.fit();
+    expect(calls).toHaveLength(3);
   });
 });
