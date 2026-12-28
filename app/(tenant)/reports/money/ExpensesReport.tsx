@@ -55,7 +55,12 @@ export function dayPoints(from: string, to: string, byDay: Array<{ date: string;
  * text on a phone, where the whole number is wider than its card. Unchanged wherever it fits on one line.
  */
 export function breakableAmount(text: string): ReactNode[] {
-  return text.split(/(?<=,)/).flatMap((part, i) => (i === 0 ? [part] : [<wbr key={i} />, part]));
+  // Plain split, no look-behind regex: that is a syntax error in Safari before 16.4 and would break the whole page.
+  const parts = text.split(',');
+  return parts.flatMap((part, i) => {
+    const piece = i < parts.length - 1 ? `${part},` : part;
+    return i === 0 ? [piece] : [<wbr key={i} />, piece];
+  });
 }
 
 /**

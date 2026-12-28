@@ -250,4 +250,12 @@ describe('breakableAmount', () => {
     expect(parts.filter((p) => typeof p !== 'string')).toHaveLength(2);
     expect(breakableAmount('₹420.50')).toEqual(['₹420.50']);
   });
+
+  it('uses no look-behind regex: a syntax error in Safari before 16.4 would break the whole page', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../reports/money/ExpensesReport.tsx', import.meta.url), 'utf8');
+    expect(src).not.toMatch(/\(\?<[=!]/);
+    const { breakableAmount } = await import('../reports/money/ExpensesReport');
+    expect(breakableAmount('-₹1,00,00,000').filter((p) => typeof p === 'string')).toEqual(['-₹1,', '00,', '00,', '000']);
+  });
 });
