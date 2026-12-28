@@ -217,3 +217,37 @@ describe('QA 2026-12-28 — Every expense: rows read on one or two lines, not on
     }
   });
 });
+
+describe('QA 2026-12-28 — Expenses at 150% text: every amount whole, nothing scrolls sideways', () => {
+  const block = (sel: string, from = 0) => {
+    const at = css.indexOf(`${sel} {`, from);
+    expect(at, sel).toBeGreaterThan(-1);
+    return css.slice(at, css.indexOf('}', at));
+  };
+  it('Salary by person: a long name leaves the amount its own line rather than push it out of the card', () => {
+    expect(block('.exp-mini li')).toContain('flex-wrap: wrap;');
+    expect(block('.exp-mini li > :first-child')).toContain('flex: 1 1 8rem;');
+    expect(block('.exp-mini li > :first-child')).toContain('min-width: 0;');
+    expect(block('.exp-mini .exp-amt')).toContain('flex: none;');
+    expect(block('.exp-mini .exp-amt')).toContain('margin-inline-start: auto;');
+    // The amount itself never wraps or shrinks.
+    expect(block('\n.exp-amt')).toContain('white-space: nowrap;');
+  });
+  it('the Spent figure may break after a comma, and its block may be narrower than the number', () => {
+    expect(block('.exp-card .cr-hero')).toContain('overflow-wrap: anywhere;');
+    expect(block('.exp-card-head > div')).toContain('min-width: 0;');
+    expect(report).toContain('{breakableAmount(f.money(r.totalMinor))}');
+    expect(css).not.toMatch(/\.exp-card \.cr-hero \{[^}]*font-size/);
+  });
+});
+
+describe('breakableAmount', () => {
+  it('a break opportunity after each comma, the words unchanged', async () => {
+    const { breakableAmount } = await import('../reports/money/ExpensesReport');
+    const parts = breakableAmount('₹1,17,031.50');
+    const text = parts.filter((p) => typeof p === 'string').join('');
+    expect(text).toBe('₹1,17,031.50');
+    expect(parts.filter((p) => typeof p !== 'string')).toHaveLength(2);
+    expect(breakableAmount('₹420.50')).toEqual(['₹420.50']);
+  });
+});

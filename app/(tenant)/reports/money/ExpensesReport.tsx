@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocale, useTranslations } from 'next-intl';
 import { api } from '../../lib/api';
@@ -48,6 +48,14 @@ export function dayPoints(from: string, to: string, byDay: Array<{ date: string;
     minor: spent.get(iso) ?? 0,
     weekend: [0, 6].includes(at(iso).getUTCDay()),
   }));
+}
+
+/**
+ * QA 2026-12-28 — a figure that may break after each digit group's comma ("₹1,17," / "031"), for the Spent figure at large
+ * text on a phone, where the whole number is wider than its card. Unchanged wherever it fits on one line.
+ */
+export function breakableAmount(text: string): ReactNode[] {
+  return text.split(/(?<=,)/).flatMap((part, i) => (i === 0 ? [part] : [<wbr key={i} />, part]));
 }
 
 /**
@@ -187,7 +195,7 @@ export function ExpensesReport({ from, to, addSlot = null }: { from?: string; to
                         <h2 className="cr-label" id="exp-spent-h">
                           {t('total')}
                         </h2>
-                        <p className="cr-hero">{f.money(r.totalMinor)}</p>
+                        <p className="cr-hero">{breakableAmount(f.money(r.totalMinor))}</p>
                         <p className="srp-hint">{t('count', { count: r.rows.length })}</p>
                       </div>
                       {mayAdd && !addSlot ? addButton : null}

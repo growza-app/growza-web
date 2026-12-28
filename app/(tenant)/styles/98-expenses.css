@@ -179,6 +179,17 @@
   margin: 0;
 }
 
+/* QA 2026-12-28 — at 150% text on a 320px phone the Spent figure ("₹38,766.50", 308px) was wider than its card (254px)
+   and the page scrolled sideways. The type stays its size: the figure breaks after a digit group's comma instead (the
+   component marks each with <wbr>), and anywhere only if one group is still too wide. */
+.exp-card .cr-hero {
+  overflow-wrap: anywhere;
+}
+
+.exp-card-head > div {
+  min-width: 0;
+}
+
 .exp-card-head {
   display: flex;
   flex-wrap: wrap;
@@ -203,13 +214,28 @@
   list-style: none;
 }
 
+/* Salary by person: the name with the amount at the end of its line. QA 2026-12-28 — at 150% text on a phone a long
+   name ("Venkataramanan Subramaniam Iyer") left the amount no room: "₹14,750.50" ran out of the card, cut to "₹14,750.".
+   The name keeps at least 8rem beside the amount; with less, the amount goes on its own line under the name. */
 .exp-mini li {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--sp-3);
+  gap: var(--sp-1) var(--sp-3);
   padding: var(--sp-2) 0;
   border-top: 1px solid var(--border);
   font-size: var(--fs-4);
+}
+
+.exp-mini li > :first-child {
+  flex: 1 1 8rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.exp-mini .exp-amt {
+  flex: none;
+  margin-inline-start: auto;
 }
 
 .exp-amt {
