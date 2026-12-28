@@ -41,7 +41,9 @@ export function dayPoints(from: string, to: string, byDay: Array<{ date: string;
   const last = days.length - 1;
   return days.map((iso, i) => ({
     key: iso,
-    tick: i === 0 || i === last ? day.format(at(iso)) : days.length <= 8 ? dateOnly.format(at(iso)) : (last - i) % 7 === 0 && i >= 3 ? day.format(at(iso)) : '',
+    tick: day.format(at(iso)),
+    short: i === 0 || i === last || days.length > 8 ? undefined : dateOnly.format(at(iso)),
+    month: iso.slice(0, 7),
     full: weekday.format(at(iso)),
     minor: spent.get(iso) ?? 0,
     weekend: [0, 6].includes(at(iso).getUTCDay()),

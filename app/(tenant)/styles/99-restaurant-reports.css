@@ -318,6 +318,59 @@
   line-height: 1.25rem;
 }
 
+/*
+ * Blind QA, 2026-12-28 — a day's name under its bar, at every width. Centred on its bar (the auto margins) wherever it fits
+ * its column. Wider than its column, the first day's grows to the right and the last's to the left, so neither leaves the
+ * bars' area — the auto margins give way and the row's own alignment takes over. A one-day chart's date was pushed to the
+ * card's right edge, about 108px from its bar, by a phone rule that aligned the last name to the edge whatever its width.
+ * Which names show on a long range is measured (`thinTicks`): the rest are hidden from sight only, still measurable, and
+ * every day keeps its full date for a screen reader.
+ */
+.rr-bars .rr-xname {
+  display: flex;
+  justify-content: center;
+}
+
+.rr-bars :is(.cr-bar-col:first-child, .rr-ycol + .cr-bar-col) .rr-xname {
+  justify-content: flex-start;
+}
+
+.rr-bars .cr-bar-col:last-child .rr-xname {
+  justify-content: flex-end;
+}
+
+.rr-tick {
+  flex: none;
+  margin-inline: auto;
+}
+
+/* A name not shown: hidden from sight and taking no room, so it never reaches past the card (a 400-day range at 344px).
+   `thinTicks` clears this before measuring. Until the chart is first fitted (the page as the server drew it, before the
+   script runs, or a chart drawn hidden), only the first and last date show. */
+.rr-tick.is-thinned {
+  width: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+/* Its own rule, never in one list with the one above: a browser that cannot read this selector (Chrome before 88,
+   Samsung Internet 14 and older) drops only this rule, and the thinning still hides (code review, 2026-12-28). */
+.rr-bars:not(.is-fitted) .cr-bar-col:not(:first-child, .rr-ycol + .cr-bar-col, :last-child) .rr-tick {
+  width: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+/* Code review, 2026-12-28 — a name in the same month as the one shown before it drops its month ("28 Nov · 30 · 2 Dec"). */
+.rr-short,
+.rr-tick.is-short .rr-long {
+  display: none;
+}
+
+.rr-tick.is-short .rr-short {
+  display: inline;
+}
+
 /* Exact amount on a laptop, "₹35k" on a phone (the component writes both). */
 .rr-amt-full {
   display: none;
@@ -470,16 +523,6 @@
     margin: 2px 0 0;
   }
 
-  /* A phone's columns are narrower than a day's name, so the first and last name keep inside the card. */
-  .rr-bars :is(.cr-bar-col:first-child, .rr-ycol + .cr-bar-col) .cr-bar-tick {
-    display: flex;
-    justify-content: flex-start;
-  }
-
-  .rr-bars .cr-bar-col:last-child .cr-bar-tick {
-    display: flex;
-    justify-content: flex-end;
-  }
 }
 
 @media (min-width: 861px) {
