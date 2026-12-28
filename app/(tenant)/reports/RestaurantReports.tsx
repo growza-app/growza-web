@@ -254,18 +254,25 @@ export function printTicks(ul: Pick<HTMLElement, 'querySelectorAll'>): void {
 
 /**
  * Code review, 2026-12-28 — what fits a chart, and when. `fit` slides the amounts inside (`keepInside`) and picks the dates
- * (`thinTicks`). While printing (`beforePrint` until `afterPrint`) it does nothing: the paper keeps the centred amounts and
- * the first and last date (`printTicks`), even when the print layout makes a ResizeObserver fire. A chart measured before it
- * is laid out (every date 0 wide: drawn hidden) asks `later` to measure again, at most `retries` times in a row.
+ * (`thinTicks`). While the page prints (`state.printing`, from `beforeprint` until `afterprint`, or the print media itself)
+ * it gives the paper's choice instead: amounts centred (`clearShifts`), the first and last date only (`printTicks`) — also
+ * for dates React adds while printing, and for a chart that mounts then. A chart measured before it is laid out (every
+ * date 0 wide: drawn hidden) asks `later` to measure again, at most `retries` times in a row. Once `alive` says no (the
+ * chart's effect was cleaned up), a late call does nothing.
  */
 export function chartFitter(
   ul: Pick<HTMLElement, 'querySelectorAll'>,
   state: { printing: boolean },
-  opts: { gap: () => number; later: (again: () => void) => void; retries?: number },
+  opts: { gap: () => number; later: (again: () => void) => void; retries?: number; alive?: () => boolean; printMedia?: () => boolean },
 ): { fit: () => void; beforePrint: () => void; afterPrint: () => void } {
   let tries = 0;
+  const paper = () => {
+    clearShifts(ul);
+    printTicks(ul);
+  };
   const fit = () => {
-    if (state.printing) return;
+    if (opts.alive && !opts.alive()) return;
+    if (state.printing || opts.printMedia?.()) return paper();
     keepInside(ul);
     const saw = thinTicks(ul, opts.gap());
     if (saw !== 'unseen') tries = 0;
@@ -278,13 +285,98 @@ export function chartFitter(
     fit,
     beforePrint: () => {
       state.printing = true;
-      clearShifts(ul);
-      printTicks(ul);
+      paper();
     },
     afterPrint: () => {
       state.printing = false;
       fit();
     },
+  };
+}
+
+/** Page-wide: is the page printing? Set by `beforeprint` / `afterprint` (`watchPrinting`), read by every chart. */
+export const pagePrint = { printing: false };
+let printWatched = false;
+
+/** Listens once for the page's `beforeprint` / `afterprint`, so a chart that mounts while printing prints too. */
+export function watchPrinting(win: Pick<Window, 'addEventListener'> | undefined = typeof window === 'undefined' ? undefined : window): void {
+  if (printWatched || !win) return;
+  printWatched = true;
+  win.addEventListener('beforeprint', () => (pagePrint.printing = true));
+  win.addEventListener('afterprint', () => (pagePrint.printing = false));
+}
+
+/** What `watchChart` needs from the browser — the real one in the chart, a stand-in in a test. */
+export type ChartEnv = {
+  ResizeObserver: { new (cb: () => void): { observe: (el: Element) => void; disconnect: () => void } } | null;
+  IntersectionObserver: { new (cb: (seen: Array<{ isIntersecting: boolean }>) => void): { observe: (el: Element) => void; disconnect: () => void } } | null;
+  setTimeout: (fn: () => void, ms: number) => number;
+  clearTimeout: (id: number) => void;
+  on: (type: 'resize' | 'beforeprint' | 'afterprint', fn: () => void) => void;
+  off: (type: 'resize' | 'beforeprint' | 'afterprint', fn: () => void) => void;
+  fontsReady: Promise<unknown> | undefined;
+  rootPx: () => number;
+  printMedia: () => boolean;
+};
+
+/**
+ * Fits one chart and keeps it fitted; returns the cleanup. The chart's box changes with the width and with the text size
+ * (its heights are rem): a ResizeObserver re-measures; a web font can land later. Without ResizeObserver (an older
+ * browser), a resize of the window re-measures, and a chart drawn hidden is measured again when it comes into view
+ * (IntersectionObserver) or, failing that, every 250ms for 10s. After the cleanup, a late call (the fonts, a timer) does
+ * nothing: no observer reused, no timer left behind (re-review 2026-12-28).
+ */
+export function watchChart(ul: HTMLElement, env: ChartEnv, state: { printing: boolean } = pagePrint): () => void {
+  let live = true;
+  const timers: number[] = [];
+  let view: InstanceType<NonNullable<ChartEnv['IntersectionObserver']>> | null = null;
+  const later = (again: () => void) => {
+    if (!live || env.ResizeObserver) return; // the ResizeObserver sees the chart's box appear
+    if (env.IntersectionObserver) {
+      view ??= new env.IntersectionObserver((seen) => {
+        if (seen.some((e) => e.isIntersecting)) again();
+      });
+      view.observe(ul);
+      return;
+    }
+    timers.push(env.setTimeout(again, 250));
+  };
+  const { fit, beforePrint, afterPrint } = chartFitter(ul, state, {
+    gap: () => env.rootPx() / 4,
+    later,
+    alive: () => live,
+    printMedia: env.printMedia,
+  });
+  fit();
+  const seen = env.ResizeObserver ? new env.ResizeObserver(fit) : null;
+  seen?.observe(ul);
+  if (!seen) env.on('resize', fit);
+  void env.fontsReady?.then(fit);
+  env.on('beforeprint', beforePrint);
+  env.on('afterprint', afterPrint);
+  return () => {
+    live = false;
+    seen?.disconnect();
+    view?.disconnect();
+    for (const t of timers) env.clearTimeout(t);
+    env.off('resize', fit);
+    env.off('beforeprint', beforePrint);
+    env.off('afterprint', afterPrint);
+  };
+}
+
+/** The browser as `watchChart` uses it. */
+function browserEnv(): ChartEnv {
+  return {
+    ResizeObserver: typeof ResizeObserver === 'undefined' ? null : ResizeObserver,
+    IntersectionObserver: typeof IntersectionObserver === 'undefined' ? null : (IntersectionObserver as unknown as ChartEnv['IntersectionObserver']),
+    setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+    clearTimeout: (id) => window.clearTimeout(id),
+    on: (type, fn) => window.addEventListener(type, fn),
+    off: (type, fn) => window.removeEventListener(type, fn),
+    fontsReady: document.fonts?.ready,
+    rootPx: () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16,
+    printMedia: () => window.matchMedia?.('print').matches ?? false,
   };
 }
 
@@ -321,48 +413,12 @@ export function Bars({
   const now = today ? points.findIndex((p) => p.key === today.key) : -1;
   const raised = raisedToday(best, now);
   const ref = useRef<HTMLUListElement>(null);
-  // Kept across renders: a render while the page prints must not put the screen's choice back on the paper.
-  const printing = useRef({ printing: false });
   useLayoutEffect(() => {
     const ul = ref.current;
     if (!ul) return;
-    // The chart's box changes with the width and with the text size (its heights are rem); a web font can land later. A
-    // printed page centres every amount and prints the first and last date only, and is fitted again after.
-    // Without ResizeObserver (an older browser), a resize of the window re-measures, and a chart drawn hidden (every date
-    // 0 wide) is measured again when it comes into view (IntersectionObserver) or, failing that, every 250ms for 10s.
-    const RO = typeof ResizeObserver === 'undefined' ? null : ResizeObserver;
-    const timers: number[] = [];
-    let view: IntersectionObserver | null = null;
-    const later = (again: () => void) => {
-      if (RO) return; // the ResizeObserver sees the chart's box appear
-      if (typeof IntersectionObserver !== 'undefined') {
-        view ??= new IntersectionObserver((seen) => {
-          if (seen.some((e) => e.isIntersecting)) again();
-        });
-        view.observe(ul);
-        return;
-      }
-      timers.push(window.setTimeout(again, 250));
-    };
-    const { fit, beforePrint, afterPrint } = chartFitter(ul, printing.current, {
-      gap: () => (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 4,
-      later,
-    });
-    fit();
-    const seen = RO ? new RO(fit) : null;
-    seen?.observe(ul);
-    if (!seen) window.addEventListener('resize', fit);
-    void document.fonts?.ready.then(fit);
-    window.addEventListener('beforeprint', beforePrint);
-    window.addEventListener('afterprint', afterPrint);
-    return () => {
-      seen?.disconnect();
-      view?.disconnect();
-      for (const t of timers) window.clearTimeout(t);
-      window.removeEventListener('resize', fit);
-      window.removeEventListener('beforeprint', beforePrint);
-      window.removeEventListener('afterprint', afterPrint);
-    };
+    // The page-wide print listeners go first, so a chart's own `afterprint` fit finds the page no longer printing.
+    watchPrinting();
+    return watchChart(ul, browserEnv());
   });
   return (
     <div className="rr-chart">

@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { Bars, chartFitter, pickTicks, printTicks, thinTicks } from './RestaurantReports';
+import { Bars, chartFitter, pickTicks, printTicks, thinTicks, watchChart, watchPrinting, pagePrint, type ChartEnv } from './RestaurantReports';
 
 /**
  * Blind QA, 2026-12-28 — on a long range the dates under the day chart ran into each other ("21 DeToday" at 344px), and a
@@ -203,5 +203,117 @@ describe('chartFitter — when the chart is measured', () => {
     const counted = chartFitter(c.ul, { printing: false }, { gap: () => 4, later: (again) => (calls.push(1), calls.length < 10 ? again() : undefined), retries: 3 });
     counted.fit();
     expect(calls).toHaveLength(3);
+  });
+});
+
+describe('chartFitter while printing — the paper’s choice, also for dates added or a chart mounted then', () => {
+  it('a fit while printing print-thins the dates (dates React added during print are not left on the screen’s rules)', () => {
+    const c = laidOut(31, [0, 9, 16, 23, 30], 10);
+    // Printing already, before this chart ever fitted: its first fit gives the first date and today only.
+    chartFitter(c.ul, { printing: true }, { gap: () => 4, later: () => {} }).fit();
+    expect(c.hidden()).toEqual([9, 16, 23]);
+  });
+
+  it('the print media alone (no beforeprint seen) prints the first date and today too', () => {
+    const c = laidOut(31, [0, 9, 16, 23, 30], 10);
+    chartFitter(c.ul, { printing: false }, { gap: () => 4, later: () => {}, printMedia: () => true }).fit();
+    expect(c.hidden()).toEqual([9, 16, 23]);
+  });
+
+  it('the page-wide flag: set by beforeprint, cleared by afterprint, listened for once', () => {
+    const heard: Record<string, Array<() => void>> = {};
+    const win = { addEventListener: (type: string, fn: () => void) => (heard[type] ??= []).push(fn) } as unknown as Window;
+    watchPrinting(win);
+    watchPrinting(win);
+    expect(heard.beforeprint).toHaveLength(1);
+    heard.beforeprint![0]!();
+    expect(pagePrint.printing).toBe(true);
+    // A chart that mounts now (watchChart reads the page-wide flag by default) prints at once.
+    const c = laidOut(31, [0, 9, 16, 23, 30], 10);
+    const stop = watchChart(c.ul, fakeEnv().env);
+    expect(c.hidden()).toEqual([9, 16, 23]);
+    heard.afterprint![0]!();
+    expect(pagePrint.printing).toBe(false);
+    stop();
+  });
+});
+
+/** A stand-in browser: counts observers, observes and timers, and lets a test run the late calls by hand. */
+function fakeEnv(opts: { resize?: boolean; intersect?: boolean } = {}) {
+  const n = { observers: 0, observes: 0, timers: 0, cleared: 0 };
+  const timers: Array<() => void> = [];
+  let fonts!: () => void;
+  const listeners = new Map<string, Set<() => void>>();
+  class IO {
+    constructor(public cb: (seen: Array<{ isIntersecting: boolean }>) => void) {
+      n.observers++;
+      ios.push(this);
+    }
+    observe() {
+      n.observes++;
+    }
+    disconnect() {}
+  }
+  const ios: IO[] = [];
+  class RO {
+    constructor(public cb: () => void) {}
+    observe() {}
+    disconnect() {}
+  }
+  const env: ChartEnv = {
+    ResizeObserver: opts.resize ? RO : null,
+    IntersectionObserver: opts.intersect ? IO : null,
+    setTimeout: (fn) => (n.timers++, timers.push(fn)),
+    clearTimeout: () => void n.cleared++,
+    on: (type, fn) => void (listeners.get(type) ?? listeners.set(type, new Set()).get(type)!).add(fn),
+    off: (type, fn) => void listeners.get(type)?.delete(fn),
+    fontsReady: new Promise<void>((r) => (fonts = r)),
+    rootPx: () => 16,
+    printMedia: () => false,
+  };
+  return { env, n, timers, ios, listeners, fontsLoad: () => fonts() };
+}
+
+describe('watchChart — after its cleanup, a late call does nothing', () => {
+  it('no IntersectionObserver: the pending timer is cleared, and a late fit (fonts, the old timer) adds no timer', async () => {
+    const c = laidOut(31, [0, 9, 16, 23, 30], 40, 30, { hidden: true });
+    const f = fakeEnv();
+    const stop = watchChart(c.ul, f.env, { printing: false });
+    expect(f.n.timers).toBe(1);
+    stop();
+    expect(f.n.cleared).toBe(1);
+    expect([...f.listeners.values()].every((l) => l.size === 0)).toBe(true);
+    f.fontsLoad();
+    await Promise.resolve();
+    await Promise.resolve();
+    f.timers[0]!();
+    expect(f.n.timers).toBe(1);
+    expect(c.hidden()).toEqual([]);
+  });
+
+  it('with IntersectionObserver: a late fit, or the old observer firing, observes nothing more', async () => {
+    const c = laidOut(31, [0, 9, 16, 23, 30], 40, 30, { hidden: true });
+    const f = fakeEnv({ intersect: true });
+    const stop = watchChart(c.ul, f.env, { printing: false });
+    expect([f.n.observers, f.n.observes]).toEqual([1, 1]);
+    stop();
+    f.fontsLoad();
+    await Promise.resolve();
+    await Promise.resolve();
+    c.drawn.hidden = false;
+    f.ios[0]!.cb([{ isIntersecting: true }]);
+    expect([f.n.observers, f.n.observes]).toEqual([1, 1]);
+    // Nothing measured after the cleanup either.
+    expect(c.hidden()).toEqual([]);
+  });
+
+  it('while live, the observer measures the chart once it comes into view', () => {
+    const c = laidOut(31, [0, 9, 16, 23, 30], 40, 30, { hidden: true });
+    const f = fakeEnv({ intersect: true });
+    const stop = watchChart(c.ul, f.env, { printing: false });
+    c.drawn.hidden = false;
+    f.ios[0]!.cb([{ isIntersecting: true }]);
+    expect(c.hidden()).toEqual([23]);
+    stop();
   });
 });
