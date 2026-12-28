@@ -217,3 +217,71 @@ describe('QA 2026-12-28 — Every expense: rows read on one or two lines, not on
     }
   });
 });
+
+describe('QA 2026-12-28 — Expenses at 150% text: every amount whole, nothing scrolls sideways', () => {
+  const block = (sel: string, from = 0) => {
+    const at = css.indexOf(`${sel} {`, from);
+    expect(at, sel).toBeGreaterThan(-1);
+    return css.slice(at, css.indexOf('}', at));
+  };
+  it('Salary by person: a long name leaves the amount its own line rather than push it out of the card', () => {
+    expect(block('.exp-mini li')).toContain('flex-wrap: wrap;');
+    // The line breaks on the name's smallest width (its longest word, at least 5rem), not on a fixed basis: a short name
+    // keeps its amount beside it at any text size.
+    expect(block('.exp-mini li > :first-child')).toContain('flex: 1 1 0;');
+    expect(block('.exp-mini li > :first-child')).toContain('max-width: 100%;');
+    expect(block('.exp-mini li > :first-child')).toContain('overflow-wrap: break-word;');
+    expect(block('.exp-mini li > :first-child')).not.toContain('anywhere');
+    // A length: a percentage width counts as auto in the min-content, and the strut would hold nothing open.
+    expect(block('.exp-mini li > :first-child::after')).toContain('width: 5rem;');
+    expect(block('.exp-mini li > :first-child::after')).toContain('max-width: 100%;');
+    expect(block('.exp-mini li > :first-child::after')).not.toMatch(/width: [^;]*%[^;]*;\s*max/);
+    expect(block('.exp-mini .exp-amt')).toContain('flex: none;');
+    expect(block('.exp-mini .exp-amt')).toContain('margin-inline-start: auto;');
+    // The amount itself never wraps or shrinks.
+    expect(block('\n.exp-amt')).toContain('white-space: nowrap;');
+  });
+  it('the Spent figure may break after a comma, and its block may be narrower than the number', () => {
+    expect(block('.exp-card .cr-hero')).toContain('overflow-wrap: anywhere;');
+    expect(block('.exp-card-head > div')).toContain('min-width: 0;');
+    expect(report).toContain('<BreakableFigure text={f.money(r.totalMinor)} />');
+    expect(css).not.toMatch(/\.exp-card \.cr-hero \{[^}]*font-size/);
+  });
+});
+
+describe('breakableAmount', () => {
+  it('a break opportunity after each comma, the words unchanged', async () => {
+    const { breakableAmount } = await import('../reports/money/ExpensesReport');
+    const parts = breakableAmount('₹1,17,031.50');
+    const text = parts.filter((p) => typeof p === 'string').join('');
+    expect(text).toBe('₹1,17,031.50');
+    expect(parts.filter((p) => typeof p !== 'string')).toHaveLength(2);
+    expect(breakableAmount('₹420.50')).toEqual(['₹420.50']);
+  });
+
+  it('uses no look-behind regex: a syntax error in Safari before 16.4 would break the whole page', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../reports/money/ExpensesReport.tsx', import.meta.url), 'utf8');
+    expect(src).not.toMatch(/\(\?<[=!]/);
+    const { breakableAmount } = await import('../reports/money/ExpensesReport');
+    expect(breakableAmount('-₹1,00,00,000').filter((p) => typeof p === 'string')).toEqual(['-₹1,', '00,', '00,', '000']);
+  });
+});
+
+describe('BreakableFigure — a screen reader hears the figure once, whole', () => {
+  it('the drawn, breakable figure is hidden from it; the whole figure is .sr-only text', async () => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { BreakableFigure } = await import('../reports/money/ExpensesReport');
+    const html = renderToStaticMarkup(createElement(BreakableFigure, { text: '₹1,17,031.50' }));
+    expect(html).toBe('<span aria-hidden="true">₹1,<wbr/>17,<wbr/>031.50</span><span class="sr-only">₹1,17,031.50</span>');
+  });
+  it("the reader's copy is never selected, so copying the figure gives it once", () => {
+    const at = css.indexOf('.exp-card .cr-hero > .sr-only {');
+    expect(at).toBeGreaterThan(-1);
+    const rule = css.slice(at, css.indexOf('}', at));
+    expect(rule).toContain('user-select: none;');
+    expect(rule).toContain('-webkit-user-select: none;');
+    expect(report).toContain('<p className="cr-hero">');
+  });
+});

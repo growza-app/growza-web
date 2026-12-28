@@ -179,6 +179,23 @@
   margin: 0;
 }
 
+/* QA 2026-12-28 — at 150% text on a 320px phone the Spent figure ("₹38,766.50", 308px) was wider than its card (254px)
+   and the page scrolled sideways. The type stays its size: the figure breaks after a digit group's comma instead (the
+   component marks each with <wbr>), and anywhere only if one group is still too wide. */
+.exp-card .cr-hero {
+  overflow-wrap: anywhere;
+}
+
+.exp-card-head > div {
+  min-width: 0;
+}
+
+/* The figure's whole, for a screen reader (BreakableFigure): never copied, or a copy of the figure gives it twice. */
+.exp-card .cr-hero > .sr-only {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .exp-card-head {
   display: flex;
   flex-wrap: wrap;
@@ -203,13 +220,44 @@
   list-style: none;
 }
 
+/* Salary by person: the name with the amount at the end of its line. QA 2026-12-28 — at 150% text on a phone a long
+   name ("Venkataramanan Subramaniam Iyer") left the amount no room: "₹14,750.50" ran out of the card, cut to "₹14,750.".
+   The amount goes on its own line under the name only when the two cannot share one: when the name's longest word, or
+   5rem if that is less, does not fit beside the amount. A short name ("Ravi Kumar ₹9,500") keeps one line at any text
+   size; a long one wraps beside the amount while that leaves it 5rem (code review, 2026-12-28: a flat 8rem basis
+   dropped even "₹9,500" under "Ravi Kumar" at 150% on 320px). */
 .exp-mini li {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--sp-3);
+  gap: var(--sp-1) var(--sp-3);
   padding: var(--sp-2) 0;
   border-top: 1px solid var(--border);
   font-size: var(--fs-4);
+}
+
+/* Grows into the line's room from nothing, so the line breaks on its smallest width: its min-content, which is its
+   longest word and never under the 5rem the empty block below holds open (capped at the row, so a word wider than the
+   row breaks instead of pushing it out). `break-word`, not `anywhere`: that would make the min-content one letter. */
+.exp-mini li > :first-child {
+  flex: 1 1 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+/* A length, not min(5rem, 100%): a percentage width counts as auto when the min-content is worked out, so that strut held
+   nothing open and "Md Ali Khan" sat squeezed beside "₹1,00,000" in 94px at 150% on 320px (re-review, 2026-12-28). The
+   max-width keeps it inside a row narrower than 5rem. */
+.exp-mini li > :first-child::after {
+  content: '';
+  display: block;
+  width: 5rem;
+  max-width: 100%;
+}
+
+.exp-mini .exp-amt {
+  flex: none;
+  margin-inline-start: auto;
 }
 
 .exp-amt {
