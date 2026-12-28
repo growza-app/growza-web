@@ -22,6 +22,44 @@ const apart = (boxes: ReadonlyArray<{ left: number; right: number } | null>, s: 
   return kept.every((b, n) => n === 0 || kept[n - 1]!.right + gap <= b.left);
 };
 
+/** The step between the shown names, counted back from the last; the first name may sit off the step. */
+const steps = (shown: number[]) => {
+  const back = [...shown].reverse();
+  const d = back.slice(1).map((i, n) => back[n]! - i);
+  return d.length > 1 && d[d.length - 1] !== d[0] ? d.slice(0, -1) : d;
+};
+
+describe('pickTicks — every day named, an even step of them shown (blind QA re-test)', () => {
+  it('14 days at 1440px (87px a day, names 38px): all fourteen show', () => {
+    const wide = { left: 0, right: 1218 };
+    const boxes = Array.from({ length: 14 }, (_, i) => ({ left: 87 * i + 24, right: 87 * i + 62 }));
+    expect(shownOf(pickTicks(boxes, 4, wide, [13]))).toEqual(Array.from({ length: 14 }, (_, i) => i));
+  });
+
+  it('a week at 344px and 150% text: not "22, 24, 25, 26, Today" but every 3rd day back from today, the first among them', () => {
+    // 34px a day; "22 दिस॰" 72px from the left edge (reaching day 2's name), the days' "23"… 27px, "Today" 34px.
+    const boxes = Array.from({ length: 7 }, (_, i) => at(i, 7, i === 0 ? 72 : i === 6 ? 34 : 27));
+    const s = pickTicks(boxes, 6, PLOT, [6]);
+    expect(shownOf(s)).toEqual([0, 3, 6]);
+    expect(new Set(steps(shownOf(s))).size).toBe(1);
+  });
+
+  it('31 days, every day named "1 Dec"…: the smallest even step that fits, today kept, the first added only when clear', () => {
+    for (const [width, gap] of [[36, 4], [40, 4], [54, 6], [60, 6]] as const) {
+      const boxes = Array.from({ length: 31 }, (_, i) => at(i, 31, width));
+      const s = pickTicks(boxes, gap, PLOT, [30]);
+      const shown = shownOf(s);
+      expect(s[30], `${width}px`).toBe(true);
+      expect(apart(boxes, s, gap), `${width}px`).toBe(true);
+      expect(new Set(steps(shown)).size, `${width}px: ${shown}`).toBe(1);
+      // The step is the smallest: one less would make two of them touch.
+      const k = steps(shown)[0]!;
+      const tighter = Array.from({ length: 31 }, (_, i) => i).filter((i) => (30 - i) % (k - 1) === 0);
+      if (k > 1) expect(tighter.some((i, n) => n > 0 && boxes[tighter[n - 1]!]!.right + gap > boxes[i]!.left), `${width}px: step ${k - 1} would fit`).toBe(true);
+    }
+  });
+});
+
 describe('pickTicks — which dates fit under the bars', () => {
   // 31 days, named as the Overview names them: the first, every 7th back from the last (never within 3 of the first), today.
   const named31 = [0, 9, 16, 23, 30];
@@ -37,15 +75,16 @@ describe('pickTicks — which dates fit under the bars', () => {
     expect(shownOf(pickTicks(boxes, 4, wide, [30]))).toEqual(named31);
   });
 
-  it('31 days at 344px: "21 Dec" ran into "Today" — it alone is dropped; the first day and the other weeks stay', () => {
+  it('five names, "21 Dec" running into "Today": every 2nd one back from today stays (even), the first day is on that step', () => {
     // 240px plot, 7.7px columns; "1 Dec" 40px from the left edge, "Today" 36px to the right edge, weeks 40px centred.
     const boxes = boxes31(40, 36);
     const s = pickTicks(boxes, 4, PLOT, [30]);
     expect(s[30]).toBe(true);
     expect(s[0]).toBe(true);
     expect(s[23]).toBe(false);
+    expect(s[9]).toBe(false);
     expect(apart(boxes, s, 4)).toBe(true);
-    expect(shownOf(s)).toEqual([0, 9, 16, 30]);
+    expect(shownOf(s)).toEqual([0, 16, 30]);
   });
 
   it('at 150% text the dates are wider: fewer stay, never today, never touching', () => {
@@ -116,14 +155,14 @@ const laidOut = (n: number, named: number[], width: number, todayAt = n - 1, dra
 };
 
 describe('thinTicks — measures the drawn dates and hides the ones that would touch, from sight only', () => {
-  it('31 days at 344px: hides the week that touches today, keeps the first day and today; a later fit starts afresh', () => {
+  it('31 days at 344px: hides every other name back from today, evenly; a later fit starts afresh', () => {
     const c = laidOut(31, [0, 9, 16, 23, 30], 40);
     thinTicks(c.ul, 4);
-    expect(c.hidden()).toEqual([23]);
+    expect(c.hidden()).toEqual([9, 23]);
     // Measured again (a wider window): the old choice is cleared before measuring.
     for (const t of c.ticks.values()) t.classList.add('is-thinned');
     thinTicks(c.ul, 4);
-    expect(c.hidden()).toEqual([23]);
+    expect(c.hidden()).toEqual([9, 23]);
   });
 
   it('printing shows only the first date and today', () => {
@@ -188,7 +227,7 @@ describe('chartFitter — when the chart is measured', () => {
     expect(f.queued).toHaveLength(1);
     c.drawn.hidden = false;
     f.queued.shift()!();
-    expect(c.hidden()).toEqual([23]);
+    expect(c.hidden()).toEqual([9, 23]);
     expect(f.queued).toHaveLength(0);
   });
 
@@ -313,7 +352,7 @@ describe('watchChart — after its cleanup, a late call does nothing', () => {
     const stop = watchChart(c.ul, f.env, { printing: false });
     c.drawn.hidden = false;
     f.ios[0]!.cb([{ isIntersecting: true }]);
-    expect(c.hidden()).toEqual([23]);
+    expect(c.hidden()).toEqual([9, 23]);
     stop();
   });
 });

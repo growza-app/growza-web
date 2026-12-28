@@ -185,10 +185,11 @@ export function clearShifts(ul: Pick<HTMLElement, 'querySelectorAll'>): void {
  * each other ("21 DeToday"), and more so at 150% text and in Hindi. A date is wider than a day's column, so which ones fit
  * is measured, not guessed.
  *
- * `boxes` is each column's drawn date (null where it has none), `gap` the least space between two, `plot` the bars' area.
- * Kept always: the last named column, and `keep` (today). Then the first named one, when it is clear of those. Then the
- * names between, counted back from the last: all of them, else every 2nd, every 3rd… — the first step where none of them
- * touches another or the kept ones, and none leaves the bars' area (over the scale, or past the card). Returns which to show.
+ * Blind QA re-test — every day is named, and the names shown are evenly spaced: every k-th name counted back from the last
+ * (today), k the smallest step (1, 2, 3…) at which none of them touches another (`gap` apart) or leaves the bars' area (over
+ * the scale, or past the card). All of them where all fit. The first name is added when it is not on the step and clears
+ * the name after it. `keep` (today) is always kept. `boxes` is each column's drawn name (null where it has none), `plot` the
+ * bars' area. Returns which to show.
  */
 export function pickTicks(
   boxes: ReadonlyArray<{ left: number; right: number } | null>,
@@ -200,21 +201,20 @@ export function pickTicks(
   const shown = boxes.map(() => false);
   if (named.length === 0) return shown;
   const box = (i: number) => boxes[i]!;
-  const clear = (i: number, of: readonly number[]) => of.every((j) => box(i).right + gap <= box(j).left || box(j).right + gap <= box(i).left);
-  const fixed = [...new Set([named[named.length - 1]!, ...keep.filter((i) => boxes[i])])];
-  const first = named[0]!;
-  if (!fixed.includes(first) && clear(first, fixed)) fixed.push(first);
+  const apart = (a: number, b: number) => box(a).right + gap <= box(b).left || box(b).right + gap <= box(a).left;
   const inside = (i: number) => box(i).left >= plot.left - 0.5 && box(i).right <= plot.right + 0.5;
-  // Nearest the last first, so every step keeps the names a whole number of steps back from it.
-  const between = named.filter((i) => !fixed.includes(i) && i !== first && inside(i)).reverse();
-  for (let step = 1; step <= between.length; step++) {
-    const pick = between.filter((_, n) => (n + 1) % step === 0).filter((i) => clear(i, fixed));
-    if (pick.every((i, n) => n === 0 || box(i).right + gap <= box(pick[n - 1]!).left)) {
-      for (const i of [...fixed, ...pick]) shown[i] = true;
-      return shown;
-    }
+  const last = named.length - 1;
+  const forced = [...new Set([named[last]!, ...keep.filter((i) => boxes[i])])];
+  for (let step = 1; step <= named.length; step++) {
+    const pick = [...new Set([...named.filter((_, n) => (last - n) % step === 0), ...forced])].sort((a, b) => a - b);
+    if (!pick.every((i) => forced.includes(i) || i === named[0] || inside(i))) continue;
+    if (!pick.every((i, n) => n === 0 || apart(pick[n - 1]!, i))) continue;
+    const first = named[0]!;
+    if (!pick.includes(first) && apart(first, pick[0]!)) pick.unshift(first);
+    for (const i of pick) shown[i] = true;
+    return shown;
   }
-  for (const i of fixed) shown[i] = true;
+  for (const i of forced) shown[i] = true;
   return shown;
 }
 
@@ -740,13 +740,12 @@ export function OverviewTab({
   const weekday = new Intl.DateTimeFormat(intlLocale(locale), { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   const dateOnly = new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', timeZone: 'UTC' });
   const asDate = (iso: string) => new Date(`${iso}T00:00:00Z`);
-  // The first and last day carry the month; up to 8 days, the days between carry their date alone ("19"). Seven
-  // "19 Nov"s are wider than a 344px card and ran into each other. Longer, one name a week counted back from
-  // the last day ("17 Nov"), never within three days of the first.
+  // The first and last day carry the month; up to 8 days, the days between carry their date alone ("19"), longer, their
+  // month too ("17 Nov"). Every day is named: which names fit is measured (`pickTicks`), an even step back from today.
   const last = data.byDay.length - 1;
   const points = data.byDay.map((d, i) => ({
     key: d.day,
-    tick: i === 0 || i === last ? day.format(asDate(d.day)) : data.byDay.length <= 8 ? dateOnly.format(asDate(d.day)) : (last - i) % 7 === 0 && i >= 3 ? day.format(asDate(d.day)) : '',
+    tick: i === 0 || i === last || data.byDay.length > 8 ? day.format(asDate(d.day)) : dateOnly.format(asDate(d.day)),
     full: weekday.format(asDate(d.day)),
     minor: d.salesMinor,
     weekend: [0, 6].includes(asDate(d.day).getUTCDay()),
