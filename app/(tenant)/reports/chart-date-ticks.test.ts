@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { Bars, chartFitter, pickTicks, printTicks, thinTicks, watchChart, watchPrinting, pagePrint, type ChartEnv } from './RestaurantReports';
+import { Bars, chartFitter, pickTicks, printTicks, shortForms, thinTicks, watchChart, watchPrinting, pagePrint, type ChartEnv, type TickBox } from './RestaurantReports';
 
 /**
  * Blind QA, 2026-12-28 — on a long range the dates under the day chart ran into each other ("21 DeToday" at 344px), and a
@@ -36,11 +36,11 @@ describe('pickTicks — every day named, an even step of them shown (blind QA re
     expect(shownOf(pickTicks(boxes, 4, wide, [13]))).toEqual(Array.from({ length: 14 }, (_, i) => i));
   });
 
-  it('a week at 344px and 150% text: not "22, 24, 25, 26, Today" but every 3rd day back from today, the first among them', () => {
+  it('a week at 344px and 150% text: not "22, 24, 25, 26, Today" but every 2nd day back from today; the wide first day, touching, goes', () => {
     // 34px a day; "22 दिस॰" 72px from the left edge (reaching day 2's name), the days' "23"… 27px, "Today" 34px.
     const boxes = Array.from({ length: 7 }, (_, i) => at(i, 7, i === 0 ? 72 : i === 6 ? 34 : 27));
     const s = pickTicks(boxes, 6, PLOT, [6]);
-    expect(shownOf(s)).toEqual([0, 3, 6]);
+    expect(shownOf(s)).toEqual([2, 4, 6]);
     expect(new Set(steps(shownOf(s))).size).toBe(1);
   });
 
@@ -115,13 +115,11 @@ describe('pickTicks — which dates fit under the bars', () => {
     expect(pickTicks([at(0, 1, 40)], 4, PLOT)).toEqual([true]);
   });
 
-  it('a week of dates in Hindi at 150%: the wide first date drops its neighbour, the rest stay evenly spaced back from today', () => {
+  it('a week of dates in Hindi at 150%: the wide first date touching its neighbour is dropped, not the whole step', () => {
     // 7 columns of 34px; "22 दिस॰" 64px from the left edge, the days' "23"… 18px, "आज" 26px.
     const boxes = Array.from({ length: 7 }, (_, i) => at(i, 7, i === 0 ? 64 : i === 6 ? 26 : 18));
     const s = pickTicks(boxes, 6, PLOT, [6]);
-    expect(s[0]).toBe(true);
-    expect(s[6]).toBe(true);
-    expect(s[1]).toBe(false);
+    expect(shownOf(s)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(apart(boxes, s, 6)).toBe(true);
   });
 });
@@ -354,5 +352,62 @@ describe('watchChart — after its cleanup, a late call does nothing', () => {
     f.ios[0]!.cb([{ isIntersecting: true }]);
     expect(c.hidden()).toEqual([9, 23]);
     stop();
+  });
+});
+
+describe('the month on the dates — the first shown and every change of month carry it (code review)', () => {
+  // 27 Nov … 4 Dec, 8 days at 344px: 30px a day; "28 Nov" 40px, "28" 16px.
+  const days = ['2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'];
+  const crossing = (long: number, short: number): TickBox[] =>
+    days.map((d, i) => {
+      const b = at(i, 8, long);
+      const mid = (b.left + b.right) / 2;
+      const edge = i === 0 || i === 7;
+      return { ...b, month: d.slice(0, 7), short: edge ? undefined : { left: mid - short / 2, right: mid + short / 2 } };
+    });
+
+  it('shortForms: the first shown keeps its month, a change of month keeps it, the rest drop it', () => {
+    const b = crossing(40, 16);
+    expect(shortForms(b, [1, 3, 5, 7])).toEqual([false, false, false, true, false, false, false, false]);
+    expect(shortForms(b, [0, 2, 4, 6, 7])).toEqual([false, false, true, false, false, false, true, false]);
+  });
+
+  it('8 days across a month at 344px: "28 · 30 · 2 · Today" is never drawn — the first shown and 1st/2nd Dec carry the month', () => {
+    const b = crossing(40, 16);
+    const s = pickTicks(b, 4, PLOT, [7]);
+    const shown = shownOf(s);
+    const short = shortForms(b, shown);
+    expect(s[7]).toBe(true);
+    expect(short[shown[0]!]).toBe(false);
+    for (const [n, i] of shown.entries()) if (n > 0 && b[i]!.month !== b[shown[n - 1]!]!.month) expect(short[i], `day ${i}`).toBe(false);
+    // Measured in the form each is drawn in: apart.
+    const drawn = shown.map((i) => (short[i] ? b[i]!.short! : b[i]!));
+    expect(drawn.every((x, n) => n === 0 || drawn[n - 1]!.right + 4 <= x.left)).toBe(true);
+  });
+});
+
+describe('pickTicks — the smallest step, dropping only what touches at the ends (code review)', () => {
+  it('31 days at 344px, names 36px, "आज" 20px: step 6 without the touching first day, not step 7 because the first day touched', () => {
+    const boxes = Array.from({ length: 31 }, (_, i) => at(i, 31, i === 30 ? 20 : 36));
+    expect(shownOf(pickTicks(boxes, 4, PLOT, [30]))).toEqual([6, 12, 18, 24, 30]);
+  });
+});
+
+describe('Bars — a name that can drop its month carries both forms; the server page is not fitted yet', () => {
+  it('writes the long and short form, the month, and no is-fitted (only the first and last date show until the script runs)', () => {
+    const html = renderToStaticMarkup(
+      createElement(Bars, {
+        points: [
+          { key: '2026-11-30', tick: '30 Nov', month: '2026-11', full: 'Mon 30 Nov', minor: 1 },
+          { key: '2026-12-01', tick: '1 Dec', short: '1', month: '2026-12', full: 'Tue 1 Dec', minor: 2 },
+          { key: '2026-12-02', tick: '2 Dec', month: '2026-12', full: 'Wed 2 Dec', minor: 3 },
+        ],
+        money: (m: number | null) => `₹${m ?? 0}`,
+        label: 'Sales by day',
+      }),
+    );
+    expect(html).toContain('<span class="rr-tick" data-month="2026-12"><span class="rr-long">1 Dec</span><span class="rr-short">1</span></span>');
+    expect(html).toContain('<span class="rr-tick" data-month="2026-11">30 Nov</span>');
+    expect(html).not.toContain('is-fitted');
   });
 });

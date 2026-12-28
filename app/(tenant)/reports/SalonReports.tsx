@@ -87,7 +87,9 @@ function dayPoints(byDay: Array<{ day: string; salesMinor: number }>, locale: st
   const last = byDay.length - 1;
   return byDay.map((d, i) => ({
     key: d.day,
-    tick: i === 0 || i === last || byDay.length > 8 ? day.format(asDate(d.day)) : dateOnly.format(asDate(d.day)),
+    tick: day.format(asDate(d.day)),
+    short: i === 0 || i === last || byDay.length > 8 ? undefined : dateOnly.format(asDate(d.day)),
+    month: d.day.slice(0, 7),
     full: weekday.format(asDate(d.day)),
     minor: d.salesMinor,
     weekend: [0, 6].includes(asDate(d.day).getUTCDay()),

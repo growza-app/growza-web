@@ -344,8 +344,24 @@
   margin-inline: auto;
 }
 
-.rr-tick.is-thinned {
+/* A name not shown: hidden from sight and taking no room, so it never reaches past the card (a 400-day range at 344px).
+   `thinTicks` clears this before measuring. Until the chart is first fitted (the page as the server drew it, before the
+   script runs, or a chart drawn hidden), only the first and last date show. */
+.rr-tick.is-thinned,
+.rr-bars:not(.is-fitted) .cr-bar-col:not(:first-child, .rr-ycol + .cr-bar-col, :last-child) .rr-tick {
+  width: 0;
+  overflow: hidden;
   visibility: hidden;
+}
+
+/* Code review, 2026-12-28 — a name in the same month as the one shown before it drops its month ("28 Nov · 30 · 2 Dec"). */
+.rr-short,
+.rr-tick.is-short .rr-long {
+  display: none;
+}
+
+.rr-tick.is-short .rr-short {
+  display: inline;
 }
 
 /* Exact amount on a laptop, "₹35k" on a phone (the component writes both). */
