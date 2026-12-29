@@ -363,6 +363,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             locationName: role === 'owner' && branchCount > 1 ? null : locationName,
             branches,
             homeBranchId,
+            heldTo: memberLocationId,
             share,
             lang,
             sizes,

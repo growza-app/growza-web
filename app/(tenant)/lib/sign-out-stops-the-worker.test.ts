@@ -20,7 +20,7 @@ it.each([
 ])('the server %s: what the worker may send is forgotten before the server is asked, and the bills stay', async (_name, answer) => {
   const bills = await import('./offline-bills');
   await bills.keep(aBill('a'));
-  await bills.allowBackground({ userId: 'asha', tenantId: 'biz', branches: ['mg'] }, (await bills.list()).bills);
+  await bills.allowBackground({ userId: 'asha', tenantId: 'biz' }, (await bills.list()).bills);
   expect(sender()).toContain('background');
   let atLogout: string[] | null = null;
   vi.stubGlobal('fetch', () => {

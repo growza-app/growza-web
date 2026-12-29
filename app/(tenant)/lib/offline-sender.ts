@@ -1,7 +1,7 @@
 import { AnswerTooLateError } from './answer-limit';
 import { api, ApiError } from './api';
 import { formatTokenNo } from '../pos/pos-helpers';
-import type { StoredBill } from './offline-bill-check';
+import { ofBusiness, type StoredBill } from './offline-bill-check';
 import { announce, catchUp, heldUntil, holdLease, holdUntil, letGoLease, list, markRefused, markSent, markWaiting, stillWaiting } from './offline-bills';
 
 /**
@@ -11,12 +11,17 @@ import { announce, catchUp, heldUntil, holdLease, holdUntil, letGoLease, list, m
  * The browser may send too, with the app closed: `public/sw.js`, under the same lock.
  */
 
-/** Whose bills may be sent: this sign-in's business, at the branches it works at (BR-3). The server checks both again. */
+/** Whose bills may be sent: this sign-in's business; a desk's, at its own branch (BR-3). The server checks both again. */
 export interface Sender {
   tenantId: string | null;
   userId: string | null;
+  /** The open ones it sees: only for a bill that does not say its business. */
   branches: readonly string[];
+  /** The one branch this member works at, open or closed; null: every branch. */
+  heldTo: string | null;
 }
+/** Of this business, and not of a branch this member does not work at. */
+export const maySend = (bill: StoredBill, who: Sender): boolean => ofBusiness(bill, who) && (who.heldTo === null || bill.branch === who.heldTo);
 
 /** FR-3 — a bill the server fails on waits this long, longer each time. */
 export const RETRY_MS = [10_000, 30_000, 2 * 60_000, 10 * 60_000, 30 * 60_000];
@@ -68,7 +73,7 @@ export function dueNow(bills: readonly StoredBill[], who: Sender, now: number, a
   // Further ahead than the longest wait: the clock was wrong when it was written.
   const waits = (b: StoredBill) => !all && b.nextAt !== undefined && b.nextAt > now && b.nextAt <= now + longest;
   return bills
-    .filter((b) => b.state === 'waiting' && !b.newer && who.branches.includes(b.branch) && (!b.tenantId || !who.tenantId || b.tenantId === who.tenantId) && !waits(b))
+    .filter((b) => b.state === 'waiting' && !b.newer && maySend(b, who) && !waits(b))
     .sort((a, b) => Number(Boolean(a.tries)) - Number(Boolean(b.tries)) || (a.nextAt ?? 0) - (b.nextAt ?? 0) || a.takenAt.localeCompare(b.takenAt));
 }
 
@@ -80,6 +85,8 @@ export interface Sending {
   signedOut: boolean;
   /** The server asked to wait until then (429). */
   until: number | null;
+  /** `Sender.heldTo` as the server last said it; absent: as the page has it. */
+  heldTo?: string | null;
 }
 let state: Sending = { round: null, signedOut: false, until: null };
 type Answer = Awaited<ReturnType<typeof api.recordCounterSale>>;
@@ -147,14 +154,16 @@ export async function sendKept(who: Sender, now = false): Promise<void> {
 }
 
 /**
- * The branches this sign-in may send for NOW, by the cookie the bills go with: the page's own idea of who is signed in is as old as the
- * page. Throws when it is somebody else, or nobody says.
+ * Who sends NOW, by the cookie the bills go with: the page's own idea of who is signed in is as old as the page. Throws when it is
+ * somebody else, or nobody says.
  */
-async function branchesNow(who: Sender): Promise<readonly string[]> {
+async function whoNow(who: Sender): Promise<Sender> {
   const me = await api.meNow();
   if (me?.tenant === undefined) throw new NotOurAnswer('Not our answer');
   if (me.impersonation || (me.tenant?.id ?? null) !== who.tenantId || (me.member?.userId ?? null) !== who.userId) throw new SomebodyElse('Somebody else is signed in');
-  return me.branches ? who.branches.filter((b) => me.branches!.some((at) => at.id === b)) : who.branches;
+  const heldTo = me.member?.locationId ?? null;
+  if ((state.heldTo === undefined ? who.heldTo : state.heldTo) !== heldTo) say({ heldTo });
+  return { ...who, heldTo };
 }
 
 /** The queue stops, for as long as the server asks; nothing is marked. */
@@ -183,8 +192,9 @@ async function round(sender: Sender, now: boolean, mine: () => Promise<boolean>)
     if (due.length === 0) break;
     if (!asked) {
       asked = true;
+      if (!(await mine())) return;
       try {
-        who = { ...who, branches: await branchesNow(who) };
+        who = await whoNow(who);
       } catch (e) {
         return halt(e);
       }
@@ -194,6 +204,7 @@ async function round(sender: Sender, now: boolean, mine: () => Promise<boolean>)
     const { id } = due[0]!;
     await new Promise((resolve) => setTimeout(resolve, Math.max(0, next - Date.now())));
     next = Date.now() + SEND_GAP_MS;
+    // Before each request: a lease outlasts one of them, not two.
     if (!(await mine())) return;
     tried.add(id);
     const bill = await stillWaiting(id);
@@ -208,16 +219,17 @@ async function round(sender: Sender, now: boolean, mine: () => Promise<boolean>)
       if (what === 'stop') return halt(e);
       // Before it is written down: was it said to this sign-in, and does anybody answer at all? Else it says nothing of the bill.
       if (!(e instanceof ApiError && e.status >= 500)) {
+        if (!(await mine())) return;
         try {
-          who = { ...who, branches: await branchesNow(who) };
+          who = await whoNow(who);
         } catch (other) {
           return halt(other);
         }
-        if (!who.branches.includes(bill.branch)) continue;
+        if (!maySend(bill, who)) continue;
       }
       if (what === 'later') {
         const tries = (bill.tries ?? 0) + 1;
-        await markWaiting(id, { tries, nextAt: Date.now() + Math.max(nextTryMs(tries), e instanceof ApiError ? (e.retryAfterMs ?? 0) : 0) });
+        await markWaiting(id, { tries, nextAt: Date.now() + Math.max(nextTryMs(tries), e instanceof ApiError ? (e.retryAfterMs ?? 0) : 0), ...(e instanceof ApiError && e.status < 500 ? { reason: e.message } : {}) });
       } else {
         const { code, message, body } = e as ApiError;
         const savedAs = (body as { savedAs?: unknown } | undefined)?.savedAs;
@@ -233,7 +245,7 @@ async function sendOne(bill: StoredBill): Promise<void> {
   const done = await api.recordCounterSale(bill.body as unknown as Parameters<typeof api.recordCounterSale>[0], true);
   if (typeof done?.appointmentId !== 'string') throw new NotOurAnswer('Not our answer');
   answered(bill.id, done);
-  const at = { id: bill.id, branch: bill.branch, was: bill.token, saleId: done.appointmentId };
+  const at = { id: bill.id, tenantId: bill.tenantId, branch: bill.branch, was: bill.token, saleId: done.appointmentId };
   // L2 — the server already had this order (its answer was lost): say which number it really goes by.
   const now = done.offlineToken ?? (done.tokenNo ? formatTokenNo(done.tokenNo) : null);
   await markSent(bill.id, done, done.savedAs ? { ...at, now: done.savedAs, saved: true } : now && now !== bill.token ? { ...at, now } : undefined);
@@ -242,6 +254,6 @@ async function sendOne(bill: StoredBill): Promise<void> {
 /** How long until there may be something to do: the server's wait, the next try of a bill, or the usual ten seconds. */
 export function nextLook(bills: readonly StoredBill[], who: Sender, now: number): number {
   if (hold.until > now) return Math.min(hold.until - now, SIGNED_OUT_MS);
-  const tries = bills.filter((b) => b.state === 'waiting' && who.branches.includes(b.branch)).flatMap((b) => (b.nextAt && b.nextAt > now ? [b.nextAt - now] : []));
+  const tries = bills.filter((b) => b.state === 'waiting' && maySend(b, who)).flatMap((b) => (b.nextAt && b.nextAt > now ? [b.nextAt - now] : []));
   return Math.max(1_000, Math.min(RESEND_MS, ...tries));
 }

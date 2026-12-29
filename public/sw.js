@@ -227,6 +227,7 @@ const SEND = 'growza-till-send';
 const SEND_LIMIT_MS = 15_000;
 /** Who is signed in is asked before each bill: two requests for one, and a sign-in may make 300 a minute. */
 const SEND_GAP_MS = 400;
+const pause = () => new Promise((resolve) => setTimeout(resolve, SEND_GAP_MS));
 
 self.addEventListener('sync', (event) => {
   if (event.tag === SEND) event.waitUntil(sendKeptBills());
@@ -260,12 +261,12 @@ async function notNow(db, { waitMs }) {
   throw later();
 }
 
-/** The very person who kept them, in the same business; never a support session. The session is renewed once, as a page does. */
+/** The very person who kept them, in the same business; never a support session: else null. The session is renewed once, as a page does. */
 async function sameSignIn(db, who) {
   let me = await ours('/api/v1/me');
   if (me.status === 401 && (await ours('/api/v1/auth/refresh', { method: 'POST' })).status < 300) me = await ours('/api/v1/me');
   if (me.status >= 500 || me.status === 429) await notNow(db, me);
-  return me.status === 200 && !me.body?.impersonation && me.body?.member?.userId === who.userId && me.body?.tenant?.id === who.tenantId;
+  return me.status === 200 && !me.body?.impersonation && me.body?.member?.userId === who.userId && me.body?.tenant?.id === who.tenantId ? me.body.member : null;
 }
 
 /** Null: this device keeps no bills, and none is made here. */
@@ -302,7 +303,7 @@ async function sendAllowed() {
     if (hold > Date.now() && hold <= Date.now() + 3_600_000) return 1;
     const rows = await inStore(db, ['bills'], 'readonly', (s) => s('bills').getAll());
     const mine = rows
-      .filter((b) => b.state === 'waiting' && b.tenantId === who.tenantId && who.branches.includes(b.branch) && who.bills.includes(`${b.id} ${b.write}`) && !(b.nextAt > Date.now()))
+      .filter((b) => b.state === 'waiting' && b.tenantId === who.tenantId && who.bills.includes(`${b.id} ${b.write}`) && !(b.nextAt > Date.now()))
       .sort((a, b) => a.takenAt.localeCompare(b.takenAt));
     let left = 0;
     let sent = 0;
@@ -317,7 +318,14 @@ async function sendAllowed() {
       if (kept?.v !== 1) continue;
       // Before each: they may have signed out (the page takes the record away, internet or not), or somebody else in.
       const still = await said('background');
-      if (still?.userId !== who.userId || still.tenantId !== who.tenantId || !(await sameSignIn(db, who))) return 0;
+      if (still?.userId !== who.userId || still.tenantId !== who.tenantId) return 0;
+      const member = await sameSignIn(db, who);
+      if (!member) return 0;
+      if (member.locationId && member.locationId !== bill.branch) {
+        // Moved to another branch since: the page says so.
+        await pause();
+        continue;
+      }
       let answer;
       try {
         answer = await ours('/api/v1/counter-sales', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(kept.body) });
@@ -338,12 +346,12 @@ async function sendAllowed() {
         await inStore(db, ['bills', 'gone', 'notices'], 'readwrite', (s) => {
           s('bills').delete(bill.id);
           s('gone').put({ id: bill.id, at: Date.now() });
-          if (now !== bill.token) s('notices').put({ id: bill.id, branch: bill.branch, was: bill.token, now, saleId: body.appointmentId, ...(body.savedAs ? { saved: true } : {}) });
+          if (now !== bill.token) s('notices').put({ id: bill.id, tenantId: bill.tenantId, branch: bill.branch, was: bill.token, now, saleId: body.appointmentId, ...(body.savedAs ? { saved: true } : {}) });
         });
         tabs.postMessage({ id: bill.id, answer: body });
         sent += 1;
       }
-      await new Promise((resolve) => setTimeout(resolve, SEND_GAP_MS));
+      await pause();
     }
     if (sent > 0) tabs.postMessage('all_sent');
     return left;

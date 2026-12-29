@@ -22,6 +22,7 @@ import { offlineTokenOf, problemOf, readOldBills, readRow, sameBill, TOKEN_MAX, 
  */
 export interface RenumberedOrder {
   id: string;
+  tenantId?: string | null;
   branch: string;
   was: string;
   now: string;
@@ -416,7 +417,7 @@ export async function stillWaiting(id: string): Promise<StoredBill | null> {
 }
 
 /** What the server, or the cashier, said of a bill. `owed` until the store has it: this tab goes by it, and does not send the bill again. */
-type Mark = { state: 'sent'; answer: unknown; notice?: RenumberedOrder } | { state: 'refused'; reason: string; code?: string; savedAs?: string } | { state: 'waiting'; tries?: number; nextAt?: number };
+type Mark = { state: 'sent'; answer: unknown; notice?: RenumberedOrder } | { state: 'refused'; reason: string; code?: string; savedAs?: string } | { state: 'waiting'; tries?: number; nextAt?: number; reason?: string };
 const owed = new Map<string, Mark>();
 
 /** The bill with what is owed to it; null when it is sent. */
@@ -496,7 +497,7 @@ export const markSent = (id: string, answer: unknown, notice?: RenumberedOrder):
 export const markRefused = (id: string, reason: string, code?: string, savedAs?: string): Promise<void> =>
   mark(id, { state: 'refused', reason, ...(code ? { code } : {}), ...(savedAs ? { savedAs } : {}) });
 /** Retry one the server refused: back in line. `next` (Jira GRW-797): the server failed on it, and it is sent again then. */
-export const markWaiting = (id: string, next?: { tries: number; nextAt: number }): Promise<void> => mark(id, { state: 'waiting', ...next });
+export const markWaiting = (id: string, next?: { tries: number; nextAt: number; reason?: string }): Promise<void> => mark(id, { state: 'waiting', ...next });
 
 /**
  * L3 (owner, 2026-11-17) — an order the server refused for good (Retry only brings the same answer) is taken off this
@@ -554,9 +555,9 @@ export async function letGoLease(owner: string): Promise<void> {
  * FR-1 — what the service worker may send with the app closed: these bills, by the write that kept them, under this very sign-in. It
  * cannot see what this page knows of a write that failed, so it is told which bills are kept and sends no other. Never throws.
  */
-export async function allowBackground(who: { userId: string; tenantId: string; branches: readonly string[] }, bills: readonly StoredBill[]): Promise<void> {
+export async function allowBackground(who: { userId: string; tenantId: string }, bills: readonly StoredBill[]): Promise<void> {
   if (signedOut) return;
-  await run(['sender'], 'readwrite', (tx) => put(tx, 'sender', { id: 'background', ...who, branches: [...who.branches], bills: bills.map(tryOf) })).catch(() => undefined);
+  await run(['sender'], 'readwrite', (tx) => put(tx, 'sender', { id: 'background', ...who, bills: bills.map(tryOf) })).catch(() => undefined);
 }
 
 /** This page's session was ended: only a page loaded anew hands bills to the service worker. */

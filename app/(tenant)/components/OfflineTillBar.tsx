@@ -12,7 +12,8 @@ import {
   useHeldTill,
   useOnline,
 } from '../lib/offline-till';
-import type { StoredBill } from '../lib/offline-bill-check';
+import { ofBusiness, type StoredBill } from '../lib/offline-bill-check';
+import { maySend } from '../lib/offline-sender';
 import { useNouns } from '../lib/use-nouns';
 import { useSalesMenu } from '../lib/use-sales-menu';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -87,7 +88,6 @@ export function OfflineTillBar({
   const online = useOnline();
   const locale = useLocale();
   const session = useSession();
-  const who = { tenantId: session?.tenantId ?? null, userId: session?.userId ?? null, branches };
   const covered = useOnTill() && shell;
   useLayoutEffect(() => {
     if (shell) return;
@@ -95,13 +95,17 @@ export function OfflineTillBar({
     return () => count(-1);
   }, [shell]);
   const till = useHeldTill();
-  const held = till.bills.filter((i) => branches.includes(i.branch));
-  const renamed = till.notices.filter((r) => branches.includes(r.branch));
+  const who = { tenantId: session?.tenantId ?? null, userId: session?.userId ?? null, branches, heldTo: (till.heldTo === undefined ? session?.heldTo : till.heldTo) ?? null };
+  const held = till.bills.filter((i) => maySend(i, who));
+  const elsewhere = till.bills.filter((i) => ofBusiness(i, who)).length - held.length;
+  const renamed = till.notices.filter((r) => ofBusiness(r, who));
   const [removing, setRemoving] = useState<StoredBill | null>(null);
   const [notRemoved, setNotRemoved] = useState<string | null>(null);
   const waits = held.filter((i) => i.state === 'waiting');
   const waiting = waits.length;
   const failed = held.filter((i) => i.state === 'refused');
+  // What the server said of this sign-in, not of the bill: it is tried again, and somebody may put it right meanwhile.
+  const reasons = [...new Set(waits.flatMap((i) => i.reason ?? []))].map((reason) => t('waitsFor', { n: waits.filter((i) => i.reason === reason).length, reason }));
   // One that no longer says whose it is, is said at every business of this device: only that there is one.
   const damaged = till.damaged.filter((d) => d.branch === null || branches.includes(d.branch)).length;
   const needHelp = failed.length + damaged;
@@ -109,9 +113,11 @@ export function OfflineTillBar({
     till.problem ? t('storageProblem') : till.unmoved ? t('unmoved') : null,
     till.lowSpace ? t('lowSpace') : null,
     waiting > 0 && till.mayClear ? t('mayClear') : null,
+    ...reasons,
+    elsewhere > 0 ? t('elsewhere', { n: elsewhere }) : null,
   ].filter((w): w is string => w !== null);
   if (online && waiting === 0 && needHelp === 0 && renamed.length === 0 && warnings.length === 0) return null;
-  if (covered || (shell && waiting === 0 && failed.length === 0 && renamed.length === 0)) return null;
+  if (covered || (shell && waiting === 0 && failed.length === 0 && renamed.length === 0 && elsewhere === 0)) return null;
   const { round } = till;
   // Each of them has its time, or the server gave one for all: when the first is tried.
   const tries = waits.map((i) => i.nextAt ?? 0);

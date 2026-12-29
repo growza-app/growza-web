@@ -5,7 +5,7 @@ import { AnswerTooLateError } from './answer-limit';
 import { api, ApiError } from './api';
 import type { StoredBill } from './offline-bill-check';
 import { allowBackground, askToLast, catchUp, dismissNotice, health, list, markWaiting, readLocal, removeRefused, tidy, watch, writeLocal, type BillList } from './offline-bills';
-import { nextLook, onSending, RESEND_MS, sendingNow, sendKept, type Sender, type Sending } from './offline-sender';
+import { maySend, nextLook, onSending, RESEND_MS, sendingNow, sendKept, type Sender, type Sending } from './offline-sender';
 import { KEPT_SENT_EVENT } from './orders-changed';
 
 /**
@@ -179,15 +179,15 @@ export function useOnline(): boolean {
  * Jira GRW-797 (FR-1) — mounted once in the signed-in shell, for a sign-in that may bill: sends what waits when the browser says it is
  * back, and again as long as anything waits (a phone's "online" can come before the network actually works).
  */
-export function useSendKept({ tenantId, branches, userId }: Sender): void {
+export function useSendKept({ tenantId, branches, userId, heldTo }: Sender): void {
   const online = useOnline();
   const bills = useOfflineOrders();
   const key = branches.join(',');
-  const waits = bills.filter((b) => b.state === 'waiting' && key.split(',').includes(b.branch));
+  const waits = bills.filter((b) => b.state === 'waiting' && maySend(b, { tenantId, userId, heldTo, branches }));
   const waiting = waits.length > 0;
   useEffect(() => {
     if (!online || !waiting) return;
-    const who = { tenantId, userId, branches: key.split(',') };
+    const who = { tenantId, userId, heldTo, branches: key.split(',') };
     let timer: ReturnType<typeof setTimeout>;
     let gone = false;
     const look = async () => {
@@ -199,17 +199,17 @@ export function useSendKept({ tenantId, branches, userId }: Sender): void {
       gone = true;
       clearTimeout(timer);
     };
-  }, [online, waiting, key, tenantId, userId]);
+  }, [online, waiting, key, tenantId, userId, heldTo]);
   // With the app closed the browser may send them (`public/sw.js`): these, for this sign-in, and no others.
   const theirs = waits.filter((b) => b.write).map((b) => `${b.id} ${b.write}`).join('\n');
   useEffect(() => {
     if (!theirs || !tenantId || !userId || !navigator.locks || !navigator.serviceWorker) return;
     const kept = held.bills.filter((b) => theirs.split('\n').includes(`${b.id} ${b.write}`));
-    void allowBackground({ userId, tenantId, branches: key.split(',') }, kept)
+    void allowBackground({ userId, tenantId }, kept)
       .then(() => navigator.serviceWorker.ready)
       .then((worker) => (worker as ServiceWorkerRegistration & { sync?: { register: (tag: string) => Promise<void> } }).sync?.register(SYNC_TAG))
       .catch(() => undefined); // not in this browser, or switched off in it: the open app sends them
-  }, [theirs, key, tenantId, userId]);
+  }, [theirs, tenantId, userId]);
 }
 /** What the browser calls `public/sw.js` with when there is internet again. */
 const SYNC_TAG = 'growza-till-send';

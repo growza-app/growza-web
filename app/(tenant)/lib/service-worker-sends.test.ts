@@ -9,7 +9,7 @@ import { aBill, offlineDevice } from './test-support/offline-device';
  * never beside a page, and takes off the device only what the server has.
  */
 const SOURCE = readFileSync(fromDashboard('public/sw.js'), 'utf8');
-const ALLOWED = { userId: 'asha', tenantId: 'biz', branches: ['mg'] };
+const ALLOWED = { userId: 'asha', tenantId: 'biz' };
 type Reply = { status: number; body?: unknown; after?: string };
 let device: ReturnType<typeof offlineDevice>;
 let store: typeof import('./offline-bills');
@@ -75,7 +75,7 @@ describe('the browser sends the kept bills with the app closed', () => {
     expect(posted).toEqual(['a', 'b']);
     expect(holds()).toEqual([]);
     expect(device.idb.rows<{ id: string }>('gone').map((g) => g.id)).toEqual(['a', 'b']);
-    expect(device.idb.rows('notices')).toEqual([{ id: 'b', branch: 'mg', was: 'A02', now: 'A07', saleId: 'sale-b' }]);
+    expect(device.idb.rows('notices')).toEqual([{ id: 'b', branch: 'mg', tenantId: 'biz', was: 'A02', now: 'A07', saleId: 'sale-b' }]);
     expect(told.at(-1)).toBe('all_sent');
   });
 
@@ -143,6 +143,13 @@ describe('the browser sends the kept bills with the app closed', () => {
     expect(until - Date.now()).toBeGreaterThan(35_000);
     expect(await sync()).toBe('later');
     expect(posted).toEqual(['a']);
+  });
+
+  it('a desk moved to another branch since: the bills of the one it left stay', async () => {
+    session = signedIn({ member: { userId: 'asha', role: 'receptionist', locationId: 'airport' } });
+    expect(await sync()).toBe('done');
+    expect(posted).toEqual([]);
+    expect(holds()).toHaveLength(2);
   });
 
   it('only what the page said is kept: a write that failed and landed after all is not sent, nor a bill kept since', async () => {

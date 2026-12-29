@@ -79,6 +79,13 @@ export type StoredBill = Omit<BillRow, 'json'> & {
   newer: boolean;
 };
 
+/**
+ * A bill of this business, also at a branch closed since: `/me` lists open branches only. One of the old list does not say whose it is:
+ * it goes by its branch.
+ */
+export const ofBusiness = (row: { tenantId?: string | null; branch: string }, who: { tenantId: string | null; branches: readonly string[] }): boolean =>
+  row.tenantId && who.tenantId ? row.tenantId === who.tenantId : who.branches.includes(row.branch);
+
 export const TOKEN_MAX = 9999;
 const MAX_LINES = 30;
 const MAX_PAYMENTS = 4;

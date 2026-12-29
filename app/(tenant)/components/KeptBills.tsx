@@ -13,6 +13,6 @@ export function KeptBills() {
 function Sending() {
   const session = useSession();
   const branches = useMemo(() => (session?.branches ?? []).map((b) => b.id), [session?.branches]);
-  useSendKept({ tenantId: session?.tenantId ?? null, branches, userId: session?.userId ?? null });
+  useSendKept({ tenantId: session?.tenantId ?? null, branches, userId: session?.userId ?? null, heldTo: session?.heldTo ?? null });
   return <OfflineTillBar shell branch={null} branches={branches} />;
 }

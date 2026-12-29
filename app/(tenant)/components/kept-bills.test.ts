@@ -82,6 +82,33 @@ describe('the words of the story', () => {
   });
 });
 
+describe('what waits and why', () => {
+  it('the API’s reason is said with the wait, once for all bills it is true of; there is no Remove', () => {
+    const reason = 'Your role does not let you do this.';
+    till.bills = [bill(1, { tries: 1, nextAt: AT, reason }), bill(2, { tries: 1, nextAt: AT, reason }), bill(3, { tries: 1, nextAt: AT })];
+    expect(words(html())).toContain('3 bills are waiting. Next try at 4:20 pm.');
+    expect(words(html())).toContain(`2 bills cannot be sent yet: ${reason}`);
+    expect(html().match(/Your role does not let you do this/g)).toHaveLength(1);
+    expect(html()).not.toContain('Remove');
+    till.bills = [bill(1, { tries: 1, nextAt: AT, reason: 'आपका रोल आपको यह करने नहीं देता।' })];
+    expect(words(html('hi'))).toContain('1 बिल अभी नहीं भेजा जा सकता: आपका रोल आपको यह करने नहीं देता।');
+  });
+  it('a bill of a branch that is closed is shown like any other', () => {
+    till.bills = [bill(1, { branch: 'closed', tries: 1, nextAt: AT })];
+    expect(words(html())).toContain('1 bill is waiting. Next try at 4:20 pm.');
+    till.bills = [bill(1, { branch: 'closed', state: 'refused', code: 'invalid_request', reason: 'Pick one of your open branches.' })];
+    expect(words(html())).toContain('A01 · ₹100 Pick one of your open branches.');
+  });
+  it('a desk held to another branch is told that the bill is not sent, and by whom it can be', () => {
+    till.bills = [bill(1, { branch: 'airport' })];
+    till.heldTo = 'mg';
+    expect(words(html())).toBe('1 bill is from a branch you do not work at, so it is not sent from your sign-in. Ask the owner, or somebody of that branch, to sign in here.');
+    expect(words(html('hi'))).toContain('1 बिल उस ब्रांच का है जहाँ आप काम नहीं करते');
+    till.bills = [bill(1, { branch: 'airport', tenantId: 'other' })];
+    expect(html(), 'another business’s: nothing is said of it').toBe('');
+  });
+});
+
 describe('the progress', () => {
   it('"3 of 12 sent", as a number; a screen reader hears the change of state, not each bill', () => {
     till.bills = Array.from({ length: 9 }, (_, n) => bill(n));
@@ -113,8 +140,8 @@ describe('where it is', () => {
     online = false;
     expect(html()).toBe('');
     expect(html('en', false)).not.toBe('');
-    till.bills = [bill(1, { branch: 'airport' })];
-    expect(html(), 'another branch’s').toBe('');
+    till.bills = [bill(1, { tenantId: 'other', branch: 'airport' })];
+    expect(html(), 'another business’s').toBe('');
   });
   it('in the shell of every signed-in page, once, and never for a support session', () => {
     expect(read('../layout.tsx')).toMatch(/<div className="content-banners">[\s\S]*\{impersonation \? null : <KeptBills \/>\}\s*<\/div>/);

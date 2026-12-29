@@ -3999,6 +3999,8 @@
       "removeGo": "Remove",
       "removeKeep": "Keep",
       "alreadySaved": "This bill is already saved as No. {no}. Do not bill it again.",
+      "waitsFor": "{n, plural, one {# bill} other {# bills}} cannot be sent yet: {reason}",
+      "elsewhere": "{n, plural, one {# bill is} other {# bills are}} from a branch you do not work at, so {n, plural, one {it is} other {they are}} not sent from your sign-in. Ask the owner, or somebody of that branch, to sign in here.",
       "nextTry": "{n, plural, one {# bill is} other {# bills are}} waiting. Next try at {time}.",
       "signIn": "Sign in to send {n, plural, one {# waiting bill} other {# waiting bills}}.",
       "signInGo": "Sign in",

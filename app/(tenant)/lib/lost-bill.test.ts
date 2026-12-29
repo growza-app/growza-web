@@ -8,7 +8,7 @@ import { aBill, offlineDevice } from './test-support/offline-device';
  * QA 2026-12-29 (black box) — seven faults of a bill whose answer was lost, and of the screens beside it. One block each.
  * What a till does with them on the screen is in the release suite (`e2e/verticals/specs/47-a-retried-bill-is-one-sale`).
  */
-const WHO = { tenantId: 'biz', userId: 'asha', branches: ['mg'] };
+const WHO = { tenantId: 'biz', userId: 'asha', branches: ['mg'], heldTo: null };
 const read = (p: string) => readFileSync(resolve(__dirname, p), 'utf8');
 const till = read('../appointments/new/PayFlow.tsx');
 const pos = read('../pos/PosClient.tsx');

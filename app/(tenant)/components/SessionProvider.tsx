@@ -39,6 +39,8 @@ export interface SessionInfo {
   branches?: MeBranch[];
   /** QA 2026-12-12 — the one branch a non-owner works at, marked "Your branch" in the picker; null for the owner or none. */
   homeBranchId?: string | null;
+  /** Jira GRW-797 — `me.member.locationId`: the one branch this member works at, open or closed; null or absent: every branch. */
+  heldTo?: string | null;
   /**
    * Jira GRW-671 — what a shared WhatsApp message needs that `/me` already carried: the vertical's tone and the
    * business's own phone (the number its WhatsApp booking link opens). Absent reads as neutral, no phone.

@@ -13,7 +13,7 @@ import { aBill, anOldBill, offlineDevice } from './test-support/offline-device';
  * token ("A12", owner 2026-11-16, option B), sends it when the connection is back with its own id as the idempotency key,
  * and clears itself once it is sent (BR-05). An order taken offline is never given a plain number on any screen.
  */
-const WHO = { tenantId: 'biz', userId: 'asha', branches: ['mg'] };
+const WHO = { tenantId: 'biz', userId: 'asha', branches: ['mg'], heldTo: null };
 const recordCounterSale = vi.fn();
 vi.mock('./api', async () => {
   class ApiError extends Error {
@@ -153,9 +153,9 @@ describe('AC-02 · AC-03 · BR-05 — sent when back, once, and nothing left beh
     expect(holds()).toEqual(['a waiting']);
   });
 
-  it('only this session’s branches are sent: another business’s waiting order on a shared phone stays where it is', async () => {
+  it('only this business’s are sent: another’s waiting order on a shared phone stays where it is', async () => {
     const store = await load();
-    await keep('a', 'other-business-branch');
+    await (await import('./offline-bills')).keep(aBill('a', { branch: 'theirs', tenantId: 'other-business' }));
     recordCounterSale.mockResolvedValue({ appointmentId: 's' });
     await store.sendOfflineOrders(WHO);
     expect(recordCounterSale).not.toHaveBeenCalled();
@@ -188,7 +188,7 @@ describe('the loopholes (owner, 2026-11-17)', () => {
     await keep('o1');
     recordCounterSale.mockResolvedValueOnce({ appointmentId: 'sale-1', tokenNo: 12, offlineToken: null });
     await m.sendOfflineOrders(WHO);
-    expect(device.idb.rows('notices')).toEqual([{ id: 'o1', branch: 'mg', was: 'A01', now: '#12', saleId: 'sale-1' }]);
+    expect(device.idb.rows('notices')).toEqual([{ id: 'o1', branch: 'mg', tenantId: 'biz', was: 'A01', now: '#12', saleId: 'sale-1' }]);
     await m.dismissRenumbered('o1');
     expect(device.idb.rows('notices')).toEqual([]);
   });

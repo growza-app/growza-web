@@ -26,9 +26,11 @@ vi.mock('./api', () => ({ ApiError, api: { recordCounterSale: (...a: unknown[]) 
 const NOW = Date.parse('2026-12-29T10:30:00.000Z');
 const SEC = 1_000;
 const MIN = 60 * SEC;
-const who = { tenantId: 'biz', userId: 'asha', branches: ['mg'] };
+const who = { tenantId: 'biz', userId: 'asha', branches: ['mg'], heldTo: null };
 /** `/me`, as the cookie of this moment has it. */
 const signedIn = (tenant = 'biz', user = 'asha', branches = ['mg']) => ({ tenant: { id: tenant }, member: { userId: user }, branches: branches.map((id) => ({ id })), impersonation: null });
+/** A desk held to one branch. */
+const desk = (at: string, open = [at]) => ({ ...signedIn('biz', 'asha', open), member: { userId: 'asha', role: 'receptionist', locationId: at } });
 let device: ReturnType<typeof offlineDevice>;
 
 /** The browser's Web Locks, one for every tab. */
@@ -123,6 +125,25 @@ describe('FR-3 — one bad bill never holds the others', () => {
     device.idb.poke('bills', { ...row('a')!, tries: 2, nextAt: NOW + 365 * 24 * 60 * MIN } as unknown as Record<string, unknown>);
     await t.sendKept(who);
     expect(holds()).toEqual([]);
+  });
+});
+
+describe('a bill that waits for something about the sign-in, not about itself', () => {
+  it.each([
+    [403, 'capability_denied', 'Your role does not let you do this.'],
+    [403, 'not_entitled', 'This business does not sell products.'],
+    [403, 'feature_off', 'The till is switched off for this business.'],
+  ])('%s %s: it waits for its next try, with the reason the API gave', async (status, code, words) => {
+    const t = await tab();
+    await keep(t, 'a');
+    post.mockRejectedValueOnce(new ApiError(status, words, code));
+    await t.sendKept(who);
+    expect(row('a')).toMatchObject({ state: 'waiting', tries: 1, nextAt: NOW + 10 * SEC, reason: words });
+    // The next try fails on the server: that reason is over.
+    post.mockRejectedValueOnce(new ApiError(500, 'Something went wrong', 'internal_error'));
+    await t.sendKept(who, true);
+    expect(row('a')).toMatchObject({ tries: 2 });
+    expect(row('a')).not.toHaveProperty('reason');
   });
 });
 
@@ -303,6 +324,25 @@ describe('FR-2 — one sender on the device', () => {
     expect(await t.holdLease('other')).toBe(true);
   });
 
+  it('the lease is renewed before each request: a bill of 15 s and a slow "who is signed in" do not let a second tab in', async () => {
+    vi.stubGlobal('navigator', {});
+    const t = await tab();
+    const other = await tab();
+    await keep(t, 'a');
+    const took: boolean[] = [];
+    const slow = async () => {
+      vi.setSystemTime(Date.now() + 15 * SEC);
+      took.push(await other.holdLease('other'));
+    };
+    me.mockImplementation(async () => (await slow(), signedIn()));
+    post.mockImplementation(async () => {
+      await slow();
+      throw new ApiError(403, 'The till is switched off for this business.', 'feature_off');
+    });
+    await t.sendKept(who);
+    expect(took).toEqual([false, false, false]);
+  });
+
   it('a phone too full for the lease still sends', async () => {
     vi.stubGlobal('navigator', {});
     const t = await tab();
@@ -342,14 +382,36 @@ describe('BR-3 · BR-4', () => {
     expect(row('b')!.tries).toBeUndefined();
   });
 
-  it('the person was moved to another branch since: its bills wait, the others go', async () => {
+  it('a desk moved to another branch since: the bills of the one it left wait and that is said, the others go', async () => {
     const t = await tab();
     await keep(t, 'a', 1);
     await keep(t, 'b', 2, { branch: 'airport' });
-    me.mockResolvedValue(signedIn('biz', 'asha', ['airport']));
-    await t.sendKept({ ...who, branches: ['mg', 'airport'] });
+    me.mockResolvedValue(desk('airport'));
+    await t.sendKept({ ...who, heldTo: 'mg' });
     expect(sent()).toEqual(['b']);
     expect(holds()).toEqual(['a waiting']);
+    expect(t.sendingNow().heldTo).toBe('airport');
+  });
+
+  it('a branch closed since: its bills are sent all the same — saved already, or refused in words — and never dropped in silence', async () => {
+    const t = await tab();
+    for (const [i, id] of ['saved', 'new', 'open'].entries()) await keep(t, id, i, { branch: id === 'open' ? 'mg' : 'closed' });
+    post.mockImplementation(async (b: { idempotencyKey: string }) => {
+      if (b.idempotencyKey === 'new') throw new ApiError(400, 'Pick one of your open branches.', 'invalid_request');
+      return sale(b);
+    });
+    await t.sendKept(who);
+    expect(sent()).toEqual(['saved', 'new', 'open']);
+    expect(holds()).toEqual(['new refused']);
+    expect(row('new')).toMatchObject({ reason: 'Pick one of your open branches.' });
+  });
+
+  it('the desk’s own branch is closed: its bills go, though it is told of no open branch', async () => {
+    const t = await tab();
+    await keep(t, 'a');
+    me.mockResolvedValue(desk('mg', []));
+    await t.sendKept({ ...who, branches: [], heldTo: 'mg' });
+    expect(sent()).toEqual(['a']);
   });
 
   it('nothing to send: nobody is asked who is signed in', async () => {
@@ -362,7 +424,8 @@ describe('BR-3 · BR-4', () => {
     await keep(t, 'mine');
     await keep(t, 'other-branch', 1, { branch: 'airport' });
     await keep(t, 'other-business', 2, { tenantId: 'somebody-else' });
-    await t.sendKept(who);
+    me.mockResolvedValue(desk('mg'));
+    await t.sendKept({ ...who, heldTo: 'mg' });
     expect(sent()).toEqual(['mine']);
     expect(holds().sort()).toEqual(['other-branch waiting', 'other-business waiting']);
   });
@@ -412,7 +475,7 @@ describe('FR-7 · FR-9 · FR-10 — what the till does with the answer', () => {
     await keep(t, 'a');
     post.mockResolvedValueOnce({ appointmentId: 's1', tokenNo: null, offlineToken: 'A01', replayed: true, savedAs: '214' });
     await t.sendKept(who);
-    expect(device.idb.rows('notices')).toEqual([{ id: 'a', branch: 'mg', was: 'A01', now: '214', saleId: 's1', saved: true }]);
+    expect(device.idb.rows('notices')).toEqual([{ id: 'a', branch: 'mg', tenantId: 'biz', was: 'A01', now: '214', saleId: 's1', saved: true }]);
   });
 
   it('FR-7: refused as another bill under its key: it is kept, with the number of the saved one', async () => {
