@@ -41,7 +41,7 @@ describe('one till settles a booking too', () => {
     // Still settleable, or not at all: a `completed` row opened the flow perfectly well and would have
     // taken the money a second time. `visitGone` is what says so.
     expect(page).toMatch(/const one = day\.find\(\(a\) => a\.id === params\.visit && a\.status === 'confirmed'\);/);
-    expect(flow).toMatch(/\{visitGone \? \(/);
+    expect(flow).toMatch(/const bookingGone = visitGone && !lostWords;[\s\S]*\{bookingGone \? \(/);
     expect(flow).toMatch(/\{nv\.visitGone\}/);
     expect(client).toMatch(/<PayFlow key=\{billKey\} token=\{token\}[^>]*visit=\{visit\}/);
   });

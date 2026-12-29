@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, formatMoney, type DiningArea, type DiningTable, type OrderDetail } from '../lib/api';
+import { settleOnce, whyNotSettled } from '../lib/sent-again';
 import { useDialog } from '../../shared/a11y/useDialog';
 import { useBackCloses } from '../lib/use-back-closes';
 import { useScrimDismiss } from '../../shared/a11y/scrim-dismiss';
@@ -61,6 +62,7 @@ export function TableBillSheet({
   onDone: (said?: string) => void;
 }) {
   const t = useTranslations('posTables');
+  const tPay = useTranslations('payFlow');
   // Jira GRW-723 — a waiter: no Print bill, and payment only once the counter has printed it (owner decision 2026-11-16).
   const waiter = useWaiter();
   // Jira GRW-724 — the service charge this branch offers (never added by itself; the counter adds it when the guest agrees).
@@ -78,6 +80,7 @@ export function TableBillSheet({
   const [error, setError] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
   const [guestName, setGuestName] = useState('');
+  const nameGiven = useRef(false);
   /**
    * Jira GRW-737 — `askCooked` once the server answers `cooked_unknown`: the kitchen was sent this dish and never ticked it Done, so whoever
    * takes it off says whether it was cooked (yes: its food is wasted; no: back to the kitchen's stock). Required: no answer, no take-off.
@@ -205,12 +208,16 @@ export function TableBillSheet({
 
   const pay = (mode: (typeof MODES)[number]) =>
     run(async () => {
-      if (anonymous) {
+      if (anonymous && !nameGiven.current) {
         const name = guestName.trim();
         if (!name) throw new ApiError(400, t('guestNeeded'));
         await api.assignClientToSale(saleId, { name });
+        // On the bill now: a payment sent again does not name them again, which a paid bill refuses.
+        nameGiven.current = true;
       }
-      await api.settleCounterSale(saleId, { paymentMode: mode });
+      await settleOnce(saleId, { paymentMode: mode }).catch((e: unknown) => {
+        throw new ApiError(e instanceof ApiError ? e.status : 408, whyNotSettled(saleId, e, tPay));
+      });
     }, 'done', t('paidOk', { table: table.name, amount: money(totalMinor) }));
 
   const moveBlock = moving ? (

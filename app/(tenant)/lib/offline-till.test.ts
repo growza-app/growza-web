@@ -17,6 +17,7 @@ vi.mock('./api', async () => {
     constructor(
       public status: number,
       message: string,
+      public code?: string,
     ) {
       super(message);
     }
@@ -88,6 +89,31 @@ describe('only what never reached the server is taken offline', () => {
     for (const s of [400, 401, 403, 404, 409, 500]) expect(neverArrived(new ApiError(s, 'no'))).toBe(false);
     expect(neverArrived(new Error('other'))).toBe(false);
   });
+
+  it('noAnswer: the bill may be saved — the network, a wait that ran out, any 5xx; never a refusal', async () => {
+    const { noAnswer } = await load();
+    const { ApiError } = await import('./api');
+    for (const e of [new TypeError('Failed to fetch'), new DOMException('timed out', 'TimeoutError'), new SyntaxError('half an answer')]) expect(noAnswer(e)).toBe(true);
+    for (const s of [408, 500, 502, 503, 504]) expect(noAnswer(new ApiError(s, 'down')), String(s)).toBe(true);
+    for (const s of [400, 401, 403, 404, 409, 429]) expect(noAnswer(new ApiError(s, 'no')), String(s)).toBe(false);
+  });
+
+  it('lostAfter: the words "may already be saved" stay through what says nothing of the first send, and go when the server has answered the key', async () => {
+    const { lostAfter } = await load();
+    const { ApiError } = await import('./api');
+    const sent = { key: 'k1', words: 'noAnswer' as const };
+    const down = new TypeError('Failed to fetch');
+    expect(lostAfter(null, sent, down, false)).toEqual(sent);
+    expect(lostAfter(null, sent, new ApiError(500, 'down'), true), 'an answer came, so it was sent').toEqual(sent);
+    expect(lostAfter(null, sent, down, true), 'known offline: it never left').toBeNull();
+    expect(lostAfter(sent, sent, down, true)).toEqual(sent);
+    for (const s of [400, 401, 403, 429]) {
+      expect(lostAfter(sent, sent, new ApiError(s, 'no'), false), String(s)).toEqual(sent);
+      expect(lostAfter(null, sent, new ApiError(s, 'no'), false), String(s)).toBeNull();
+    }
+    expect(lostAfter(sent, sent, new ApiError(409, 'no', 'idempotency_key_in_use'), false)).toBeNull();
+    expect(lostAfter(sent, sent, new ApiError(409, 'no', 'already_settled'), false), 'a booking’s: paid').toBeNull();
+  });
 });
 
 describe('AC-02 · AC-03 · BR-05 — sent when back, once, and nothing left behind', () => {
@@ -139,6 +165,14 @@ describe('AC-02 · AC-03 · BR-05 — sent when back, once, and nothing left beh
     const { ApiError } = await import('./api');
     store.keepOfflineOrder(item('a'));
     recordCounterSale.mockRejectedValueOnce(new ApiError(401, 'Sign in'));
+    await store.sendOfflineOrders(['mg']);
+    expect(JSON.parse(storage.getItem('growza.till.offline.v1')!)[0].state).toBe('waiting');
+  });
+
+  it('nobody answered in time: it waits and is sent again, it is not marked failed', async () => {
+    const store = await load();
+    store.keepOfflineOrder(item('a'));
+    recordCounterSale.mockRejectedValueOnce(new Error('No answer in time'));
     await store.sendOfflineOrders(['mg']);
     expect(JSON.parse(storage.getItem('growza.till.offline.v1')!)[0].state).toBe('waiting');
   });
@@ -213,6 +247,28 @@ describe('the loopholes (owner, 2026-11-17)', () => {
     m.removeOfflineOrder('o3');
     const left = JSON.parse(storage.getItem('growza.till.offline.v1')!) as Array<{ id: string }>;
     expect(left.map((i) => i.id)).toEqual(['o4']);
+  });
+
+  // Review 2026-12-29 — its key already holds a sale (saved, its answer lost, then changed and kept offline): "bill it again" sold it twice.
+  it('refused as changed: the order keeps that code, and the bar offers no Retry, says it is saved already, and asks so before Remove', async () => {
+    const m = await load();
+    const { ApiError } = await import('./api');
+    m.keepOfflineOrder(item('o5'));
+    recordCounterSale.mockRejectedValueOnce(new ApiError(409, 'Then clear this bill and reload the page.', 'idempotency_key_in_use'));
+    await m.sendOfflineOrders(['mg']);
+    expect(JSON.parse(storage.getItem('growza.till.offline.v1')!)[0]).toMatchObject({ state: 'failed', code: 'idempotency_key_in_use' });
+    const bar = readFileSync(path.join(__dirname, '../components/OfflineTillBar.tsx'), 'utf8');
+    expect(bar).toContain("const savedBefore = (i: OfflineItem) => i.code === 'idempotency_key_in_use';");
+    expect(bar).toContain("{savedBefore(i) ? t('changedSaved', { menu: salesMenu }) : (i.reason ?? t('failedUnknown'))}");
+    expect(bar).toMatch(/\{savedBefore\(i\) \? null : \(\s*<button [^\n]*retryOfflineOrder/);
+    expect(bar).toMatch(/savedBefore\(removing\)\s*\? t\('removeSavedBody', \{ menu: salesMenu \}\)\s*: t\('removeBody'/);
+    for (const lang of ['en', 'hi']) {
+      const { offline } = (JSON.parse(readFileSync(path.join(__dirname, `../../../messages/${lang}.json`), 'utf8')) as { payFlow: { offline: Record<string, string> } }).payFlow;
+      for (const k of ['changedSaved', 'removeSavedBody']) {
+        expect(offline[k], lang).toContain('{menu}');
+        expect(offline[k], lang).not.toMatch(/reload|clear this|not recorded|bill it again|पेज फिर से|दर्ज नहीं/);
+      }
+    }
   });
 
   it('L1 — the till asks before the tab closes while anything waits, and says to keep the browser', () => {

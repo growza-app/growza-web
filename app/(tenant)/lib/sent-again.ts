@@ -1,0 +1,43 @@
+import { newAttemptKey } from '../../admin/lib/attempt-key';
+import { api, ApiError } from './api';
+import { lostAfter, noAnswer, type LostSend } from './offline-till';
+
+type Sent = 'bill' | 'visit' | 'table_order';
+type Words = (key: 'offline.notKept' | LostSend['words'] | `changed.${Sent}`, values?: { menu: string }) => string;
+
+/*
+ * QA 2026-12-29 — the payment of an order that is already open (a table's, a Pickup token's) has one key until it is taken, on
+ * whichever screen it is tapped again: the server answers the same payment as taken, and refuses a changed one.
+ */
+const settling = new Map<string, { key: string; lost: LostSend | null; offline: boolean }>();
+
+export async function settleOnce(saleId: string, input: Omit<Parameters<typeof api.settleCounterSale>[1], 'idempotencyKey'>): ReturnType<typeof api.settleCounterSale> {
+  const sent = settling.get(saleId) ?? { key: newAttemptKey(), lost: null, offline: false };
+  settling.set(saleId, sent);
+  sent.offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  try {
+    const settled = await api.settleCounterSale(saleId, { ...input, idempotencyKey: sent.key });
+    settling.delete(saleId);
+    return settled;
+  } catch (e) {
+    sent.lost = lostAfter(sent.lost, { key: sent.key, words: 'noAnswerPayment' }, e, sent.offline);
+    throw e;
+  }
+}
+
+/** Why `settleOnce` failed, in the till's words (`t` is `payFlow`): "may already be saved" stays until the server has answered. */
+export function whyNotSettled(saleId: string, e: unknown, t: Words): string {
+  const sent = settling.get(saleId);
+  const reason = sent?.offline && e instanceof TypeError ? t('offline.notKept') : e instanceof ApiError && !noAnswer(e) ? e.message : null;
+  return [sent?.lost && t(sent.lost.words), reason].filter(Boolean).join(' ') || t('noAnswerPayment');
+}
+
+/**
+ * A bill that was changed after it was sent, or null for any other error. The till says it in its own words: it knows the name
+ * of the menu, and has a button for a new bill. An older server does not say what was sent; its sentence is shown.
+ */
+export function changedWords(e: unknown, t: Words, menu: string): string | null {
+  if (!(e instanceof ApiError) || e.code !== 'idempotency_key_in_use') return null;
+  const sent = (e.body as { sent?: unknown } | undefined)?.sent;
+  return sent === 'bill' || sent === 'visit' || sent === 'table_order' ? t(`changed.${sent}`, { menu }) : e.message;
+}

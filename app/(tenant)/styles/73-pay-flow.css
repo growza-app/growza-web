@@ -679,6 +679,14 @@
   overflow-wrap: anywhere;
 }
 
+/* QA 2026-12-29 — the way on from a refusal that stands (a new bill, today's bookings): a full-size button under the words. */
+.pf-error-go {
+  display: flex;
+  width: 100%;
+  min-height: 2.75rem;
+  margin-top: var(--sp-3);
+}
+
 /*
  * A missing answer is marked where the answer goes (owner, 2026-10-10).
  *
@@ -1352,6 +1360,11 @@
   font-size: 0.9375rem;
   font-weight: 600;
   color: var(--muted);
+}
+
+.pf-keypad-hint.is-problem {
+  color: var(--danger-deep);
+  overflow-wrap: anywhere;
 }
 
 .pf-keys {

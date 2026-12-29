@@ -1,0 +1,111 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+/**
+ * QA 2026-12-29 — "Take payment" on an order that is already open (a table's, a Pickup token's). Its answer was lost: the
+ * screen said "Failed to fetch", and the second tap was refused as somebody else's payment. Every try now carries one key.
+ */
+const settleCounterSale = vi.fn();
+vi.mock('./api', () => {
+  class ApiError extends Error {
+    constructor(public status: number, message: string, public code?: string, public support?: string, public field?: string, public body?: unknown) {
+      super(message);
+    }
+  }
+  return { ApiError, api: { settleCounterSale: (...a: unknown[]) => settleCounterSale(...a) } };
+});
+
+const t = (key: string, values?: { menu: string }) => (values ? `${key}(${Object.values(values).join()})` : key);
+const cash = { paymentMode: 'cash' as const };
+const keyOfCall = (n: number) => (settleCounterSale.mock.calls[n]![1] as { idempotencyKey: string }).idempotencyKey;
+const dropped = new TypeError('Failed to fetch');
+
+async function load() {
+  vi.resetModules();
+  const m = await import('./sent-again');
+  const { ApiError } = (await import('./api')) as unknown as { ApiError: new (status: number, message: string, code?: string, support?: string, field?: string, body?: unknown) => Error };
+  const fail = async (saleId: string, e: unknown) => {
+    settleCounterSale.mockRejectedValueOnce(e);
+    const got = await m.settleOnce(saleId, cash).then(() => null, (x: unknown) => x);
+    expect(got).toBe(e);
+    return m.whyNotSettled(saleId, got, t);
+  };
+  return { ...m, ApiError, fail };
+}
+
+describe('the payment of an open order', () => {
+  beforeEach(() => {
+    settleCounterSale.mockReset();
+    vi.stubGlobal('navigator', { onLine: true });
+  });
+
+  it('is sent again under its key, whatever was changed; another order has its own; a paid one is forgotten', async () => {
+    const m = await load();
+    await m.fail('t4', dropped);
+    settleCounterSale.mockResolvedValue({ saleId: 't4' });
+    await m.settleOnce('t4', { paymentMode: 'upi' });
+    await m.settleOnce('t5', cash);
+    await m.settleOnce('t4', cash);
+    expect(keyOfCall(0)).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+    expect(keyOfCall(1)).toBe(keyOfCall(0));
+    expect(keyOfCall(2)).not.toBe(keyOfCall(0));
+    expect(keyOfCall(3)).not.toBe(keyOfCall(0));
+  });
+
+  it('no answer: "may already be saved", never "Failed to fetch"; it stays before the next reason, until the server has answered', async () => {
+    const m = await load();
+    expect(await m.fail('t4', dropped)).toBe('noAnswerPayment');
+    expect(await m.fail('t4', new m.ApiError(400, 'Say how this bill was paid.'))).toBe('noAnswerPayment Say how this bill was paid.');
+    expect(await m.fail('t4', new m.ApiError(409, 'Already taken, the first way.', 'idempotency_key_in_use'))).toBe('Already taken, the first way.');
+    expect(await m.fail('t5', new m.ApiError(500, 'boom'))).toBe('noAnswerPayment');
+  });
+
+  it('known offline before it was sent: no internet, not "may be saved"', async () => {
+    const m = await load();
+    vi.stubGlobal('navigator', { onLine: false });
+    expect(await m.fail('t4', dropped)).toBe('offline.notKept');
+  });
+
+  it('a last word (paid by somebody else, cancelled) stands alone after a lost answer; an older server’s, without the code, as before', async () => {
+    const m = await load();
+    await m.fail('t4', dropped);
+    expect(await m.fail('t4', new m.ApiError(409, 'Someone else just took payment for this order.'))).toBe('noAnswerPayment Someone else just took payment for this order.');
+    expect(await m.fail('t4', new m.ApiError(409, 'This order was cancelled.', 'already_settled'))).toBe('This order was cancelled.');
+  });
+
+  it('somebody else’s payment keeps the server’s words', async () => {
+    const m = await load();
+    expect(await m.fail('t4', new m.ApiError(409, 'Someone else just took payment for this order.'))).toBe('Someone else just took payment for this order.');
+  });
+});
+
+describe('a bill changed after it was sent, in the till’s own words', () => {
+  it('names the menu, and says each kind in its own words; an older server’s sentence is shown as it is', async () => {
+    const m = await load();
+    const refusal = (sent?: string) => new m.ApiError(409, 'The server’s words.', 'idempotency_key_in_use', undefined, undefined, sent ? { sent } : {});
+    expect(m.changedWords(refusal('bill'), t, 'Orders')).toBe('changed.bill(Orders)');
+    expect(m.changedWords(refusal('table_order'), t, 'Orders')).toBe('changed.table_order(Orders)');
+    expect(m.changedWords(refusal('visit'), t, 'Sales')).toBe('changed.visit(Sales)');
+    expect(m.changedWords(refusal(), t, 'Sales')).toBe('The server’s words.');
+    expect(m.changedWords(new m.ApiError(409, 'Taken.'), t, 'Sales')).toBeNull();
+    expect(m.changedWords(dropped, t, 'Sales')).toBeNull();
+  });
+});
+
+describe('the words', () => {
+  const words = (lang: string) => (JSON.parse(readFileSync(resolve(__dirname, `../../../messages/${lang}.json`), 'utf8')) as { payFlow: Record<string, string> & { changed: Record<string, string>; offline: Record<string, string>; desk: Record<string, string> } }).payFlow;
+  it('name the menu, never "today’s bills"; nobody is told to reload the page', () => {
+    for (const lang of ['en', 'hi']) {
+      const w = words(lang);
+      for (const s of [w.noAnswer, w.changed.bill, w.desk.heldDiscardBody]) expect(s, lang).toContain('{menu}');
+      for (const s of [w.noAnswer, w.noAnswerTable, w.noAnswerPayment, w.noAnswerVisit, ...Object.values(w.changed)]) expect(s, lang).not.toMatch(/today's bills|आज के बिल|reload|पेज फिर से/);
+    }
+  });
+  it('the Hindi offline words have no English "Queue"', () => {
+    expect(words('hi').offline.notKept).not.toMatch(/Queue/i);
+  });
+  it('an order with a new number is told to the business’s own customer', () => {
+    for (const lang of ['en', 'hi']) for (const k of ['renumbered', 'removeBody']) expect(words(lang).offline[k], lang).toContain('{client}');
+  });
+});

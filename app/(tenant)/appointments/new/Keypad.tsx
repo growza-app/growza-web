@@ -94,6 +94,7 @@ export function Keypad({
   title,
   value,
   hint,
+  problem = null,
   onChange,
   onDone,
   onClose,
@@ -103,6 +104,8 @@ export function Keypad({
   value: string;
   /** Under the figure: the list price it started from. */
   hint: string | null;
+  /** Why this figure cannot be taken, in place of the hint and read out: ✓ does nothing while it stands. */
+  problem?: string | null;
   onChange: (next: string) => void;
   onDone: () => void;
   onClose: () => void;
@@ -138,7 +141,13 @@ export function Keypad({
           </button>
         </div>
         <Figure value={value} />
-        {hint ? <p className="pf-keypad-hint">{hint}</p> : null}
+        {problem ? (
+          <p className="pf-keypad-hint is-problem" role="alert">
+            {problem}
+          </p>
+        ) : hint ? (
+          <p className="pf-keypad-hint">{hint}</p>
+        ) : null}
         <Keys onDigit={digit} onBackspace={backspace} onDone={onDone} />
       </div>
     </div>
