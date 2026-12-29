@@ -4197,6 +4197,7 @@
       "then": "{amount} by {mode} · and {rest} by…",
       "tooBig": "{amount} by {mode} is more than the new total. Enter the first part again.",
       "overBill": "{amount} is more than the bill, {due}. Enter a smaller amount.",
+      "zero": "Enter more than ₹0, or close this to take it one way.",
       "clear": "One way after all"
     },
     "productsChip": "Products",

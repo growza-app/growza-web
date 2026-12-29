@@ -249,6 +249,8 @@ function QueueTokenPayScreen({
   const splitTyped = Math.round((Number(splitAmount) || 0) * 100);
   /** QA 2026-12-29 — more than the bill typed as the first way: the keypad says so, and nothing is saved. */
   const splitOver = splitTyped > dueMinor;
+  /** A typed 0 closed the keypad with no word. An empty one is only closed. */
+  const splitZero = splitAmount !== '' && splitTyped <= 0;
   const [firstWay, setFirstWay] = useState<{ mode: PaymentMode; minor: number } | null>(null);
   /** The first part is not less than the (new) total: nothing is left for a second way. Shown, never dropped silently. */
   const splitTooBig = firstWay !== null && firstWay.minor >= dueMinor;
@@ -591,10 +593,10 @@ function QueueTokenPayScreen({
           title={tPay('split.howMuch', { mode: modeWord(splitKeypad) })}
           value={splitAmount}
           hint={tPay('split.restHint')}
-          problem={splitOver ? tPay('split.overBill', { amount: money(splitTyped), due: money(dueMinor) }) : null}
+          problem={splitOver ? tPay('split.overBill', { amount: money(splitTyped), due: money(dueMinor) }) : splitZero ? tPay('split.zero') : null}
           onChange={setSplitAmount}
           onDone={() => {
-            if (splitOver) return;
+            if (splitOver || splitZero) return;
             const minor = splitTyped;
             const mode = splitKeypad;
             setSplitKeypad(null);
