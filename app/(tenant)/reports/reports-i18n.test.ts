@@ -102,7 +102,7 @@ describe('the Money tab', () => {
 
   it('reads in Hindi, with the owner’s own names as typed', () => {
     const page = html('hi');
-    for (const s of ['लौटकर आए', 'पहली बार आए', 'सिर्फ़ एक बार आए', 'UPI', 'नकद', 'कार्ड', 'दूसरा', 'दर्ज नहीं', 'बाकी सब', 'कोई स्टाफ़ नहीं', 'Haircut', 'Priya']) {
+    for (const s of ['लौटकर आए', 'पहली बार आए', 'सिर्फ़ एक बार आए', 'UPI', 'नकद', 'कार्ड', 'अन्य', 'दर्ज नहीं', 'बाकी सब', 'कोई स्टाफ़ नहीं', 'Haircut', 'Priya']) {
       expect(page, s).toContain(s);
     }
     for (const s of ['Came back', 'First visit', 'One-off', 'Cash', 'Card', 'Other', 'Not recorded', 'Everything else', 'Unassigned', 'stylist']) {

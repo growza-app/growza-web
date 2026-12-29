@@ -3,7 +3,7 @@
 import AppLink from '../../shared/AppLink';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
-import { addTyped, addTypedSizes, countKey, countProblem, countRows, enterAction, has, lowAtText, makesSizes, MANY_SIZES, MAX_COUNT, newCountsBad, newSizeGrid, NEW_SIZE_CHOICES, openingCount, readNewCount, sizeChoicesFor, sizeKindFor, toggleSize, toggleValue } from './new-sizes';
+import { addTyped, addTypedSizes, badNewCount, countKey, countProblem, countRows, enterAction, has, lowAtText, makesSizes, MANY_SIZES, MAX_COUNT, newSizeGrid, NEW_SIZE_CHOICES, openingCount, readNewCount, sizeChoicesFor, sizeKindFor, toggleSize, toggleValue } from './new-sizes';
 import { COLOUR_PRESETS } from './[id]/sizes/grid-model';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../lib/api';
@@ -32,7 +32,7 @@ import { SalesPanel } from './SalesPanel';
 import { RecipePanel } from './RecipePanel';
 import { SizeStockRows } from './SizeStockRows';
 import { rememberSheet } from './shelf-fresh';
-import { stockTone } from './ProductsList';
+import { notForSaleWords, stockTone } from './stock-tone';
 import { ShareOnWhatsAppButton } from '../components/ShareOnWhatsApp';
 import { productShareItem } from '../lib/share-on-whatsapp';
 
@@ -98,6 +98,8 @@ export function ProductSheet({
   const [allSizesShown, setAllSizesShown] = useState(false);
   /** Owner, 26 Dec 2026 — each picked size's count, typed on this form (keyed by `countKey`). */
   const [newCounts, setNewCounts] = useState<Record<string, string>>({});
+  /** Goes up when the stock by date changed, so the size rows above it are read again. */
+  const [batchesChanged, setBatchesChanged] = useState(0);
   const [colourTyped, setColourTyped] = useState('');
   // Jira GRW-712 — an item's add-on groups (Extras, Spice), on their own page like its sizes.
   const addonsOn = useAddonsOn();
@@ -317,7 +319,8 @@ export function ProductSheet({
   const lowAtNow = readNewCount(lowAt) ?? 0;
   const countWords = (why: 'notWhole' | 'tooLarge') => (why === 'notWhole' ? tp('ledger.wholeOnly') : t('countTooLarge', { max: MAX_COUNT }));
   /** Code review, 26 Dec 2026 — "1O" or "2.5" in a size's count box held Save back with no word and then saved 0. */
-  const countsBad = !product && newCountsBad(newCounts, newSizes, newColours);
+  const sizeBad = !product ? badNewCount(newCounts, newSizes, newColours) : null;
+  const countsBad = sizeBad !== null;
   const baseCostNow = seesCost && cost.trim() !== '' && Number.isFinite(Number(cost)) ? Math.round(Number(cost) * 100) : null;
   const sizeEdit = product ? sizeChanges(priceLines, typedPrice, typedCost, Math.round(rupees * 100), baseCostNow) : { changes: [], bad: false };
   const valid =
@@ -370,8 +373,8 @@ export function ProductSheet({
                   ? t('countFieldWhy', { field: t('stock'), why: countWords(stockProblem) })
                   : lowProblem
                     ? t('countFieldWhy', { field: t('lowAt'), why: countWords(lowProblem) })
-                    : countsBad
-                      ? t('newCountsBad')
+                    : sizeBad
+                      ? t('countFieldWhy', { field: sizeBad.label, why: countWords(sizeBad.why) })
                       : sizeEdit.bad
                         ? t('sizePriceBad')
                         : null;
@@ -734,8 +737,8 @@ export function ProductSheet({
                   const key = countKey(r.option1, r.option2);
                   const label = r.option2 === null ? r.option1 : `${r.option1} / ${r.option2}`;
                   const typed = newCounts[key] ?? '';
-                  const read = readNewCount(typed);
-                  const n = read ?? 0;
+                  const n = readNewCount(typed) ?? 0;
+                  const problem = countProblem(typed);
                   const errId = `prd-new-count-err-${key.replace(/[^A-Za-z0-9]/g, '_')}`;
                   const set = (v: string) => setNewCounts((c) => ({ ...c, [key]: v }));
                   return (
@@ -754,8 +757,8 @@ export function ProductSheet({
                             value={typed}
                             placeholder="0"
                             aria-label={t('newCountOf', { name: label })}
-                            aria-invalid={read === null ? true : undefined}
-                            aria-describedby={read === null ? errId : undefined}
+                            aria-invalid={problem ? true : undefined}
+                            aria-describedby={problem ? errId : undefined}
                             disabled={busy}
                             onChange={(e) => set(e.target.value)}
                           />
@@ -764,9 +767,9 @@ export function ProductSheet({
                           </button>
                         </span>
                       </div>
-                      {read === null ? (
+                      {problem ? (
                         <span id={errId} className="field-error" role="alert">
-                          {t('newCountBad')}
+                          {countWords(problem)}
                         </span>
                       ) : null}
                     </li>
@@ -1029,6 +1032,7 @@ export function ProductSheet({
                 stockTone(product) === 'ok' ? null : (
                   <span className={`prd-pill prd-pill-${stockTone(product)}`}>
                     {stockTone(product) === 'out' ? tp('outOfStock') : tp('lowStock', { n: product.stock })}
+                    {notForSaleWords(product, tp) ? ` · ${notForSaleWords(product, tp)}` : null}
                   </span>
                 )
               ) : (
@@ -1091,7 +1095,7 @@ export function ProductSheet({
         // The count of a product with sizes lives on each size; the style has no count of its own to move.
         // Owner, 26 Dec 2026 — every size's count, changed here with + and −; the Sizes page is for setting sizes up.
         <div className="sheet-body">
-          <SizeStockRows product={product} onChanged={onSaved} />
+          <SizeStockRows product={product} onChanged={onSaved} reread={batchesChanged} />
           {sizesOn ? (
             <AppLink className="btn prd-sizes-open" href={`/products/${product.id}/sizes`} onClick={() => rememberSheet(product.id)}>
               {ts('stockOnSizesOpen')}
@@ -1099,7 +1103,14 @@ export function ProductSheet({
           ) : null}
           <MoveSizesEntry product={product} onChanged={onSaved} />
           {/* Owner, 27 Dec 2026 — the stock by date stays here; the "Has an expiry date" switch is on Details. */}
-          <ExpiryPanel product={product} onChanged={onSaved} part="dates" />
+          <ExpiryPanel
+            product={product}
+            onChanged={(p) => {
+              onSaved(p);
+              setBatchesChanged((n) => n + 1);
+            }}
+            part="dates"
+          />
         </div>
       ) : counted && part === 'stock' && product ? (
         <StockPanel

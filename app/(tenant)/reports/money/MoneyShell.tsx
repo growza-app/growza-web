@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useLocale, useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
 import type { MoneyReportQuery } from '../../lib/api';
-import { formatMoney, intlLocale } from '../../lib/format';
+import { formatMoney, intlLocale, toWholeRupees } from '../../lib/format';
 import { useBranch } from '../../components/BranchProvider';
 import { useSession } from '../../components/SessionProvider';
 import { ReportPeriod } from '../ReportPeriod';
@@ -62,7 +62,7 @@ export function useMoneyFormat() {
   return {
     money: (minor: number) => formatMoney(minor, 'INR', locale),
     /** Whole rupees, for a figure read at a glance (develop QA 2026-11-21, finding 8: one tile showed ₹1,953.38 beside ₹1,326). */
-    rupees: (minor: number) => formatMoney(Math.round(minor / 100) * 100, 'INR', locale),
+    rupees: (minor: number) => formatMoney(toWholeRupees(minor), 'INR', locale),
     count: (n: number) => new Intl.NumberFormat(intlLocale(locale)).format(n),
     /** A calendar day (`yyyy-MM-dd`) as "Mon, 10 Nov". Fixed to UTC: it is a date, not an instant. */
     day: (iso: string) =>

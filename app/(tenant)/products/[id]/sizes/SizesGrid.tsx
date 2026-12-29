@@ -15,7 +15,6 @@ import {
   anyStocked,
   cellKey,
   cellLabel,
-  cleanCount,
   cleanPrice,
   COLOUR_PRESETS,
   DEFAULT_AXIS_NAMES,
@@ -40,6 +39,7 @@ import {
   type Baseline,
   type GridState,
 } from './grid-model';
+import { countProblem, MAX_COUNT, readNewCount } from '../../typed-count';
 
 const SWATCH_KEYS = new Set(['black', 'white', 'brown', 'navy', 'grey', 'gray', 'blue', 'red', 'green', 'beige', 'pink', 'yellow', 'orange', 'maroon', 'olive', 'cream']);
 
@@ -62,6 +62,7 @@ function swatchKey(name: string): string | undefined {
  */
 export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; counted?: boolean }) {
   const t = useTranslations('products.sizes');
+  const tp = useTranslations('products');
   const writable = useWritable();
   const initial = useMemo(() => {
     const loaded = initialState(sizes);
@@ -102,8 +103,7 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
     const totals = columns.map((col) => {
       let sum = 0;
       for (const row of rows) {
-        const raw = (state.counts[cellKey(row, col)] ?? '').trim();
-        if (raw !== '' && /^\d+$/.test(raw)) sum += Number(raw);
+        sum += readNewCount(state.counts[cellKey(row, col)] ?? '') ?? 0;
       }
       return sum;
     });
@@ -141,8 +141,15 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
   const addSecond = () => edit(addSecondAxis);
   const removeSecond = () => edit((s) => removeSecondAxis(s, baseline));
 
-  const setCount = (key: string, text: string) => edit((s) => ({ ...s, counts: { ...s.counts, [key]: cleanCount(text) } }));
+  const setCount = (key: string, text: string) => edit((s) => ({ ...s, counts: { ...s.counts, [key]: text } }));
   const setPrice = (row: string, text: string) => edit((s) => setPriceText(s, baseline, row, cleanPrice(text)));
+
+  /**
+   * QA, 29 Dec 2026 — "2.5" had no word beside its box, and a typed minus was dropped, so "-3" became 3. The box keeps what was
+   * typed and says at once what is wrong, in the words of "Add a product"; Save is off until every count is one.
+   */
+  const badCount = counted ? problems(state).find((p) => p.issue === 'count') : undefined;
+  const countWords = (why: 'notWhole' | 'tooLarge') => (why === 'notWhole' ? tp('ledger.wholeOnly') : tp('form.countTooLarge', { max: MAX_COUNT }));
 
   const refuse = (message: string, keys: string[] = []) => {
     setError(message);
@@ -150,10 +157,10 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
   };
 
   const save = async () => {
-    if (busy || !dirty) return;
+    if (busy || !dirty || badCount) return;
     const bad = problems(state);
     if (bad[0]) {
-      refuse(t(bad[0].issue === 'count' ? 'badCount' : bad[0].issue === 'cost' ? 'badCost' : 'badPrice', { name: bad[0].label }), bad.map((b) => b.key));
+      refuse(t(bad[0].issue === 'cost' ? 'badCost' : 'badPrice', { name: bad[0].label }), bad.map((b) => b.key));
       return;
     }
     if (rows.length === 0) return refuse(t('needValues'));
@@ -495,28 +502,35 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
                     </th>
                     {(counted ? columns : []).map((col) => {
                       const key = cellKey(row, col);
-                      const bad = marked.has(key);
                       const val = state.counts[key] ?? '';
+                      const problem = countProblem(val);
+                      const errId = `szg-count-err-${at}-${columns.indexOf(col)}`;
                       return (
                         <td key={key}>
                           <input
                             type="text"
                             inputMode="numeric"
                             pattern="[0-9]*"
-                            className={`szg-input ${offSale.has(key) ? 'is-off' : ''} ${val !== '' && Number(val) > 0 ? 'is-stocked' : ''}`}
+                            className={`szg-input ${offSale.has(key) ? 'is-off' : ''} ${(readNewCount(val) ?? 0) > 0 ? 'is-stocked' : ''}`}
                             value={val}
                             placeholder="—"
                             aria-label={t('countOf', { name: cellLabel(row, col) })}
-                            aria-invalid={bad || undefined}
+                            aria-invalid={problem !== null || undefined}
+                            aria-describedby={problem !== null ? errId : undefined}
                             title={offSale.has(key) ? t('offSale') : undefined}
                             disabled={!writable}
                             onChange={(e) => setCount(key, e.target.value)}
                           />
+                          {problem !== null ? (
+                            <span id={errId} className="field-error szg-count-error" role="alert">
+                              {countWords(problem)}
+                            </span>
+                          ) : null}
                         </td>
                       );
                     })}
                     {counted && columns.length > 1 ? (
-                      <td className="szg-total-col szg-foot-val">{columns.reduce((sum, col) => sum + (Number(state.counts[cellKey(row, col)] ?? '') || 0), 0)}</td>
+                      <td className="szg-total-col szg-foot-val">{columns.reduce((sum, col) => sum + (readNewCount(state.counts[cellKey(row, col)] ?? '') ?? 0), 0)}</td>
                     ) : null}
                     {!counted ? (
                       <td className="szg-price-col szg-money-col">
@@ -572,15 +586,17 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
       {writable ? (
         <div className="settings-savebar settings-savebar-pinned szg-savebar">
           <span className="szg-savebar-meta">
-            {dirty
-              ? t('unsavedChanges')
-              : justSaved
-                ? t('allSaved')
-                : counted
-                  ? `${t('summarySizes', { count: rows.length })} · ${t('summaryUnits', { count: grandTotal })}`
-                  : t('summarySizes', { count: rows.length })}
+            {badCount
+              ? tp('form.countFieldWhy', { field: badCount.label, why: countWords(countProblem(state.counts[badCount.key] ?? '') ?? 'notWhole') })
+              : dirty
+                ? t('unsavedChanges')
+                : justSaved
+                  ? t('allSaved')
+                  : counted
+                    ? `${t('summarySizes', { count: rows.length })} · ${t('summaryUnits', { count: grandTotal })}`
+                    : t('summarySizes', { count: rows.length })}
           </span>
-          <button type="button" className={`btn szg-save ${justSaved && !dirty ? 'is-saved' : ''}`} disabled={busy || !dirty} aria-live="polite" onClick={() => void save()}>
+          <button type="button" className={`btn szg-save ${justSaved && !dirty ? 'is-saved' : ''}`} disabled={busy || !dirty || badCount !== undefined} aria-live="polite" onClick={() => void save()}>
             {busy ? (
               t('saving')
             ) : justSaved && !dirty ? (

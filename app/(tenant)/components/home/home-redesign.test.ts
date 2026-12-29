@@ -95,7 +95,7 @@ describe('Tenant Home v2 redesign', () => {
     expect(owner).toContain('const overdueGroups = (todayGroups ?? []).filter((g) => countsAsNotMarked(g, now));');
     expect(owner).toContain('const branchAtt = dataIsForBranch ? data?.attention : null;');
     expect(owner).toContain('const svc = tk.serviceNames.length > 0 ? summarizeServices(tk.serviceNames, t.lang) : w.servicesAtPayment;');
-    expect(owner).toContain('deskAttention.rows.map');
+    expect(owner).toContain('deskAttention.rows.slice(0, 2).map');
     // Who has not marked in is the staff list's job; what needs attention no longer repeats it (2026-10-19).
     expect(owner).not.toContain('deskAttention.staffCount');
     expect(owner).not.toContain('unmarkedStaff');
@@ -184,11 +184,15 @@ describe('Owner, 2026-11-28 — one rule on a shop’s Home, and today’s refun
     expect(shop.match(/s\.refundedToday\(rupees\(data\.today\.refundedMinor \?\? 0\)\)/g)).toHaveLength(2);
     expect(shop).toContain('className="shp-hero-refund"');
     expect(shop).toContain('className="rst-kpi-refund"');
+    // Retail QA 2026-12-29 — it was the dark amber ink on the dark green card, about 1.5:1. White, as the card's other words, is 4.5:1 or
+    // more on the card's green (--forest-2 is its lighter end).
+    const css = readFileSync(resolve(__dirname, '../../styles/99-shop-home.css'), 'utf8');
+    expect(css).toMatch(/\.rst-kpi-refund \{[^}]*color: #fff;/);
     expect(homeCopy('en').shop.refundedToday('₹4,147')).toBe('Refunded today ₹4,147');
     expect(homeCopy('hi').shop.refundedToday('₹4,147')).toMatch(/[ऀ-ॿ]/);
   });
   it('a shop’s shelf is running low on products, never "menu items"', () => {
-    expect(shop).toContain('isKitchen ? s.menuItemsLowSub(data.running.total) : s.productsLowSub(data.running.total)');
+    expect(shop).toContain("sub: r.kind === 'out' ? s.productsOutSub(r.n) : s.productsLowSub(r.n),");
     expect(homeCopy('en').shop.productsLowSub(43)).toBe('43 products are running low');
   });
 });

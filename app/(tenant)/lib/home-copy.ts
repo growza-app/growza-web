@@ -642,6 +642,8 @@ export function homeCopy(lang: Lang, labels: Labels = {}) {
       refundedToday: (amount: string) => S(`Refunded today ${amount}`, `आज वापस दिया ${amount}`),
       /** A shop's shelf holds products, not "menu items" (the kitchen's word). */
       productsLowSub: (n: number) => (n === 1 ? S('1 product is running low', '1 सामान कम हो रहा है') : S(`${n} products are running low`, `${n} सामान कम हो रहे हैं`)),
+      /** The same for products with none left at all. */
+      productsOutSub: (n: number) => (n === 1 ? S('1 product has none left', '1 सामान बिल्कुल नहीं बचा') : S(`${n} products have none left`, `${n} सामान बिल्कुल नहीं बचे`)),
       loadingFigures: S('Loading…', 'लोड हो रहा है…'),
       vsYesterday: S('vs. yesterday', 'कल की तुलना में'),
       /** Retail hardening 2026-11-28 — today so far against yesterday up to the same time, not the whole of yesterday. */
