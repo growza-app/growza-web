@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { homeCopy } from '../../lib/home-copy';
+import { CashDrawerCard } from './CashDrawer';
 
 /**
  * Owner, 2026-11-06 — "add the cash in drawer line".
@@ -25,7 +29,11 @@ describe('the figure', () => {
 
   it('shows what came in, what was handed back as a minus, and what is left', () => {
     expect(drawer).toMatch(/t\.cashTaken/);
-    expect(drawer).toMatch(/`−\$\{rupees\(cashDrawer\.refundedMinor\)\}`/);
+    // Retail QA 2026-12-29 — one minus sign: the card said "−₹895" handed back and "-₹895" left, two signs in one list.
+    for (const lang of ['en', 'hi'] as const) {
+      const out = renderToStaticMarkup(createElement(CashDrawerCard, { t: homeCopy(lang, {}), cashDrawer: { takenMinor: 0, refundedMinor: 89_488, paidOutMinor: 50_000, inDrawerMinor: -139_488 } }));
+      expect([...out.matchAll(/[-−]₹[\d,]+/g)].map((m) => m[0])).toEqual(['-₹895', '-₹500', '-₹1,395']);
+    }
     expect(drawer).toMatch(/rupees\(cashDrawer\.inDrawerMinor\)/);
   });
 

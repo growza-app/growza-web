@@ -46,9 +46,9 @@ import {
   IconExpense,
 } from '../icons';
 import { useTranslations } from 'next-intl';
-import { Avatar, Card, CardError, DarkStatCard, HomeHeader, PageHead, PayGaugeCard, QuickTiles, Segmented, WeekBarsCard, exactRupees, paySlicesOf, rupees, shortRupees } from './parts';
+import { Avatar, Card, CardError, DarkStatCard, HomeHeader, PageHead, PayGaugeCard, QuickTiles, Segmented, WeekBarsCard, channelWordOf, exactRupees, paySlicesOf, rupees, shortRupees } from './parts';
 import { CheckInCard } from './CheckInCard';
-import { PaymentBar, PaymentLine } from './MoneyHero';
+import { anyWay, PaymentBar, PaymentLine } from './MoneyHero';
 import { orderNumber } from '../../lib/order-number';
 import { billGoesByNumber } from '../../lib/bill-number';
 import { useDialog } from '../../../shared/a11y/useDialog';
@@ -517,18 +517,7 @@ export function ShopHome({
 
   const periodLabel = period === 'last_7_days' ? s.range7d : period === 'this_month' ? s.rangeMonth : s.range90d;
 
-  const channelWord = (c: string) =>
-    c === 'counter'
-      ? s.counterChannel
-      : c === 'flipkart'
-        ? s.flipkartChannel
-        : c === 'amazon'
-          ? s.amazonChannel
-          : c === 'swiggy'
-            ? s.swiggyChannel
-            : c === 'zomato'
-              ? s.zomatoChannel
-              : c.charAt(0).toUpperCase() + c.slice(1);
+  const channelWord = (c: string) => channelWordOf(s, c);
 
   const stateWord = (status: string) =>
     status === 'done'
@@ -1365,7 +1354,7 @@ export function ShopHome({
                           </div>
                         ) : null}
                       </div>
-                      {cardDay?.ready && cardDay.modes.length > 0 && cardDay.minor > 0 ? (
+                      {cardDay?.ready && anyWay(cardDay.modes) ? (
                         <div className="rst-kpi-modes" role="group" aria-label={t.howPaid}>
                           {[...cardDay.modes]
                             .sort((a, b) => b.revenueMinor - a.revenueMinor)
@@ -1377,7 +1366,7 @@ export function ShopHome({
                               </span>
                             ))}
                           {/* Emerald v3 — what an order came to on average, on the wide money tile. */}
-                          {cardDay.orders > 0 ? (
+                          {cardDay.orders > 0 && cardDay.minor > 0 ? (
                             <span className="rst-kpi-mode is-avg">
                               <b>{s.avgOrderShort(rupees(Math.round(cardDay.minor / cardDay.orders)))}</b>
                             </span>
@@ -2365,7 +2354,7 @@ export function ShopHome({
                             {can('/orders/returns') ? ' →' : ''}
                           </a>
                         ) : null}
-                        {(phoneFigures.byPaymentMode.length > 0 || (phoneFigures.fromAppsMinor ?? 0) > 0) && phoneFigures.takingsMinor > 0 ? (
+                        {anyWay(phoneFigures.byPaymentMode) || ((phoneFigures.fromAppsMinor ?? 0) > 0 && phoneFigures.takingsMinor > 0) ? (
                           <PaymentLine
                             t={t}
                             slices={phoneFigures.byPaymentMode}

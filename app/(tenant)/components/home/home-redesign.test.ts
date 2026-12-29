@@ -184,6 +184,10 @@ describe('Owner, 2026-11-28 — one rule on a shop’s Home, and today’s refun
     expect(shop.match(/s\.refundedToday\(rupees\(data\.today\.refundedMinor \?\? 0\)\)/g)).toHaveLength(2);
     expect(shop).toContain('className="shp-hero-refund"');
     expect(shop).toContain('className="rst-kpi-refund"');
+    // Retail QA 2026-12-29 — it was the dark amber ink on the dark green card, about 1.5:1. White, as the card's other words, is 4.5:1 or
+    // more on the card's green (--forest-2 is its lighter end).
+    const css = readFileSync(resolve(__dirname, '../../styles/99-shop-home.css'), 'utf8');
+    expect(css).toMatch(/\.rst-kpi-refund \{[^}]*color: #fff;/);
     expect(homeCopy('en').shop.refundedToday('₹4,147')).toBe('Refunded today ₹4,147');
     expect(homeCopy('hi').shop.refundedToday('₹4,147')).toMatch(/[ऀ-ॿ]/);
   });

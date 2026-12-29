@@ -208,12 +208,14 @@
   },
   "customers": {
     "subtitle": "अपने {noun}, उनका रिकॉर्ड और कुल खर्च देखें और संभालें।",
+    "subtitleNoSpend": "अपने {noun} और उनका रिकॉर्ड देखें और संभालें।",
     "addNoun": "{noun} जोड़ें",
     "adding": "जोड़ रहे हैं…",
     "cancel": "रद्द करें",
     "export": "एक्सपोर्ट",
     "exporting": "फ़ाइल बन रही है…",
     "exportFailed": "फ़ाइल नहीं बन सकी। फिर कोशिश करें।",
+    "exportListChanged": "फ़ाइल बनते समय सूची बदल गई। एक्सपोर्ट फिर से दबाएँ।",
     "filter": "फ़िल्टर",
     "kpiTotal": "कुल {noun}",
     "kpiTotalSub": "अब तक",
@@ -2213,7 +2215,7 @@
       "cash": "नकद",
       "card": "कार्ड",
       "upi": "UPI",
-      "other": "दूसरा"
+      "other": "अन्य"
     },
     "account": {
       "menuAndAccount": "मेन्यू और अकाउंट",
@@ -3179,7 +3181,7 @@
       "cash": "नकद",
       "upi": "UPI",
       "card": "कार्ड",
-      "other": "दूसरा",
+      "other": "अन्य",
       "not_recorded": "लिखा नहीं"
     },
     "type": {
@@ -3530,7 +3532,7 @@
       "cash": "नकद",
       "upi": "UPI",
       "card": "कार्ड",
-      "other": "दूसरा",
+      "other": "अन्य",
       "not_recorded": "लिखा नहीं"
     },
     "source": {
@@ -4706,7 +4708,8 @@
       "sizePickCount": "{count, plural, one {# साइज़} other {# साइज़}} बनेंगे।",
       "saveAndCount": "सहेजें और साइज़ गिनें",
       "marginTooHigh": "मार्जिन 0 से {max}% तक रखें। मार्जिन बेचने के दाम का हिस्सा है, इसलिए 100% से कम रहता है।",
-      "needWholeCount": "शुरुआती गिनती अंक में लिखें, जैसे 12",
+      "countTooLarge": "{max, number} तक की संख्या लिखें",
+      "countFieldWhy": "{field}: {why}",
       "addedNext": "{name} जुड़ गया। अगला लिखें।",
       "saveAndNext": "सहेजें और अगला जोड़ें",
       "discardTitle": "यह सामान छोड़ दें?",
@@ -4726,8 +4729,6 @@
       "newCountsTotal": "कुल {count} स्टॉक में",
       "sizeShowAll": "दूसरे साइज़: S, M, L…",
       "sizeShoeHint": "4 से 12 इंडिया / UK साइज़ हैं। US या EU साइज़ अपने नाम के साथ रहता है, जैसे US 7 या EU 40।",
-      "newCountBad": "पूरा नंबर लिखें, जैसे 10",
-      "newCountsBad": "किसी साइज़ की गिनती पूरा नंबर नहीं है",
       "sizePricesOpen": "कुछ साइज़ महँगे बिकते हैं? साइज़ के हिसाब से दाम रखें",
       "sizePricesTitle": "साइज़ के हिसाब से दाम",
       "sizePricesHint": "जब तक बॉक्स न बदलें, हर साइज़ बिक्री दाम पर बिकता है।",
@@ -5185,7 +5186,6 @@
       "saved": "सेव हो गया",
       "needValues": "ऊपर कम से कम एक साइज़ जोड़ें।",
       "needOneCount": "कम से कम एक खाना भरें।",
-      "badCount": "{name}: पूरी संख्या लिखें, या खाली छोड़ें।",
       "badPrice": "{name}: 450 या 450.50 जैसी क़ीमत लिखें, या खाली छोड़ें।",
       "codeTaken": "{name}: यह कोड पहले से {holder} में है।",
       "changedUnder": "आपके बदलाव करते समय किसी और ने ये साइज़ बदल दिए। ताज़ा दिख रहे हैं — देखकर फिर से सेव करें।",
@@ -6414,6 +6414,7 @@
       "damagedOpened": "खराब, बिक नहीं सकता",
       "damagedOpenedHint": "गिनती में नहीं जुड़ेगा; बट्टे खाते में जाएगा",
       "reasonLabel": "वजह (वैकल्पिक)",
+      "reasonNeeded": "वजह (ज़रूरी)",
       "reasonPlaceholder": "जैसे: ग़लत सामान, सील टूटी थी, ग्राहक ने बदला…",
       "refundTotal": "कुल रिफ़ंड",
       "unitsSelected": "{n, plural, =0 {वापस लेने के लिए सामान चुनें} one {# नग चुना गया} other {# नग चुने गए}}",
@@ -6812,6 +6813,7 @@
       "whyTitle": "क्यों",
       "fromBill": "बिल #{code} · {date} को बिका",
       "byShort": "{name} ने दिया",
+      "reasonShort": "कारण: {reason}",
       "modeOther": "अन्य",
       "noItems": "वापसी",
       "undeliveredShort": "बिना पहुँचे लौटा"
@@ -8125,7 +8127,7 @@
       "cash": "नकद",
       "upi": "UPI",
       "card": "कार्ड",
-      "other": "दूसरा",
+      "other": "अन्य",
       "not_recorded": "लिखा नहीं"
     },
     "type": {
@@ -8392,6 +8394,8 @@
       "usePrice": "{price} लगाएँ",
       "useAll": "सब पर लगाएँ",
       "willUse": "सेव के बाद बिक्री {price}",
+      "belowPieceCost": "{price} एक पीस की लागत ({cost}) से कम है, इसलिए यह क़ीमत नहीं दी गई। बड़ा % लिखें।",
+      "choiceBelowCost": "{price} अब एक पीस की लागत ({cost}) से कम है। जब तक लागत इससे ज़्यादा है, यह क़ीमत नहीं लगेगी।",
       "keepPrice": "पुरानी क़ीमत रखें",
       "pricesFailed": "{n} बिक्री क़ीमतें नहीं बदलीं। स्टॉक में बदलें।",
       "costPaid": "आपकी लागत {cost} एक पीस",

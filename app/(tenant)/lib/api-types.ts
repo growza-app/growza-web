@@ -1387,7 +1387,8 @@ export interface Customer {
   optIn: boolean;
   firstSeenAt: string | null;
   totalBookings: number;
-  totalSpentMinor: string;
+  /** Owner, 29 Dec 2026 — absent for a login not sent the sales (a desk): left out by the API, never 0. */
+  totalSpentMinor?: string;
   lastBookingAt: string | null;
   lastServiceName: string | null;
   /** The band this client is in, from the backend's own rule. Never re-derived here. */
@@ -2546,7 +2547,8 @@ export interface CounterChannelSlice {
 export interface CounterPaymentSlice {
   mode: 'upi' | 'cash' | 'card' | 'other' | 'not_recorded';
   valueMinor: string;
-  sharePct: number;
+  /** Its part of the money that came in; null for a way below zero. */
+  sharePct: number | null;
 }
 export interface CounterStrategy {
   byChannel: CounterChannelSlice[];
@@ -2615,6 +2617,8 @@ export interface OrderReturn {
   kind: 'customer' | 'undelivered';
   reasonCode: string | null;
   reasonText: string | null;
+  /** The words typed in the return's "Reason" box, with or without a reason picked. Absent from an older API. */
+  note?: string | null;
   units: number;
   restocked: boolean;
   saleableDefaulted: boolean;
@@ -2635,6 +2639,8 @@ export interface ReturnsReportPage {
   recent?: Array<{
     id: string; returnedAt: string; saleId: string | null; code: string | null; soldAt: string | null; customerName: string | null;
     kind: string; refundMinor: string; refundMode: string | null; by: string | null; items: Array<{ name: string; qty: number; refundMinor: string }>;
+    /** Why this one came back: the picked reason, its own text, and the words the desk typed. Absent from an older API. */
+    reasonCode?: string | null; reasonText?: string | null; note?: string | null;
   }>;
   anyReturns: boolean;
 }
