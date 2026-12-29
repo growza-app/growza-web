@@ -2651,6 +2651,7 @@
   },
   "deletedCustomer": {
     "restore": "Restore {customer}",
+    "restoreAndFinish": "Restore {customer} and finish the bill",
     "restoring": "Restoring…",
     "failed": "Could not restore. Try again."
   },

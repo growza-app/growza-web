@@ -6,8 +6,9 @@ import { api, ApiError, reasonOr } from '../lib/api';
 import type { RefusedNumber } from '../lib/deleted-customer';
 import { useNouns } from '../lib/use-nouns';
 
-/** "Restore customer", inside the refusal it answers (`shown` is the error on screen now). See `deletedCustomer`. */
-export function RestoreCustomer({ refused, shown }: { refused: RefusedNumber | null; shown: string | null }) {
+/** "Restore customer", inside the refusal it answers (`shown` is the error on screen now). See `deletedCustomer`.
+ *  `finishes`: going on after it takes the payment, so the button says that too. */
+export function RestoreCustomer({ refused, shown, finishes = false }: { refused: RefusedNumber | null; shown: string | null; finishes?: boolean }) {
   const t = useTranslations('deletedCustomer');
   const { customer } = useNouns();
   const [busy, setBusy] = useState(false);
@@ -41,7 +42,7 @@ export function RestoreCustomer({ refused, shown }: { refused: RefusedNumber | n
   return (
     <>
       <button type="button" className="btn btn-ghost pf-restore" onClick={() => void restore()} disabled={busy} aria-busy={busy}>
-        {busy ? t('restoring') : t('restore', { customer })}
+        {busy ? t('restoring') : t(finishes ? 'restoreAndFinish' : 'restore', { customer })}
       </button>
       {failed ? <span className="pf-restore-failed">{failed}</span> : null}
     </>

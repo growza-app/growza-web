@@ -2382,7 +2382,7 @@ export function PayFlow({
         {error ? (
           <div role="alert" className="pf-error">
             {error}
-            <RestoreCustomer refused={refused} shown={error} />
+            <RestoreCustomer refused={refused} shown={error} finishes />
           </div>
         ) : null}
         <div className="pf-qr">
@@ -2566,7 +2566,7 @@ export function PayFlow({
         {error ? (
           <div role="alert" className="pf-error">
             {error}
-            <RestoreCustomer refused={refused} shown={error} />
+            <RestoreCustomer refused={refused} shown={error} finishes />
           </div>
         ) : null}
         {/*
@@ -3314,7 +3314,7 @@ export function PayFlow({
             {error ? (
               <div role="alert" className="pf-error">
                 {error}
-                <RestoreCustomer refused={refused} shown={error} />
+                <RestoreCustomer refused={refused} shown={error} finishes />
               </div>
             ) : null}
             {addingTo ? (
@@ -3843,7 +3843,7 @@ export function PayFlow({
       {error ? (
         <div role="alert" className="pf-error pf-error-tray">
           {error}
-          <RestoreCustomer refused={refused} shown={error} />
+          <RestoreCustomer refused={refused} shown={error} finishes />
         </div>
       ) : null}
 

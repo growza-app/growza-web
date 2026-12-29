@@ -2651,6 +2651,7 @@
   },
   "deletedCustomer": {
     "restore": "{customer} को वापस लाएँ",
+    "restoreAndFinish": "{customer} को वापस लाकर बिल पूरा करें",
     "restoring": "वापस ला रहे हैं…",
     "failed": "वापस नहीं ला सके। फिर कोशिश करें।"
   },
