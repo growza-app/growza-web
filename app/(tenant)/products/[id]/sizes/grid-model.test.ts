@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProductSizes, Size } from '../../../lib/api-types';
-import { addAxisValues, addSecondAxis, addValues, anyStocked, cellKey, cleanCount, countOk, fillUncounted, initialState, isDirty, layout, lockedValues, moveValue, parseValues, priceOk, problems, removeSecondAxis, removeValue, rowKey, secondOptionBlocked, setCostText, setPriceText, toRequest, willRetire, type GridState } from './grid-model';
+import { addAxisValues, addSecondAxis, addValues, anyStocked, cellKey, countOk, fillUncounted, initialState, isDirty, layout, lockedValues, moveValue, parseValues, priceOk, problems, removeSecondAxis, removeValue, rowKey, secondOptionBlocked, setCostText, setPriceText, toRequest, willRetire, type GridState } from './grid-model';
 
 /**
  * Jira GRW-598 — the sizes grid's rules, without a browser.
@@ -226,9 +226,16 @@ describe('what blocks a save', () => {
     ['0', true],
     ['12', true],
     [' 7 ', true],
+    ['१२', true],
+    ['1000000', true],
     ['-1', false],
+    ['-3', false],
     ['1.5', false],
+    ['1e3', false],
+    ['1,200', false],
     ['abc', false],
+    ['4x', false],
+    ['1000001', false],
     ['12345678', false],
   ])('count %j is %s', (text, ok) => expect(countOk(text)).toBe(ok));
 
@@ -286,12 +293,50 @@ describe('values that already have a size', () => {
   });
 });
 
-describe('what may be typed in a box', () => {
-  it('a decimal is kept so it can be seen and refused, never turned into a bigger number', () => {
-    expect(cleanCount('2.5')).toBe('2.5');
-    expect(countOk(cleanCount('2.5'))).toBe(false);
-    expect(cleanCount('1,200')).toBe('1200');
-    expect(cleanCount('abc12')).toBe('12');
+/**
+ * QA, 29 Dec 2026 — a typed minus was dropped without a word, so "-3" was saved as 3. The box keeps what was typed and the rule of
+ * "Add a product" (typed-count.ts) reads it: the same counts are taken, refused and sent on both screens.
+ */
+describe('a count box keeps what was typed', () => {
+  const typed = (text: string) => {
+    const { state, baseline } = stateOf(null);
+    state.axes = [{ name: 'Size', values: ['28'] }];
+    state.counts = { [cellKey('28', null)]: text };
+    return { state, baseline };
+  };
+
+  it('Hindi digits and spaces are sent as the number they are', () => {
+    for (const [text, n] of [['१२', 12], [' 7 ', 7], ['007', 7]] as const) {
+      const { state, baseline } = typed(text);
+      expect(problems(state), text).toEqual([]);
+      expect(toRequest(state, baseline).cells, text).toEqual([{ option1: '28', stock: n }]);
+    }
+  });
+
+  it('a refused count lights the bar as a change, and is named', () => {
+    for (const text of ['-3', '4x', '2.5', 'abc', '1000001']) {
+      const { state, baseline } = typed(text);
+      expect(isDirty(state, baseline), text).toBe(true);
+      expect(problems(state), text).toEqual([{ key: cellKey('28', null), issue: 'count', label: '28' }]);
+    }
+  });
+
+  // QA judge, 29 Dec 2026 — "4x" became 4 without a word, as "-3" became 3. Neither is ever sent as the number inside it.
+  it('"4x" is not 4 and "-3" is not 3: no such count is in the request', () => {
+    for (const text of ['4x', '-3']) {
+      const { state, baseline } = typed(text);
+      expect(toRequest(state, baseline).cells.map((c) => c.stock), text).toEqual([Number.NaN]);
+    }
+  });
+
+  // QA judge, 29 Dec 2026 — with nine sizes at 344px the words were off the screen: the bar that is always on it names the size.
+  it('nine sizes with the last one wrong: the first problem is that size, which is what the pinned bar says', () => {
+    const { state, baseline } = stateOf(null);
+    const nine = ['4', '5', '6', '7', '8', '9', '10', '11', '12'];
+    state.axes = [{ name: 'Size', values: nine }];
+    state.counts = Object.fromEntries(nine.map((s) => [cellKey(s, null), s === '12' ? '4x' : '3']));
+    expect(problems(state).find((p) => p.issue === 'count')).toEqual({ key: cellKey('12', null), issue: 'count', label: '12' });
+    expect(isDirty(state, baseline)).toBe(true);
   });
 });
 

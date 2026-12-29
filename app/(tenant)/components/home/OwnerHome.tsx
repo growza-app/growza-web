@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
+  ApiError,
   formatTime,
   type Appointment,
   type AutopayRenewal,
@@ -25,6 +26,7 @@ import { atBranch } from '../../lib/right-now';
 import { useBranch } from '../BranchProvider';
 import { useAreas, useMayUse, usePendingAttendance, useWritable } from '../SessionProvider';
 import { homeCopy } from '../../lib/home-copy';
+import { productLines, type HomeShelf } from './products-attention';
 import { closingTime } from '../../lib/day-summary-view';
 import type { Lang } from '../../lib/lang';
 import { canSee, type MemberRole } from '../../lib/nav-policy';
@@ -47,7 +49,7 @@ import {
 import { AutopayRenewalNotice } from '../AutopayRenewalNotice';
 import { BookingSummary } from '../BookingSummary';
 import { DaySummarySheet } from './DaySummarySheet';
-import { MoneyHero } from './MoneyHero';
+import { anyWay, MoneyHero } from './MoneyHero';
 import { BranchCarousel } from './BranchCarousel';
 import { AttentionList, Avatar, avatarKey, BookingRows, Card, CardError, DarkStatCard, HomeHeader, PageHead, PayGaugeCard, paySlicesOf, QuickTiles, rupees, Segmented, SegmentCards, WeekBarsCard } from './parts';
 import { RightNow } from './RightNow';
@@ -99,9 +101,6 @@ const HOME_BOOKINGS_SHOWN = 6;
  * of the page, in whole rows, one column wide (Right now has the other).
  */
 const FIT_QUERY = '(min-width: 1101px) and (min-height: 680px)';
-
-/** Where the Command Center replaces the phone's Home (the same width the stylesheet switches at). */
-const DESK_QUERY = '(min-width: 1101px)';
 
 /**
  * Fit mode, and how many bookings the list's box holds.
@@ -192,6 +191,7 @@ export interface OwnerHomeProps {
 export function OwnerHome(p: OwnerHomeProps) {
   // Jira GRW-709 — asked with the business's areas, which carry the role's grid: a view-only role is not offered Sell product.
   const areas = useAreas();
+  const seesProducts = canSee('/products', p.role, p.reportTabs, true, areas);
   const t = homeCopy(p.lang, p.labels);
   // Jira GRW-418 — the board's own words, the same ones the desk's Home gives it.
   const w = useTokenWords();
@@ -492,37 +492,24 @@ export function OwnerHome(p: OwnerHomeProps) {
       ]
     : [];
 
-  const attentionTotal = attention.reduce((sum, a) => sum + a.count, 0);
-
-  // Desktop v3 Command Center state & data.
-  const [shelfProducts, setShelfProducts] = useState<Product[] | null>(null);
-
-
-  /*
-   * Release review, 2026-10-17 — the Command Center is the laptop's Home. Its extra reads are made only where it is
-   * drawn: a phone used to make them on every load and every branch switch for a block it never shows. Read in an
-   * effect, so the server and the first client render agree.
-   */
-  const [deskHome, setDeskHome] = useState(false);
+  // What is out and low, for the laptop's cards and the phone's "Needs your attention" (QA, 29 Dec 2026), kept with the branch it was read for.
+  const [shelf, setShelf] = useState<HomeShelf | null>(null);
   useEffect(() => {
-    const mq = window.matchMedia(DESK_QUERY);
-    const sync = () => setDeskHome(mq.matches);
-    sync();
-    mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
-  }, []);
-
-  useEffect(() => {
-    if (!branchContext.ready || !deskHome) return;
+    if (!branchContext.ready || !seesProducts) return;
     let cancelled = false;
+    const keep = (rows: Product[]) => !cancelled && setShelf({ branch, rows });
     api
       .products(branch)
-      .then((res) => !cancelled && setShelfProducts(res))
-      .catch(() => !cancelled && setShelfProducts(null));
+      .then(keep)
+      .catch((e: unknown) => {
+        // 403: the plan sells no products, so none is low. Else it failed; what this branch already shows is kept, as the figures are.
+        if (e instanceof ApiError && e.status === 403) keep([]);
+        else if (!cancelled) setShelf((was) => (was?.branch === branch && was.rows ? was : { branch, rows: null }));
+      });
     return () => {
       cancelled = true;
     };
-  }, [branchContext.ready, deskHome, branch, serverSig]);
+  }, [branchContext.ready, seesProducts, branch, serverSig]);
 
   /*
    * Today's visits by live state, once — the bookings card's pill and the schedule list both read these.
@@ -637,18 +624,16 @@ export function OwnerHome(p: OwnerHomeProps) {
     };
   }, [todayGroups, now, boardTokens, dataIsForBranch, data, branch, pendingAttendance, t, w, p.timezone, unmarkedHref]);
 
-  const productAttention = useMemo(() => {
-    const list = (shelfProducts ?? []).filter((pr) => pr.active);
-    const out = list.filter((pr) => pr.stock <= 0);
-    const low = list.filter((pr) => pr.stock > 0 && pr.lowStockAt > 0 && pr.stock <= pr.lowStockAt);
-    const flagged = [...out, ...low].sort((a, b) => a.stock - b.stock || a.name.localeCompare(b.name));
-    return {
-      outCount: out.length,
-      lowCount: low.length,
-      totalCount: out.length + low.length,
-      items: flagged.slice(0, 5),
-    };
-  }, [shelfProducts]);
+  const products = seesProducts ? productLines(shelf, { branch, branches: branchContext.branches }, t) : [];
+  // "All clear" is said of products only once they have been read.
+  const productsKnown = !seesProducts || (shelf !== null && shelf.branch === branch && shelf.rows !== null);
+  // The overview that failed is not listed; the products are a read of their own.
+  const attentionFailed = failed && !dataIsForBranch;
+  const phoneAttention = [
+    ...(attentionFailed ? [] : attention),
+    ...products.map(({ title, ...line }) => ({ ...line, label: title, icon: <IconPackages /> })),
+  ];
+  const attentionTotal = phoneAttention.reduce((sum, a) => sum + (a.count ?? 0), 0);
 
   const branchProviders = useMemo(
     () => p.providers.filter((prov) => !branch || !prov.locationId || prov.locationId === branch),
@@ -809,7 +794,7 @@ export function OwnerHome(p: OwnerHomeProps) {
                   </div>
                 ) : null}
               </div>
-              {data?.money.byPaymentMode && data.money.byPaymentMode.length > 0 && (data.money.revenueMinor ?? 0) > 0 ? (
+              {data && anyWay(data.money.byPaymentMode) ? (
                 <div className="rst-kpi-modes" role="group" aria-label={t.howPaid}>
                   {[...data.money.byPaymentMode]
                     .sort((a, b) => b.revenueMinor - a.revenueMinor)
@@ -1015,32 +1000,20 @@ export function OwnerHome(p: OwnerHomeProps) {
               )}
               {(() => {
                 const attItems: Array<{ key: string; title: string; sub: string; href: string; tone: 'amber' | 'rose' }> = [
-                  ...deskAttention.rows.map((r) => ({
+                  // Two of the day's, then the products: they are said however many bookings are unfinished, as on the phone.
+                  ...deskAttention.rows.slice(0, 2).map((r) => ({
                     key: r.id,
                     title: r.name,
                     sub: r.sub,
                     href: r.href,
                     tone: (r.tone === 'rose' ? 'rose' : 'amber') as 'amber' | 'rose',
                   })),
-                  ...(productAttention.totalCount > 0
-                    ? [
-                        {
-                          key: 'stock',
-                          title: t.productsAttentionTitle,
-                          sub:
-                            productAttention.outCount > 0
-                              ? `${productAttention.outCount} ${t.outOfStockLabel.toLowerCase()}`
-                              : `${productAttention.lowCount} ${t.lowStockLabel.toLowerCase()}`,
-                          href: `/products?filter=${productAttention.outCount > 0 ? 'out' : 'low'}${branch ? `&branch=${encodeURIComponent(branch)}` : ''}`,
-                          tone: (productAttention.outCount > 0 ? 'rose' : 'amber') as 'amber' | 'rose',
-                        },
-                      ]
-                    : []),
+                  ...products,
                 ];
                 if (attItems.length === 0) return null;
                 return (
                   <div className="rst-att-stack sln-att-stack">
-                    {attItems.slice(0, 2).map((item) => (
+                    {attItems.map((item) => (
                       <a key={item.key} className={`rst-att-card ${item.tone === 'amber' ? 'is-amber' : 'is-rose'}`} href={item.href}>
                         <span className={`rst-att-icon ${item.tone === 'amber' ? 'is-amber' : 'is-rose'}`} aria-hidden>
                           <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1150,12 +1123,13 @@ export function OwnerHome(p: OwnerHomeProps) {
                 <a className="hm-link" href="/reports">
                   {t.whatToDoLink} ›
                 </a>
-              ) : attentionTotal === 0 && !failed ? (
+              ) : attentionTotal === 0 && !failed && productsKnown ? (
                 <span className="hm-pill hm-pill-green">{t.allClear}</span>
               ) : undefined
             }
           >
-            {failed && !dataIsForBranch ? <CardError t={t} /> : <AttentionList items={attention} />}
+            {attentionFailed ? <CardError t={t} /> : null}
+            {phoneAttention.length > 0 ? <AttentionList items={phoneAttention} /> : null}
           </Card>
 
           {/* Jira GRW-351 — laptop only; row 2 mirrors row 1. Its data is Bookings today's, so the two agree. */}

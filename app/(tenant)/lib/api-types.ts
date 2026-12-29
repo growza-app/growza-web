@@ -329,6 +329,9 @@ export interface Product {
   /** QA 2026-10-23 — sizes at or under the warn line, and sizes with none left (0 for no sizes; absent on an API a deploy behind). */
   sizesLow?: number;
   sizesOut?: number;
+  /** Code review, 2026-12-29 — how many of `stock` are past their date, and on hold: the till refuses them. Absent on an older API. */
+  expiredUnits?: number;
+  heldUnits?: number;
   /** Jira GRW-671 — the lowest and highest price among its active sizes; null for no sizes, absent on an older API. */
   sizePriceMinMinor?: string | null;
   sizePriceMaxMinor?: string | null;
@@ -590,6 +593,9 @@ export interface Size {
   barcode: string | null;
   active: boolean;
   stock: number;
+  /** As on the product; absent when none is. */
+  expiredUnits?: number;
+  heldUnits?: number;
 }
 
 /** Jira GRW-598 — a product's options and every size on it, with the token the next save sends back. */
@@ -1370,7 +1376,8 @@ export interface Customer {
   optIn: boolean;
   firstSeenAt: string | null;
   totalBookings: number;
-  totalSpentMinor: string;
+  /** Owner, 29 Dec 2026 — absent for a login not sent the sales (a desk): left out by the API, never 0. */
+  totalSpentMinor?: string;
   lastBookingAt: string | null;
   lastServiceName: string | null;
   /** The band this client is in, from the backend's own rule. Never re-derived here. */
@@ -2530,7 +2537,8 @@ export interface CounterChannelSlice {
 export interface CounterPaymentSlice {
   mode: 'upi' | 'cash' | 'card' | 'other' | 'not_recorded';
   valueMinor: string;
-  sharePct: number;
+  /** Its part of the money that came in; null for a way below zero. */
+  sharePct: number | null;
 }
 export interface CounterStrategy {
   byChannel: CounterChannelSlice[];
@@ -2599,6 +2607,8 @@ export interface OrderReturn {
   kind: 'customer' | 'undelivered';
   reasonCode: string | null;
   reasonText: string | null;
+  /** The words typed in the return's "Reason" box, with or without a reason picked. Absent from an older API. */
+  note?: string | null;
   units: number;
   restocked: boolean;
   saleableDefaulted: boolean;
@@ -2621,6 +2631,8 @@ export interface ReturnsReportPage {
     /** Only where there is no name, for a login that may see it (owner, 2026-12-29). */
     customerPhone?: string;
     kind: string; refundMinor: string; refundMode: string | null; by: string | null; items: Array<{ name: string; qty: number; refundMinor: string }>;
+    /** Why this one came back: the picked reason, its own text, and the words the desk typed. Absent from an older API. */
+    reasonCode?: string | null; reasonText?: string | null; note?: string | null;
   }>;
   anyReturns: boolean;
 }

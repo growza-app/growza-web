@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { NextIntlClientProvider } from 'next-intl';
 import { describe, expect, it } from 'vitest';
+import type { ShopDaySummary } from '../../lib/api';
 import { homeCopy } from '../../lib/home-copy';
+import { ShopDayBody } from './ShopDayBody';
 
 /**
  * The end of a SHOP's day, on the Home a shop actually opens.
@@ -48,7 +53,20 @@ describe('a shop’s rows', () => {
 
   it('carry the API’s own caveat rather than a second wording of it', () => {
     // "Billed, not received" is the Channels report's sentence; this screen prints it, it does not rewrite it.
-    expect(body).toMatch(/\{data\.channelCaveat\}/);
+    expect(body).toMatch(/\{localiseApiMessage\(data\.channelCaveat, locale\)\}/);
+  });
+
+  it('are in Hindi on a Hindi phone: the caveat and where each order came from (retail QA 2026-12-29)', () => {
+    const caveat = 'Fees kept by a marketplace or a delivery app are not taken off these numbers. This is what was billed, not what you were paid.';
+    const data = { kind: 'shop', takingsMinor: 0, orders: 0, byChannel: [{ channel: 'counter', orders: 1, billedMinor: 89_488 }, { channel: 'swiggy', orders: 1, billedMinor: 100 }], channelCaveat: caveat, topSellers: [] } as unknown as ShopDaySummary;
+    const page = (locale: 'en' | 'hi') =>
+      renderToStaticMarkup(createElement(NextIntlClientProvider, { locale, messages: {}, timeZone: 'Asia/Kolkata', children: createElement(ShopDayBody, { t: homeCopy(locale, {}), data, onOpenBranch: () => undefined }) }));
+    expect(page('hi')).toContain('काउंटर');
+    expect(page('hi')).toContain('स्विगी');
+    expect(page('hi')).toContain('मार्केटप्लेस');
+    expect(page('hi')).not.toMatch(/counter|swiggy|Fees kept/);
+    expect(page('en')).toContain(caveat);
+    expect(page('en')).toContain('>Counter<');
   });
 
   it('read none of the diary’s figures — they are absent from the answer, not hidden', () => {

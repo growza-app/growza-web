@@ -2,6 +2,7 @@
 
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { formatMoney, formatTime, type CustomerStats } from '../../lib/api';
+import { toWholeRupees } from '../../lib/format';
 import { clientNameLabel, initials, summarizeServices, type BookingGroup } from '../../lib/appointment-display';
 import type { HomeCopy } from '../../lib/home-copy';
 import { NOBODY_INITIAL } from '../../lib/use-no-provider';
@@ -40,7 +41,7 @@ export function shortRupees(minor: number): string {
 }
 
 export function rupees(minor: number): string {
-  return formatMoney(String(Math.round(minor / 100) * 100));
+  return formatMoney(String(toWholeRupees(minor)));
 }
 
 /**
@@ -257,7 +258,7 @@ export function Segmented<T extends string>({ value, options, onChange, label, c
 
 export type AttentionTone = 'amber' | 'rose' | 'blue' | 'violet';
 
-export function AttentionList({ items }: { items: Array<{ key: string; count: number; label: string; sub?: string; tone: AttentionTone; href: string; icon: ReactNode }> }) {
+export function AttentionList({ items }: { items: Array<{ key: string; count: number | null; label: string; sub?: string; tone: AttentionTone; href: string; icon: ReactNode }> }) {
   return (
     <div className="hm-attention">
       {items.map((a) => (
@@ -265,7 +266,7 @@ export function AttentionList({ items }: { items: Array<{ key: string; count: nu
           <span className="hm-att-icon">{a.icon}</span>
           <span className="hm-att-text">
             <span className="hm-att-line">
-              <strong>{a.count}</strong> {a.label}
+              {a.count === null ? null : <strong>{a.count}</strong>} {a.label}
             </span>
             {a.sub ? <span className="hm-att-sub">{a.sub}</span> : null}
           </span>
@@ -489,16 +490,25 @@ export function WeekBarsCard({ title, total, bars }: { title: string; total: str
   );
 }
 
+/** Where an order came from, in the reader's language; a channel this build has no word for keeps its own name. */
+export const channelWordOf = (s: HomeCopy['shop'], c: string): string =>
+  ({ counter: s.counterChannel, flipkart: s.flipkartChannel, amazon: s.amazonChannel, swiggy: s.swiggyChannel, zomato: s.zomatoChannel })[c] ?? c.charAt(0).toUpperCase() + c.slice(1);
+
 /** A way of paying and its share of 100, biggest first; `start` is where its arc begins on the half-donut. */
 export type PaySlice = { mode: string; minor: number; pct: number; start: number };
 
-/** Splits takings by how they were paid into shares that add to exactly 100 (the last share takes the rounding). */
+/**
+ * Splits takings by how they were paid into shares that add to exactly 100 (the last share takes the rounding). A way
+ * that gave back more than it took comes last with no share: the legend names it, so the ways add up to the sales.
+ */
 export function paySlicesOf(byMode: ReadonlyArray<{ mode: string; revenueMinor: number }> | undefined): PaySlice[] {
-  const raw = (byMode ?? []).filter((m) => m.revenueMinor > 0).sort((a, b) => b.revenueMinor - a.revenueMinor);
-  const total = raw.reduce((sum, m) => sum + m.revenueMinor, 0);
+  const raw = (byMode ?? []).filter((m) => m.revenueMinor !== 0).sort((a, b) => b.revenueMinor - a.revenueMinor);
+  const taken = raw.filter((m) => m.revenueMinor > 0);
+  const total = taken.reduce((sum, m) => sum + m.revenueMinor, 0);
   let start = 0;
   return raw.map((m, i) => {
-    const pct = i === raw.length - 1 ? 100 - start : Math.round((m.revenueMinor / total) * 100);
+    if (m.revenueMinor < 0) return { mode: m.mode, minor: m.revenueMinor, pct: 0, start: 100 };
+    const pct = i === taken.length - 1 ? 100 - start : Math.round((m.revenueMinor / total) * 100);
     const slice = { mode: m.mode, minor: m.revenueMinor, pct, start };
     start += pct;
     return slice;
@@ -550,7 +560,7 @@ export function PayGaugeCard({
       <div className="rst-gauge">
         <svg viewBox="0 0 120 66" aria-hidden="true" focusable="false">
           <path className="rst-gauge-track" d="M10 60 A50 50 0 0 1 110 60" pathLength={100} />
-          {slices.map((sl, i) => (
+          {slices.filter((sl) => sl.minor > 0).map((sl, i) => (
             <path
               key={sl.mode}
               className={`rst-gauge-arc is-${i}`}
@@ -562,8 +572,8 @@ export function PayGaugeCard({
           ))}
         </svg>
         <div className="rst-gauge-mid">
-          <strong>{top.pct}%</strong>
-          <span>{nameOf(top.mode)}</span>
+          {top.minor > 0 ? <strong>{top.pct}%</strong> : null}
+          <span>{top.minor > 0 ? nameOf(top.mode) : empty}</span>
         </div>
       </div>
       <ul className="rst-gauge-legend">
@@ -585,12 +595,18 @@ export function DarkStatCard({
   value,
   valueLabel,
   foot,
+  footHref,
+  branches,
   action,
 }: {
   title: string;
   value: ReactNode;
   valueLabel: string;
   foot?: ReactNode;
+  /** Where the foot's own figure is listed, when it has a list of its own. */
+  footHref?: string | null;
+  /** One line for each branch, when the figures are of several and no single list holds them. */
+  branches?: Array<{ key: string; name: string; links: Array<{ href: string; label: string; n: number }> }> | null;
   action?: { href: string; label: string } | null;
 }) {
   return (
@@ -602,7 +618,21 @@ export function DarkStatCard({
         <strong>{value}</strong>
         <span>{valueLabel}</span>
       </p>
-      {foot ? <p className="rst-queue-done">{foot}</p> : null}
+      {foot ? <p className="rst-queue-done">{footHref ? <a href={footHref}>{foot}</a> : foot}</p> : null}
+      {branches ? (
+        <ul className="rst-queue-branches">
+          {branches.map((b) => (
+            <li key={b.key}>
+              <span>{b.name}</span>
+              {b.links.map((l) => (
+                <a key={l.href} href={l.href} aria-label={`${l.label} ${l.n}, ${b.name}`}>
+                  {l.label} <b>{l.n}</b>
+                </a>
+              ))}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {action ? (
         <a className="rst-queue-btn" href={action.href}>
           {action.label}

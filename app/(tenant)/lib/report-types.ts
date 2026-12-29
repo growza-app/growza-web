@@ -329,7 +329,8 @@ export interface ClientProfile {
   optedOut?: boolean;
   sinceISO: string | null;
   visits: number;
-  lifetimeSpendMinor: number;
+  /** Owner, 29 Dec 2026 — absent for a login not sent the sales (a desk), with the `spent` and `avgSpend` rows. */
+  lifetimeSpendMinor?: number;
   rows: ClientProfileRow[];
   recent: { service: string; whenISO: string; amountMinor: number }[];
 }

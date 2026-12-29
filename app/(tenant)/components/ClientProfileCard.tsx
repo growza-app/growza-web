@@ -12,7 +12,8 @@ import { IconClose, IconPhone, IconWhatsApp } from './icons';
 import { isNumberAlone } from '../lib/name-or-number';
 import { waDigits } from './BookingSheet';
 import { useDialog } from '../../shared/a11y/useDialog';
-import { useAreas, useMayOpen, useMayUse } from './SessionProvider';
+import { useAreas, useMayOpen, useMayUse, useSeesCost } from './SessionProvider';
+import { cardRowShown, spentWords } from '../lib/customer-spend';
 import { clientHistoryOf } from '../lib/areas';
 import { autoFocusField } from '../../shared/a11y/soft-keyboard';
 import { ClientCartoon } from './ClientCartoon';
@@ -110,6 +111,8 @@ export function ClientProfileCard({
   const spendable = rewards ? Math.max(0, rewards.balance - rewards.heldPoints) : 0;
   // Where this business keeps a client's past, and so what the one button at the foot of this card says and opens.
   const areas = useAreas();
+  // Owner, 29 Dec 2026 — what this customer has spent in all is shown to whoever is sent the sales (lib/customer-spend.ts).
+  const seesSpend = useSeesCost();
   const place = clientHistoryOf(areas);
   // Jira GRW-709 — and only where this person may open it: a shop's front desk without Orders has no button, not one that lands on Home.
   const mayOpen = useMayOpen();
@@ -379,10 +382,13 @@ export function ClientProfileCard({
                 </div>
               )}
               <div className="cpc-summary">
-                <div>
-                  <span>{c.totalSpent}</span>
-                  <strong>{profile ? formatMoney(String(profile.lifetimeSpendMinor)) : '—'}</strong>
-                </div>
+                {/* Owner, 29 Dec 2026 — the lifetime total is the sales: drawn for whoever is sent them. Without it, Visits takes the line. */}
+                {seesSpend ? (
+                  <div>
+                    <span>{c.totalSpent}</span>
+                    <strong>{profile ? spentWords(profile.lifetimeSpendMinor, formatMoney) : '—'}</strong>
+                  </div>
+                ) : null}
                 <div>
                   <span>{c.totalVisits}</span>
                   <strong>{profile ? profile.visits : '—'}</strong>
@@ -456,6 +462,8 @@ export function ClientProfileCard({
               {profile.rows
                 .filter((row) => {
                   if (row.label === 'visits' || row.label === 'spent') return false;
+                  // And the average made from it: hidden by who is looking, also when an older API still sends the row.
+                  if (!cardRowShown(row.label, seesSpend)) return false;
                   if (row.label === 'favourite' && !areas.services) return false;
                   if ((row.label === 'topProvider' || row.label === 'cancelRate') && !areas.bookings) return false;
                   return true;

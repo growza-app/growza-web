@@ -9,6 +9,7 @@ import { formatDate, formatPhone, formatRecency, intlLocale } from '../lib/forma
 import { useSearchParams } from 'next/navigation';
 import {
   api,
+  ApiError,
   formatMoney,
   type Customer,
   type CustomerPage,
@@ -19,7 +20,7 @@ import {
 } from '../lib/api';
 import { useAnchoredPanel } from '../lib/useAnchoredPanel';
 import { PageHeader } from '../components/PageHeader';
-import { useAreas, useWritable } from '../components/SessionProvider';
+import { useAreas, useMayExportCustomers, useSeesCost, useWritable } from '../components/SessionProvider';
 import { PaginatedTable } from '../components/PaginatedTable';
 import { PAGE_SIZE } from '../components/Pagination';
 import {
@@ -50,6 +51,9 @@ import { MAX_PAGE_SIZE } from '@growza-app/shared';
 import { SearchClear } from '../components/SearchClear';
 import { segmentRangeValues } from '../lib/segment-range';
 import { nameOrNumber } from '../lib/name-or-number';
+import { customersFile, customersFileLine, everyRow, exportRefusal } from './customers-file';
+import { callListSort, orderForViewer, spentWords } from '../lib/customer-spend';
+import { localiseApiMessage } from '../lib/api-messages';
 
 /** "Today" → "today", to sit after "Came". Devanagari has no case, so Hindi passes through as it is. */
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -194,7 +198,13 @@ export function CustomersClient({
   const [segmentsOpen, setSegmentsOpen] = useState((initialStatus ?? 'all') !== 'all');
   /* The band that is on, taken from the list the card itself draws — so its key is one the words exist for. */
   const onSegment = stats.segments.find((seg) => seg.key === status) ?? null;
-  const [sort, setSort] = useState<CustomerSort>(initialSort ?? 'recent');
+  // Owner, 29 Dec 2026 — what a customer has spent is shown to whoever is sent the sales (lib/customer-spend.ts).
+  const seesSpend = useSeesCost();
+  // Owner, 29 Dec 2026 — a login that is not shown what a customer has spent is not promised it either.
+  const subtitle = t(seesSpend ? 'subtitle' : 'subtitleNoSpend', { noun: lower });
+  // A link that asks for "spent the most" (Home's and Reports' cards do) opens, for anyone else, in the list's own order.
+  const arrived = orderForViewer(initialSort ?? 'recent', initialDirection ?? 'desc', seesSpend);
+  const [sort, setSort] = useState<CustomerSort>(arrived.sort);
   /** Jira GRW-433 — positioned against the viewport, and above the bottom nav rather than under it. */
   const closeFilter = useCallback(() => setFilterOpen(false), []);
   const [pageIndex, setPageIndex] = useState(0);
@@ -207,11 +217,19 @@ export function CustomersClient({
   const [openClientId, setOpenClientId] = useState<string | null>(initialOpenClientId ?? null);
   // Which way the sorted column runs. Clicking the same header again flips it,
   // which is what makes "who spends least" reachable without a second control.
-  const [direction, setDirection] = useState<SortDirection>(initialDirection ?? 'desc');
+  const [direction, setDirection] = useState<SortDirection>(arrived.direction);
   // Jira GRW-556 (follow-up) — a business suspended for non-payment reads its clients and adds none.
   const writable = useWritable();
   // Jira GRW-610 — a business that takes no bookings has no "last booking" and no "visits" to list: absent, not zero.
   const bookingsOn = useAreas().bookings;
+  // Retail QA, 29 Dec 2026 — a shop's file is `customers.csv` and says "Last order"; everyone else's is as it was.
+  const file = customersFile(useAreas().shop);
+  /*
+   * Retail QA, 29 Dec 2026 — Export is the owner's and a manager's (and a role the owner has opened Reports to). A cashier on
+   * the shop's Desk role was drawn the button, pressed it, and left with every customer's name, phone and total spent. Not
+   * drawn for anyone the API would refuse (`GET /api/v1/customers/export`), on the desk, in the Filter menu or on a tablet.
+   */
+  const mayExport = useMayExportCustomers();
   /*
    * Owner, 2026-10-14 — Clients on a wide desk, as Services: the bands on the left, the list in the middle, the
    * client's card in place on the right. Decided by the window, not the device: the desktop tier (≥1101px) gets
@@ -287,16 +305,16 @@ export function CustomersClient({
     const onPop = () => {
       const params = new URLSearchParams(window.location.search);
       const nextStatus = (params.get('status') ?? 'all') as CustomerStatusFilter;
-      const nextSort = (params.get('sort') ?? 'recent') as CustomerSort;
+      const next = orderForViewer((params.get('sort') ?? 'recent') as CustomerSort, params.get('dir') === 'asc' ? 'asc' : 'desc', seesSpend);
       lastUrlStatus.current = nextStatus;
       setStatus(nextStatus);
-      setSort(nextSort);
-      setDirection(params.get('dir') === 'asc' ? 'asc' : 'desc');
+      setSort(next.sort);
+      setDirection(next.direction);
       setPageIndex(0);
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
-  }, []);
+  }, [seesSpend]);
 
   useEffect(() => {
     if (!primed.current) {
@@ -397,52 +415,55 @@ export function CustomersClient({
    * person the list holds — the same search, group, order and branch the screen last drew (`shown`, not the
    * box: one typed letter is not searched for, and must not change the file) — a hundred at a time, which is
    * the API's own page limit.
+   *
+   * Retail QA, 29 Dec 2026 — and it asks the file's own read (`api.customersExport`), which the API refuses a desk or a
+   * stylist-like login; the list hands those one screen at a time. A refusal is shown in the API's words, not "Try again".
    */
   const [exporting, setExporting] = useState(false);
-  const [exportFailed, setExportFailed] = useState(false);
+  const [exportFailed, setExportFailed] = useState<string | null>(null);
   const exportBusy = useRef(false);
   const exportCsv = async () => {
     if (exportBusy.current) return;
     exportBusy.current = true;
     setExporting(true);
-    setExportFailed(false);
+    setExportFailed(null);
     try {
-      const everyone = new Map<string, CustomerPage['rows'][number]>();
-      for (let offset = 0; ; ) {
-        const part = await api.customers({ ...shown.current, limit: MAX_PAGE_SIZE, offset });
-        // By id: someone added between two requests shifts the pages, and would be written twice.
-        for (const c of part.rows) everyone.set(c.id, c);
-        offset += part.rows.length;
-        if (part.rows.length === 0 || offset >= part.total) break;
-      }
-      writeCsv([...everyone.values()]);
-    } catch {
-      setExportFailed(true);
+      // Code review, 29 Dec 2026 — read again once when the rows are not as many as the list says; no short file (`everyRow`).
+      const asked = shown.current;
+      const everyone = await everyRow((offset) => api.customersExport({ ...asked, limit: MAX_PAGE_SIZE, offset }));
+      if (everyone) writeCsv(everyone);
+      else setExportFailed(t('exportListChanged'));
+    } catch (e) {
+      // A refusal in plain words, also when the API sent none with it (a receptionist or a stylist with no role).
+      const refused = e instanceof ApiError ? exportRefusal(e, (sentence) => localiseApiMessage(sentence, document.documentElement.lang)) : null;
+      setExportFailed(refused ?? t('exportFailed'));
     } finally {
       exportBusy.current = false;
       setExporting(false);
     }
   };
   const writeCsv = (people: CustomerPage['rows']) => {
-    const header = ['Name', 'Phone', 'Last booking', 'Last service', copy.clients.visitsCsvHeader, 'Total spent', 'Last seen'];
-    const rows = people.map((c) => [
-      c.name ?? '',
-      formatPhone(c.waPhone),
-      c.lastBookingAt ? formatDate(c.lastBookingAt, undefined, locale) : '',
-      c.lastServiceName ?? '',
-      String(c.totalBookings),
-      formatMoney(c.totalSpentMinor),
-      // The exported band is the row's own, so a spreadsheet and the screen
-      // cannot disagree about which clients are slipping.
-      // Jira GRW-478 (U-15) — the band's own words, as the screen says it; the raw code (`at_risk`) read as a bug.
-      `${formatRecency(c.lastBookingAt, undefined, locale)} (${statusLabel(c.segment)})`,
-    ]);
+    const header = customersFileLine(file, { name: 'Name', phone: 'Phone', lastDate: file.lastDate, lastService: file.lastService ?? '', visits: copy.clients.visitsCsvHeader, spent: 'Total spent', lastSeen: 'Last seen' });
+    const rows = people.map((c) =>
+      customersFileLine(file, {
+        name: c.name ?? '',
+        phone: formatPhone(c.waPhone),
+        lastDate: c.lastBookingAt ? formatDate(c.lastBookingAt, undefined, locale) : '',
+        lastService: c.lastServiceName ?? '',
+        visits: String(c.totalBookings),
+        spent: spentWords(c.totalSpentMinor, formatMoney),
+        // The exported band is the row's own, so a spreadsheet and the screen
+        // cannot disagree about which clients are slipping.
+        // Jira GRW-478 (U-15) — the band's own words, as the screen says it; the raw code (`at_risk`) read as a bug.
+        lastSeen: `${formatRecency(c.lastBookingAt, undefined, locale)} (${statusLabel(c.segment)})`,
+      }),
+    );
     // Jira GRW-476 — through the shared writer: a client's own name could be a formula.
     const csv = csvLines([header, ...rows]);
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'clients.csv';
+    a.download = file.fileName;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -453,7 +474,7 @@ export function CustomersClient({
       <th>{t('colPhone')}</th>
       {bookingsOn ? <th>{t('colLastBooking')}</th> : null}
       {bookingsOn ? <SortableTh col="visits" label={t('visitsColumn')} sort={sort} direction={direction} onSort={setSortColumn} numeric /> : null}
-      <SortableTh col="spent" label={t('colTotalSpent')} sort={sort} direction={direction} onSort={setSortColumn} numeric />
+      {seesSpend ? <SortableTh col="spent" label={t('colTotalSpent')} sort={sort} direction={direction} onSort={setSortColumn} numeric /> : null}
       <SortableTh col="recent" label={t('colLastSeen')} sort={sort} direction={direction} onSort={setSortColumn} />
     </tr>
   );
@@ -492,7 +513,7 @@ export function CustomersClient({
           </td>
         ) : null}
         {bookingsOn ? <td>{c.totalBookings}</td> : null}
-        <td>{formatMoney(c.totalSpentMinor)}</td>
+        {seesSpend ? <td>{spentWords(c.totalSpentMinor, formatMoney)}</td> : null}
         {/* Recency, not a constant. "Active" was true for every row in
             the table, so the column carried no signal at all; how long
             ago someone last came in does. */}
@@ -518,7 +539,7 @@ export function CustomersClient({
   const pickBand = (s: CustomerStatusFilter) => {
     setStatus(s);
     // A band of people who have drifted is a call list, so it opens highest-spend-first.
-    setSort(s === 'all' || s === 'active' ? 'recent' : 'spent');
+    setSort(s === 'all' || s === 'active' ? 'recent' : callListSort(seesSpend));
     setDirection('desc');
     setPageIndex(0);
   };
@@ -539,7 +560,7 @@ export function CustomersClient({
   if (desk === null) {
     return (
       <>
-        <PageHeader title={label} menu subtitle={t('subtitle', { noun: lower })} actions={addButton} />
+        <PageHeader title={label} menu subtitle={subtitle} actions={addButton} />
         <div className="page-body" aria-busy="true" />
       </>
     );
@@ -548,7 +569,7 @@ export function CustomersClient({
   if (desk) {
     return (
       <>
-        <PageHeader title={label} menu subtitle={t('subtitle', { noun: lower })} actions={addButton} />
+        <PageHeader title={label} menu subtitle={subtitle} actions={addButton} />
         <div className="page-body cust-desk">
           {/* Emerald v3 (owner, 14 Nov 2026: "fix all") — the figures are a row of tiles over the list, as on Home,
               not a 2×3 block squeezed into the left column. */}
@@ -661,12 +682,15 @@ export function CustomersClient({
                   />
                   <SearchClear value={search} onClear={() => { setSearch(''); setPageIndex(0); }} />
                 </label>
-                <button type="button" className="btn btn-ghost" onClick={() => void exportCsv()} disabled={page.rows.length === 0 || exporting}>
-                  {exporting ? t('exporting') : t('export')}
-                </button>
+                {mayExport ? (
+                  <button type="button" className="btn btn-ghost" onClick={() => void exportCsv()} disabled={page.rows.length === 0 || exporting}>
+                    {exporting ? t('exporting') : t('export')}
+                  </button>
+                ) : null}
               </div>
-              {exportFailed && <p className="field-error cust-export-failed" role="alert">{t('exportFailed')}</p>}
-              <div className="card cust-desk-table">
+              {exportFailed && <p className="field-error cust-export-failed" role="alert">{exportFailed}</p>}
+              {/* Without Total spent the table has one column fewer, and its sheet counts columns (79-desk-clients.css). */}
+              <div className={`card cust-desk-table${seesSpend ? '' : ' cust-desk-nospend'}`}>
                 {page.rows.length === 0 ? (
                   <div className="empty">{loading ? t('loading') : search.trim() ? t('noMatch', { noun: lower }) : t('noneYet', { noun: lower })}</div>
                 ) : (
@@ -705,7 +729,7 @@ export function CustomersClient({
       <PageHeader
         title={label}
         menu
-        subtitle={t('subtitle', { noun: lower })}
+        subtitle={subtitle}
         actions={
           writable ? (
             <button type="button" className="btn" onClick={() => setAdding(true)}>
@@ -817,7 +841,7 @@ export function CustomersClient({
                     setStatus(on ? 'all' : seg.key);
                     // A band of people who have drifted is a call list, so it
                     // opens highest-spend-first — the ones worth ringing.
-                    if (!on && seg.key !== 'active') { setSort('spent'); setDirection('desc'); }
+                    if (!on && seg.key !== 'active') { setSort(callListSort(seesSpend)); setDirection('desc'); }
                     setPageIndex(0);
                   }}
                 >
@@ -908,7 +932,7 @@ export function CustomersClient({
                         { key: 'spent', direction: 'desc', label: t('orderSpent') },
                         { key: 'name', direction: 'asc', label: t('orderName') },
                       ] as const
-                    ).map((order) => (
+                    ).filter((order) => seesSpend || order.key !== 'spent').map((order) => (
                       <button
                         key={order.key}
                         type="button"
@@ -927,29 +951,35 @@ export function CustomersClient({
                     ))}
                   </div>
                   {/* Owner, 13 Nov 2026 — on a phone Export is the last line here, so Search and Filter share one row. */}
-                  <span className="dropdown-sep cust-filter-export-sep" aria-hidden="true" />
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="dropdown-item dropdown-item-plain cust-filter-item cust-filter-export"
-                    disabled={page.rows.length === 0 || exporting}
-                    onClick={() => {
-                      void exportCsv();
-                      setFilterOpen(false);
-                    }}
-                  >
-                    <span>{t('export')}</span>
-                  </button>
+                  {mayExport ? (
+                    <>
+                      <span className="dropdown-sep cust-filter-export-sep" aria-hidden="true" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="dropdown-item dropdown-item-plain cust-filter-item cust-filter-export"
+                        disabled={page.rows.length === 0 || exporting}
+                        onClick={() => {
+                          void exportCsv();
+                          setFilterOpen(false);
+                        }}
+                      >
+                        <span>{t('export')}</span>
+                      </button>
+                    </>
+                  ) : null}
                 </div>
               )}
             </div>
-            <button type="button" className="btn btn-ghost" onClick={() => void exportCsv()} disabled={page.rows.length === 0 || exporting}>
-              {exporting ? t('exporting') : t('export')}
-            </button>
+            {mayExport ? (
+              <button type="button" className="btn btn-ghost" onClick={() => void exportCsv()} disabled={page.rows.length === 0 || exporting}>
+                {exporting ? t('exporting') : t('export')}
+              </button>
+            ) : null}
           </div>
           {/* On a phone the menu has shut by the time the file is made, so both the wait and a failure say so here. */}
           {exporting && <p className="cust-export-wait" role="status">{t('exporting')}</p>}
-          {exportFailed && <p className="field-error cust-export-failed" role="alert">{t('exportFailed')}</p>}
+          {exportFailed && <p className="field-error cust-export-failed" role="alert">{exportFailed}</p>}
           {/* How many, of which list, and the way back — a phone has no panel above saying which group is on. */}
           {(status !== 'all' || search.trim() !== '') && (
             <p className="cust-list-count" aria-live="polite">
@@ -996,7 +1026,7 @@ export function CustomersClient({
                     data-row
                     role="button"
                     tabIndex={0}
-                    aria-label={`${nameOrNumber(c.name, c.waPhone, t('unnamed'))}, ${t('spent', { amount: formatMoney(c.totalSpentMinor) })}`}
+                    aria-label={seesSpend ? `${nameOrNumber(c.name, c.waPhone, t('unnamed'))}, ${t('spent', { amount: spentWords(c.totalSpentMinor, formatMoney) })}` : nameOrNumber(c.name, c.waPhone, t('unnamed'))}
                     onClick={() => setOpenClientId(c.id)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
@@ -1009,7 +1039,7 @@ export function CustomersClient({
                     <span className="cust-card-body">
                       <span className="cust-card-top">
                         <span className="cust-card-name">{nameOrNumber(c.name, c.waPhone, t('unnamed'))}</span>
-                        <span className="cust-card-amt">{formatMoney(c.totalSpentMinor)}</span>
+                        {seesSpend ? <span className="cust-card-amt">{spentWords(c.totalSpentMinor, formatMoney)}</span> : null}
                       </span>
                       <span className="cust-card-sub">
                         {/* The group's word, beside its colour — but not when the pill above already names it for every row. */}

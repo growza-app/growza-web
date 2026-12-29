@@ -91,6 +91,8 @@ export interface ReceiptInput {
    * than every line carrying an odd share of it ("Paneer Tikka — ₹218.18") and nothing saying a discount was given.
    */
   adjustMinor?: number;
+  /** QA, 29 Dec 2026 — GST added on top of the lines. Its own row above the total, so the lines and the total agree. */
+  taxMinor?: number;
   /** Owner, 2026-11-15 — the percentage the counter gave, named beside the discount ("Discount (10%): −₹38"). */
   discountPct?: number | null;
   /**
@@ -141,6 +143,8 @@ export interface ReceiptCopy {
   total: (amount: string) => string;
   discount?: (amount: string, pct?: number) => string;
   extra?: (amount: string) => string;
+  /** "GST added on top: ₹120". */
+  tax?: (amount: string) => string;
   /** "Reward points used: 100 (−₹100)". Absent means the bill never mentions points. */
   rewardUsed?: (points: number, amount: string) => string;
   /** "You earned 38 points." */
@@ -278,6 +282,7 @@ export function receiptRows(input: ReceiptInput, copy: ReceiptCopy, money: (mino
     const label = copy.rewardRedeemed ? copy.rewardRedeemed(pts, money(rw.redeemedMinor)) : `Reward points redeemed (${pts} pts): −${money(rw.redeemedMinor)}`;
     line({ t: label });
   }
+  if (input.taxMinor && input.taxMinor > 0 && copy.tax) line({ t: copy.tax(money(input.taxMinor)) });
   line({ t: copy.total(money(input.totalMinor)), bold: true });
   if (input.earnedPoints && copy.earned) line({ t: `⭐ ${copy.earned(input.earnedPoints)}` });
   if (saving > 0) line({ t: `🎉 ${copy.saved(money(saving))}` });

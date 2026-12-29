@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Product, Size } from '../lib/api-types';
 import { addBody, clampRemove, countBody, readCount, removeBody, shownCount, SIZE_REMOVE_KINDS, sizesOnSale, splitAnswer, undoBody, withSize } from './size-stock';
-import { countKey, countOf, countRows, inSizeOrder, newCountsBad, newSizeGrid, NEW_SIZE_SETS, readNewCount, sizeChoicesFor, sizeKindFor } from './new-sizes';
+import { badNewCount, countKey, countOf, countRows, inSizeOrder, newSizeGrid, NEW_SIZE_SETS, readNewCount, sizeChoicesFor, sizeKindFor } from './new-sizes';
 import { rememberSheet, takeSheet } from './shelf-fresh';
 import { SIZE_PRESET_GROUPS } from './[id]/sizes/grid-model';
 
@@ -83,7 +83,7 @@ describe('the count of each size, changed on the Stock tab (owner, 26 Dec 2026)'
 
   it('the Stock tab of a product with sizes draws the rows, not a sentence and a link', () => {
     const block = sheet.slice(sheet.indexOf("counted && part === 'stock' && product && sizeCount > 0"), sheet.indexOf("counted && part === 'stock' && product ? ("));
-    expect(block).toContain('<SizeStockRows product={product} onChanged={onSaved} />');
+    expect(block).toContain('<SizeStockRows product={product} onChanged={onSaved} reread={batchesChanged} />');
     expect(block).not.toContain("ts('stockOnSizes')");
     // The link to set sizes up stays, and remembers the sheet so Back opens it again.
     expect(block).toContain('onClick={() => rememberSheet(product.id)}');
@@ -144,6 +144,13 @@ describe('counts typed on Add a product (owner, 26 Dec 2026)', () => {
     expect(sheet).toContain('const fresh = await api.productsAll(saved.locationId ?? branchId)');
     expect(sheet).not.toContain("t('saveAndCount')");
     expect(sheet).toMatch(/await api\.saveSizeGrid\(saved\.id, grid\)\.catch\(\(\) => api\.saveSizeGrid\(saved\.id, grid\)\);[\s\S]{0,700}\} catch \{\n\s*openSizesAfter = true;/);
+  });
+
+  it('QA 2026-12-29: a long size name wraps beside its count, so + stays inside the card at 344px', () => {
+    // `.pss-size` alone does not shrink: "Extra long 46 inch" pushed + to the edge of the screen and the form slid sideways.
+    expect(css).toMatch(/\.prd-new-counts \.pss-size \{[^}]*flex: 0 1 auto;/);
+    expect(css).toMatch(/\.pss-size \{[^}]*overflow-wrap: anywhere;/);
+    expect(css).toMatch(/\.prd-new-counts-group \{[^}]*overflow-wrap: anywhere;/);
   });
 
   it('shoe and ball sizes are a tap away on both screens', () => {
@@ -240,9 +247,9 @@ describe('code review fixes, 26 Dec 2026', () => {
     expect(readNewCount(' 7 ')).toBe(7);
     expect(readNewCount('')).toBe(0);
     for (const bad of ['1O', '2.5', '-1', '2000000']) expect(readNewCount(bad), bad).toBeNull();
-    expect(newCountsBad({ [countKey('6', null)]: '1O' }, ['6'], [])).toBe(true);
+    expect(badNewCount({ [countKey('6', null)]: '1O' }, ['6'], [])).not.toBeNull();
     // A bad box for a size taken off again no longer holds Save back.
-    expect(newCountsBad({ [countKey('6', null)]: '1O' }, ['7'], [])).toBe(false);
+    expect(badNewCount({ [countKey('6', null)]: '1O' }, ['7'], [])).toBeNull();
     expect(sheet).toContain('&& !barcodeBad && !countsBad && !sizeEdit.bad;');
   });
 

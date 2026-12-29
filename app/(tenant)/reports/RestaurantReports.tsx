@@ -19,7 +19,7 @@ import type {
   RestaurantTipsPage,
   TipCard,
 } from '../lib/api-types';
-import { formatMoney, intlLocale } from '../lib/format';
+import { formatMoney, intlLocale, toWholeRupees } from '../lib/format';
 import { IconChevronRight, IconClock, IconCutlery, IconLightbulb, IconStar, IconWhatsApp } from '../components/icons';
 import { whatsappHref } from '../lib/receipt-text';
 import { Avatar } from '../components/home/parts';
@@ -63,10 +63,10 @@ export type { RestaurantTab };
 type Money = (minor: number | null) => string;
 
 /** Blind QA 2026-12-27 — to the rupee, as `rupees` shows it, so figures worked out from shown figures add up on screen (never -0). */
-const toRupee = (minor: number) => Math.round(minor / 100) * 100 || 0;
+const toRupee = toWholeRupees;
 
 /** Owner rule — exact rupees, Indian commas, no paise: every amount on these tabs, the same rounding everywhere. */
-export const rupees = (minor: number | null, locale: string) => formatMoney(minor === null ? null : Math.round(minor / 100) * 100, 'INR', locale);
+export const rupees = (minor: number | null, locale: string) => formatMoney(minor === null ? null : toWholeRupees(minor), 'INR', locale);
 
 /** The ways of paying and of eating the screen has words for; anything else is shown as the API names it. */
 const MODE_WORDS = { cash: 'mode.cash', upi: 'mode.upi', card: 'mode.card', other: 'mode.other', not_recorded: 'mode.not_recorded' } as const;

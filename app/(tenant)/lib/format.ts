@@ -176,6 +176,14 @@ export function heatmapHourLabel(hour: number, apiLabel: string, locale: string 
 }
 
 /**
+ * Paise to the nearest whole rupee, still in paise, for figures shown without paise. The size is rounded, then signed:
+ * Math.round takes a half up, so a ₹149.50 bill given back read -₹149 beside ₹150. Never -0.
+ */
+export function toWholeRupees(minor: number): number {
+  return Math.sign(minor) * Math.round(Math.abs(minor) / 100) * 100 || 0;
+}
+
+/**
  * `₹300` · `₹499.50` · `₹1,100` — one rounding rule for every rupee figure on the screen.
  *
  * Owner-app audit 2026-10-10 — there were two. `lib/api.ts`'s formatMoney (78 call sites) used

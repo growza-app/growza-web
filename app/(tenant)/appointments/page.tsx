@@ -1,7 +1,8 @@
 import { labelledTitle, TITLE_FALLBACK } from '../lib/page-title';
 import { guardLive } from '../lib/screen-guard';
 import { roleMayReach, type MemberRole } from '@growza-app/shared';
-import { api, type Appointment } from '../lib/api';
+import { api, ApiError, type Appointment } from '../lib/api';
+import { localiseApiMessage } from '../lib/api-messages';
 import { formatDateShort, formatDateWithWeekday } from '../lib/format';
 import { copy } from '../lib/copy';
 import { getLocale, getTranslations } from 'next-intl/server';
@@ -178,8 +179,17 @@ export default async function AppointmentsPage({
   const [appointmentsResult, earnings, queue] = await Promise.all([
     api
       .appointments(date, toDate, undefined, customerId)
-      .then((rows) => ({ rows, failed: false }))
-      .catch(() => ({ rows: [] as Appointment[], failed: true })),
+      .then((rows) => ({ rows, failed: false, refused: null as string | null }))
+      /*
+       * Code review, 29 Dec 2026 — the API answers a desk for a year of days at a time (a From/To seven years apart had every
+       * customer's name and phone in it). That refusal is a thing the person can put right, so its own sentence is kept and
+       * shown: "Could not load… Refresh to try again" would send them round a refusal that never changes.
+       */
+      .catch((error: unknown) => ({
+        rows: [] as Appointment[],
+        failed: true,
+        refused: error instanceof ApiError && error.status === 403 && typeof (error.body as { detail?: unknown } | null)?.detail === 'string' ? error.message : null,
+      })),
     // Jira GRW-477 — staff only: for anybody else the route is a 403 in the log on every page load.
     me.member?.role === 'staff' ? api.myEarnings().catch(() => null) : Promise.resolve(null),
     /*
@@ -289,6 +299,7 @@ export default async function AppointmentsPage({
           viewerIsStaff={me.member?.role === 'staff'}
           canReschedule={me.capabilities.reschedule}
           loadFailed={appointmentsResult.failed}
+          loadRefused={appointmentsResult.refused ? localiseApiMessage(appointmentsResult.refused, locale) : undefined}
           earnings={earnings}
         />
       </div>
