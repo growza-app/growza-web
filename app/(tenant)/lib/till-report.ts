@@ -149,8 +149,8 @@ export async function tellTills(who: Sender): Promise<number> {
   return next;
 }
 
-/** The page is closed, or the person signs out: a till that is put away is not one that lost its internet. Opened again, it is said at once. Never throws. */
-export function sayGone(): Promise<unknown> {
+/** The page is closed, or the person signs out: a till that is put away is not one that lost its internet. Opened again, it is said at once. Never throws. `everywhere`: also a till that is open in another tab, for the session ends there too. */
+export function sayGone(everywhere = false): Promise<unknown> {
   const key = madeDeviceKey();
   const sent: Array<Promise<unknown>> = [];
   // Also one that was left a moment ago, when that is not said yet.
@@ -158,8 +158,9 @@ export function sayGone(): Promise<unknown> {
     const here = up.has(branch);
     if (here) writeLocal(upKey(branch), null);
     const report = last.get(branch);
-    if (!key || !report || !saidAt(branch).open || (!here && isUp(branch))) continue;
-    nowSaid(branch, { at: 0, what: null, open: false });
+    if (!key || !report || !saidAt(branch).open || (!here && !everywhere && isUp(branch))) continue;
+    // The other tab may look before the session is gone: it has its minute to wait.
+    nowSaid(branch, { at: everywhere ? Date.now() : 0, what: null, open: false });
     sent.push(api.tillReport(key, { ...report, open: false }, true).catch(() => undefined));
   }
   return Promise.all(sent);
@@ -167,7 +168,7 @@ export function sayGone(): Promise<unknown> {
 // Before the session ends: after it the server hears nothing more from this till.
 beforeSignOut.add(async () => {
   signedOut = true;
-  await Promise.race([sayGone(), new Promise((late) => setTimeout(late, GOODBYE_MS))]);
+  await Promise.race([sayGone(true), new Promise((late) => setTimeout(late, GOODBYE_MS))]);
 });
 
 /** Mounted once in the signed-in shell, for a sign-in that may bill. `changed`: anything that is another object when the bills are. */

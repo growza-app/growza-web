@@ -240,6 +240,20 @@ describe('signing out from the till', () => {
     void till.sayGone();
     expect(tillReport).toHaveBeenCalledTimes(1);
   });
+  it('from a tab where the till is not open: the session ends for the other one too', async () => {
+    const other = await atTheTill();
+    vi.resetModules();
+    const mine = await load();
+    await mine.tellTills(WHO);
+    void mine.sayGone();
+    expect(tillReport, 'closing this tab closes no till').not.toHaveBeenCalled();
+    await signOut();
+    expect(said()).toMatchObject({ open: false });
+    // The other tab looks before it hears of it: it does not open the till again.
+    now += 1_000;
+    await other.tellTills(WHO);
+    expect(tillReport).toHaveBeenCalledTimes(1);
+  });
   it('is not stopped by a report that fails', async () => {
     await atTheTill();
     tillReport.mockRejectedValue(new TypeError('Failed to fetch'));
