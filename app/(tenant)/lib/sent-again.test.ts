@@ -17,7 +17,7 @@ vi.mock('./api', () => {
 });
 
 const t = (key: string, values?: { menu: string }) => (values ? `${key}(${Object.values(values).join()})` : key);
-const cash = { paymentMode: 'cash' as const };
+const cash = { paymentMode: 'cash' as const, dueMinor: 12_000 };
 const keyOfCall = (n: number) => (settleCounterSale.mock.calls[n]![1] as { idempotencyKey: string }).idempotencyKey;
 const dropped = new TypeError('Failed to fetch');
 
@@ -44,7 +44,7 @@ describe('the payment of an open order', () => {
     const m = await load();
     await m.fail('t4', dropped);
     settleCounterSale.mockResolvedValue({ saleId: 't4' });
-    await m.settleOnce('t4', { paymentMode: 'upi' });
+    await m.settleOnce('t4', { ...cash, paymentMode: 'upi' });
     await m.settleOnce('t5', cash);
     await m.settleOnce('t4', cash);
     expect(keyOfCall(0)).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
@@ -74,6 +74,18 @@ describe('the payment of an open order', () => {
     expect(await m.fail('t4', new m.ApiError(409, 'This order was cancelled.', 'already_settled'))).toBe('This order was cancelled.');
   });
 
+  it('a bill that changed since the screen showed it: said in the till’s words, alone after a lost answer, and paid under the same key', async () => {
+    const m = await load();
+    const changed = new m.ApiError(409, 'The server’s words.', 'bill_changed', undefined, undefined, { dueMinor: 36_000 });
+    await m.fail('t4', dropped);
+    expect(await m.fail('t4', changed)).toBe('billChanged');
+    expect(await m.fail('t4', new m.ApiError(400, 'Say how this bill was paid.'))).toBe('Say how this bill was paid.');
+    settleCounterSale.mockResolvedValueOnce({ saleId: 't4' });
+    await m.settleOnce('t4', { ...cash, dueMinor: 36_000 });
+    expect(settleCounterSale.mock.calls.map((c) => (c[1] as { dueMinor: number }).dueMinor)).toEqual([12_000, 12_000, 12_000, 36_000]);
+    expect(keyOfCall(3)).toBe(keyOfCall(0));
+  });
+
   it('somebody else’s payment keeps the server’s words', async () => {
     const m = await load();
     expect(await m.fail('t4', new m.ApiError(409, 'Someone else just took payment for this order.'))).toBe('Someone else just took payment for this order.');
@@ -101,6 +113,10 @@ describe('the words', () => {
       for (const s of [w.noAnswer, w.changed.bill, w.desk.heldDiscardBody]) expect(s, lang).toContain('{menu}');
       for (const s of [w.noAnswer, w.noAnswerTable, w.noAnswerPayment, w.noAnswerVisit, ...Object.values(w.changed)]) expect(s, lang).not.toMatch(/today's bills|आज के बिल|reload|पेज फिर से/);
     }
+  });
+  it('a changed bill: nothing was saved, and what to do now, in both languages', () => {
+    expect(words('en').billChanged).toBe('The bill changed on another device. Nothing was saved. Check the new total, then take the payment again.');
+    expect(words('hi').billChanged).toMatch(/बिल .*बदल.*सेव नहीं हुआ/);
   });
   it('the Hindi offline words have no English "Queue"', () => {
     expect(words('hi').offline.notKept).not.toMatch(/Queue/i);

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * QA 2026-12-29 — the connection stays open and the answer never comes: the till stood on "SAVING…" (watched 150 s). A sale, a
  * table's order and a payment stop waiting after one limit; nobody knows then whether it was saved.
  */
-const pay = { paymentMode: 'cash' as const };
+const pay = { paymentMode: 'cash' as const, dueMinor: 12_000 };
 const sale = { services: [], noStylist: true as const, idempotencyKey: 'k' };
 
 describe('no till waits for ever for an answer', () => {

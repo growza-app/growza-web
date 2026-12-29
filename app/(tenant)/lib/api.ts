@@ -2136,6 +2136,10 @@ export const api = {
       couponCode?: string;
       /** QA 2026-12-29 — the same when the payment is sent again (`settleOnce`). */
       idempotencyKey?: string;
+      /** QA 2026-12-29 — the total the screen shows: the server refuses it (`bill_changed`) when the order comes to another now. */
+      dueMinor: number;
+      /** QA 2026-12-29 (F1) — the dishes the screen shows, by bill line: other dishes at the same total are refused too. */
+      lines?: Array<{ id: string; qty: number }>;
     },
   ) =>
     postInTime<{

@@ -1,5 +1,6 @@
 import type { PageGrid } from '../lib/areas';
 import type { Appointment } from '../lib/api-types';
+import { percentOffMinor } from '../appointments/new/bill-discount';
 import { namedOffers, orderLineAmounts } from '../lib/order-discount';
 import type { MemberRole } from '../lib/nav-policy';
 
@@ -88,6 +89,47 @@ export interface PosDailyToken {
   /** Owner, 4 Nov 2026 — when the shop handed it over, as the server knows it; null while it waits. */
   handedOverAt: string | null;
   elapsedMin: number;
+  /** QA 2026-12-29 — how many times its bill was read again on the payment screen, because it had changed (`billReadAgain`). */
+  readAgain?: number;
+  /** QA 2026-12-29 (F4) — it opened on another bill than the table's sheet showed (`openedOver`): said until it is paid. */
+  movedAtOpen?: true;
+}
+
+/** QA 2026-12-29 — the order on the payment screen with its bill as it is now: its guest and its name on the screen stay. */
+export function billReadAgain(shown: PosDailyToken, now: PosDailyToken): PosDailyToken {
+  return { ...shown, totalMinor: now.totalMinor, items: now.items, itemsSummary: now.itemsSummary, readAgain: (shown.readAgain ?? 0) + 1 };
+}
+
+/** What a screen shows of a bill: its total, and its dishes by bill line with what is left of each. */
+export interface BillShown {
+  totalMinor: number;
+  lines: Array<{ id: string; qty: number }>;
+}
+
+/** The dishes on the payment screen, for the server to compare (QA 2026-12-29, F1). An older API names no lines: none. */
+export function linesShown(shown: Pick<PosDailyToken, 'items'>): BillShown['lines'] | undefined {
+  const lines = shown.items.flatMap((i) => i.lines ?? []);
+  return lines.length > 0 ? lines : undefined;
+}
+
+/** QA 2026-12-29 (F4) — a table's bill as its payment opens; not the one its sheet showed, it lists its dishes and says so. */
+export function openedOver(shown: BillShown | undefined, now: PosDailyToken): PosDailyToken {
+  const lines = linesShown(now);
+  const said = (of: BillShown['lines']) => of.map((l) => `${l.id} ${l.qty}`).sort().join();
+  if (!shown || (shown.totalMinor === now.totalMinor && (!lines || said(shown.lines) === said(lines)))) return now;
+  return { ...now, readAgain: 1, movedAtOpen: true };
+}
+
+/** What the dishes shown come to: the bill without the GST added on top, as the quote counts it. */
+export const dishesMinor = (shown: Pick<PosDailyToken, 'items'>): number => shown.items.reduce((n, i) => (i.tax ? n : n + i.paidMinor), 0);
+
+/** Review, 2026-12-29 — the quote is of another bill than the dishes shown: somebody changed it since. Null: not quoted yet. */
+export const billMoved = (shown: Pick<PosDailyToken, 'items'>, quotedMinor: number | null): boolean => quotedMinor !== null && quotedMinor !== dishesMinor(shown);
+
+/** A discount given as a % is that % of the bill as it is now; one given as an amount stays. */
+export function percentAgain<T extends { offMinor: number; pct: number | null }>(given: T, billMinor: number): T {
+  const offMinor = given.pct === null ? given.offMinor : percentOffMinor(billMinor, given.pct);
+  return offMinor === given.offMinor ? given : { ...given, offMinor };
 }
 
 /** Does the line say what the till drew it at? The service charge and the GST need not: no till draws them (the order page's rule, `billOff`). */
@@ -325,7 +367,7 @@ export function buildDailyTokens(
       if (netQty <= 0) continue;
       const key = `${p.productId ?? ''}|${p.variantId ?? ''}|${p.name}`;
       const seen = sameProduct.get(key);
-      const line = p.id ? [{ id: p.id, qty: netQty }] : [];
+      const line = p.id && (p.kind ?? 'item') === 'item' ? [{ id: p.id, qty: netQty }] : [];
       if (seen) {
         seen.qty += netQty;
         seen.paidMinor += netPaidMinor;

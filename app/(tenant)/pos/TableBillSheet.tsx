@@ -3,11 +3,12 @@
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, formatMoney, type DiningArea, type DiningTable, type OrderDetail } from '../lib/api';
-import { settleOnce, whyNotSettled } from '../lib/sent-again';
+import { refusedForNow, settleOnce, whyNotSettled } from '../lib/sent-again';
 import { useDialog } from '../../shared/a11y/useDialog';
 import { useBackCloses } from '../lib/use-back-closes';
 import { useScrimDismiss } from '../../shared/a11y/scrim-dismiss';
 import type { useTicketPrinter } from '../components/TicketPrinter';
+import type { BillShown } from './pos-helpers';
 import { useWaiter } from './waiter';
 import { minutesSeated, stateOf, STILL_SEATED_MIN } from './TableMap';
 import { useSession } from '../components/SessionProvider';
@@ -36,6 +37,8 @@ const MODES = ['cash', 'upi', 'card'] as const;
 /** Why a dish comes off a table's bill, picked with one tap; "other" asks for the words. */
 const OFF_REASONS = ['changed_mind', 'wrong_dish', 'too_late', 'not_good', 'other'] as const;
 type OffReason = (typeof OFF_REASONS)[number];
+/** The dishes this sheet shows, by bill line: they go with its total, to the payment and to the payment screen (QA 2026-12-29). */
+const linesOf = (live: OrderDetail['lines']): BillShown['lines'] => live.map((l) => ({ id: l.id, qty: l.qty - l.returnedQty }));
 
 export function TableBillSheet({
   table,
@@ -59,7 +62,7 @@ export function TableBillSheet({
    * Owner, 17 Nov 2026 — given, Take payment hands the bill to the POS's payment screen instead of the three buttons here —
    * a waiter's too, where that screen asks for a name only and offers no discount or points.
    */
-  onTakePayment?: () => void;
+  onTakePayment?: (shown: BillShown) => void;
   /** Closed, paid, or dismissed — the map reads again, and says what happened when something did. */
   onDone: (said?: string) => void;
 }) {
@@ -217,8 +220,11 @@ export function TableBillSheet({
         // On the bill now: a payment sent again does not name them again, which a paid bill refuses.
         nameGiven.current = true;
       }
-      await settleOnce(saleId, { paymentMode: mode }).catch((e: unknown) => {
-        throw new ApiError(e instanceof ApiError ? e.status : 408, whyNotSettled(saleId, e, tPay));
+      await settleOnce(saleId, { paymentMode: mode, dueMinor: totalMinor, lines: linesOf(live) }).catch(async (e: unknown) => {
+        const why = whyNotSettled(saleId, e, tPay);
+        // QA 2026-12-29 — the dishes and the total under the refusal are the bill's as it is now.
+        if (refusedForNow(e)) await read();
+        throw new ApiError(e instanceof ApiError ? e.status : 408, why);
       });
     }, 'done', t('paidOk', { table: table.name, amount: money(totalMinor) }));
 
@@ -564,7 +570,7 @@ export function TableBillSheet({
               ) : waiter && !table.openBill?.billPrinted ? (
                 <p className="field-hint tb-wait-bill">{t('waiterAskBill')}</p>
               ) : (
-                <button type="button" className="btn tb-take-pay" disabled={busy} onClick={() => (onTakePayment ? onTakePayment() : setPaying(true))}>
+                <button type="button" className="btn tb-take-pay" disabled={busy} onClick={() => (onTakePayment ? onTakePayment({ totalMinor, lines: linesOf(live) }) : setPaying(true))}>
                   {t('takePayment', { amount: money(totalMinor) })}
                 </button>
               )}
