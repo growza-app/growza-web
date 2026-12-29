@@ -4197,7 +4197,7 @@ export interface BillToCheck {
   takenBy: string | null;
   /** Who sent it; null when that is the same person. */
   sentBy: string | null;
-  /** This manager took or sent it: the owner marks it. */
+  /** This manager took or sent it, or nobody says who took it: the owner marks it. */
   own: boolean;
   flags: FlagToCheck[];
 }
@@ -4205,7 +4205,19 @@ export interface BillToCheck {
 export interface NeedsChecking {
   count: number;
   bills: BillToCheck[];
-  more: { bills: string | null; notSaved: string | null };
+  more: { bills: string | null; notSaved: string | null; removed?: string | null };
+  /** Of the last 90 days, for the owner; in no count. */
+  removed?: Array<{
+    id: string;
+    token: string | null;
+    branch: string;
+    totalMinor: number | null;
+    takenBy: string | null;
+    removedBy: string | null;
+    reason: string;
+    removedAt: string;
+    lines: Array<{ name: string; qty: number }>;
+  }>;
   notSaved: Array<{
     id: string;
     key: string;
@@ -4216,7 +4228,7 @@ export interface NeedsChecking {
     totalMinor: number | null;
     takenBy: string | null;
     sentBy: string | null;
-    /** This manager took or sent it: the owner removes it. */
+    /** This manager took or sent it, or nobody says who took it: the owner removes it. */
     own: boolean;
     reason: string;
     lines: Array<{ name: string; qty: number }>;

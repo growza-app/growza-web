@@ -4,8 +4,8 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { AnswerTooLateError } from './answer-limit';
 import { api, ApiError } from './api';
 import type { StoredBill } from './offline-bill-check';
-import { allowBackground, askToLast, catchUp, deviceKey, dismissNotice, health, list, markWaiting, readLocal, removeRefused, tidy, watch, writeLocal, type BillList } from './offline-bills';
-import { billWhole, givenOver, maySend, nextLook, onSending, RESEND_MS, sendingNow, sendKept, type Sender, type Sending } from './offline-sender';
+import { allowBackground, askToLast, catchUp, deviceKey, dismissNotice, health, list, markRefused, markWaiting, readLocal, removeRefused, tidy, watch, writeLocal, type BillList } from './offline-bills';
+import { billWhole, givenOver, isHeld, maySend, nextLook, onSending, RESEND_MS, sendingNow, sendKept, type Sender, type Sending } from './offline-sender';
 import { KEPT_SENT_EVENT } from './orders-changed';
 
 /**
@@ -132,20 +132,31 @@ export async function retryOfflineOrder(id: string, who: Sender): Promise<void> 
   await markWaiting(id);
   await sendOfflineOrders(who);
 }
-export type Removed = { gone: true; savedAs?: string | null } | { gone: false; why: string | null; phone?: true };
+export type Removed = { gone: true; savedAs?: string | null } | { gone: false; why: string | null; words?: 'ownerRemoves' | 'otherRemoved'; phone?: true };
 /**
  * Jira GRW-798 (FR-8) — the server first: it writes down who removed the bill and why, and says whether it is saved after all. Then it leaves
  * this device. `why`: the server's words; `phone`: written down there, and this phone could not take it off yet.
+ *
+ * Only the owner removes a bill the server never had. For a manager it is given over first, so the owner sees it whatever comes next.
  */
-export async function removeOfflineOrder(id: string, reason: string): Promise<Removed> {
+export async function removeOfflineOrder(id: string, reason: string, owner: boolean): Promise<Removed> {
   const bill = (await list()).bills.find((b) => b.id === id && b.state === 'refused');
   if (!bill) return { gone: false, why: null };
+  const whole = billWhole(bill, bill.code ?? 'refused');
   let savedAs: string | null | undefined;
   try {
-    const done = await api.removeUnsavedBill(id, { reason, deviceKey: deviceKey(), copy: billWhole(bill, bill.code ?? 'refused') });
+    if (!owner) {
+      const given = await api.offlineNotSaved({ key: id, ...whole });
+      if (given?.kept !== true) return { gone: false, why: null };
+      if (!isHeld(bill, given.was)) return { gone: false, why: null, words: 'otherRemoved' };
+      // From now on it is asked about: the owner may remove it from the list.
+      if (bill.code !== 'idempotency_key_in_use') await markRefused(id, bill.reason ?? '', 'cannot_be_saved');
+    }
+    const done = await api.removeUnsavedBill(id, { reason, deviceKey: deviceKey(), ...(owner ? { copy: whole } : {}) });
     if (typeof done?.removedAt !== 'string') return { gone: false, why: null };
   } catch (e) {
     if (!(e instanceof ApiError)) return { gone: false, why: null };
+    if (e.code === 'own_bill') return { gone: false, why: null, words: 'ownerRemoves' };
     if (e.code !== 'already_saved') return { gone: false, why: e.status < 500 ? e.message : null };
     savedAs = (e.body as { savedAs?: string | null } | undefined)?.savedAs ?? null;
   }

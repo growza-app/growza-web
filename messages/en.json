@@ -4013,7 +4013,13 @@
       "tooManyNotSaved": "Too many bills could not be saved today. It stays on this phone and is sent again.",
       "removeNoAnswer": "We could not remove it. Check the internet, then try again.",
       "removeAsk": "Only the owner or a manager can remove this bill.",
-      "stillSaved": "It was not removed: the sale stands."
+      "stillSaved": "It was not removed: the sale stands.",
+      "removedBy": "Bill {token} was removed by {who}.",
+      "theOwner": "the owner",
+      "aManager": "a manager",
+      "removedTitle": "Removed bills",
+      "otherRemoved": "Another bill with this number was removed. This one is not the same, so it stays here. Show it to the owner.",
+      "ownerRemoves": "The owner must remove this bill. They now see it under Needs checking."
     },
     "choices": {
       "close": "Close",
@@ -9312,6 +9318,10 @@
       "detail": "It is not in your sales, and it leaves this list. If the customer paid, bill it again first.",
       "failed": "We could not remove it. Check the internet, then try again.",
       "saved": "This bill is saved, so it was not removed. It is in your sales."
-    }
+    },
+    "ownUnknown": "This bill does not say who took it, so the owner must check it.",
+    "removedTitle": "Removed bills",
+    "removedBy": "Removed by {name}, {when}",
+    "removedOn": "Removed, {when}"
   }
 }

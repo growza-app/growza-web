@@ -29,6 +29,8 @@ export interface RenumberedOrder {
   saleId: string;
   /** Jira GRW-797 (AC-8) — and changed on Orders since: "already saved as No. …, do not bill it again". */
   saved?: true;
+  /** Jira GRW-798 — no number: it was removed there, by whom, and has left this device. */
+  removed?: { name: string | null; owner: boolean };
 }
 
 /** `changed` — this very bill is kept already, and this one differs from it: a bill on Hold opened in two tabs. */
@@ -518,15 +520,16 @@ export const markWaiting = (id: string, next?: { tries: number; nextAt: number; 
 /**
  * L3 (owner, 2026-11-17) — an order the server refused for good (Retry only brings the same answer) is taken off this
  * device, so it can be billed again as it should be. Only a refused one: an order still waiting to send is never dropped.
- * False when the store did not take it: the order is still here, and may not be billed again yet.
+ * False when the store did not take it: the order is still here, and may not be billed again yet. `notice`: somebody else took it off.
  */
-export async function removeRefused(id: string): Promise<boolean> {
+export async function removeRefused(id: string, notice?: RenumberedOrder): Promise<boolean> {
   try {
-    await run(['bills', 'gone'], 'readwrite', async (tx) => {
+    await run(['bills', 'gone', 'notices'], 'readwrite', async (tx) => {
       const had = (await get<BillRow>(tx, 'bills', id)) ?? oldRow(id);
       if (!had || (owed.get(id)?.state ?? had.state) !== 'refused') return;
       await drop(tx, 'bills', id);
       await put(tx, 'gone', { id, at: Date.now() });
+      if (notice) await put(tx, 'notices', notice);
     });
   } catch {
     return false;

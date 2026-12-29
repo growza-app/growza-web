@@ -43,7 +43,7 @@ function useSender(branches: readonly string[]) {
 function useWhyRefused() {
   const t = useTranslations('payFlow.offline');
   const salesMenu = useSalesMenu();
-  return (i: StoredBill) => (i.savedAs ? t('alreadySaved', { no: i.savedAs }) : savedBefore(i) ? t('changedSaved', { menu: salesMenu }) : (i.reason ?? t('failedUnknown')));
+  return (i: StoredBill) => (i.savedAs ? t('alreadySaved', { no: i.savedAs }) : savedBefore(i) ? t('changedSaved', { menu: salesMenu }) : i.code === 'bill_removed' ? t('otherRemoved') : i.reason || t('failedUnknown'));
 }
 
 /** Jira GRW-798 — one refused bill, opened from "Is this the same sale?": it does not go by itself. */
@@ -152,9 +152,9 @@ export function OfflineTillBar({
   const remove = async (id: string, reason: string) => {
     setAsking(true);
     setNotRemoved(null);
-    const done = await removeOfflineOrder(id, reason);
+    const done = await removeOfflineOrder(id, reason, session?.role == null || session.role === 'owner');
     setAsking(false);
-    if (!done.gone) return setNotRemoved(done.phone ? t('removeFailed') : (done.why ?? t('removeNoAnswer')));
+    if (!done.gone) return setNotRemoved(done.phone ? t('removeFailed') : (done.why ?? t(done.words ?? 'removeNoAnswer')));
     setRemoving(null);
     if (done.savedAs && removing && !savedBefore(removing)) setSavedAs(done.savedAs);
   };
@@ -222,11 +222,13 @@ export function OfflineTillBar({
           </p>
         ))}
         {renamed.length > 0 ? (
-          <ul className="otb-failed" aria-label={t('renumberedTitle')}>
+          <ul className="otb-failed" aria-label={t(renamed.every((r) => r.removed) ? 'removedTitle' : 'renumberedTitle')}>
             {renamed.map((r) => (
               <li key={r.id} className="otb-failed-row">
                 <span className="otb-failed-what">
-                  {r.saved ? (
+                  {r.removed ? (
+                    t('removedBy', { token: r.was, who: r.removed.owner ? t('theOwner') : (r.removed.name ?? t('aManager')) })
+                  ) : r.saved ? (
                     <>
                       <strong>{r.was}</strong> {t('alreadySaved', { no: r.now })}
                     </>
@@ -235,7 +237,7 @@ export function OfflineTillBar({
                   )}
                 </span>
                 <span className="otb-actions">
-                  {onReprint ? (
+                  {onReprint && !r.removed ? (
                     <button type="button" className="btn btn-ghost otb-retry" disabled={!online} onClick={() => onReprint(r.saleId)}>
                       {t('printSlip')}
                     </button>

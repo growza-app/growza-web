@@ -70,6 +70,20 @@ describe('Jira GRW-798 — a refused bill, opened from the till’s question', (
     online = false;
     expect(remove(bar('owner'))).toContain('disabled');
   });
+  it('one the owner removed is said once, by whom; and one that is not what was removed says so', () => {
+    const notice = (removed: object) => ({ id: 'n', tenantId: 'biz', branch: 'mg', was: 'F12', now: '', saleId: '', removed }) as unknown as HeldTill['notices'][number];
+    till.notices = [notice({ name: 'Kapil', owner: true })];
+    expect(words(html())).toContain('Bill F12 was removed by the owner. OK');
+    expect(words(html('hi'))).toContain('बिल F12 मालिक ने हटाया।');
+    till.notices = [notice({ name: 'Asha', owner: false })];
+    expect(words(html())).toContain('Bill F12 was removed by Asha.');
+    expect(words(html('hi'))).toContain('बिल F12 Asha ने हटाया।');
+    till.notices = [notice({ name: null, owner: false })];
+    expect(words(html())).toContain('Bill F12 was removed by a manager.');
+    till = { ...till, notices: [], bills: [bill(1, { state: 'refused', reason: 'x', code: 'bill_removed' })] };
+    expect(words(html())).toContain('Another bill with this number was removed. This one is not the same, so it stays here. Show it to the owner.');
+    expect(words(html('hi'))).toContain('मालिक को दिखाएँ।');
+  });
   it('too many bills that cannot be saved today: the bill is still here, in both languages', () => {
     till.bills = [bill(1, { reason: 'Too many', code: 'too_many_not_saved', tries: 1, nextAt: AT })];
     expect(words(html())).toContain('1 bill cannot be sent yet: Too many bills could not be saved today. It stays on this phone and is sent again.');

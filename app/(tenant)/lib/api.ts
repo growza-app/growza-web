@@ -797,6 +797,13 @@ export interface UnsavedCopy {
   bill: Record<string, unknown>;
 }
 
+/** What the server has under a bill's key; `by`: who removed it there. */
+export interface HeldBill {
+  totalMinor: number | null;
+  lines: Array<{ productId: string | null; variantId: string | null; qty: number; paidMinor: number }>;
+  by: { name: string | null; owner: boolean } | null;
+}
+
 export const api = {
   /** Whose cookie this browser holds now — another tab may have signed in since the page was loaded. */
   meNow: () => getInTime<Me>('/api/v1/me'),
@@ -2149,18 +2156,18 @@ export const api = {
       savedAs?: string;
     }>('/api/v1/counter-sales', input, kept),
   /** Jira GRW-798 — bills taken offline that need checking, of one branch or all this sign-in sees. */
-  needsChecking: (location?: string | null, after: { bills?: string; notSaved?: string } = {}) => {
-    const q = new URLSearchParams({ ...(location ? { location } : {}), ...(after.bills ? { billsAfter: after.bills } : {}), ...(after.notSaved ? { notSavedAfter: after.notSaved } : {}) }).toString();
+  needsChecking: (location?: string | null, after: { bills?: string; notSaved?: string; removed?: string } = {}) => {
+    const q = new URLSearchParams({ ...(location ? { location } : {}), ...(after.bills ? { billsAfter: after.bills } : {}), ...(after.notSaved ? { notSavedAfter: after.notSaved } : {}), ...(after.removed ? { removedAfter: after.removed } : {}) }).toString();
     return get<NeedsChecking>(`/api/v1/offline/needs-checking${q ? `?${q}` : ''}`);
   },
   /** Who marked it, and when: the first of two who did at once. */
   checkFlag: (flagId: string) => post<{ checkedAt: string; checkedBy: string | null }>(`/api/v1/offline/needs-checking/${flagId}/checked`, {}),
   /** Jira GRW-798 (FR-7) — a kept bill that can never be saved, whole: the owner sees it under Needs checking. */
   offlineNotSaved: (input: { key: string } & UnsavedCopy) =>
-    post<{ kept: true; removed?: boolean }>('/api/v1/offline/not-saved', input),
-  /** Jira GRW-798 (FR-8) — by the bill's own key. `copy`: the bill whole, when only this device may have it. */
+    post<{ kept: true; removed?: boolean; was?: HeldBill }>('/api/v1/offline/not-saved', input),
+  /** Jira GRW-798 (FR-8) — by the bill's own key. `copy`: the bill whole, when only this device may have it; the owner's alone. */
   removeUnsavedBill: (key: string, input: { reason: string; deviceKey: string | null; copy?: UnsavedCopy }) =>
-    post<{ removedAt: string; removedBy: string | null }>(`/api/v1/offline/not-saved/${key}/remove`, input),
+    post<{ removedAt: string; removedBy: string | null; was?: HeldBill }>(`/api/v1/offline/not-saved/${key}/remove`, input),
   /** Jira GRW-716 — this till's letter at its branch, so it can keep billing if the internet drops. */
   registerTill: (location: string, deviceKey: string) => post<{ letter: string }>('/api/v1/till-devices', { location, deviceKey }),
   /**

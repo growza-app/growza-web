@@ -61,6 +61,12 @@ const keep = async (t: Tab, id: string, n = 0, more = {}) => expect(await t.keep
 const sale = (b: { idempotencyKey: string }) => ({ appointmentId: `sale-${b.idempotencyKey}`, tokenNo: null, offlineToken: null });
 const sent = () => post.mock.calls.map((c) => (c[0] as { idempotencyKey: string }).idempotencyKey);
 const holds = () => device.idb.rows<BillRow>('bills').map((b) => `${b.id} ${b.state}`);
+/** What the server says it has under the key of a bill of this device, and that the owner removed it. */
+const held = (id: string) => {
+  const b = row(id)!;
+  const bill = JSON.parse((b as unknown as { json: string }).json) as { totalMinor: number; body: { products: Array<{ productId: string; variantId?: string; qty: number; paidMinor: number }> } };
+  return { totalMinor: bill.totalMinor, lines: bill.body.products.map(({ productId, variantId, qty, paidMinor }) => ({ productId, variantId: variantId ?? null, qty, paidMinor })), by: { name: 'Kapil', owner: true } };
+};
 const row = (id: string) => device.idb.rows<BillRow>('bills').find((b) => b.id === id);
 
 beforeEach(() => {
@@ -556,10 +562,42 @@ describe('Jira GRW-798 — a bill whose money was taken is not lost', () => {
   it('D4 — removed by the owner since: the till lets go of it when it is tried again', async () => {
     const t = await tab();
     await keep(t, 'a');
-    post.mockRejectedValue(new ApiError(409, 'This bill was removed by the owner or a manager.', 'bill_removed'));
+    post.mockRejectedValue(new ApiError(409, 'This bill was removed by the owner or a manager.', 'bill_removed', undefined, undefined, { was: held('a') }));
     await t.sendKept(who);
     expect(holds()).toEqual([]);
     expect(notSaved).not.toHaveBeenCalled();
+    // Said on the till, once.
+    expect(device.idb.rows('notices')).toEqual([expect.objectContaining({ id: 'a', tenantId: 'biz', branch: 'mg', was: 'A01', removed: { name: 'Kapil', owner: true } })]);
+  });
+
+  it.each<[string, (was: ReturnType<typeof held>) => unknown]>([
+    ['another total', (was) => ({ ...was, totalMinor: 100 })],
+    ['other lines', (was) => ({ ...was, lines: [{ ...was.lines[0]!, qty: 9 }] })],
+    ['fewer lines', (was) => ({ ...was, lines: [] })],
+    ['a server that does not say', () => undefined],
+  ])('what was removed under its number is not this bill (%s): it stays, refused, and says so', async (_name, change) => {
+    const t = await tab();
+    await keep(t, 'a');
+    post.mockRejectedValue(new ApiError(409, 'This bill was removed by the owner or a manager.', 'bill_removed', undefined, undefined, { was: change(held('a')) }));
+    await t.sendKept(who);
+    expect(holds()).toEqual(['a refused']);
+    expect(row('a')).toMatchObject({ code: 'bill_removed' });
+    expect(device.idb.rows('notices')).toEqual([]);
+  });
+
+  it('nor when it is only asked about: it stays, and is not asked about again', async () => {
+    let t = await tab();
+    await keep(t, 'a');
+    post.mockRejectedValue(cannot());
+    await t.sendKept(who);
+    t = await tab();
+    notSaved.mockResolvedValue({ kept: true, removed: true, was: { ...held('a'), totalMinor: 100 } });
+    await t.sendKept(who);
+    expect(row('a')).toMatchObject({ state: 'refused', code: 'bill_removed' });
+    vi.setSystemTime(NOW + 5 * MIN);
+    const asked = notSaved.mock.calls.length;
+    await t.sendKept(who);
+    expect(notSaved).toHaveBeenCalledTimes(asked);
   });
 
   it('D4 — and one the server has whole is asked about: at once in a page loaded anew, then every 5 minutes; gone when it was removed', async () => {
@@ -579,9 +617,10 @@ describe('Jira GRW-798 — a bill whose money was taken is not lost', () => {
     expect(notSaved.mock.calls[0]![0]).toMatchObject({ location: 'mg', token: 'A01', bill: { idempotencyKey: 'a' } });
     expect(holds()).toEqual(['a refused', 'b refused']);
     vi.setSystemTime(NOW + 5 * MIN);
-    notSaved.mockResolvedValue({ kept: true, removed: true });
+    notSaved.mockResolvedValue({ kept: true, removed: true, was: held('a') });
     await t.sendKept(who);
     expect(holds()).toEqual(['b refused']);
+    expect(device.idb.rows('notices')).toHaveLength(1);
     expect(post).toHaveBeenCalledTimes(2);
   });
 

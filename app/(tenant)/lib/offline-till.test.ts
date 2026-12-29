@@ -16,6 +16,12 @@ import { aBill, anOldBill, offlineDevice } from './test-support/offline-device';
 const WHO = { tenantId: 'biz', userId: 'asha', branches: ['mg'], heldTo: null };
 const recordCounterSale = vi.fn();
 const removeUnsavedBill = vi.fn();
+const offlineNotSaved = vi.fn();
+/** The bill as the server got it. */
+const asGiven = (b: { totalMinor?: number; bill: Record<string, unknown> }) => ({
+  totalMinor: b.totalMinor, by: null,
+  lines: (b.bill.products as Array<{ productId: string; variantId?: string; qty: number; paidMinor: number }>).map(({ productId, variantId, qty, paidMinor }) => ({ productId, variantId: variantId ?? null, qty, paidMinor })),
+});
 vi.mock('./api', async () => {
   class ApiError extends Error {
     constructor(
@@ -26,7 +32,7 @@ vi.mock('./api', async () => {
       super(message);
     }
   }
-  return { ApiError, api: { recordCounterSale: (...a: unknown[]) => recordCounterSale(...a), removeUnsavedBill: (...a: unknown[]) => removeUnsavedBill(...a), offlineNotSaved: async () => ({ kept: true }), registerTill: vi.fn(), meNow: async () => ({ tenant: { id: 'biz' }, member: { userId: 'asha' }, branches: [{ id: 'mg' }], impersonation: null }) } };
+  return { ApiError, api: { recordCounterSale: (...a: unknown[]) => recordCounterSale(...a), removeUnsavedBill: (...a: unknown[]) => removeUnsavedBill(...a), offlineNotSaved: (...a: unknown[]) => offlineNotSaved(...a), registerTill: vi.fn(), meNow: async () => ({ tenant: { id: 'biz' }, member: { userId: 'asha' }, branches: [{ id: 'mg' }], impersonation: null }) } };
 });
 
 const WHY = 'Rung up by mistake';
@@ -40,6 +46,8 @@ beforeEach(() => {
   recordCounterSale.mockReset();
   removeUnsavedBill.mockReset();
   removeUnsavedBill.mockResolvedValue({ removedAt: 'x', removedBy: 'Owner' });
+  offlineNotSaved.mockReset();
+  offlineNotSaved.mockImplementation(async (b) => ({ kept: true, removed: false, was: asGiven(b) }));
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -212,9 +220,9 @@ describe('the loopholes (owner, 2026-11-17)', () => {
     const { ApiError } = await import('./api');
     recordCounterSale.mockRejectedValueOnce(new ApiError(400, 'That price changed', 'invalid_request'));
     await m.sendOfflineOrders(WHO);
-    await m.removeOfflineOrder('o4', WHY);
+    await m.removeOfflineOrder('o4', WHY, true);
     expect(removeUnsavedBill).not.toHaveBeenCalled();
-    await m.removeOfflineOrder('o3', WHY);
+    await m.removeOfflineOrder('o3', WHY, true);
     expect(holds()).toEqual(['o4 waiting']);
   });
 
@@ -229,26 +237,55 @@ describe('the loopholes (owner, 2026-11-17)', () => {
     };
     it('it is given the reason, this device, and the bill whole', async () => {
       const { m } = await refused();
-      expect(await m.removeOfflineOrder('o3', WHY)).toEqual({ gone: true });
+      expect(await m.removeOfflineOrder('o3', WHY, true)).toEqual({ gone: true });
       expect(removeUnsavedBill).toHaveBeenCalledWith('o3', { reason: WHY, deviceKey: expect.any(String), copy: expect.objectContaining({ location: 'mg', token: 'A01', totalMinor: expect.any(Number), reason: 'invalid_request', bill: expect.objectContaining({ idempotencyKey: 'o3' }) }) });
       expect(holds()).toEqual([]);
     });
-    it.each<[string, number, string]>([['a manager’s own', 403, 'own_bill'], ['the server failed', 500, 'internal_error'], ['signed out', 401, 'unauthorized']])('%s: it stays, and what the server said is said', async (_name, status, code) => {
+    it.each<[string, number, string]>([['the server refuses', 403, 'forbidden'], ['the server failed', 500, 'internal_error'], ['signed out', 401, 'unauthorized']])('%s: it stays, and what the server said is said', async (_name, status, code) => {
       const { m, ApiError } = await refused();
       removeUnsavedBill.mockRejectedValue(new ApiError(status, 'The words of the server', code));
-      expect(await m.removeOfflineOrder('o3', WHY)).toEqual({ gone: false, why: status < 500 ? 'The words of the server' : null });
+      expect(await m.removeOfflineOrder('o3', WHY, true)).toEqual({ gone: false, why: status < 500 ? 'The words of the server' : null });
       expect(holds()).toEqual(['o3 refused']);
     });
     it('no internet: it stays', async () => {
       const { m } = await refused();
       removeUnsavedBill.mockRejectedValue(new TypeError('Failed to fetch'));
-      expect(await m.removeOfflineOrder('o3', WHY)).toEqual({ gone: false, why: null });
+      expect(await m.removeOfflineOrder('o3', WHY, true)).toEqual({ gone: false, why: null });
+      expect(holds()).toEqual(['o3 refused']);
+    });
+    it('a manager: the server is given the bill first, and removes the one it has, so none goes that the owner does not see', async () => {
+      const { m } = await refused();
+      expect(await m.removeOfflineOrder('o3', WHY, false)).toEqual({ gone: true });
+      expect(offlineNotSaved).toHaveBeenCalledWith(expect.objectContaining({ key: 'o3', location: 'mg', bill: expect.objectContaining({ idempotencyKey: 'o3' }) }));
+      expect(removeUnsavedBill).toHaveBeenCalledWith('o3', { reason: WHY, deviceKey: expect.any(String) });
+      expect(offlineNotSaved.mock.invocationCallOrder[0]!).toBeLessThan(removeUnsavedBill.mock.invocationCallOrder[0]!);
+    });
+    it('a manager who sent it now: it is the owner’s, and the till asks from then on whether they removed it', async () => {
+      const { m, ApiError } = await refused();
+      removeUnsavedBill.mockRejectedValue(new ApiError(403, 'You took or sent this bill.', 'own_bill'));
+      expect(await m.removeOfflineOrder('o3', WHY, false)).toEqual({ gone: false, why: null, words: 'ownerRemoves' });
+      expect(device.idb.rows<BillRow>('bills')[0]).toMatchObject({ state: 'refused', code: 'cannot_be_saved', reason: 'That price changed' });
+    });
+    it('a manager, and the server does not take it: its words, and nothing is removed', async () => {
+      const { m, ApiError } = await refused();
+      offlineNotSaved.mockRejectedValue(new ApiError(403, 'This till was not set up at this branch.', 'till_unknown'));
+      expect(await m.removeOfflineOrder('o3', WHY, false)).toEqual({ gone: false, why: 'This till was not set up at this branch.' });
+      offlineNotSaved.mockRejectedValue(new TypeError('Failed to fetch'));
+      expect(await m.removeOfflineOrder('o3', WHY, false)).toEqual({ gone: false, why: null });
+      expect(removeUnsavedBill).not.toHaveBeenCalled();
+      expect(holds()).toEqual(['o3 refused']);
+    });
+    it('a manager, and the server has another bill under that number: this one stays', async () => {
+      const { m } = await refused();
+      offlineNotSaved.mockImplementation(async (b) => ({ kept: true, removed: true, was: { ...asGiven(b), totalMinor: 100 } }));
+      expect(await m.removeOfflineOrder('o3', WHY, false)).toEqual({ gone: false, why: null, words: 'otherRemoved' });
+      expect(removeUnsavedBill).not.toHaveBeenCalled();
       expect(holds()).toEqual(['o3 refused']);
     });
     it('it is saved already: the sale stands, and only the copy here goes', async () => {
       const { m, ApiError } = await refused();
       removeUnsavedBill.mockRejectedValue(new ApiError(409, 'This bill is saved.', 'already_saved'));
-      expect(await m.removeOfflineOrder('o3', WHY)).toEqual({ gone: true, savedAs: null });
+      expect(await m.removeOfflineOrder('o3', WHY, true)).toEqual({ gone: true, savedAs: null });
       expect(holds()).toEqual([]);
     });
   });
@@ -264,7 +301,7 @@ describe('the loopholes (owner, 2026-11-17)', () => {
     const bar = readFileSync(path.join(__dirname, '../components/OfflineTillBar.tsx'), 'utf8');
     expect(bar).toContain("const savedBefore = (i: StoredBill) => i.code === 'idempotency_key_in_use';");
     expect(bar).toContain('{why(i)}');
-    expect(bar).toContain("(i.savedAs ? t('alreadySaved', { no: i.savedAs }) : savedBefore(i) ? t('changedSaved', { menu: salesMenu }) : (i.reason ?? t('failedUnknown')))");
+    expect(bar).toContain("(i.savedAs ? t('alreadySaved', { no: i.savedAs }) : savedBefore(i) ? t('changedSaved', { menu: salesMenu }) : i.code === 'bill_removed' ? t('otherRemoved') : i.reason || t('failedUnknown'))");
     expect(bar).toMatch(/\{savedBefore\(i\) \? null : \(\s*<button [^\n]*retryOfflineOrder/);
     expect(bar).toMatch(/savedBefore\(removing\) \? t\('removeSavedBody', \{ menu: salesMenu \}\) : t\('removeBody'/);
     for (const lang of ['en', 'hi']) {
@@ -346,7 +383,7 @@ describe('Jira GRW-796 — what is sent from the store', () => {
     expect(asked()).toEqual(['a', 'b', 'c']);
     expect(await listed()).toEqual(['a refused']);
     // Remove needs the store: it says so, and the order stays.
-    expect(await m.removeOfflineOrder('a', WHY)).toEqual({ gone: false, why: null, phone: true });
+    expect(await m.removeOfflineOrder('a', WHY, true)).toEqual({ gone: false, why: null, phone: true });
     expect(await listed()).toEqual(['a refused']);
     // Retry goes by this tab.
     await m.retryOfflineOrder('a', WHO);
@@ -361,9 +398,9 @@ describe('Jira GRW-796 — what is sent from the store', () => {
     recordCounterSale.mockRejectedValueOnce(new ApiError(400, 'That price changed', 'invalid_request'));
     await m.sendOfflineOrders(WHO);
     device.idb.faults.commit = true;
-    expect(await m.removeOfflineOrder('a', WHY)).toEqual({ gone: false, why: null, phone: true });
+    expect(await m.removeOfflineOrder('a', WHY, true)).toEqual({ gone: false, why: null, phone: true });
     device.idb.faults.commit = false;
-    expect(await m.removeOfflineOrder('a', WHY)).toEqual({ gone: true });
+    expect(await m.removeOfflineOrder('a', WHY, true)).toEqual({ gone: true });
     expect(await listed()).toEqual([]);
   });
 
@@ -504,7 +541,7 @@ describe('UX — plain words, both languages', () => {
     expect(bar).toContain('const needHelp = failed.length + damaged;');
     // Old bills that could not be moved, and a Remove that failed, are said.
     expect(bar).toContain("till.problem ? t('storageProblem') : till.unmoved ? t('unmoved') : null,");
-    expect(bar).toContain("done.phone ? t('removeFailed') : (done.why ?? t('removeNoAnswer'))");
+    expect(bar).toContain("done.phone ? t('removeFailed') : (done.why ?? t(done.words ?? 'removeNoAnswer'))");
     // Only while a bill waits; and a till online with nothing to say draws nothing, as before.
     expect(bar).toContain("waiting > 0 && till.mayClear ? t('mayClear') : null,");
     expect(bar).toContain('if (!open && online && waiting === 0 && needHelp === 0 && renamed.length === 0 && warnings.length === 0) return null;');
