@@ -36,7 +36,7 @@ describe('money is never taken twice against one visit', () => {
   });
 
   it('and the screen says so, in the flow that was asked for', () => {
-    expect(flow).toMatch(/\{visitGone \? \(/);
+    expect(flow).toMatch(/const bookingGone = visitGone && !lostWords;[\s\S]*\{bookingGone \? \(/);
     expect(flow).toMatch(/\{nv\.visitGone\}/);
     // `visitGone` must reach that flow even though there is no visit — otherwise a stale link falls back to
     // the one-page form at desk width, which has nowhere to say it and reads as an ordinary sale.
@@ -50,7 +50,7 @@ describe('money is never taken twice against one visit', () => {
   });
 
   it('a stale token says the same thing, as it always did', () => {
-    expect(flow).toMatch(/\{tokenGone \? \(/);
+    expect(flow).toMatch(/\{waitingGone \? \(/);
     expect(en.newVisit.tokenGone).toMatch(/no longer waiting/);
   });
 

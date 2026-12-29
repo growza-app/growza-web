@@ -12,6 +12,7 @@ import { GiveToStaffSheet } from './GiveToStaffSheet';
 import { SHOW_STEP, useVisibleRows } from './use-visible-rows';
 import { usePhoneLayout } from './use-phone-layout';
 import type { TokenWords } from './token-words';
+import { queueName } from '../../lib/name-or-number';
 
 /**
  * Jira GRW-404 (epic GRW-283) — the day's tokens: Waiting · With stylist · Paid.
@@ -138,7 +139,8 @@ export function TokenBoard({
     const known = MODES.find((m) => m === mode);
     return known ? tcr(`pay.${known}`) : null;
   };
-  const nameOf = (x: TokenRow) => x.customerName ?? x.customerPhone ?? w.noName;
+  // Never by `customerPhone`: every login is sent that one (review, 2026-12-29).
+  const nameOf = (x: TokenRow) => queueName(x) || w.noName;
   /** A waiting token, as the queue's own sheets take it: a waiting client always has a name (GRW-222). */
   const asEntry = (x: TokenRow): QueueEntry => ({ ...x, customerName: nameOf(x) });
 

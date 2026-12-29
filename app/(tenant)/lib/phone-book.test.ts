@@ -195,3 +195,28 @@ describe('guestFromPhoneBook', () => {
     expect(onPicked).toHaveBeenCalledTimes(1);
   });
 });
+
+// QA, 2026-12-29 — a contact kept as "Walk-in" has no name, and a login that can save only the number is told so by the sheet.
+describe('a contact with no real name, and a login that may not add one', () => {
+  it('asks for the name instead of saving "Walk-in" as one', async () => {
+    customers.mockResolvedValue({ rows: [] });
+    createCustomer.mockClear();
+    expect(await settlePhoneBookPick({ name: 'Walk-in', digits: '9811122244' }, BRANCH)).toEqual({ check: { name: null, digits: '9811122244', error: null } });
+    expect(createCustomer).not.toHaveBeenCalled();
+  });
+
+  // Review, 2026-12-29 — that login may not READ the list either, so it is the look-up that is refused, before any save.
+  it('marks it when the look-up itself is refused, and not for a contact with no name', async () => {
+    customers.mockRejectedValue(new ApiError(403, 'Your role does not let you do this.', 'capability_denied'));
+    createCustomer.mockClear();
+    expect(await settlePhoneBookPick({ name: 'Neha', digits: '9811122266' }, BRANCH)).toMatchObject({ check: { name: 'Neha', digits: '9811122266', nameRefused: true } });
+    expect(await settlePhoneBookPick({ name: null, digits: '9811122267' }, BRANCH)).toEqual({ check: { name: null, digits: '9811122267', error: null } });
+    expect(createCustomer).not.toHaveBeenCalled();
+  });
+
+  it('marks the refusal of the name', async () => {
+    customers.mockResolvedValue({ rows: [] });
+    createCustomer.mockRejectedValue(new ApiError(403, 'Your role does not let you do this.', 'capability_denied'));
+    expect(await settlePhoneBookPick({ name: 'Neha', digits: '9811122255' }, BRANCH)).toMatchObject({ check: { name: 'Neha', digits: '9811122255', nameRefused: true } });
+  });
+});

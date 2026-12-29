@@ -29,6 +29,8 @@ export interface SessionInfo {
   tenantId?: string | null;
   /** Emerald v3 — the branch named under the business in the laptop header; null for an owner of several (they have the picker). */
   locationName?: string | null;
+  /** `me.member.userId` — the person signed in, for what this browser keeps per person. Absent or null when unknown. */
+  userId?: string | null;
   /** The person's own name, for the avatar and the account menu. Null until they (or the invite) set one. */
   name?: string | null;
   /** Owner, 2026-11-26 — the picture they picked (`AVATAR_KEYS`); null: the face drawn from their number. */

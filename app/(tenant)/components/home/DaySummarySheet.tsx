@@ -13,6 +13,7 @@ import { useNoProvider } from '../../lib/use-no-provider';
 import { branchTag } from '../../lib/day-summary-view';
 import { GivenAwayCard } from './GivenAwayCard';
 import { ShopDayBody } from './ShopDayBody';
+import { nameOrNumber } from '../../lib/name-or-number';
 
 /**
  * Jira GRW-222 — the end-of-day readout: what came in, how, and who did it.
@@ -223,8 +224,8 @@ export function DaySummarySheet({
                     <ul>
                       {data.clients.newNames.map((c) => (
                         <li key={c.id}>
-                          <Avatar name={c.name} id={c.id} size={28} />
-                          <span>{c.name ?? t.unnamed}</span>
+                          <Avatar name={c.name ?? c.phone ?? null} id={c.id} size={28} />
+                          <span>{nameOrNumber(c.name, c.phone, t.unnamed)}</span>
                         </li>
                       ))}
                     </ul>
@@ -238,8 +239,8 @@ export function DaySummarySheet({
                     <ul>
                       {data.clients.noShowNames.map((c) => (
                         <li key={c.id}>
-                          <Avatar name={c.name} id={c.id} size={28} />
-                          <span>{c.name ?? t.unnamed}</span>
+                          <Avatar name={c.name ?? c.phone ?? null} id={c.id} size={28} />
+                          <span>{nameOrNumber(c.name, c.phone, t.unnamed)}</span>
                         </li>
                       ))}
                     </ul>
@@ -253,8 +254,8 @@ export function DaySummarySheet({
                     <ul>
                       {data.clients.topSpenders.map((c) => (
                         <li key={c.id}>
-                          <Avatar name={c.name} id={c.id} size={28} />
-                          <span>{c.name ?? t.unnamed}</span>
+                          <Avatar name={c.name ?? c.phone ?? null} id={c.id} size={28} />
+                          <span>{nameOrNumber(c.name, c.phone, t.unnamed)}</span>
                           <strong>{rupees(c.revenueMinor)}</strong>
                         </li>
                       ))}

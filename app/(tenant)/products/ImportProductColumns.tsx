@@ -4,7 +4,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { useAreas } from '../components/SessionProvider';
 import { samplesFor } from '../services/import-columns';
-import { FIELDS, fieldAt, matchedAll, missingRequired, withColumnAs, type ColumnMap, type Field } from './product-import';
+import { FIELDS, fieldAt, matchedAll, missingRequired, notOffered, withColumnAs, type ColumnMap, type Field } from './product-import';
 
 /**
  * Match the columns of the owner's file to what a product needs.
@@ -21,6 +21,7 @@ export function ImportProductColumns({
   onMap,
   sizesOn = false,
   suppliersOn = false,
+  without,
   remember = false,
   onRemember,
   remembered = false,
@@ -35,6 +36,12 @@ export function ImportProductColumns({
   sizesOn?: boolean;
   /** Jira GRW-775 — a Supplier column is offered only where the supplier list can be opened (a shop's Stock › Suppliers). */
   suppliersOn?: boolean;
+  /**
+   * Retail QA 2026-12-29 — the fields a column cannot become here: the same list the match was made without (`notOffered`), so
+   * the short list and the choices under Change always agree. Left out, it is made from the two switches above, for one who is
+   * sent what things cost.
+   */
+  without?: readonly Field[];
   /** Jira GRW-770 — keep this match for the business's next file with the same columns. */
   remember?: boolean;
   onRemember?: (on: boolean) => void;
@@ -48,10 +55,10 @@ export function ImportProductColumns({
   const [changing, setChanging] = useState(() => !matchedAll(map));
   const missing = missingRequired(map);
   const label = (f: Field) => (!counted && f === 'name' ? t('fields.nameUncounted') : t(`fields.${f}`));
-  // Jira GRW-775 — a Supplier column only where the business keeps a supplier list it can open (a shop's Stock › Suppliers).
-  const availableFields = counted
-    ? FIELDS.filter((f) => (sizesOn || f.key !== 'colour') && (suppliersOn || f.key !== 'supplier'))
-    : FIELDS.filter((f) => f.key !== 'stock' && f.key !== 'lowStock' && f.key !== 'barcode' && f.key !== 'sku' && f.key !== 'hsn' && f.key !== 'brand' && f.key !== 'colour' && f.key !== 'supplier');
+  // Code review 2026-12-29, sixth pass #2 — ONE list (`notOffered`). This step had a second one for a business that keeps no count,
+  // so the short list said a column was read that Change could not give back.
+  const notHere = without ?? notOffered({ sizesOn, suppliersOn, expiryOn: true, counted, seesCost: true });
+  const availableFields = FIELDS.filter((f) => !notHere.includes(f.key));
   const headerOf = (i: number) => headers[i] || t('column', { n: i + 1 });
   const unused = headers.map((_, i) => i).filter((i) => fieldAt(map, i) === null);
 
@@ -88,7 +95,7 @@ export function ImportProductColumns({
               ))}
             </div>
           )}
-          <ul className="import-cols">
+          <ul className="import-cols is-roomy">
             {headers.map((_, i) => {
               const samples = samplesFor(rows, i);
               return (

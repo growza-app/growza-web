@@ -21,7 +21,7 @@ describe('points follow the bill they were quoted for', () => {
     expect(hook).toContain('const spends = wanted && allowed;');
     expect(hook).toContain('redeemPoints: spends ? rewards.maxRedeemable : 0,');
     expect(hook).toContain('redeemMinor: spends ? rewards.discountMinor : 0,');
-    expect(hook).toContain('checking: wanted && key !== null && !fresh,');
+    expect(hook).toContain('const checking = wanted && key !== null && !fresh;');
   });
   it('the points row says it is checking', () => {
     expect(row).toContain("{checking ? t('checking') : t('off', { amount: money(rewards.discountMinor) })}");
@@ -40,11 +40,13 @@ describe('points follow the bill they were quoted for', () => {
 
 describe('the cashier\'s points choice outlives a bill that cannot take them (QA 2026-11-17, finding 3)', () => {
   it('is kept apart from what the bill allows, and only a tap or another guest clears it', () => {
-    expect(hook).toContain('const [wanted, setWanted] = useState(false);');
-    expect(hook).toContain('useEffect(() => setWanted(false), [clientId]);');
+    // QA 2026-12-29 — kept as whose points they are, so a bill back from Hold brings its client and the choice together.
+    expect(hook).toContain('const [wantedFor, setWantedFor] = useState<string | null>(null);');
+    expect(hook).toContain('const wanted = clientId !== null && wantedFor === clientId;');
+    expect(hook).toContain('setWantedFor((was) => (was === clientId ? was : null));');
     expect(hook).toContain('const allowed = fresh && rewards !== null && rewards.maxRedeemable > 0;');
     expect(hook).toContain('const usePoints = wanted && (!fresh || allowed);');
-    expect(hook).toContain('toggle: () => setWanted((on) => !on),');
+    expect(hook).toContain('toggle: () => setWantedFor(wanted ? null : clientId),');
     expect(hook).not.toContain('setUsePoints(false)');
   });
 });

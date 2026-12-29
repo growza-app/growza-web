@@ -46,8 +46,9 @@ describe('#10 — voice search says where the audio goes', () => {
 describe('#14 — signing out forgets the people this tab remembered', () => {
   it('clears the remembered client and the held bills from sessionStorage before leaving', () => {
     const src = read('../lib/sign-out.ts');
-    expect(src).toContain("if (key.startsWith('wa-booking:') || key.startsWith('growza.heldBills.')) sessionStorage.removeItem(key);");
-    expect(src.indexOf('sessionStorage.removeItem')).toBeLessThan(src.indexOf('window.location.assign(SIGN_IN_PATH)'));
+    expect(src).toContain("const KEPT_IN_THIS_TAB = ['wa-booking:', 'growza.heldBills.', 'growza.toBuyUnsaved.'];");
+    expect(src).toContain('if (KEPT_IN_THIS_TAB.some((prefix) => key.startsWith(prefix))) sessionStorage.removeItem(key);');
+    expect(src.indexOf('  forgetKept();')).toBeLessThan(src.indexOf('window.location.assign(SIGN_IN_PATH)'));
   });
 });
 

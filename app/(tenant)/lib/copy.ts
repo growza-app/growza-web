@@ -229,6 +229,8 @@ export const copy = {
      * (`common.noProvider`, via `useNoProvider`) give the row one name; a test keeps the two the same.
      */
     noProvider: (noun: string) => `No ${noun}`,
+    /** Security, 2026-12-29 — a client with no name, in the file as on the screen (`reports.noName`). */
+    noName: 'No name',
 
     tabs: {
       todo: 'What to do',

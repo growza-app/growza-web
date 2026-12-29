@@ -14,6 +14,7 @@ import { useBranch } from '../components/BranchProvider';
 import { SearchClear } from '../components/SearchClear';
 import { useAreas } from '../components/SessionProvider';
 import { useNouns } from '../lib/use-nouns';
+import { nameOrNumber, numberBeside } from '../lib/name-or-number';
 
 const EMPTY: SearchResult = { customers: [], bookings: [] };
 
@@ -139,20 +140,20 @@ export function SearchClient({ timezone, showBranch = false }: { timezone: strin
                   {/* Jira GRW-307 — the client, one tap away: opens their card (visits, bookings,
                       call, edit) where you are, the same card the Clients screen opens. */}
                   <button type="button" className="res-main" onClick={() => setOpenClientId(c.id)}>
-                    <div className="avatar">{initials(c.name)}</div>
+                    <div className="avatar">{initials(c.name ?? c.phone)}</div>
                     <div style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
                       <div style={{ fontWeight: 620, fontSize: 14 }}>
-                        {c.name ?? t('unknown')}
+                        {nameOrNumber(c.name, c.phone, t('unknown'))}
                         {showBranch ? <span className="chip cust-branch-chip">{c.branchName}</span> : null}
                       </div>
                       <div className="muted" style={{ fontSize: 13 }}>
-                        {shop ? (c.phone ?? '') : `${c.phone ? `${c.phone} · ` : ''}${t('visits', { count: c.visitCount })}`}
+                        {shop ? (numberBeside(c.name, c.phone) ?? '') : `${numberBeside(c.name, c.phone) ? `${c.phone} · ` : ''}${t('visits', { count: c.visitCount })}`}
                       </div>
                     </div>
                   </button>
                   {/* GRW-199 — no number, no call button. */}
                   {c.phone && (
-                    <a className="call" href={`tel:${dialable(c.phone)}`} aria-label={t('call', { name: c.name ?? t('customer') })}>
+                    <a className="call" href={`tel:${dialable(c.phone)}`} aria-label={t('call', { name: nameOrNumber(c.name, c.phone, t('customer')) })}>
                       <IconPhone />
                     </a>
                   )}
@@ -174,7 +175,7 @@ export function SearchClient({ timezone, showBranch = false }: { timezone: strin
                       · {formatTime(b.startAt, timezone)}
                     </div>
                     <div className="muted" style={{ fontSize: 13 }}>
-                      {b.customerName ?? t('unknown')} · {b.serviceName}
+                      {nameOrNumber(b.customerName, b.customerNumber, t('unknown'))} · {b.serviceName}
                       {b.providerName ? ` · ${b.providerName}` : ''}
                       {showBranch ? ` · ${b.branchName}` : ''}
                     </div>

@@ -8,6 +8,7 @@ import { whatsappHref } from '../lib/receipt-text';
 import { waDigits } from '../components/BookingSheet';
 import { IconClose, IconPhone, IconWhatsApp } from '../components/icons';
 import { useDialog } from '../../shared/a11y/useDialog';
+import { listedClient } from '../lib/name-or-number';
 
 /**
  * The people behind a What-to-do card, each with a WhatsApp button and a
@@ -34,6 +35,7 @@ export function MessageClientsSheet({
   onClient?: (id: string) => void;
 }) {
   const t = useTranslations('reports.todo.sheet');
+  const r = useTranslations('reports');
   const locale = useLocale();
   const panel = useRef<HTMLDivElement>(null);
   useDialog(panel, { onClose, initialFocus: 'container' });
@@ -51,6 +53,7 @@ export function MessageClientsSheet({
         </div>
         <ul className="td-people">
           {clients.map((c) => {
+            const who = listedClient(c, r('noName'));
             const meta = [
               c.lastVisitDays === null ? null : t('lastIn', { n: c.lastVisitDays }),
               c.intervalDays === null ? null : t('usually', { days: c.intervalDays }),
@@ -65,9 +68,9 @@ export function MessageClientsSheet({
                   disabled={!onClient}
                   onClick={onClient ? () => onClient(c.customerId) : undefined}
                 >
-                  <span className="rp-avatar">{c.initial}</span>
+                  <span className={who.nobody ? 'rp-avatar is-nobody' : 'rp-avatar'}>{who.initial}</span>
                   <span className="td-person-text">
-                    <span className="td-person-name">{c.name}</span>
+                    <span className="td-person-name">{who.text}</span>
                     <span className="td-person-meta">{meta.join(' · ')}</span>
                   </span>
                 </button>
@@ -82,7 +85,7 @@ export function MessageClientsSheet({
                     </a>
                   </span>
                 ) : (
-                  <span className="td-person-quiet">{t(c.optedOut ? 'noNumber' : 'noPhone')}</span>
+                  <span className="td-person-quiet">{t(c.optedOut ? 'noNumber' : c.numberHidden ? 'numberHidden' : 'noPhone')}</span>
                 )}
               </li>
             );

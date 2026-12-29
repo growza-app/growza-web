@@ -52,6 +52,7 @@ export function PaymentDone({
   bill,
   billWith,
   phone: givenPhone,
+  guestOnFile = false,
   onNextCustomer,
   onDone,
   fixHref = '/appointments',
@@ -91,6 +92,12 @@ export function PaymentDone({
   billWith?: (rewards: VisitRewards) => ReceiptRow[];
   /** The client's number, when the sale has one. With none, the screen asks for it. */
   phone: string | null;
+  /**
+   * Review, 2026-12-29 — the bill has a customer on it, and this login is not sent their number. The box is empty, so the
+   * screen says so: a number typed here gets the bill and is not saved. It was offered as the customer's, and refused with
+   * "Only the owner or a manager can save a number after payment".
+   */
+  guestOnFile?: boolean;
   onNextCustomer: () => void;
   onDone: () => void;
   /** Controlled by a form that also uses the setting itself (PayFlow's taps); otherwise this screen keeps it. */
@@ -124,11 +131,12 @@ export function PaymentDone({
 
   // Said, chimed and felt, once, as the screen arrives. The sound box owners trust says the amount; so does this.
   // Read from storage here rather than from `sound`, which is still its default on the first render.
-  // Once per sale, however often React mounts the screen (dev mode mounts it twice on purpose).
-  const said = useRef<string | null>(null);
+  // Once per sale, however often React mounts the screen (dev mode mounts it twice on purpose) — and one screen is one sale: a
+  // bill kept on this device changes its id here when it is sent (QA 2026-12-29).
+  const said = useRef(false);
   useEffect(() => {
-    if (said.current === appointmentId) return;
-    said.current = appointmentId;
+    if (said.current) return;
+    said.current = true;
     if (!(soundProp ?? soundIsOn())) return;
     buzz(BUZZ.done);
     chime();
@@ -151,6 +159,7 @@ export function PaymentDone({
    * give it. Never in the bill's way — the `wa.me` tab is already opening when this runs, and a failure says so
    * quietly rather than taking the screen.
    */
+  const guestHidden = guestOnFile && !givenPhone;
   const [phone, setPhone] = useState(givenPhone);
   const [kept, setKept] = useState<'saving' | 'done' | 'failed' | 'notAllowed' | 'otherBranch' | null>(null);
   /*
@@ -166,6 +175,11 @@ export function PaymentDone({
    */
   const [billNow, setBillNow] = useState(bill);
   const [earnedLate, setEarnedLate] = useState(0);
+  // QA 2026-12-29 — another bill from the till is the same sale sent since: its number is on it, and a client can be kept on it now.
+  useEffect(() => {
+    setBillNow(bill);
+    setKept(null);
+  }, [bill]);
   const keepClient = async (typed: string): Promise<ReceiptRow[] | null> => {
     if (kept) return null;
     setKept('saving');
@@ -245,7 +259,8 @@ export function PaymentDone({
         phone={phone}
         compactPreview
         till={Boolean(printSlot)}
-        onNumberGiven={givenPhone ? undefined : keepClient}
+        onNumberGiven={givenPhone || guestHidden ? undefined : keepClient}
+        numberHidden={guestHidden}
         onSentElsewhere={(to) => void api.billSentElsewhere(appointmentId, to).catch(() => undefined)}
         // Owner, 2026-11-16 — "remove make receipt": on a till that prints, Print bill IS the receipt (it issues the
         // invoice itself), so a second way to make one is not drawn. The salon keeps its button.
@@ -271,6 +286,7 @@ export function PaymentDone({
                 ) : null}
               </p>
             ) : null}
+            {guestHidden ? <p className="pf-kept">{t('guestOnBill', { client: nounInSentence(clientNoun) })}</p> : null}
             {undo && undo !== 'busy' ? (
               <p className={undo === 'done' ? 'pf-kept' : 'pf-error pf-kept'} role="status">
                 {undo === 'done'

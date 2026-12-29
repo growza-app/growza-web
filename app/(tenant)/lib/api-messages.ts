@@ -507,6 +507,8 @@ export const API_MESSAGES_HI: Record<string, string> = {
   'That client record is not available': 'वह ग्राहक रिकॉर्ड उपलब्ध नहीं है',
   'That client asked to be deleted': 'उस ग्राहक ने हटाने को कहा था',
   'That number belongs to a client who was deleted. Restore them first, or use a different number.': 'यह नंबर एक हटाए गए ग्राहक का है। पहले उन्हें वापस लाएँ, या दूसरा नंबर इस्तेमाल करें।',
+  // Security, 2026-12-29 — the same refusal for a login that may not restore: not that somebody was deleted.
+  'This number cannot be used now. Ask the owner.': 'यह नंबर अभी इस्तेमाल नहीं हो सकता। मालिक से पूछें।',
   'This visit has already been recorded': 'यह विज़िट पहले ही दर्ज हो चुकी है',
   'This walk-in is no longer waiting': 'यह वॉक-इन अब इंतज़ार में नहीं है',
   'This token has already been given to a stylist or paid': 'यह टोकन पहले ही स्टाइलिस्ट को दिया जा चुका है या इसका भुगतान हो चुका है',
@@ -551,7 +553,17 @@ export const API_MESSAGES_HI: Record<string, string> = {
   'Say whether somebody is taking this, or nobody is': 'बताएँ कि इसे कोई ले रहा है या कोई नहीं',
   'Those services are sold at different branches. Book them separately.': 'ये सेवाएँ अलग-अलग ब्रांच में दी जाती हैं। इन्हें अलग-अलग बुक करें।',
   'This booking is already closed, so it can\'t be changed.': 'यह बुकिंग बंद हो चुकी है, इसलिए इसे बदला नहीं जा सकता।',
+  // QA, 2026-12-29 — the old words, which an API a deploy behind still sends, and the new.
   'This visit is already against a client': 'यह विज़िट पहले से किसी ग्राहक के नाम है',
+  'The system is busy. Wait a moment and try again.': 'सिस्टम अभी व्यस्त है। थोड़ी देर बाद फिर से कोशिश करें।',
+  'This bill was already saved, and then cancelled or returned. Look for it in Orders. For a new customer, start a new bill.': 'यह बिल पहले ही सेव हो चुका था, और बाद में रद्द या वापस किया गया। इसे ऑर्डर में देखें। नए ग्राहक के लिए नया बिल शुरू करें।',
+  'Someone else just took payment for this order.': 'इस ऑर्डर का भुगतान अभी किसी और ने ले लिया है।',
+  'Payment for this order was already taken, the way you first sent it. What you changed since was not saved. Open the bill to see how it was paid.': 'इस ऑर्डर का भुगतान पहले ही लिया जा चुका है, जैसा आपने पहली बार भेजा था। बाद में जो बदला, वह सेव नहीं हुआ। भुगतान कैसे हुआ, यह बिल में देखें।',
+  "This bill was already sent before you changed it. Look for it in today's bills. Then clear this bill and reload the page. If it was there, correct it there, or ring up only what you added. If it was not, ring it up again.": 'यह बिल बदलने से पहले भेजा जा चुका था। इसे आज के बिलों में देखें। फिर यह बिल हटाएँ और पेज फिर से खोलें। बिल वहाँ था, तो उसे वहीं ठीक करें, या सिर्फ़ वही बिल करें जो बाद में जोड़ा था। नहीं था, तो फिर से बिल करें।',
+  "This visit was already saved before you changed it, but not paid. Look for it in today's bookings. Then clear this bill and reload the page. If it was there, change it and take the payment there. If it was not, ring it up again.": 'यह विज़िट बदलने से पहले सेव हो चुकी थी, पर भुगतान नहीं हुआ था। इसे आज की बुकिंग में देखें। फिर यह बिल हटाएँ और पेज फिर से खोलें। विज़िट वहाँ थी, तो उसे वहीं बदलें और भुगतान लें। नहीं थी, तो फिर से बिल करें।',
+  "This order was already sent before you changed it. Open the table's bill. Then clear this order and reload the page. If it was there, send only what you added. If it was not, send it again.": 'यह ऑर्डर बदलने से पहले भेजा जा चुका था। टेबल का बिल खोलें। फिर यह ऑर्डर हटाएँ और पेज फिर से खोलें। ऑर्डर वहाँ था, तो सिर्फ़ वही भेजें जो बाद में जोड़ा था। नहीं था, तो फिर से भेजें।',
+  "This visit was already saved before you changed it. Close this and look in today's bookings. If it is there, change it there. If it is not, add it again.": 'यह विज़िट बदलने से पहले सेव हो चुकी थी। इसे बंद करें और आज की बुकिंग में देखें। वहाँ हो, तो वहीं बदलें। न हो, तो फिर से जोड़ें।',
+  'A customer is already on this bill. Reload to see who.': 'इस बिल पर पहले से एक ग्राहक है। कौन है, यह देखने के लिए पेज फिर से खोलें।',
   'That request key was already used for another visit. Try again.': 'यह अनुरोध किसी दूसरी विज़िट के लिए पहले ही इस्तेमाल हो चुका है। फिर कोशिश करें।',
   'That amount is far more than this visit usually costs. Check it, or confirm it is right.': 'यह रकम इस विज़िट की आम कीमत से कहीं ज़्यादा है। इसे देख लें, या सही होने की पुष्टि करें।',
   'Only a finished booking can be corrected': 'सिर्फ़ पूरी हो चुकी बुकिंग ही ठीक की जा सकती है',
@@ -846,6 +858,10 @@ const TABLE_MESSAGES: Array<[RegExp, (m: RegExpExecArray) => string]> = [
   // Jira GRW-779 — a delivery against an order comes from the order's supplier.
   [/^This order is to (.+)\. Keep that supplier\.$/s, (m) => `यह ऑर्डर ${m[1]} को है। वही सप्लायर रखें।`],
   [/^"(.+)" size (.+) is in the file twice$/s, (m) => `"${m[1]}" का साइज़ ${m[2]} फ़ाइल में दो बार है`],
+  // Retail QA 2026-12-29 (blind QA) — a file's row that names its product: `पंक्ति 1: "Hockey Stick 6" is already on this branch's shelf`.
+  [/^"(.+)" is in the file twice$/s, (m) => `"${m[1]}" फ़ाइल में दो बार है`],
+  [/^"(.+)" is already on this branch's shelf$/s, (m) => `"${m[1]}" इस ब्रांच की शेल्फ़ पर पहले से है`],
+  [/^"(.+)" is already on this branch's menu$/s, (m) => `"${m[1]}" इस ब्रांच के मेन्यू में पहले से है`],
   // Jira GRW-734 — a dish with sizes takes an area's % change.
   [/^(.+) has sizes\. It takes the area’s % change, not one price\.$/s, (m) => `${m[1]} के साइज़ हैं। इस पर एरिया का % बदलाव लगता है, एक कीमत नहीं।`],
   // Jira GRW-735 — a coupon that is not good on this bill. The date and the amount stay as the server wrote them.
@@ -878,9 +894,22 @@ const TABLE_MESSAGES: Array<[RegExp, (m: RegExpExecArray) => string]> = [
   [/^(.+) already has guests\. Join the two tables instead\.$/s, (m) => `${m[1]} पर पहले से मेहमान हैं। दोनों टेबल जोड़ दें।`],
   [/^(.+) has no open bill\. Move the guests there instead\.$/s, (m) => `${m[1]} पर कोई खुला बिल नहीं है। मेहमानों को वहाँ ले जाएँ।`],
   [/^(.+) has a payment — settle it first\.$/s, (m) => `${m[1]} पर पैसे लिए जा चुके हैं — पहले बिल पूरा करें।`],
+  // QA, 2026-12-29 — a name given to a number that is already a customer with no name. The word is the business's own.
+  [/^(\+91 \d{5} \d{5}) is already a (.+) with no name\. Add the name on the \2’s own page\.$/s, (m) => {
+    const who = { guest: 'मेहमान', patient: 'मरीज़', buyer: 'ख़रीदार' }[m[2]!] ?? 'ग्राहक';
+    return `${m[1]} पहले से ${who} है, बिना नाम के। नाम उस ${who} के अपने पेज पर जोड़ें।`;
+  }],
+  // QA, 2026-12-29 — a deleted customer's number, in the business's own word, and what this login can do about it.
+  [/^That number belongs to an? (.+) who was deleted\. (Restore them first, or use|Use) a different number\.$/s, (m) => {
+    const who = { guest: 'मेहमान', patient: 'मरीज़', buyer: 'ख़रीदार' }[m[1]!] ?? 'ग्राहक';
+    const next = { R: 'पहले उन्हें वापस लाएँ, या दूसरा नंबर इस्तेमाल करें।', U: 'दूसरा नंबर इस्तेमाल करें।' }[m[2]![0] as 'R' | 'U'];
+    return `यह नंबर एक हटाए गए ${who} का है। ${next}`;
+  }],
   // Owner, 2026-12-26 — a paid bill edited: the two refusals that carry a number.
   [/^A bill can be changed for (\d+) days after it was made$/s, (m) => `बिल बनने के ${m[1]} दिन तक ही बदला जा सकता है`],
   [/^The discount can be at most what is left of the bill, (₹[\d,.]+)$/s, (m) => `छूट बिल की बची रकम से ज़्यादा नहीं हो सकती, ${m[1]}`],
+  // QA 2026-12-29 — a booking's payment changed and sent again, in the business's own word for a booking.
+  [/^Payment for this (.+) was already taken, the way you first sent it\. What you changed since was not saved\. Open the \1 to see how it was paid\.$/s, () => 'यह भुगतान पहले ही लिया जा चुका है, जैसा आपने पहली बार भेजा था। बाद में जो बदला, वह सेव नहीं हुआ। भुगतान कैसे हुआ, यह बुकिंग में देखें।'],
 ];
 
 function localiseTableMessage(message: string): string | null {
@@ -902,7 +931,8 @@ export function localiseApiMessage(message: string, lang: string): string {
   // "Row 12: An HSN code is 4 to 8 digits" — a spreadsheet import names the row, then says why. The "why" is one of the
   // sentences above, so it is translated on its own and the row keeps its number.
   const row = /^Row (\d+): (.+)$/s.exec(message);
-  return row ? `पंक्ति ${row[1]}: ${API_MESSAGES_HI[row[2]!] ?? row[2]}` : message;
+  // A reason with the row's own name in it ("Gel" is in the file twice) is one of the shapes, not one of the sentences.
+  return row ? `पंक्ति ${row[1]}: ${API_MESSAGES_HI[row[2]!] ?? localiseTableMessage(row[2]!) ?? row[2]}` : message;
 }
 
 /**
@@ -913,6 +943,8 @@ export function localiseApiMessage(message: string, lang: string): string {
 const BARE_REFUSALS: Record<string, { en: string; hi: string }> = {
   forbidden: { en: 'You do not have access to this.', hi: 'आपको इसकी अनुमति नहीं है।' },
   unauthorized: { en: 'You have been signed out. Please sign in again.', hi: 'आप साइन आउट हो गए हैं। कृपया फिर से साइन इन करें।' },
+  // The browser's own (`NOT_RENEWED`, session-renewal.ts): the sign-in could not be renewed just now, so nothing was done.
+  session_not_renewed: { en: 'Your sign-in could not be checked just now, so nothing was saved. Try again in a moment.', hi: 'अभी आपका साइन इन जाँचा नहीं जा सका, इसलिए कुछ सेव नहीं हुआ। थोड़ी देर में फिर से कोशिश करें।' },
 };
 
 export function bareRefusalMessage(code: string, lang: string): string | null {

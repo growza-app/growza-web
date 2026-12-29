@@ -2,6 +2,7 @@ import { ORDER_CHANNEL_WORD } from '@growza-app/shared';
 import type { ReturnLine } from '../return-line';
 import type { DocumentTicket, KitchenSlips, KitchenTicketDto, OrderType } from '../api-types';
 import type { BillData, KotData } from './ticket';
+import { displayPhone } from '../phone';
 
 /**
  * Jira GRW-713 — what the API answers, turned into what a ticket prints. Pure: every word and every figure's format
@@ -79,10 +80,17 @@ export interface BillFormat {
   when: (iso: string) => string;
 }
 
-/** A walk-in is no name at all on a bill: the line stays for the pen, as the owner's sample has it. */
-function guestName(name: string): string | null {
+/**
+ * A walk-in is no name at all on a bill: nobody, and the bill then has no "Name:" line (QA, 2026-12-29).
+ *
+ * Owner, 2026-12-29 — a customer who is a number alone (a shop's or a kitchen's bill with a number and no name) is
+ * printed by that number, `+91 98765 43210`: the bill has somebody on it. The receipt
+ * the till makes with no internet names them by this too.
+ */
+export function guestName(name: string, phone?: string | null): string | null {
   const n = name.trim();
-  return n && n.toLowerCase() !== 'walk-in' ? n : null;
+  if (n && n.toLowerCase() !== 'walk-in') return n;
+  return phone?.trim() ? displayPhone(phone) : null;
 }
 
 /** The one tax rate every line shares, in percent, halved for CGST and SGST; null when the lines differ. */
@@ -118,7 +126,7 @@ export function billFromDocument(doc: DocumentTicket, words: BillWords, fmt: Bil
     gstin: doc.supplier.gstin,
     fssai: doc.supplier.fssai,
     docTitle: words.docTitle(doc.docType),
-    customerName: guestName(doc.customerName),
+    customerName: guestName(doc.customerName, doc.customerPhone),
     when: fmt.when(doc.issuedAt),
     orderLabel: destinationOf(doc.channel, { orderType: doc.orderType, tableName: doc.tableName, words: words.orderType }),
     cashier: doc.cashierName,

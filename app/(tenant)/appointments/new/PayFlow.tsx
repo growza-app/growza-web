@@ -1,5 +1,7 @@
 'use client';
 
+import { deletedCustomer, type RefusedNumber } from '../../lib/deleted-customer';
+import { RestoreCustomer } from '../../components/RestoreCustomer';
 import Link from '../../../shared/AppLink';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
@@ -11,12 +13,15 @@ import type { AddonGroup, Appointment, Offer, PaymentMode, Product, ProductCateg
 import type { QueueEntry } from '../../lib/home-types';
 import { receiptRows, splitSized, type ReceiptRow } from '../../lib/receipt-text';
 import { thankYouFrom } from '../../lib/social-links';
-import { billGoesByNumber, billNumberOf, tokenOnBill } from '../../lib/bill-number';
+import { ANSWER_LIMIT_MS } from '../../lib/answer-limit';
+import { billGoesByNumber, billNumberWithin, tokenOnBill } from '../../lib/bill-number';
+import { numberAloneIsACustomer, shopSaleNeedsNoName } from './walk-in-sale';
+import { nameOrNumber, queueName, realName } from '../../lib/name-or-number';
 import { useFitToWindow } from '../../lib/use-fit-to-window';
 import { displayPhone } from '../../lib/phone';
 import { formatDate } from '../../lib/format';
 import { RedeemRow } from '../../components/RedeemRow';
-import { useRewardQuote } from '../../lib/use-reward-quote';
+import { useRewardQuote, type HeldPoints } from '../../lib/use-reward-quote';
 import { ServicePhoto } from '../../components/ServicePhoto';
 import { ProductPhoto } from '../../components/ProductPhoto';
 import { ALL_CATEGORIES, DeskProductCategories, NO_CATEGORY } from '../../products/DeskProductCategories';
@@ -51,7 +56,7 @@ import { canAddSize, groupProductLines, hasSizes, productLineKey, sizedName, siz
 import { expiredRefusal, expiryKey, leftToSell, maySellExpired, noteFor, refusedForExpiry, withSellAnyway, type ExpiredNote } from '../../lib/till-expiry';
 import { ExpiryNote } from './ExpiryNote';
 import { hasAreaPrices, withAreaPrices, type AreaPricing } from '../../lib/area-prices';
-import { useBillOffers } from '../../lib/use-bill-offers';
+import { useBillOffers, type OffersAnswer } from '../../lib/use-bill-offers';
 import { CouponRow, OfferLines } from './CouponRow';
 import { SizeSheet } from './SizeSheet';
 import { ScanBarcodeButton } from '../../components/ScanBarcode';
@@ -70,9 +75,13 @@ import { useWaiter } from '../../pos/waiter';
 import type { DiningTable } from '../../lib/api';
 import type { KitchenSlips, KitchenTicketDto, VisitRewards } from '../../lib/api-types';
 import { receiptRewardsFrom } from '../../lib/receipt-rewards';
-import { slipsOf } from '../../lib/print/from-api';
+import { guestName, slipsOf } from '../../lib/print/from-api';
 import type { BillData } from '../../lib/print/ticket';
-import { keepOfflineOrder, neverArrived, nextOfflineCount, offlineTokenOf, tillLetter, deviceKey, useOfflineTill, type OfflineOrderBody } from '../../lib/offline-till';
+import { changedWords } from '../../lib/sent-again';
+import { useSalesMenu } from '../../lib/use-sales-menu';
+import { hasOrderQueue } from '../../lib/areas';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { hasLastWord, keepOfflineOrder, lostAfter, neverArrived, noAnswer, type LostSend, nextOfflineCount, offlineTokenOf, tillLetter, deviceKey, useAnsweredAs, useOfflineOrders, useOfflineTill, useOnline, type AnsweredSale, type OfflineOrderBody } from '../../lib/offline-till';
 import { OfflineTillBar } from '../../components/OfflineTillBar';
 import { DiscountSheet } from './DiscountSheet';
 import { freeBillBlock, isFreeBill, shownPercent } from './bill-discount';
@@ -123,6 +132,8 @@ interface Sale {
   /** Jira GRW-716 — taken with no internet: its till's token ("A12") and the receipt the till printed itself. */
   offlineToken?: string;
   receipt?: BillData;
+  /** QA 2026-12-29 — kept on this device, not sent yet: what this screen shows once the server has it, under its own number. */
+  savedAs?: (r: AnsweredSale, billNo: string | null) => Partial<Sale>;
 }
 
 /**
@@ -133,6 +144,10 @@ interface Sale {
  * who it served. Taken with open eyes: a name with no number cannot be matched to anything, so two Rameshes are
  * two rows and a returning Ramesh is a third. The number — when the client gives one — is what makes them one
  * person, which is why the sheet still asks for it and why ③ still offers to keep it.
+ *
+ * Owner, 2026-12-29 — at a shop, `none` is also a bill that may be paid: a bill of products needs no customer name
+ * there, and is recorded as the branch's walk-in sale (`shopSaleNeedsNoName`). This replaces the shop part of the
+ * owner's 2026-11-22 rule (Jira GRW-747). A salon's bill, and any bill with a service on it, still needs a name.
  */
 type Client =
   | { kind: 'none' }
@@ -186,9 +201,9 @@ export function spread(lines: readonly { priceMinor: number }[], totalMinor: num
 
 
 export function PayFlow({
-  token,
+  token: tokenNow,
   tokenGone,
-  visit,
+  visit: visitNow,
   visitGone = false,
   providerId,
   timezone,
@@ -291,12 +306,25 @@ export function PayFlow({
   const tNouns = useTranslations('nouns');
   const router = useRouter();
   const session = useSession();
+  /*
+   * Review 2026-12-29 — the booking this bill pays, kept for the life of the bill. The page is read again when the desk comes back
+   * to it, and a booking whose payment was saved with its answer lost is not open any more: the prop went, and the next tap sold
+   * the same lines as a new visit. Next customer and Hold let go of it; Resume brings it back.
+   */
+  const [visit, setVisit] = useState(visitNow);
+  /** The waiting token it pays, kept in the same way: without it the same bill went as nobody's, and was refused as changed. */
+  const [token, setToken] = useState(tokenNow);
   // Is there a count behind what the till sells? False for a kitchen, which cooks a dish when it is ordered: nothing
   // here is ever refused or hidden for stock, and no tile says how many are left.
   const areas = useAreas();
   // Owner, 2026-12-01 — a shop numbers its WhatsApp bill at payment: stock counted and no bookings. A kitchen and a
   // salon only name a number a printed bill already has, so their returns and their invoice series stay as they were.
   const countedShelf = billGoesByNumber(areas);
+  // Owner, 2026-12-29 — where a bill of products needs no customer name (`walkInSale`, below): a shop, never a salon.
+  // Before this a shop asked for a name on every sale (owner, 2026-11-22, Jira GRW-747). Read from the session's own
+  // answer and not from `countedShelf`: that one is also true of a salon while the platform's booking flag is off,
+  // where the API still asks for the name (code review, 2026-12-29). An older API says nothing, and a name is asked.
+  const shopNoName = areas.saleNeedsNoName === true;
   const counted = areas.stock;
   /*
    * Owner, 2026-10-24 — where this order came from: the counter, or one of the business's delivery apps (Swiggy and
@@ -459,10 +487,11 @@ export function PayFlow({
    * tap; the chip gets a way to put the name right, there and then.
    */
   const mayEditClient = useMayUse('client.edit');
+  const seesClients = useMayUse('clients.list');
   const [nameEdit, setNameEdit] = useState<{ value: string; busy: boolean; failed: boolean } | null>(null);
   const saveName = async () => {
     if (!nameEdit || nameEdit.busy || client.kind !== 'existing') return;
-    const name = nameEdit.value.trim();
+    const name = realName(nameEdit.value);
     if (!name || name === (client.name ?? '')) return setNameEdit(null);
     setNameEdit({ ...nameEdit, busy: true, failed: false });
     try {
@@ -550,7 +579,7 @@ export function PayFlow({
   const [firstWay, setFirstWay] = useState<{ mode: PaymentMode; minor: number } | null>(null);
   const [selectedMode, setSelectedMode] = useState<PaymentMode | null>(null);
   const [badMode, setBadMode] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [reason, setError] = useState<string | null>(null);
   /** What Next asked for and did not get. Null until Next is tapped; each half clears itself once answered. */
   const [missing, setMissing] = useState<{ client: boolean; service: boolean } | null>(null);
   const [sale, setSale] = useState<Sale | null>(null);
@@ -567,6 +596,33 @@ export function PayFlow({
   }, [reportAside, aside, addingTo, token]);
   const [sound, setSound] = useState(true);
   const [attemptKey, setAttemptKey] = useState(newAttemptKey);
+  /*
+   * Review 2026-12-29 — a new bill has a new key: Clear all, Back out of the bill, the next customer, and (here) another branch,
+   * once no send is on its way. Editing the bill keeps it, its last line taken off included.
+   */
+  const keyBranch = useRef(location);
+  useEffect(() => {
+    if (token || saving !== null || keyBranch.current === location) return;
+    keyBranch.current = location;
+    setAttemptKey(newAttemptKey());
+  }, [location, token, saving]);
+  // The last send with no answer: while the till has its key, "may already be saved" stays on screen, before any new reason.
+  const [lost, setLost] = useState<LostSend | null>(null);
+  const lostWords = lost?.key === attemptKey ? lost.words : undefined;
+  const salesMenu = useSalesMenu();
+  // QA 2026-12-29 — the server refused this bill as changed since it was sent (a booking's: as paid). Only a new bill, or the booking, helps.
+  // Its words are kept by key, and stay as long as the bill does: an earlier version of it is saved, whatever goes wrong next.
+  const [refusals, setRefusals] = useState<Record<string, string>>({});
+  const refusedWords = refusals[attemptKey];
+  const refused = refusedWords !== undefined;
+  // "No internet", in the words of the business: only a kitchen has a queue and tables.
+  const notKept = t(hasOrderQueue(areas) ? 'offline.notKept' : 'offline.notKeptShop');
+  /** QA 2026-12-29 — a payment that failed may be somebody else's, or one's own: who is still to pay is read again. */
+  const [unpaidRead, setUnpaidRead] = useState(0);
+  const online = useOnline();
+  useEffect(() => {
+    if (online) setError((was) => (was === notKept ? null : was));
+  }, [online, notKept]);
   const tokenFilled = useRef(false);
   const whoChips = useRef<HTMLDivElement>(null);
 
@@ -685,7 +741,13 @@ export function PayFlow({
    * returns early while this effect runs a second time — and the remembered stylist quietly replaced the one
    * who is actually doing the work. One effect owns this state, so there is nothing to race.
    */
+  /** A booking's bill back from Hold keeps the stylist it was sent with. */
+  const stylistHeld = useRef(false);
   useEffect(() => {
+    if (stylistHeld.current) {
+      stylistHeld.current = false;
+      return;
+    }
     const booked = visit?.appointment.providerId ?? null;
     const last = remembered(STYLIST_KEY);
     setStylistId(booked ?? (last === 'nobody' ? null : (last ?? providerId)));
@@ -728,6 +790,10 @@ export function PayFlow({
     remember(STYLIST_KEY, 'nobody');
   }, [providersKnown, stylistId, shownProviders]);
 
+  // Not there on the first read, there on a later one (as the booking below).
+  useEffect(() => {
+    if (tokenNow && !tokenFilled.current && lines.length === 0) setToken(tokenNow);
+  }, [tokenNow, lines.length]);
   // A token's services are the bill, once the menu is here to name them.
   useEffect(() => {
     if (!token || tokenFilled.current || !services) return;
@@ -749,6 +815,10 @@ export function PayFlow({
    * put a name at the top of the screen.
    */
   const visitFilled = useRef(false);
+  // Not there on the first read, there on a later one: taken up while the till is empty.
+  useEffect(() => {
+    if (visitNow && !visitFilled.current && lines.length === 0) setVisit(visitNow);
+  }, [visitNow, lines.length]);
   useEffect(() => {
     if (!visit || visitFilled.current) return;
     visitFilled.current = true;
@@ -760,8 +830,9 @@ export function PayFlow({
         priceMinor: Number(a.priceMinor ?? 0),
       })),
     );
-    setClient({ kind: 'named', name: visit.appointment.customerName ?? '' });
-  }, [visit]);
+    // Review, 2026-12-29 — a client who is a number alone is shown by it, on a login that may open Clients. Shown, never sent.
+    setClient({ kind: 'named', name: visit.appointment.customerName ?? '', phone: seesClients ? (visit.appointment.customerPhone ?? null) : null });
+  }, [visit, seesClients]);
 
 
   /*
@@ -886,11 +957,11 @@ export function PayFlow({
    * two tills cannot answer the same question differently. An app's order is paid to the app, so it asks
    * for nobody's points.
    */
-  const { rewards, usePoints, toggle: toggleRedeem, redeemPoints: quotedPoints, redeemMinor: discountMinor, checking: pointsChecking } = useRewardQuote(
+  const { rewards, usePoints, toggle: toggleRedeem, redeemPoints: quotedPoints, redeemMinor: discountMinor, checking: pointsChecking, late: pointsLate, askAgain: askPointsAgain, hold: holdPoints, resume: resumePoints } = useRewardQuote(
     fromApp ? null : clientId,
     afterOffersMinor,
   );
-  useEffect(() => setPointsAsked(discountMinor), [discountMinor]);
+  useEffect(() => setPointsAsked(discountMinor), [discountMinor, pointsAsked]);
   /*
    * Owner, 2026-11-23 — on a laptop the bill panel scrolls under its pinned foot (how they paid, Complete sale), and
    * "Use 31 points" sat behind it: a guest's points were on offer and nobody could see them. When a guest's points
@@ -1262,18 +1333,42 @@ export function PayFlow({
     setLines((prev) => prev.filter((l) => (l.pkg ? l.pkg.key !== key : lineKey(l) !== key)));
     setOverride(null);
   };
+  /** A coupon is one bill's: the next customer got the last one's. */
+  const dropCoupon = () => {
+    setCouponCode(null);
+    setCouponLost(null);
+    billOffers.resume();
+  };
   const clearBill = () => {
+    if (saving) return;
+    setAttemptKey(newAttemptKey());
     setLines([]);
     setOverride(null);
-    setSelectedMode(null);
-    setBadMode(false);
+    clearSplit();
+    // QA 2026-12-29 — nor the customer: the next one's bill, and its points, went to the last one. A token's, a booking's and a
+    // table's guest is not the bill's to drop.
+    if (!token && !visit && !atTable) setClient({ kind: 'none' });
+    // The next bill of the same client asks for their points itself: this one's answer may be one it was sent with.
+    askPointsAgain();
+    dropCoupon();
+    setError(null);
   };
   /*
    * Restaurant QA 2026-10-24 — held bills are kept in the tab (`lib/held-bills`) under this branch and this person,
    * so a reload, or a look at Orders, no longer throws away a table's order that was put on hold.
    */
-  type HeldBill = { id: string; heldAt: number; client: Client; lines: Line[]; override: number | null; from?: string; orderNo?: string };
-  const heldKey = heldBillsKey(location, session?.phone ?? null);
+  // Review 2026-12-29 — its `key`, table and type too: held after a lost answer, it may be saved already, and is sent again as the
+  // bill it was. A bill held by an older till has none of them.
+  type HeldBill = {
+    id: string; heldAt: number; client: Client; lines: Line[]; override: number | null; from?: string; orderNo?: string;
+    key?: string; lost?: LostSend['words']; refused?: string; tab?: typeof orderTab; table?: typeof atTable; guests?: number | null;
+    points?: HeldPoints; stylistId?: string | null; coupon?: { code: string; lost: string | null }; offers?: OffersAnswer; visit?: typeof visit; token?: typeof token;
+  };
+  /** QA 2026-12-29 — a held bill that may be saved: its answer was lost, or it was refused because an earlier version of it is. */
+  const heldAs = (h?: HeldBill): LostSend['words'] | undefined => h?.lost ?? (h?.refused ? (h.table ? 'noAnswerTable' : 'noAnswer') : undefined);
+  // A salon's form has its own list: its bills carry services, which the POS tab does not sell.
+  const heldKeyOf = (at: string | null) => heldBillsKey(at, productsOnly ? (session?.phone ?? null) : `${session?.phone ?? 'anyone'}.services`);
+  const heldKey = heldKeyOf(location);
   const [heldBills, setHeldBillsState] = useState<HeldBill[]>([]);
   useEffect(() => {
     setHeldBillsState(loadHeldBills<HeldBill>(heldKey));
@@ -1284,40 +1379,121 @@ export function PayFlow({
       saveHeldBills(heldKey, out);
       return out;
     });
+  /** This bill may be saved, and leaving puts it on Hold (`parkLost`): the server has not had the last word, and there is a person to hold it for. */
+  const willHold = Boolean(session?.phone && heldKey) && Boolean(lostWords || (refused && !visit && !token));
+  /** `sent`: it may be saved already, so its points and its offers go as they were sent. */
+  const heldNow = (sent = Boolean(lostWords || refused)): HeldBill => {
+    return {
+      id: newAttemptKey(), heldAt: heldStamp(), client, lines, override, from: orderFrom, orderNo: appOrderNo,
+      key: attemptKey, lost: lostWords, refused: refusedWords, tab: orderTab, table: atTable, guests,
+      points: holdPoints(sent), stylistId, visit, token,
+      coupon: couponCode !== null ? { code: couponCode, lost: couponLost } : undefined,
+      offers: billOffers.hold(sent),
+    };
+  };
+  /** The server has answered this key: the bill is not one to send again, wherever it waits. */
+  const answeredKey = useRef<string | null>(null);
+  const dropHeld = (key: string) => {
+    saveHeldBills(heldKey, loadHeldBills<HeldBill>(heldKey).filter((h) => h.key !== key));
+    setHeldBillsState((prev) => prev.filter((h) => h.key !== key));
+  };
+  /*
+   * QA 2026-12-29 — a bill that may be saved was gone, with no question, when the cashier opened Orders to look for it. Leaving
+   * the till, the page or the branch puts it on Hold by itself, with its key and its warning; so does leaving while its answer is
+   * on the way (`dropHeld` takes it off again if it comes). A tap that waits for a quote has sent nothing. A bill never sent is
+   * the draft store's (GRW-797). A booking's or a token's payment that was refused is not held: the server had the last word on it.
+   */
+  const parkLost = useRef<(at?: string | null) => void>(() => {});
+  useEffect(() => {
+    parkLost.current = (at = heldKey) => {
+      // Under the person's own number, never `anyone`: it names a client, and the next person at this tab is somebody else.
+      if (!session?.phone) return;
+      const sending = saving !== null && heldTap === null;
+      if (addingTo || sale || lines.length === 0 || answeredKey.current === attemptKey || !(willHold || sending)) return;
+      const kept = loadHeldBills<HeldBill>(at);
+      if (kept.some((h) => h.key === attemptKey)) return;
+      saveHeldBills(at, [{ ...heldNow(true), lost: lostWords ?? (refused ? undefined : visit ? 'noAnswerVisit' : atTable ? 'noAnswerTable' : 'noAnswer') }, ...kept]);
+    };
+  });
+  useEffect(() => {
+    const park = () => parkLost.current();
+    window.addEventListener('pagehide', park);
+    return () => {
+      window.removeEventListener('pagehide', park);
+      park();
+    };
+  }, []);
   const holdBill = () => {
-    if (lines.length === 0) return;
-    setHeldBills((prev) => [{ id: newAttemptKey(), heldAt: heldStamp(), client, lines, override, from: orderFrom, orderNo: appOrderNo }, ...prev]);
+    if (saving || lines.length === 0) return;
+    setHeldBills((prev) => [heldNow(), ...prev]);
+    setAttemptKey(newAttemptKey());
+    setVisit(undefined);
+    setToken(undefined);
+    dropCoupon();
     setOrderFrom('counter');
     setAppOrderNo('');
     setLines([]);
     setOverride(null);
     setClient({ kind: 'none' });
     setPayNowNoGuest(false);
-    setSelectedMode(null);
-    setBadMode(false);
+    clearSplit();
     setMissing(null);
     setError(null);
   };
+  /** The bill on the till that came from Hold, by its key: answered as saved before, it is not the sale of whoever stands here now. */
+  const resumedKey = useRef<string | null>(null);
   const resumeHeldBill = (id: string) => {
+    if (saving) return;
     const found = heldBills.find((h) => h.id === id);
     if (!found) return;
-    setHeldBills((prev) => prev.filter((h) => h.id !== id));
+    // A bill on the till now takes its place: it was dropped without a word.
+    setHeldBills((prev) => [...(lines.length > 0 ? [heldNow()] : []), ...prev.filter((h) => h.id !== id)]);
     setClient(found.client);
     setLines(found.lines);
+    packageSeq.current += found.lines.length; // a package picked next is never taken for one of these
+    resumePoints(found.points);
+    // The offers are asked with the points on the bill: from the first moment those it was sent with, or its own answer would not fit it.
+    setPointsAsked(found.points?.asSent?.rewards?.discountMinor ?? 0);
+    setCouponCode(found.coupon?.code ?? null);
+    setCouponLost(found.coupon?.lost ?? null);
+    billOffers.resume(found.offers);
+    if (found.visit) {
+      visitFilled.current = true; // its lines are the held ones, not the booking's again
+      stylistHeld.current = true;
+    }
+    setVisit(found.visit);
+    if (found.token) tokenFilled.current = true;
+    setToken(found.token);
+    resumedKey.current = found.key ?? null;
+    if (!productsOnly) setStylistId(found.stylistId ?? null);
+    setAttemptKey(found.key ?? newAttemptKey());
+    setLost(found.key && found.lost ? { key: found.key, words: found.lost } : null);
+    const { key, refused: said } = found;
+    if (key && said) setRefusals((was) => ({ ...was, [key]: said }));
     setOverride(found.override);
     setOrderFrom(found.from ?? 'counter');
     // A held Swiggy bill comes back under Delivery; a counter bill never stays under it (it would be given an app).
-    if (typesHere) {
+    if (typesHere && found.tab) {
+      setOrderTab(found.tab);
+      setAtTable(found.table ?? null);
+      setGuests(found.table ? (found.guests ?? null) : null);
+    } else if (typesHere) {
       if (found.from && apps.includes(found.from)) setOrderTab('delivery');
       else if (orderTab === 'delivery') setOrderTab('takeaway');
     }
     setAppOrderNo(found.orderNo ?? '');
-    setSelectedMode(null);
-    setBadMode(false);
+    clearSplit();
     setMissing(null);
     setError(null);
   };
-  const discardHeldBill = (id: string) => {
+  /** QA 2026-12-29 — a held bill that may already be saved is asked about first, in the same words. */
+  const [discarding, setDiscarding] = useState<string | null>(null);
+  const discardHeldBill = (id: string, sure = false) => {
+    if (!sure && heldAs(heldBills.find((h) => h.id === id))) {
+      setDiscarding(id);
+      return;
+    }
+    setDiscarding(null);
     setHeldBills((prev) => prev.filter((h) => h.id !== id));
   };
   /*
@@ -1418,6 +1594,15 @@ export function PayFlow({
   };
   const paidByWords = (ways: Array<{ mode: PaymentMode; amountMinor: number }>) =>
     ways.length > 1 ? ways.map((w) => `${modeWord(w.mode)} ${money(w.amountMinor)}`).join(' · ') : modeWord(ways[0]!.mode);
+  /**
+   * QA 2026-12-29 — Cash tapped, then "Paid two ways", Cash ₹400, Complete sale: the ₹999 was saved as Cash, with no question.
+   * The way tapped before was still the chosen one. The split starts with none, so the second way is asked for.
+   */
+  const startSplit = () => {
+    setSelectedMode(null);
+    setBadMode(false);
+    setSplitting(true);
+  };
   const clearSplit = () => {
     setSplitting(false);
     setSplitKeypad(null);
@@ -1434,7 +1619,26 @@ export function PayFlow({
    * the sale completes the moment the quote is in, on the figures it brought.
    */
   const quoting = pointsChecking || (offersHere && (billOffers.checking || (billOffers.taxOnTop && !taxOnTopNow)));
+  // QA 2026-12-29 — a quote that never answers held the tap for ever. Nothing has been sent, unless this bill was sent before (`lostWords`).
+  const quoteLate = pointsLate || (offersHere && billOffers.late);
+  const askQuoteAgain = () => {
+    if (pointsLate) askPointsAgain();
+    if (billOffers.late) billOffers.askAgain();
+  };
+  const error = [refusedWords ?? (lostWords ? t(lostWords, { menu: salesMenu }) : quoteLate && t('noQuote')), reason].filter(Boolean).join(' ') || null;
   const [heldTap, setHeldTap] = useState<{ mode: PaymentMode; pending: boolean } | null>(null);
+  const [deletedGuest, setDeletedGuest] = useState<RefusedNumber | null>(null);
+  /** The refused tap was "Keep payment pending": going on after Restore takes no money, so the button does not say it does. */
+  const [refusedPending, setRefusedPending] = useState(false);
+  // Review, 2026-12-29 — Restore pays as it was asked then. Another way of paying, another customer or other lines since, and
+  // that refusal is over, with its button: the bill was saved as Cash after UPI was picked, or for the wrong person.
+  useEffect(() => {
+    if (!deletedGuest) return;
+    setDeletedGuest(null);
+    setError((now) => (now === deletedGuest.message ? null : now));
+    // Only when one of these changes, never when the refusal itself arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedMode, splitting, firstWay, client, lines]);
 
   /** ② — the tile that was tapped is the payment; this is the save. */
   const pay = async (mode: PaymentMode, pending = false) => {
@@ -1442,6 +1646,8 @@ export function PayFlow({
     felt(BUZZ.paid);
     setSaving(mode);
     setError(null);
+    if (quoteLate) askQuoteAgain();
+    setDeletedGuest(null);
     if (quoting) {
       setHeldTap({ mode, pending });
       return;
@@ -1449,8 +1655,18 @@ export function PayFlow({
     await completePay(mode, pending);
   };
 
+  /** "12:40 pm", with its date when that was not today. */
+  const savedAtWords = (iso: string) => {
+    const day = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(d);
+    const at = new Date(iso);
+    return new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', {
+      timeZone: timezone, hour: 'numeric', minute: '2-digit', hour12: true, ...(day(at) === day(new Date()) ? {} : { day: 'numeric', month: 'short' }),
+    }).format(at);
+  };
+
   /** The save itself, once what is owed is known. */
   const completePay = async (mode: PaymentMode, pending: boolean) => {
+    const knownOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
     const amounts = spread(baseAmounts.map((priceMinor) => ({ priceMinor })), totalMinor);
     // Jira GRW-648 — how many points this bill spends: all the till offered, or none.
     const redeemPoints = quotedPoints;
@@ -1483,7 +1699,7 @@ export function PayFlow({
       return {
         businessName: session?.businessName ?? '',
         docTitle: t('offline.receiptTitle'),
-        customerName: client.kind === 'existing' ? (client.name ?? null) : client.kind === 'none' ? null : (client as { name: string }).name || null,
+        customerName: client.kind === 'none' ? null : guestName(client.name ?? '', client.phone),
         when: new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: timezone })
           .format(new Date(atISO))
           .replace(',', ''),
@@ -1545,6 +1761,8 @@ export function PayFlow({
                 // Jira GRW-648 — the points, with the GROSS lines: the API takes them off the lines itself.
                 ...(redeemPoints > 0 ? { redeemPoints } : {}),
                 ...freeReasonSent,
+                // QA 2026-12-29 — its answer lost, the same payment again is answered as taken, not as somebody else's.
+                idempotencyKey: attemptKey,
                 ...(confirmed ? { confirmLargeAmount: true } : {}),
               }),
             );
@@ -1554,15 +1772,18 @@ export function PayFlow({
               paidMinor: dueMinor,
               schedulableId: stylistId,
               startAt: visit.appointment.startAt,
+              savedAt: r.paidAt ?? visit.appointment.startAt,
               tokenNo: null as number | null,
               earnedPoints: r.rewards?.earnedPoints ?? 0,
               rewards: r.rewards ?? null,
               kot: undefined as KitchenSlips | undefined,
               offlineToken: undefined as string | undefined,
+              replayed: r.replayed === true,
             };
           })()
         : await (async () => {
-            // No client is only ever an app's order (the guest is the app's); every other sale names one before it gets here.
+            // No client is an app's order (the guest is the app's), a kitchen's order with nobody on it (Jira GRW-747), or a
+            // shop's bill of products (owner, 2026-12-29); every other sale names one before it gets here.
             // Jira GRW-716 — a guest added offline carries their number on the order; the server finds or makes them by it.
             const named = client as { name: string; phone?: string | null };
             const who = token ? { queueEntryId: token.id } : client.kind === 'existing' ? { customerId: client.id } : client.kind === 'none' ? {} : { ...(named.name ? { customerName: named.name } : {}), ...(named.phone ? { customerPhone: named.phone } : {}) };
@@ -1604,10 +1825,13 @@ export function PayFlow({
               const body: OfflineOrderBody = { ...common, noStylist: true, location: tillAt, idempotencyKey: attemptKey, offline: { deviceKey: device, tokenNo: n, takenAt: takenAt.toISOString() } };
               if (!keepOfflineOrder({ id: attemptKey, branch: tillAt, token: offlineToken, takenAt: takenAt.toISOString(), totalMinor: dueMinor, body })) return null;
               // Jira GRW-730 — the slip printed offline names whoever is at this till, as the server's would.
-              const kot: KitchenTicketDto = { id: attemptKey, number: 0, kind: 'new', createdAt: takenAt.toISOString(), items: productLines.map((p) => ({ name: lines.find((l) => l.product?.id === p.productId)?.name ?? '', qty: p.qty })), takenBy: session?.name?.trim() || null };
+              // QA 2026-12-29 — a shop has no kitchen: no slip, and its paid screen says "Print bill", as online.
+              const kot: KitchenTicketDto | undefined = hasOrderQueue(areas)
+                ? { id: attemptKey, number: 0, kind: 'new', createdAt: takenAt.toISOString(), items: productLines.map((p) => ({ name: lines.find((l) => l.product?.id === p.productId)?.name ?? '', qty: p.qty })), takenBy: session?.name?.trim() || null }
+                : undefined;
               return { appointmentId: attemptKey, tokenNo: null, offlineToken, legs: [], schedulableId: null, startAt: takenAt.toISOString(), rewards: undefined, kot };
             };
-            const kept = tillAt && letter && typeof navigator !== 'undefined' && navigator.onLine === false ? keepOffline() : null;
+            const kept = tillAt && letter && knownOffline ? keepOffline() : null;
             const r =
               kept ??
               (await guard((confirmed) =>
@@ -1644,15 +1868,20 @@ export function PayFlow({
               }),
               schedulableId: r.schedulableId,
               startAt: r.startAt,
+              savedAt: r.startAt,
               tokenNo: r.tokenNo ?? null,
               earnedPoints: r.rewards?.earnedPoints ?? 0,
               rewards: r.rewards ?? null,
               // Jira GRW-713 — the kitchen's ticket for this order, printed below if this counter prints them. Jira GRW-733 — every station's.
               kot: 'kots' in r ? slipsOf(r) : r.kot,
               offlineToken: 'offlineToken' in r ? (r.offlineToken ?? undefined) : undefined,
+              replayed: 'replayed' in r && r.replayed === true,
             };
           })();
       const result = settled;
+      setLost(null);
+      answeredKey.current = attemptKey;
+      dropHeld(attemptKey);
       // Jira GRW-716 — offline there is nothing to read again; the screen refreshes when the order is sent.
       if (!result.offlineToken) router.refresh();
       const paidMinor = pending && !taxOnTopNow ? totalMinor : result.paidMinor;
@@ -1694,19 +1923,20 @@ export function PayFlow({
       const receipt = offlineToken ? offlineReceipt(offlineToken, paidBy, paidMinor, result.startAt) : undefined;
       // Owner, 2026-12-01 — the bill's own number, asked before the till prints the same bill (see billNumberOf). An
       // offline sale has none yet, and a delivery app's guest is billed by the app.
-      const billNo = receipt || channel !== 'counter' ? null : await billNumberOf(result.appointmentId, { issue: countedShelf });
+      const billNo = receipt || channel !== 'counter' ? null : await billNumberWithin(result.appointmentId, { issue: countedShelf }, ANSWER_LIMIT_MS);
       if (receipt) printer.autoReceipt(receipt);
       else if (productsOnly && channel === 'counter') printer.autoBill(result.appointmentId);
       const here = branch.branches.find((b) => b.id === location) ?? session?.branches?.find((b) => b.id === location);
       // QA 2026-12-12 — kept as a function: a number typed on the bill after payment earns its points, and the bill is built again.
-      const billOf = (rewardsNow: VisitRewards | null | undefined) =>
+      // QA 2026-12-29 — and with its number: a bill kept on this device gets one when it is sent.
+      const billOf = (rewardsNow: VisitRewards | null | undefined, no: { tokenNo: number | null; billNo: string | null } = { tokenNo, billNo }) =>
         receiptRows(
         {
           businessName: session?.businessName ?? null,
           branchName,
           when,
           // Owner, 2026-12-02 — a shop's bill goes by its bill number (billGoesByNumber); a kitchen's by its token.
-          tokenNo: tokenOnBill(countedShelf, billNo, tokenNo),
+          tokenNo: tokenOnBill(countedShelf, no.billNo, no.tokenNo),
           stylist,
           // Each line at its own price; a whole-bill figure is the one Discount (or Added) row below them.
           singles: lines.map((l, i) => ({ name: l.name, amountMinor: baseAmounts[i]! })).filter((_, i) => !lines[i]!.pkg && !lines[i]!.product),
@@ -1739,7 +1969,7 @@ export function PayFlow({
           googleReviewUrl,
           // Owner, 2026-12-26 — the business's Instagram and Facebook pages, and its own thank-you note in place of the standard one.
           ...thankYouFrom(branch.branches.find((b) => b.id === location), session?.branches?.find((b) => b.id === location)),
-          billNo,
+          billNo: no.billNo,
           returnLine: nv.returnLine(here?.returnLine),
         },
         {
@@ -1773,10 +2003,17 @@ export function PayFlow({
       );
       const bill = billOf(result.rewards);
       const names = [...new Set(lines.map((l) => l.pkg?.title ?? l.name))].join(' + ');
+      /* Jira GRW-648 — and what it earned them, because "that earned her 38 points" is the sentence the
+         desk says out loud, and the one reason a client cares that any of this exists. */
+      const summaryOf = (no: string | null, earnedPoints: number, keptHere = false) =>
+        [no, keptHere ? t('offline.keptShort') : null, paidBy, names, stylist, earnedPoints > 0 ? t('rewards.earnedDone', { points: earnedPoints }) : null].filter(Boolean).join(' · ');
+      const savedBefore = result.replayed && resumedKey.current === attemptKey;
       setSale({
         appointmentId: result.appointmentId,
         tokenNo,
-        ...(pending
+        ...(savedBefore
+          ? { title: t('savedBefore', { time: savedAtWords(result.savedAt) }) }
+          : pending
           ? { title: t(qk('desk.pendingDoneTitle'), { amount: money(paidMinor) }) }
           : fromApp
             ? { title: t('from.doneTitle', { amount: money(paidMinor), app: appWord(fromApp) }) }
@@ -1793,31 +2030,48 @@ export function PayFlow({
          * not need one — so asking `client` for a phone gives nothing and the done screen's WhatsApp box came
          * up empty for a client who has a number on file. The booking has it; take it from there.
          */
-        phone: token?.customerPhone ?? visit?.appointment.customerPhone ?? (client.kind === 'existing' ? client.phone : null),
-        /* Jira GRW-648 — and what it earned them, because "that earned her 38 points" is the sentence the
-           desk says out loud, and the one reason a client cares that any of this exists. */
-        summary: [
-          // Owner, 2026-12-02 — the desk reads the same number the shop's customer got: the bill's, where it has one.
-          offlineToken ?? (countedShelf && billNo ? nv.receiptBillNo(billNo) : tokenNo !== null ? nv.token(tokenNo) : null),
-          offlineToken ? t('offline.keptShort') : null,
-          paidBy,
-          names,
-          stylist,
-          result.earnedPoints > 0 ? t('rewards.earnedDone', { points: result.earnedPoints }) : null,
-        ]
-          .filter(Boolean)
-          .join(' · '),
+        // Re-review, 2026-12-29 — and from whoever is on the bill, not a customer on file alone: a number typed with no
+        // name (`kind: 'named'`, a shop's or a kitchen's bill) left the WhatsApp box empty, and a cashier who typed it
+        // again was told only the owner or a manager can save a number after payment.
+        phone: token?.customerPhone ?? visit?.appointment.customerPhone ?? (client.kind !== 'none' ? (client.phone ?? null) : null),
+        // Owner, 2026-12-02 — the desk reads the same number the shop's customer got: the bill's, where it has one.
+        summary: summaryOf(offlineToken ?? (countedShelf && billNo ? nv.receiptBillNo(billNo) : tokenNo !== null ? nv.token(tokenNo) : null), result.earnedPoints, Boolean(offlineToken)),
         day: new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(result.startAt)),
         productOnly: !lines.some((l) => !l.product),
         ...(result.kot ? { kot: result.kot } : {}),
         channel,
-        ...(offlineToken ? { offlineToken, receipt } : {}),
+        ...(offlineToken
+          ? {
+              offlineToken,
+              receipt,
+              // QA 2026-12-29 — sent since, by itself: the screen said "Kept on this device" for ever. Print bill is then the saved bill.
+              savedAs: (r: AnsweredSale, no: string | null): Partial<Sale> => {
+                const at = r.tokenNo ?? null;
+                const goesBy = countedShelf && no ? nv.receiptBillNo(no) : (r.offlineToken ?? (at !== null ? nv.token(at) : null));
+                return {
+                  appointmentId: r.appointmentId,
+                  tokenNo: at,
+                  offlineToken: r.offlineToken ?? undefined,
+                  bill: billOf(r.rewards, { tokenNo: at, billNo: no }),
+                  billWith: (rewards: VisitRewards) => billOf(rewards, { tokenNo: at, billNo: no }),
+                  summary: summaryOf(goesBy, r.rewards?.earnedPoints ?? 0),
+                  ...(slipsOf(r) ? { kot: slipsOf(r) } : {}),
+                  receipt: undefined,
+                  savedAs: undefined,
+                };
+              },
+            }
+          : {}),
       });
       clearSplit();
       setStep('done');
     } catch (e) {
-      if (e instanceof LargeAmountDeclined) setError(nv.amountNotSaved);
+      setUnpaidRead((n) => n + 1);
+      if (e instanceof LargeAmountDeclined) setError(lostWords || refused ? null : nv.amountNotSaved);
       else {
+        setLost((was) => lostAfter(was, { key: attemptKey, words: visit ? 'noAnswerVisit' : atTable ? 'noAnswerTable' : 'noAnswer' }, e, knownOffline));
+        const refusal = hasLastWord(e) ? (changedWords(e, t, salesMenu) ?? e.message) : null;
+        if (refusal) setRefusals((was) => ({ ...was, [attemptKey]: refusal }));
         // Jira GRW-599 — a size sold out or retired elsewhere while this bill was open: said plainly (a size changed — look at the
         // sizes), and the shelf is read again so the sizes shown are the ones that are really there. Only when the server
         // named a SIZE (its `variantId`): any other refusal about a product keeps its own words (review of GRW-585) — and so does one
@@ -1828,9 +2082,21 @@ export function PayFlow({
         // Jira GRW-785 — a batch went off while the bill was open: checked at save, said under the line (the shelf is read again below).
         const expired = e instanceof ApiError ? expiredRefusal(e.body) : null;
         if (expired) askExpiry(expired.productId, expired.variantId);
+        // QA 2026-12-29 — the points of a bill that came back from Hold are gone since: what is left is asked for.
+        if (e instanceof ApiError && e.field === 'redeemPoints') askPointsAgain();
+        // QA, 2026-12-29 — the number is a deleted customer's: restored from the refusal, the same payment goes on by itself.
+        setRefusedPending(pending);
+        setDeletedGuest(
+          deletedCustomer(e, () => {
+            setError(null);
+            setSaving(mode);
+            setHeldTap({ mode, pending });
+          }),
+        );
         // Jira GRW-716 — no internet, and this is not an order the till can keep (the Queue, a table, points, a service):
         // said plainly, so the counter knows to take it as a paid counter order or wait for the connection.
-        setError(expired ? t(expired.held ? 'expiry.atSaveHeld' : 'expiry.atSave') : sizeRefused ? (refusedLine ? ts('refused', { name: refusedLine }) : ts('changed')) : neverArrived(e) ? t('offline.notKept') : e instanceof ApiError ? e.message : nv.saveUnknown);
+        // Review 2026-12-29 — only when the till knew it before it sent. A send with no answer may be saved: `lost` says so.
+        setError(expired ? t(expired.held ? 'expiry.atSaveHeld' : 'expiry.atSave') : sizeRefused ? (refusedLine ? ts('refused', { name: refusedLine }) : ts('changed')) : knownOffline && e instanceof TypeError ? notKept : e instanceof ApiError && !noAnswer(e) && !refusal ? e.message : null);
         if (e instanceof ApiError && e.field === 'products') void api.products(location).then(setProducts).catch(() => {});
       }
     } finally {
@@ -1838,6 +2104,12 @@ export function PayFlow({
     }
   };
 
+  // … and is let go when the quote takes too long: the error box says so.
+  useEffect(() => {
+    if (!heldTap || !quoteLate) return;
+    setHeldTap(null);
+    setSaving(null);
+  }, [heldTap, quoteLate]);
   // The held tap goes through as soon as the quote is in — or is let go, if the bill can no longer be paid as it stands.
   useEffect(() => {
     if (!heldTap || quoting) return;
@@ -1869,6 +2141,7 @@ export function PayFlow({
     setSale(null);
     setError(null);
     setAttemptKey(newAttemptKey());
+    dropCoupon();
     clearSplit();
     void api.products(location).then(setProducts).catch(() => {});
     if (productsOnly && location) void api.productCategories(location).then(setProductCategories).catch(() => {});
@@ -1876,6 +2149,8 @@ export function PayFlow({
     // The address names the bill being left. After a payment the refresh has already dropped `token` / `visit`, so the
     // "gone" flags are what say the address still carries one: without them the banner stays up over a fresh till.
     if (token || tokenGone || visit || visitGone) router.replace(nextCustomerHref({ from: backTo ? 'bookings' : undefined }));
+    setVisit(undefined);
+    setToken(undefined);
     setStep('what');
   };
 
@@ -1884,6 +2159,8 @@ export function PayFlow({
    *
    * There is no anonymous sale any more: the route still accepts a bare name, so nothing here demands a number,
    * but it does demand that the salon knows who it served. A token already carries its client, so it never asks.
+   *
+   * Owner, 2026-12-29 — except a shop's bill of products, which needs no name (`walkInSale`, below).
    */
   /*
    * Changing branch empties the bill (owner, 2026-10-10).
@@ -1898,19 +2175,42 @@ export function PayFlow({
   const branchWas = useRef(location);
   useEffect(() => {
     if (token || branchWas.current === location) return;
+    // Not a bill that may be saved: that one waits on Hold, at the branch it was made at.
+    parkLost.current(heldKeyOf(branchWas.current));
     branchWas.current = location;
     setLines([]);
     setOverride(null);
     setStylistId(null);
     setProductCategory(ALL_CATEGORIES);
     setError(null);
-    setFirstWay(null);
-    setSplitting(false);
-    setSelectedMode(null);
-    setBadMode(false);
+    clearSplit();
+    askPointsAgain();
+    dropCoupon();
+    // Only a new branch empties the bill: the rest is this render's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location, token]);
 
   const guestOptional = productsOnly && !counted;
+  /*
+   * Owner, 2026-12-29 — at a shop, a bill that has only products needs no customer name.
+   *
+   * "Complete sale" works at once with nobody added, and no "Add a name" is said; the sale is the branch's walk-in
+   * sale, kept with no client the way a kitchen's is. The customer field stays where it is, so a cashier can still add
+   * a customer in one tap. This replaces the shop part of the owner's 2026-11-22 rule (Jira GRW-747), under which a
+   * shop asked for a name on every sale. Not changed: a salon's bill and any bill with a service on it need a name.
+   *
+   * A shop's till has no "Keep payment pending" (`onOpenQueue` is a kitchen's alone, `hasOrderQueue`), so no shop
+   * bill is kept unpaid from here. The API still asks whose an unpaid shop bill is; that rule is the API's only.
+   *
+   * Not `guestOptional`: that is the kitchen's, and it also holds the ways to pay back for a guest and keeps a name
+   * with no number on the bill. A shop does neither.
+   */
+  const shopTill = productsOnly && shopNoName;
+  const serviceOnBill = lines.some((l) => !l.product);
+  const walkInSale = shopSaleNeedsNoName({ shopTill, serviceOnBill });
+  // Owner, 2026-12-29 — a number with no name is a customer on a shop's bill of products, as it is at a kitchen: the
+  // customer sheet saves it, and the sale finds or makes the customer by the number.
+  const numberAlone = numberAloneIsACustomer({ kitchenTill: guestOptional, shopTill, serviceOnBill });
   const canGoOn = hasService && (token !== undefined || client.kind !== 'none' || fromApp !== null);
   /*
    * Both complaints at once (owner, 2026-10-10).
@@ -1925,7 +2225,7 @@ export function PayFlow({
       return;
     }
     const service = !hasService;
-    const client_ = !token && client.kind === 'none' && !fromApp && !guestOptional;
+    const client_ = !token && client.kind === 'none' && !fromApp && !guestOptional && !walkInSale;
     if (service || client_) {
       setMissing({ client: client_, service });
       // The sheet opens over the screen, so it may only open when the client is the ONE thing missing —
@@ -1942,10 +2242,15 @@ export function PayFlow({
     setStep('how');
   };
 
-  /** Jira GRW-572 — the wide till has no Next: a payment tile does Next's check first, and marks what is missing. */
+  /**
+   * Jira GRW-572 — the wide till has no Next: a payment tile does Next's check first, and marks what is missing.
+   * `allowWithoutGuest` is true only for "Keep payment pending", which only a kitchen's till has: its order may wait
+   * with nobody on it. A shop's bill of products is paid with nobody on it (`walkInSale`, owner, 2026-12-29).
+   */
   const readyToPay = (allowWithoutGuest = false) => {
     const service = !hasService;
-    const client_ = !token && client.kind === 'none' && !fromApp && !(guestOptional && (allowWithoutGuest || payNowNoGuest));
+    const client_ =
+      !token && client.kind === 'none' && !fromApp && !(guestOptional && (allowWithoutGuest || payNowNoGuest)) && !walkInSale;
     if (service || client_) {
       setMissing({ client: client_, service });
       if (client_ && !service) setWhoOpen('add');
@@ -1972,7 +2277,8 @@ export function PayFlow({
         {t('desk.payNowNoGuest')}
       </button>
     ) : null;
-  const whoDone = hasWho || payNowNoGuest;
+  // Owner, 2026-12-29 — a shop's bill of products needs nobody, so its next step is the way to pay, not the customer field.
+  const whoDone = hasWho || payNowNoGuest || walkInSale;
   // Owner, 2026-11-05 (Jira GRW-679, UX-01) — a counter where the guest is optional gets the same step-1 mark as every
   // other shop: the tiles are held back until a guest is chosen, so the Guest field IS the next step there too. It used
   // to be left out (`!guestOptional`), which is why the wide till showed no tiles and nothing pointing at why.
@@ -2037,7 +2343,7 @@ export function PayFlow({
       if (ok) void pay('other');
       return;
     }
-    if (!selectedMode) {
+    if (!selectedMode || firstWay?.mode === selectedMode) {
       setBadMode(true);
       return;
     }
@@ -2087,7 +2393,16 @@ export function PayFlow({
      * The order is the fix: if this till was opened FROM somewhere, Back returns there. `nextCustomer()`
      * is for the till that is nobody's second screen — `/products/sell` reached from the nav, where there
      * is no "there" to go back to and starting the next customer is the useful thing.
+     *
+     * QA 2026-12-29 — and it never empties a bill. From the ways of paying (a phone's own step) it goes back to the bill; from
+     * the bill it leaves, with the bill on Hold, where the till shows it on return. Only a finished sale is cleared.
      */
+    if (saving && productsOnly && lines.length > 0) return;
+    if (step === 'how' || step === 'qr') {
+      setStep('what');
+      return;
+    }
+    if (productsOnly && !addingTo && step === 'what' && lines.length > 0) holdBill();
     if (backTo) {
       router.push(backTo);
       return;
@@ -2099,7 +2414,7 @@ export function PayFlow({
      * the screen held. With nothing on the bill that clears nothing and goes nowhere: the arrow at the top of
      * the screen looked broken, which is what it was reported as. An arrow has to arrive somewhere.
      */
-    if (productsOnly && lines.length > 0) {
+    if (productsOnly && lines.length > 0 && (addingTo || step === 'done')) {
       nextCustomer();
       return;
     }
@@ -2119,11 +2434,41 @@ export function PayFlow({
   /* Owner, 2026-11-26 (option A) — "Back to Home" from the phone till's ⋮ asks how many lines leaving would drop. */
   useEffect(() => {
     if (!homeRef) return;
-    homeRef.current = () => lines.length;
+    homeRef.current = () => (willHold ? 0 : lines.length);
     return () => {
       homeRef.current = null;
     };
   });
+  /*
+   * QA 2026-12-29 — the paid screen of a bill kept on this device follows it: sent, it is the saved bill, under its number;
+   * refused, it is not paid (below); taken off this device there, the till starts a new one.
+   */
+  const keptId = sale?.savedAs ? sale.appointmentId : null;
+  const keptItem = useOfflineOrders().find((i) => i.id === keptId);
+  const keptRefused = keptItem?.state === 'failed';
+  const answered = useAnsweredAs(keptId);
+  const wasRefused = useRef(false);
+  useEffect(() => {
+    if (wasRefused.current && !keptItem && !answered) nextCustomer();
+    wasRefused.current = keptRefused;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keptRefused, keptItem, answered]);
+  const savedAs = sale?.savedAs;
+  useEffect(() => {
+    if (!answered || !savedAs) return;
+    let gone = false;
+    void billNumberWithin(answered.appointmentId, { issue: countedShelf }).then((no) => {
+      if (gone) return;
+      setSale((was) => (was?.savedAs === savedAs ? { ...was, ...savedAs(answered, no) } : was));
+      onSaleCompleted?.(answered.appointmentId);
+      router.refresh();
+    });
+    return () => {
+      gone = true;
+    };
+    // Once per answer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answered, savedAs]);
   const payToken = token ? `&token=${encodeURIComponent(token.id)}${token.locationId ? `&location=${encodeURIComponent(token.locationId)}` : ''}` : '';
   const simpleForm = `/appointments/new?purpose=payment${payToken}`;
   const fullForm = `/appointments/new?purpose=payment&full=1${payToken}`;
@@ -2132,7 +2477,63 @@ export function PayFlow({
   // The same screen the one-page form ends on (owner, 2026-10-10): `PaymentDone`, sound, Next customer and all.
   /** Owner, 2026-11-16 — Print KOT the moment the order is placed: under the "sent to queue" banner, phone and wide alike. */
   /** Jira GRW-716 — offline, or orders waiting to send: one amber line over the till; nothing when all is well. */
-  const offlineBar = productsOnly ? <OfflineTillBar branch={location} branches={tillBranches} onReprint={(saleId) => void printer.reprintKots(saleId)} /> : null;
+  const offlineBar = productsOnly ? <OfflineTillBar branch={location} branches={tillBranches} {...(hasOrderQueue(areas) ? { onReprint: (saleId: string) => void printer.reprintKots(saleId) } : {})} /> : null;
+  /** Why the bill was not taken, and — QA 2026-12-29 — beside a refusal that stands for this bill, the way on: a new bill, or today's bookings. */
+  const errorBox = (tray = false) =>
+    error ? (
+      <div role="alert" className={tray ? 'pf-error pf-error-tray' : 'pf-error'}>
+        {error}
+        <RestoreCustomer refused={deletedGuest} shown={reason} finishes={!refusedPending} />
+        {visit ? (
+          refused || lostWords ? (
+            <Link href="/appointments" className="btn pf-error-go">
+              {t('openBookings')}
+            </Link>
+          ) : null
+        ) : refused ? (
+          <button type="button" className="btn pf-error-go" onClick={nextCustomer} disabled={saving !== null}>
+            {t('clearAndNew')}
+          </button>
+        ) : null}
+        {quoteLate ? (
+          <button type="button" className="btn pf-error-go" onClick={askQuoteAgain} disabled={saving !== null}>
+            {t('askAgain')}
+          </button>
+        ) : null}
+      </div>
+    ) : null;
+  /** Not said of a payment that got no answer: that is most likely why the booking is not open, and `lostWords` says what to do. */
+  const bookingGone = visitGone && !lostWords;
+  const waitingGone = tokenGone && !lostWords;
+  /** The bills on Hold: in the wide till's panel, and on a phone, where a lost bill also waits (QA 2026-12-29). */
+  const heldStrip =
+    !addingTo && !visit && !token && heldBills.length > 0 ? (
+      <div className="pos-held-strip" role="status">
+        <span className="pos-held-label">
+          {t('desk.heldBills', { count: heldBills.length })}
+          {heldAs(heldBills[0]) ? <span className="pos-held-lost">{t(heldAs(heldBills[0]) === 'noAnswerTable' ? 'desk.heldSent' : 'desk.heldSaved')}</span> : null}
+        </span>
+        <div className="pos-held-actions">
+          <button type="button" className="pos-bill-action pos-bill-resume" onClick={() => resumeHeldBill(heldBills[0]!.id)} disabled={saving !== null}>
+            {t('desk.resumeBill')} {productsOnly ? <kbd>F9</kbd> : null}
+          </button>
+          <button type="button" className="pos-bill-action pos-bill-discard" onClick={() => discardHeldBill(heldBills[0]!.id)}>
+            {t('desk.discardHeld')}
+          </button>
+        </div>
+      </div>
+    ) : null;
+  const discardDialog = discarding ? (
+    <ConfirmDialog
+      title={t('desk.heldDiscardTitle')}
+      body={t(heldAs(heldBills.find((h) => h.id === discarding)) === 'noAnswerTable' ? 'desk.heldDiscardTable' : 'desk.heldDiscardBody', { menu: salesMenu })}
+      confirmLabel={t('desk.discardHeld')}
+      cancelLabel={t('desk.heldKeep')}
+      tone="danger"
+      onConfirm={() => discardHeldBill(discarding, true)}
+      onCancel={() => setDiscarding(null)}
+    />
+  ) : null;
   const queuedPrint =
     queuedBanner?.saleId && queuedBanner.kot ? (
       <TillPrintActions
@@ -2144,6 +2545,25 @@ export function PayFlow({
     ) : null;
 
   if (step === 'done' && sale) {
+    // QA 2026-12-29 — kept on this device, then refused: a green "received" stood here over a bill nobody has. What the till's own
+    // bar says of it is said here, with its way out.
+    if (keptRefused) {
+      return (
+        <div className="pf pf-done-page is-till">
+          <div className="pf-done">
+            <h1 className="pf-done-title" role="alert">
+              {t('offline.notSaved', { amount: money(sale.totalMinor) })}
+            </h1>
+          </div>
+          {offlineBar}
+          <div className="pf-done-actions">
+            <button type="button" className="btn btn-ghost pf-go-alt" onClick={nextCustomer}>
+              {t('nextCustomer', { client: nounInSentence(clientNoun) })}
+            </button>
+          </div>
+        </div>
+      );
+    }
     return (
       <PaymentDone
         appointmentId={sale.appointmentId}
@@ -2156,6 +2576,7 @@ export function PayFlow({
         bill={sale.bill}
         billWith={sale.billWith}
         phone={sale.phone}
+        guestOnFile={(token ?? visit?.appointment)?.guestOnFile === true}
         onNextCustomer={nextCustomer}
         onDone={leave}
         sound={sound}
@@ -2315,11 +2736,7 @@ export function PayFlow({
             {scanNote}
           </div>
         ) : null}
-        {error ? (
-          <div role="alert" className="pf-error">
-            {error}
-          </div>
-        ) : null}
+        {errorBox()}
         <div className="pf-qr">
           {qrBroken ? (
             /* Not an error the owner caused, so it is said plainly, with the one screen that fixes it one tap away. */
@@ -2439,7 +2856,7 @@ export function PayFlow({
         </button>
       ))}
       {!productsOnly && !splitting && !firstWay ? (
-        <button type="button" className="pf-split-link" onClick={() => setSplitting(true)} disabled={saving !== null}>
+        <button type="button" className="pf-split-link" onClick={startSplit} disabled={saving !== null}>
           {t('split.link')}
         </button>
       ) : null}
@@ -2447,24 +2864,33 @@ export function PayFlow({
     )
   );
   /** The keypad for how much came the first way; the rest is the next tile's. Enough for the whole bill is one way. */
+  const splitTyped = Math.round((Number(splitAmount) || 0) * 100);
+  /** QA 2026-12-29 — ₹4000 typed for a ₹999 bill was saved as ₹999, with no question. */
+  const splitOver = splitTyped > dueMinor;
+  /** A typed 0 closed the keypad and went back to one way, with no word. An empty one is only closed. */
+  const splitZero = splitAmount !== '' && splitTyped <= 0;
   const splitKeypadEl =
     splitKeypad !== null ? (
       <Keypad
         title={t('split.howMuch', { mode: modeWord(splitKeypad) })}
         value={splitAmount}
         hint={t('split.restHint')}
+        problem={splitOver ? t('split.overBill', { amount: money(splitTyped), due: money(dueMinor) }) : splitZero ? t('split.zero') : null}
+        zero
         onChange={setSplitAmount}
         onDone={() => {
-          const rupees = Number(splitAmount);
-          const minor = Number.isFinite(rupees) && splitAmount !== '' ? Math.round(rupees * 100) : 0;
+          if (splitOver || splitZero) return;
+          const minor = splitTyped;
           const mode = splitKeypad;
           setSplitKeypad(null);
           setSplitAmount('');
           setSplitting(false);
           if (minor <= 0) return;
-          if (minor >= dueMinor) {
+          if (minor === dueMinor) {
             setFirstWay(null);
-            void pay(mode);
+            // As a tap on its tile: the wide till chooses the way, and Complete sale saves it.
+            if (productsOnly && wide) setSelectedMode(mode);
+            else void pay(mode);
             return;
           }
           setFirstWay({ mode, minor });
@@ -2498,11 +2924,7 @@ export function PayFlow({
             {scanNote}
           </div>
         ) : null}
-        {error ? (
-          <div role="alert" className="pf-error">
-            {error}
-          </div>
-        ) : null}
+        {errorBox()}
         {/*
           Four tiles, two across (owner, 2026-10-10).
           Three coloured slabs down the page put 546px of saturation behind three words, and because each
@@ -2528,7 +2950,7 @@ export function PayFlow({
             ) : null}
             {payNowButton}
             {!hidePayUntilGuest ? (
-              <button type="button" className="pf-split-link" onClick={() => setSplitting(true)} disabled={saving !== null}>
+              <button type="button" className="pf-split-link" onClick={startSplit} disabled={saving !== null}>
                 {t('split.link')}
               </button>
             ) : null}
@@ -2544,6 +2966,7 @@ export function PayFlow({
           <ClientSheet
             location={location}
             nameStaysOnBill={guestOptional}
+            numberAloneSaves={numberAlone}
             startAdding={whoOpen === 'add'}
             prefill={bookCheck}
             onPick={(c) => {
@@ -2551,6 +2974,7 @@ export function PayFlow({
               closeWho();
             }}
             onClose={closeWho}
+            {...(guestOptional || walkInSale ? { onNobody: () => { setClient({ kind: 'none' }); closeWho(); } } : {})}
           />
         ) : null}
         {discountSheet}
@@ -2730,7 +3154,7 @@ export function PayFlow({
         {/* Design review D6 — a delivery's head said "Paid to you by the app" over a bill that says "Paid on Swiggy. Nothing to
             collect here.": once is enough, and the bill is where the money is. */}
         {orderTab === 'delivery' && !token ? null : (
-          <span className="pf-order-head-sub">{token ? token.customerName : t('type.subTakeaway')}</span>
+          <span className="pf-order-head-sub">{token ? queueName(token) : t('type.subTakeaway')}</span>
         )}
         {/* Owner, 2026-11-21 ("alignment issue") — the number belongs to this bill, so it sits here, not beside the switch. */}
         {orderTab === 'delivery' ? orderNo : null}
@@ -2742,7 +3166,7 @@ export function PayFlow({
   const who = waiter ? null : token ? (
     <p className="pf-who-token">
       {token.tokenNo !== null ? `${nv.token(token.tokenNo)} · ` : ''}
-      {token.customerName}
+      {queueName(token)}
     </p>
   ) : (
     <div className="pf-row" role="group" aria-label={t('who', { client: clientNoun })}>
@@ -2761,7 +3185,7 @@ export function PayFlow({
         /* Who it is, and the way to change it. A client on file shows their number; a name typed just now has none. */
         <div className="pf-who-picked">
           <span className="pf-face" aria-hidden="true">
-            {(client.kind === 'existing' ? (client.name ?? '') : client.name).trim().charAt(0).toUpperCase() || '?'}
+            {(client.kind === 'existing' ? (client.name ?? '') : client.name).trim().charAt(0).toUpperCase() || (client.phone ? '#' : '?')}
           </span>
           {client.kind === 'existing' && mayEditClient ? (
             /*
@@ -2771,19 +3195,20 @@ export function PayFlow({
             <button
               type="button"
               className="pf-who-picked-main"
-              aria-label={`${t('editName')}: ${client.name ?? nv.noName}`}
+              aria-label={`${t('editName')}: ${nameOrNumber(client.name, client.phone, nv.noName)}`}
               onClick={() => setNameEdit({ value: client.name ?? '', busy: false, failed: false })}
             >
               <span className="pf-who-picked-line">
-                <span className="pf-who-picked-name">{client.name ?? nv.noName}</span>
+                {/* Owner, 2026-12-29 — a customer who is a number alone is shown by the number, once: not "No name" over it. */}
+                <span className="pf-who-picked-name">{nameOrNumber(client.name, client.phone, nv.noName)}</span>
                 <IconEdit />
               </span>
-              {client.phone ? <span className="pf-who-picked-sub">{displayPhone(client.phone)}</span> : null}
+              {client.phone && client.name?.trim() ? <span className="pf-who-picked-sub">{displayPhone(client.phone)}</span> : null}
             </button>
           ) : (
             <>
-              <span className="pf-who-picked-name">{client.kind === 'existing' ? (client.name ?? nv.noName) : client.name}</span>
-              {client.kind === 'existing' && client.phone ? <span className="pf-who-picked-sub">{displayPhone(client.phone)}</span> : null}
+              <span className="pf-who-picked-name">{nameOrNumber(client.name, client.phone, nv.noName)}</span>
+              {client.kind === 'existing' && client.phone && client.name?.trim() ? <span className="pf-who-picked-sub">{displayPhone(client.phone)}</span> : null}
             </>
           )}
           <button type="button" className="pf-who-clear" aria-label={nv.close} onClick={() => { setNameEdit(null); setClient({ kind: 'none' }); }}>
@@ -2815,7 +3240,8 @@ export function PayFlow({
       )}
       {badClient ? (
         <p className="pf-miss" role="alert">
-          {t('needClient')}
+          {/* Owner, 2026-12-29 — where a number alone is a customer (a shop's bill of products, a kitchen) the mark does not say a name is needed. */}
+          {t(numberAlone ? 'needClientOrNumber' : 'needClient')}
         </p>
       ) : null}
     </div>
@@ -3056,12 +3482,12 @@ export function PayFlow({
         ) : null}
         {offlineBar}
         {queuedPrint}
-        {tokenGone ? (
+        {waitingGone ? (
           <div role="alert" className="pf-error">
             {nv.tokenGone}
           </div>
         ) : null}
-        {visitGone ? (
+        {bookingGone ? (
           <div role="alert" className="pf-error">
             {nv.visitGone}
           </div>
@@ -3081,7 +3507,7 @@ export function PayFlow({
             ) : (
               <>
                 {stylists}
-                <DeskUnpaid location={location} timezone={timezone} currentTokenId={token?.id ?? null} currentVisitId={visit?.appointment.id ?? null} />
+                <DeskUnpaid location={location} timezone={timezone} currentTokenId={token?.id ?? null} currentVisitId={visit?.appointment.id ?? null} readAgain={unpaidRead} />
               </>
             )}
           </aside>
@@ -3142,19 +3568,7 @@ export function PayFlow({
                 {who}
               </div>
             ) : null}
-            {productsOnly && !addingTo && heldBills.length > 0 ? (
-              <div className="pos-held-strip" role="status">
-                <span className="pos-held-label">{t('desk.heldBills', { count: heldBills.length })}</span>
-                <div className="pos-held-actions">
-                  <button type="button" className="pos-bill-action pos-bill-resume" onClick={() => resumeHeldBill(heldBills[0]!.id)}>
-                    {t('desk.resumeBill')} <kbd>F9</kbd>
-                  </button>
-                  <button type="button" className="pos-bill-action pos-bill-discard" onClick={() => discardHeldBill(heldBills[0]!.id)}>
-                    {t('desk.discardHeld')}
-                  </button>
-                </div>
-              </div>
-            ) : null}
+            {heldStrip}
             {/* Owner, 2026-10-14 — the lines scroll inside the panel on a long bill, so a link opens the whole bill as a card. */}
             <div className="pf-wide-bill-head">
               <h2 className="pf-wide-h">{t('billTitle')}</h2>
@@ -3163,11 +3577,11 @@ export function PayFlow({
                   {productsOnly ? (
                     <>
                       {addingTo ? null : (
-                        <button type="button" className="pos-bill-action pos-bill-hold" onClick={holdBill}>
+                        <button type="button" className="pos-bill-action pos-bill-hold" onClick={holdBill} disabled={saving !== null}>
                           {t('desk.holdBill')} <kbd>F9</kbd>
                         </button>
                       )}
-                      <button type="button" className="pos-bill-action pos-bill-clear" onClick={clearBill}>
+                      <button type="button" className="pos-bill-action pos-bill-clear" onClick={clearBill} disabled={saving !== null}>
                         {t('desk.clearBill')}
                       </button>
                     </>
@@ -3241,11 +3655,7 @@ export function PayFlow({
                 {nv.billFull(MAX_LINES)}
               </div>
             ) : null}
-            {error ? (
-              <div role="alert" className="pf-error">
-                {error}
-              </div>
-            ) : null}
+            {errorBox()}
             {addingTo ? (
               addButton
             ) : (
@@ -3307,7 +3717,7 @@ export function PayFlow({
                     ) : null}
                     {payNowButton}
                     {!hidePayUntilGuest ? (
-                      <button type="button" className="pf-split-link" onClick={() => setSplitting(true)} disabled={saving !== null}>
+                      <button type="button" className="pf-split-link" onClick={startSplit} disabled={saving !== null}>
                         {t('split.link')}
                       </button>
                     ) : null}
@@ -3318,10 +3728,12 @@ export function PayFlow({
             </div>
               </>
             )}
-            {splitKeypadEl}
-            {dialog}
           </aside>
         </div>
+        {/* Not in the panel: it is sticky, so they lay under the drawings and counts of the product tiles, and a tap went through. */}
+        {splitKeypadEl}
+        {dialog}
+        {discardDialog}
         {choosing !== null && products.some((p) => p.id === choosing) ? (
           <ChoiceSheet
             product={products.find((p) => p.id === choosing)!}
@@ -3345,6 +3757,7 @@ export function PayFlow({
           <ClientSheet
             location={location}
             nameStaysOnBill={guestOptional}
+            numberAloneSaves={numberAlone}
             startAdding={whoOpen === 'add'}
             prefill={bookCheck}
             onPick={(c) => {
@@ -3352,6 +3765,7 @@ export function PayFlow({
               closeWho();
             }}
             onClose={closeWho}
+            {...(guestOptional || walkInSale ? { onNobody: () => { setClient({ kind: 'none' }); closeWho(); } } : {})}
           />
         ) : null}
         {discountSheet}
@@ -3479,7 +3893,7 @@ export function PayFlow({
           <FormModeSwitch now="simple" simpleHref={simpleForm} advancedHref={fullForm} />
         </header>
       )}
-      {tokenGone ? (
+      {waitingGone ? (
         <div role="alert" className="pf-error">
           {nv.tokenGone}
         </div>
@@ -3489,11 +3903,13 @@ export function PayFlow({
         here for the same reason a stale token is (Jira GRW-403): the screen that follows looks like an
         ordinary sale, and the money would go in a second time against nothing.
       */}
-      {visitGone ? (
+      {bookingGone ? (
         <div role="alert" className="pf-error">
           {nv.visitGone}
         </div>
       ) : null}
+      {heldStrip}
+      {discardDialog}
       {addingTo ? null : typesHere ? (
         <>
           {typeRow}
@@ -3761,22 +4177,19 @@ export function PayFlow({
             {addingBusy ? t('desk.addingBusy') : t('desk.addToOrderShort', { token: addingTo.tokenLabel })}
           </button>
         ) : (
-          <button type="button" className="btn pf-go" onClick={onNext} aria-disabled={!(canGoOn || (guestOptional && hasService))}>
+          <button type="button" className="btn pf-go" onClick={onNext} aria-disabled={!(canGoOn || ((guestOptional || walkInSale) && hasService))}>
             {/* An app's order is saved by this tap (nothing to collect), so it says so. */}
             {fromApp ? t('from.completeShort') : t('next')}
           </button>
         )}
       </div>
-      {error ? (
-        <div role="alert" className="pf-error pf-error-tray">
-          {error}
-        </div>
-      ) : null}
+      {errorBox(true)}
 
       {whoOpen ? (
         <ClientSheet
           location={location}
           nameStaysOnBill={guestOptional}
+          numberAloneSaves={numberAlone}
           startAdding={whoOpen === 'add'}
           prefill={bookCheck}
           onPick={(c) => {
@@ -3785,6 +4198,7 @@ export function PayFlow({
             closeWho();
           }}
           onClose={closeWho}
+          {...(guestOptional || walkInSale ? { onNobody: () => { setClient({ kind: 'none' }); closeWho(); } } : {})}
         />
       ) : null}
       {discountSheet}

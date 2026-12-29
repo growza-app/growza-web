@@ -128,6 +128,8 @@ describe('a shop reaches POS from everywhere without duplicating Take an order',
  * has no `backTo` at all: Back still cleared an empty bill and sat there, and was reported as a dead button
  * once it moved to the top left of the screen. Clearing is now conditional on there being something to clear,
  * and an empty till goes Home. Every arrow arrives somewhere.
+ *
+ * QA 2026-12-29 — and it empties no bill that is not paid: that one goes on Hold, and the arrow goes where it goes.
  */
 describe('the way out of Take an order', () => {
   const flow = readFileSync(path.resolve(__dirname, '../../appointments/new/PayFlow.tsx'), 'utf8');
@@ -139,12 +141,13 @@ describe('the way out of Take an order', () => {
     expect(body).toMatch(/if \(backTo\) \{/);
     // The order is the whole fix: `backTo` is tested BEFORE `productsOnly`. Compared on the `if`s, not on
     // the first mention — the comment above them names `productsOnly` first.
-    expect(body.indexOf('if (backTo)')).toBeLessThan(body.indexOf('if (productsOnly'));
+    expect(body.indexOf('if (backTo)')).toBeLessThan(body.indexOf('nextCustomer();\n'));
+    expect(body.indexOf('holdBill()')).toBeLessThan(body.indexOf('if (backTo)'));
   });
 
-  it('still starts the next customer on a till that is nobody’s second screen — while there is a bill', () => {
-    // `/products/sell` reached from the nav has no `backTo`: clearing the lines IS the useful thing there.
-    expect(flow).toMatch(/if \(productsOnly && lines\.length > 0\) \{\s*nextCustomer\(\);/);
+  it('starts the next customer after a sale, on a till that is nobody’s second screen', () => {
+    // `/products/sell` reached from the nav has no `backTo`: clearing the paid bill IS the useful thing there.
+    expect(flow).toMatch(/if \(productsOnly && lines\.length > 0 && \(addingTo \|\| step === 'done'\)\) \{\s*nextCustomer\(\);/);
   });
 
   it('goes Home rather than nowhere when there is nothing to clear', () => {

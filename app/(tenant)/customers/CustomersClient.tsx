@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { deletedCustomer, type RefusedNumber } from '../lib/deleted-customer';
+import { RestoreCustomer } from '../components/RestoreCustomer';
 import { Pagination } from '../components/Pagination';
 import { csvLines } from '../lib/csv';
 import { formatDate, formatPhone, formatRecency, intlLocale } from '../lib/format';
@@ -48,6 +50,7 @@ import { autoFocusField } from '../../shared/a11y/soft-keyboard';
 import { MAX_PAGE_SIZE } from '@growza-app/shared';
 import { SearchClear } from '../components/SearchClear';
 import { segmentRangeValues } from '../lib/segment-range';
+import { nameOrNumber } from '../lib/name-or-number';
 import { customersFile, customersFileLine, everyRow, exportRefusal } from './customers-file';
 import { callListSort, orderForViewer, spentWords } from '../lib/customer-spend';
 import { localiseApiMessage } from '../lib/api-messages';
@@ -483,7 +486,8 @@ export function CustomersClient({
         <td>
           <div className="cust-name-cell">
             <ClientCartoon id={c.id} className="avatar" />
-            <span style={{ fontWeight: 620 }}>{c.name ?? t('unnamed')}</span>
+            {/* Owner, 2026-12-29 — a customer who is a number alone (a shop's or a kitchen's bill) is shown by the number. */}
+            <span style={{ fontWeight: 620 }}>{nameOrNumber(c.name, c.waPhone, t('unnamed'))}</span>
             {branchTag(c.locationId)}
           </div>
         </td>
@@ -1022,7 +1026,7 @@ export function CustomersClient({
                     data-row
                     role="button"
                     tabIndex={0}
-                    aria-label={seesSpend ? `${c.name ?? t('unnamed')}, ${t('spent', { amount: spentWords(c.totalSpentMinor, formatMoney) })}` : (c.name ?? t('unnamed'))}
+                    aria-label={seesSpend ? `${nameOrNumber(c.name, c.waPhone, t('unnamed'))}, ${t('spent', { amount: spentWords(c.totalSpentMinor, formatMoney) })}` : nameOrNumber(c.name, c.waPhone, t('unnamed'))}
                     onClick={() => setOpenClientId(c.id)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
@@ -1034,7 +1038,7 @@ export function CustomersClient({
                     <ClientCartoon id={c.id} className="cust-avatar" />
                     <span className="cust-card-body">
                       <span className="cust-card-top">
-                        <span className="cust-card-name">{c.name ?? t('unnamed')}</span>
+                        <span className="cust-card-name">{nameOrNumber(c.name, c.waPhone, t('unnamed'))}</span>
                         {seesSpend ? <span className="cust-card-amt">{spentWords(c.totalSpentMinor, formatMoney)}</span> : null}
                       </span>
                       <span className="cust-card-sub">
@@ -1151,6 +1155,7 @@ function AddCustomerModal({
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [refused, setRefused] = useState<RefusedNumber | null>(null);
 
   const save = async () => {
     // GRW-199 — ten digits, or nothing. This used to accept any non-empty
@@ -1167,6 +1172,13 @@ function AddCustomerModal({
       onSaved();
       onClose();
     } catch (err) {
+      // Restored, they are on the list again under the name and number they had: that is who was being added.
+      setRefused(
+        deletedCustomer(err, () => {
+          onSaved();
+          onClose();
+        }),
+      );
       setError(err instanceof Error ? err.message : t('couldNotAdd', { noun: singular }));
       setBusy(false);
     }
@@ -1187,6 +1199,7 @@ function AddCustomerModal({
           value={phone}
           onChange={(v) => {
             setPhone(v);
+            setRefused(null);
             if (phoneError) setPhoneError(null);
           }}
           error={phoneError}
@@ -1211,7 +1224,7 @@ function AddCustomerModal({
             </select>
           </div>
         )}
-        {error && <div role="alert" className="field-error" style={{ marginTop: 12 }}>{error}</div>}
+        {error && <div role="alert" className="field-error" style={{ marginTop: 12 }}>{error}<RestoreCustomer refused={refused} shown={error} /></div>}
         <div className="modal-actions">
           <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
             {t('cancel')}

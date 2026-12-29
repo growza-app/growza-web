@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { api, type BillOffersQuote } from './api';
+import { quoteInUse } from './use-reward-quote';
+import { useTooLong } from './use-too-long';
 
 /**
  * Jira GRW-735 — what the owner's coupons and buy-get offers take off this bill, asked of the server as the bill
@@ -28,10 +30,17 @@ export type OffersAsk =
 
 const DEBOUNCE_MS = 250;
 
+/** The offers' answer, with the bill it was given for. */
+export type OffersAnswer = { key: string; quote: BillOffersQuote | null };
+
 /** `again` — bump it to ask once more about the same bill (the bill was printed again, so its paper changed). */
 export function useBillOffers(ask: OffersAsk, again = 0) {
   const key = ask ? `${again}:${JSON.stringify(ask)}` : null;
-  const [answer, setAnswer] = useState<{ key: string; quote: BillOffersQuote | null } | null>(null);
+  const [given, setAnswer] = useState<OffersAnswer | null>(null);
+  /** Review 2026-12-29 — a bill sent with a coupon may have used it up: the answer it was sent with stands for that same bill, as its points do. */
+  const [asSent, setAsSent] = useState<OffersAnswer | null>(null);
+  const answer = quoteInUse(key, asSent, given);
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     if (!key) {
       setAnswer(null);
@@ -49,14 +58,25 @@ export function useBillOffers(ask: OffersAsk, again = 0) {
       live = false;
       clearTimeout(timer);
     };
-  }, [key]);
+  }, [key, tries]);
   const fresh = answer !== null && answer.key === key ? answer.quote : null;
   const bogo = fresh?.bogo ?? [];
   const bogoMinor = bogo.reduce((s, o) => s + o.offMinor, 0);
   /** The coupon stands: typed, good on this bill, and not smaller than the counter's discount. */
   const couponKept = Boolean(fresh?.coupon) && fresh?.kept !== 'discount';
+  const checking = key !== null && (answer === null || answer.key !== key);
   return {
-    checking: key !== null && (answer === null || answer.key !== key),
+    checking,
+    /** QA 2026-12-29 — that answer is taking too long: the till stops waiting, says so, and asks again when told to. */
+    late: useTooLong(checking ? `${tries}:${key}` : null),
+    askAgain: () => {
+      setAsSent(null);
+      setTries((n) => n + 1);
+    },
+    /** The answer, to go on Hold with a bill that may be saved already; any other bill is asked about again. */
+    hold: (sent: boolean): OffersAnswer | undefined => (sent && fresh ? answer! : undefined),
+    /** And back; with nothing, for a new bill. */
+    resume: (held?: OffersAnswer) => setAsSent(held ?? null),
     bogo,
     bogoMinor,
     coupon: fresh?.coupon ?? null,

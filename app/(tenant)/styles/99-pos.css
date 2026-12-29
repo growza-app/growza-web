@@ -442,6 +442,53 @@
   display: none;
 }
 
+/* The held strip on a phone (QA 2026-12-29): the words, then two buttons side by side, each a full target. */
+@media (max-width: 1100px) {
+  .pos-held-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-2);
+    padding: var(--sp-2) var(--sp-3);
+    border-radius: var(--radius-sm);
+    background: var(--amber-soft);
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  .pos-held-lost {
+    display: block;
+    font-weight: 700;
+  }
+
+  .pos-held-actions {
+    display: flex;
+    gap: var(--sp-2);
+  }
+
+  .pos-held-strip .pos-bill-action {
+    min-height: 2.75rem;
+    padding: 0 var(--sp-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--page-bg);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .pos-held-strip .pos-bill-discard {
+    border-color: transparent;
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+
+  .pos-held-strip kbd {
+    display: none;
+  }
+}
+
 /* ---------- Enterprise Desktop Till Polish (1101px and up, product-only POS) ---------- */
 @media (min-width: 1101px) {
   .pos-bar-shortcuts {
@@ -858,6 +905,11 @@
     background: var(--amber-soft);
     font-size: 0.8125rem;
     font-weight: 600;
+  }
+
+  .pos-held-lost {
+    display: block;
+    font-weight: 700;
   }
 
   .pos-held-actions,

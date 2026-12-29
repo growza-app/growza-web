@@ -152,6 +152,8 @@ export interface Me {
     phone?: string | null;
     /** The name they go by — their own, else their stylist profile's. Null until set (or from an older API). */
     name?: string | null;
+    /** Security review 2026-12-29 — the person's id. Absent from an API that does not send it yet. */
+    userId?: string | null;
     /** Owner, 2026-11-26 — the picture they picked beside their name (`AVATAR_KEYS`); null: never chosen. */
     avatar?: string | null;
     /** Jira GRW-74 — the role they hold, if any; the grid below applies only to a member who has one. */
@@ -259,6 +261,8 @@ export interface Me {
     addons?: boolean;
     /** Jira GRW-737 — kitchen stock and recipes may exist here (a restaurant). Absent reads as no. */
     recipes?: boolean;
+    /** Owner, 2026-12-29 — a shop: a bill of products needs no customer name, and a number alone is a customer. Absent from an older API. */
+    saleNeedsNoName?: boolean;
     providerSelection: boolean;
     maxProviders: number;
   };
@@ -683,7 +687,10 @@ export interface ProductImportItem {
   axes?: string[];
   /** Jira GRW-770 — the product's sizes from the file, a row each. A product with sizes sends no codes or count of its own. */
   sizes?: ProductImportSize[];
-  /** Jira GRW-783 — with `addStock`, on a product kept by date: the date on the pack (YYYY-MM-DD) and its batch number. */
+  /**
+   * Jira GRW-783 — with `addStock`, on a product kept by date: the date on the pack (YYYY-MM-DD) and its batch number.
+   * Retail QA 2026-12-29 — on `create` (no sizes): the product is made with "Has an expiry date" on, its opening stock in this batch.
+   */
   expiresOn?: string;
   batchNo?: string;
 }
@@ -732,6 +739,8 @@ export interface MenuReview {
   extrasDropped: boolean;
   /** L5 — what the file carried that a dish cannot hold yet. */
   notKept: Array<'veg' | 'description'>;
+  /** Retail QA 2026-12-29 — the file's columns that nothing is read from (Cost, Stock, Barcode…), by their own headings. */
+  notUsed?: string[];
 }
 
 export interface MenuImportResult {
@@ -754,6 +763,15 @@ export interface ShelfSize {
   active: boolean;
   sku: string | null;
   barcode: string | null;
+  /**
+   * Retail QA 2026-12-29 (blind QA, point 3) — what the size sells for and what it cost, in paise: its own, else the product's.
+   * The review says a size is "on your shelf at" THIS price. An API a deploy behind sends neither; the cost is not sent to one
+   * who is not sent what things cost.
+   */
+  priceMinor?: string;
+  costMinor?: string | null;
+  /** Black-box QA 2026-12-29 — how many of this size the shelf holds, so the review can say it. Absent on an API a deploy behind. */
+  stock?: number;
 }
 
 export interface ProductImportResult {
@@ -774,6 +792,22 @@ export interface ProductImportResult {
   productIds?: string[];
   /** Code review 2026-12-01 #4 — of those, the ones a row of the file left without a barcode: the ones to code. */
   uncodedIds?: string[];
+  /**
+   * Black-box QA 2026-12-29 — this file was saved the first time it was sent under this request id, and this is that answer again:
+   * nothing was written now. Absent on a file saved now, and on an API from before it said so.
+   */
+  savedBefore?: true;
+  /**
+   * Code review 2026-12-29 #3 — how many rows of the file had their Expiry date saved. Sent whenever the file had a date to save,
+   * 0 included (sixth pass #3). Absent for a file with no date, and on an API from before a new product kept its date: that one
+   * dropped a new product's date, and the Done screen says so.
+   */
+  datesSaved?: number;
+  /**
+   * Code review 2026-12-29, ninth pass — the sizes that came with a count and were already on the shelf: that count was not
+   * used. Absent when there is none, and on an API from before it said so.
+   */
+  sizesAlreadyThere?: { row: number; productId: string; option1: string; option2: string | null; onShelf: number; inFile: number }[];
 }
 
 /** 0117 — a shelf of the shelf: the owner's own grouping at one branch, with how many live products it holds. */
@@ -1062,6 +1096,15 @@ export interface Appointment {
    * compiler point at each one.
    */
   customerPhone: string | null;
+  /**
+   * QA, 2026-12-29 — the number to show where there is no name, sent only to a login that may open Customers. The name's
+   * place is this one's, never `customerPhone`'s: that is sent to every login that sees the booking.
+   */
+  customerNumber?: string;
+  /** QA, 2026-12-29 — an order or a booking with a customer whose number this login is not sent: there is a guest, and it is not a walk-in. */
+  guestOnFile?: boolean;
+  /** Review, 2026-12-29 — with `guestOnFile`, on an unpaid order: this login added that guest, and may change them. */
+  guestMayChange?: boolean;
   /**
    * Jira GRW-648 — WHICH client, so the till can ask what they have in reward points before settling the bill.
    *
@@ -1475,6 +1518,10 @@ export interface SearchResult {
     branchName: string;
     customerName: string | null;
     customerPhone: string | null;
+    /** The number to show where there is no name, as on `Appointment`. */
+    customerNumber?: string;
+    /** There is a customer, whose number this login is not sent, as on `Appointment`. */
+    guestOnFile?: boolean;
     serviceName: string;
     providerName: string | null;
     createdVia: 'whatsapp' | 'dashboard';
@@ -1889,7 +1936,8 @@ export interface OrderListRow {
   externalRef: string | null;
   locationId: string;
   /** The client if it has one, else the buyer. */
-  who: { kind: 'client' | 'buyer'; name: string | null } | null;
+  /** `phone` — owner, 2026-12-29: sent only for a client with no name, who is shown by the number. Absent from an older API. */
+  who: { kind: 'client' | 'buyer'; name: string | null; phone?: string } | null;
   items: number;
   /** QA 2026-11-14, F14 — units rung up before anything came back; absent from an older API. */
   itemsSold?: number;
@@ -1979,7 +2027,8 @@ export interface OrderDetail {
   buyer: { name: string | null; contact: string | null; address: string | null } | null;
   buyerRedactedAt: string | null;
   /** `anonymous` — Jira GRW-747: the branch's shared Walk-in row. Absent from an older API, read as a named client. */
-  client: { id: string; name: string | null; anonymous?: boolean } | null;
+  /** `phone` — owner, 2026-12-29: sent only where the client has no name, who is then shown by the number. */
+  client: { id: string; name: string | null; anonymous?: boolean; phone?: string; /** As `Appointment.guestMayChange`. */ mayChange?: true } | null;
   lines: Array<{
     id: string;
     productId: string | null;
@@ -2445,6 +2494,11 @@ export interface ReorderRow {
   locationId?: string;
   supplierId?: string | null;
   supplierName?: string | null;
+  /**
+   * Owner, 2026-12-29 — the product's "Warn me at" line, when this row is at or under it (null: the line is off or not reached).
+   * Such a row is listed even with no sales history, and has no suggestion unless the history gives one. Absent from an older API.
+   */
+  lowAt?: number | null;
   /** The days this order has to cover: what the owner's number is kept against. */
   from: string;
   to: string;
@@ -2453,7 +2507,11 @@ export interface ReorderRow {
 }
 export interface ReorderPage {
   rows: ReorderRow[];
-  totals: { sizes: number; toOrder: number; withoutBasis: number; edited: number; fromRecent?: number };
+  /**
+   * `low` (owner, 2026-12-29): how many products on the list are running low, as the Stock list and Home count it. `sized` (blind
+   * QA, 2026-12-29): how many of the list's rows (`sizes`) are a size of a style; 0 in a shop without sizes. Both absent from an older API.
+   */
+  totals: { sizes: number; toOrder: number; withoutBasis: number; edited: number; fromRecent?: number; low?: number; sized?: number };
   page: number;
   pageSize: number;
 }
@@ -2472,6 +2530,8 @@ export interface ReorderRules {
 export interface ReorderQuery {
   location?: string;
   categoryId?: string;
+  /** Only these rows of the list (2026-12-29); an older API gives the page as it is. */
+  ids?: string[];
   page?: number;
   pageSize?: number;
 }
@@ -2658,6 +2718,8 @@ export interface ReturnsReportPage {
   byMode?: Array<{ mode: string; returns: number; refundMinor: string }>;
   recent?: Array<{
     id: string; returnedAt: string; saleId: string | null; code: string | null; soldAt: string | null; customerName: string | null;
+    /** Only where there is no name, for a login that may see it (owner, 2026-12-29). */
+    customerPhone?: string;
     kind: string; refundMinor: string; refundMode: string | null; by: string | null; items: Array<{ name: string; qty: number; refundMinor: string }>;
     /** Why this one came back: the picked reason, its own text, and the words the desk typed. Absent from an older API. */
     reasonCode?: string | null; reasonText?: string | null; note?: string | null;
@@ -2832,6 +2894,8 @@ export interface DocumentTicket {
   };
   /** The name on the document; "Walk-in" for an unnamed guest, which the bill leaves off. */
   customerName: string;
+  /** Owner, 2026-12-29 — sent only where the bill has a number and no name: it is printed on the Name line. Absent from an older API. */
+  customerPhone?: string;
   /** Who issued it — printed as the bill's Cashier. Null when the member has no name. */
   cashierName: string | null;
   /** `amountMinor`: the line's own amount before the bill's discount — the lines add up to `subTotalMinor` exactly. */
@@ -3669,7 +3733,8 @@ export interface RestaurantCustomersPage {
   capturePct: number;
   bills: number;
   lowCapture: boolean;
-  top: Array<{ customerId: string | null; name: string | null; visits: number; salesMinor: number | null }>;
+  /** `phone` only on a row with no name, for a login that may see it (owner, 2026-12-29). Absent from an older API. */
+  top: Array<{ customerId: string | null; name: string | null; phone?: string; visits: number; salesMinor: number | null }>;
   guestCount: number;
   /**
    * Owner, 2026-11-24 — "think like a data scientist". The top fifth of guests' share of Sales (null under 5 guests); new
@@ -3794,7 +3859,8 @@ export interface SalonClientsPage {
   returnByMonth: Array<{ month: string; newGuests: number; cameBack: number; pct: number | null; partial: boolean }>;
   returnDays: number;
   overdue: { count: number; rows: Array<{ customerId: string; name: string | null; phone: string; usualGapDays: number; lastSeenDaysAgo: number; favouriteDish?: string | null }> };
-  top: Array<{ customerId: string | null; name: string | null; visits: number; salesMinor: number | null }>;
+  /** `phone` only on a row with no name, for a login that may see it (owner, 2026-12-29). Absent from an older API. */
+  top: Array<{ customerId: string | null; name: string | null; phone?: string; visits: number; salesMinor: number | null }>;
 }
 
 export type SalonTipPayload =

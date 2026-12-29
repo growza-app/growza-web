@@ -109,6 +109,18 @@
   min-width: 0;
 }
 
+/*
+ * Black-box QA 2026-12-29 — the choice had no arrow at any width: the dialog's rule for a select (`.modal select`) sets
+ * `background` and `padding` whole, which takes away the chevron every select wears (01-controls) and the room beside it.
+ */
+.modal .import-col-pick select {
+  padding-right: 34px;
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  background-size: 15px 15px;
+}
+
 /* Room for it beside the column's own name: half the height per card, so six columns are not four screens. */
 @media (min-width: 440px) {
   .import-col {
@@ -122,6 +134,15 @@
   .import-cols {
     grid-template-columns: 1fr 1fr;
   }
+}
+
+/*
+ * Black-box QA 2026-12-29 — at 1440px the product importer's choice was about 150px wide, two cards to a line, and cut its own
+ * words ("Expiry date (on tl"). Its words are long ("Expiry date (on the pack)"), and a select cannot wrap: the choice sits
+ * beside the column's name only where each has 16rem, and under it, the card's whole width, where they have not.
+ */
+.import-cols.is-roomy .import-col {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
 }
 
 /* Scrolls inside the modal so the actions stay reachable on a long list. */
@@ -384,6 +405,12 @@
 .rv-name {
   font-weight: 600;
   overflow-wrap: anywhere;
+  /* A cell of thousands of words must not push the next rows off the page. */
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .rv-meta {
@@ -484,6 +511,31 @@
   padding-bottom: var(--sp-5);
 }
 
+/*
+ * Retail QA 2026-12-29 (blind QA) — what the API refused was drawn above the footer, in the list's own flow: 1,098px down a
+ * 760px phone, under the buttons that stay on screen, so pressing Import seemed to do nothing. It is said IN that footer now,
+ * on its own line above Back and Import; a long list of rows scrolls inside it.
+ */
+.modal-actions.rv-actions {
+  flex-wrap: wrap;
+}
+
+.modal-actions.rv-actions .rv-refusal {
+  flex: 1 0 100%;
+  margin: 0;
+  max-height: 40vh;
+  overflow-y: auto;
+  text-align: start;
+}
+
+.modal-actions.rv-actions .rv-refusal-act {
+  margin-top: var(--sp-2);
+}
+
+.modal-actions.rv-actions .rv-refusal-act .link-btn {
+  min-height: 44px;
+}
+
 /* QA 2026-12-01 D3 — a problem is said under the field it is about, and the field is marked. */
 .rv-edit .field input[aria-invalid='true'] {
   border-color: var(--amber);
@@ -492,4 +544,19 @@
 .rv-edit .rv-more {
   grid-column: 1 / -1;
   min-height: 44px;
+}
+
+/* Black-box QA 2026-12-29 — "Update <the product whose barcode this is>": a name can be long, so it wraps on a phone. */
+.rv-edit .rv-same {
+  grid-column: 1 / -1;
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* "Update all 300 rows that have another name": a sentence on a button, so it wraps at 344px (a button's own rule is one line). */
+.import-change.rv-same-all {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
 }

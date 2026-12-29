@@ -76,6 +76,13 @@
 
 .cpc:focus { outline: none; }
 
+/*
+ * QA, 2026-12-29 — a question the card asks ("Delete this customer?") goes in front of the card. `.modal-backdrop` is
+ * z-index 50, under the card's 63, so wherever the card opens over the page (every phone, and Reports and Search on a
+ * desk) the question was drawn behind it and could not be tapped. It is rendered right after the card.
+ */
+.cpc ~ .modal-backdrop { z-index: 64; }
+
 .cpc-head {
   flex: 0 0 auto;
   display: flex;

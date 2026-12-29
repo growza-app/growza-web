@@ -4,6 +4,7 @@
 // it to the API. One origin means the app works identically over localhost, a
 // LAN IP, or an HTTPS tunnel, with no port juggling or mixed-content blocking
 // (the latter is what a PWA install over HTTPS requires).
+import { withinAnswerLimit } from './answer-limit';
 import type { ReturnLine } from './return-line';
 import type { AlertKind, DeviceSubscription } from './push-alerts';
 import { announceOrdersChanged, changesOrders } from './orders-changed';
@@ -475,6 +476,7 @@ function reorderParams(q: ReorderQuery): string {
   if (q.categoryId) p.set('categoryId', q.categoryId);
   if (q.page !== undefined) p.set('page', String(q.page));
   if (q.pageSize !== undefined) p.set('pageSize', String(q.pageSize));
+  if (q.ids) p.set('ids', q.ids.join(','));
   return p.toString();
 }
 
@@ -506,7 +508,8 @@ function sellersParams(q: SellersQuery): string {
 
 /* ---- Reports (GRW-48) ------------------------------------------------- */
 
-async function send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
+/** `keepalive` (blind QA, 2026-12-29): the request is finished by the browser even when its page is closed while it is on its way. */
+async function send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown, how: { signal?: AbortSignal; keepalive?: boolean } = {}): Promise<T> {
   const res = await apiFetch(`${API_URL}${path}`, {
     method,
     headers: {
@@ -514,6 +517,7 @@ async function send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string
       ...(await authHeaders()),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
+    ...how,
   });
   if (res.status === 409) {
     // Read once: the body is consumed by `extractError`, so it hands back what it parsed (GRW-442).
@@ -601,10 +605,12 @@ export function countFilters(filters: ReportFilters): number {
 }
 
 const post = <T>(path: string, body: unknown) => send<T>('POST', path, body);
+/** A sale or a payment: the till stops waiting after `ANSWER_LIMIT_MS`. */
+const postInTime = <T>(path: string, body: unknown) => withinAnswerLimit((signal) => send<T>('POST', path, body, { signal }));
 const patch = <T>(path: string, body: unknown) => send<T>('PATCH', path, body);
 // PUT, not PATCH: an attendance row is identified by (provider, date), so the
 // same request twice has to mean the same thing (GRW-170).
-const put = <T>(path: string, body: unknown) => send<T>('PUT', path, body);
+const put = <T>(path: string, body: unknown, keepalive = false) => send<T>('PUT', path, body, { keepalive });
 const del = <T>(path: string) => send<T>('DELETE', path);
 /** Jira GRW-647 — a DELETE that names what to forget in its body: a push endpoint is too long for a query string. */
 const delWith = <T>(path: string, body: unknown) => send<T>('DELETE', path, body);
@@ -1095,8 +1101,9 @@ export const api = {
   },
   /** Jira GRW-770 — the column match the business remembers for a file with these columns, or null. */
   importSizes: (location: string) => get<ShelfSize[]>(`/api/v1/products/import/sizes?location=${encodeURIComponent(location)}`),
-  findImportColumnMap: (headers: string[]) => post<{ map: Record<string, string> | null }>('/api/v1/products/import/column-map/find', { headers }),
-  saveImportColumnMap: (headers: string[], map: Record<string, string>) => put<void>('/api/v1/products/import/column-map', { headers, map }),
+  /** `matcher`: the version of the dashboard's column matcher that kept the match (`MATCHER_VERSION`); null or absent for one kept before it had a version, or from an older API. */
+  findImportColumnMap: (headers: string[]) => post<{ map: Record<string, string> | null; matcher?: number | null }>('/api/v1/products/import/column-map/find', { headers }),
+  saveImportColumnMap: (headers: string[], map: Record<string, string>, matcher: number) => put<void>('/api/v1/products/import/column-map', { headers, map, matcher }),
   parseProductSheet: (file: File) => uploadFile<{ headers: string[]; rows: string[][] }>('/api/v1/products/import/parse', 'file', file),
   /** Jira GRW-715 — read a menu file (Growza's own, or Petpooja's export). Writes nothing: the review comes back. */
   parseMenuFile: (location: string, file: File) =>
@@ -1422,13 +1429,13 @@ export const api = {
     getText(`/api/v1/delivery-apps/payout-check/orders.csv?${payoutParams(q)}`),
   /** Jira GRW-633 — what to order before the season, size by size: last year's sales in the same days, less the shelf. */
   reorder: (q: ReorderQuery) => get<ReorderPage>(`/api/v1/reports/reorder?${reorderParams(q)}`),
-  /** Jira GRW-633 — the owner's own number over a suggestion (null clears it). */
-  setReorderOverride: (body: { keyId: string; from: string; to: string; qty: number | null }) => put<{ keyId: string; qty: number | null }>('/api/v1/reports/reorder/override', body),
+  /** Jira GRW-633 — the owner's own number over a suggestion (null clears it). `typed` (2026-12-29): the API keeps the last typed on a device; an older API does not read it. */
+  setReorderOverride: (body: { keyId: string; from: string; to: string; qty: number | null; typed: { on: string; no: number } }) => put<{ keyId: string; qty: number | null }>('/api/v1/reports/reorder/override', body, true),
   /** Jira GRW-633 — each category's lead time and coverage at one branch. */
   reorderRules: (location: string) => get<ReorderRules>(`/api/v1/reports/reorder/rules?location=${encodeURIComponent(location)}`),
   setReorderRule: (body: { categoryId: string; leadDays: number | null; coverDays: number | null }) => put<ReorderRule>('/api/v1/reports/reorder/rules', body),
   /** Jira GRW-633 — the list as a file, with the owner's own numbers; the server writes it. */
-  reorderCsv: async (q: Omit<ReorderQuery, 'page' | 'pageSize'>): Promise<string> => {
+  reorderCsv: async (q: Omit<ReorderQuery, 'page' | 'pageSize' | 'ids'>): Promise<string> => {
     const path = `/api/v1/reports/reorder/export?${reorderParams(q)}`;
     const res = await apiFetch(`${API_URL}${path}`, { cache: 'no-store', headers: await authHeaders() });
     if (!res.ok) throw await apiError(res, path);
@@ -1609,6 +1616,8 @@ export const api = {
       businessName: string;
       customerName: string;
       customerPhone: string | null;
+      /** Only where there is no name on it, for a login that may see it (owner, 2026-12-29): shown in the name's place. */
+      customerNumber?: string;
       /** False when the server has no PDF renderer, so the screen does not offer a Download that cannot work. */
       pdfAvailable?: boolean;
     }>(`/api/v1/documents/${id}`),
@@ -1927,8 +1936,11 @@ export const api = {
       confirmLargeAmount?: boolean;
       /** Jira GRW-725 — why the owner gives the whole bill free. Only an owner may, and only with one (3–200 letters). */
       discountReason?: string;
+      /** QA 2026-12-29 — this payment's key: sent again under it, the same payment is answered as taken. */
+      idempotencyKey?: string;
     },
-  ) => post<CheckoutResponse>(`/api/v1/appointments/${appointmentId}/checkout`, args),
+    // QA 2026-12-29 — `replayed`: this payment was taken before, at `paidAt`; nothing was taken now.
+  ) => postInTime<CheckoutResponse & { replayed?: boolean; paidAt?: string }>(`/api/v1/appointments/${appointmentId}/checkout`, args),
   /**
    * Jira GRW-219 — move a booking to another time.
    *
@@ -2071,7 +2083,7 @@ export const api = {
       // The route refuses to guess: exactly one of these (GRW-293). A named stylist only when paying a token (GRW-403).
     } & ({ noStylist: true; schedulableId?: never } | { schedulableId: string; noStylist?: never }),
   ) =>
-    post<{
+    postInTime<{
       appointmentId: string;
       /** Jira GRW-403 — the token paid, or the one this sale was given. */
       tokenNo: number | null;
@@ -2093,6 +2105,8 @@ export const api = {
       /** Jira GRW-716 — an offline order's token ("A12"; `tokenNo` is then null), and whether it was flagged for the owner. */
       offlineToken?: string;
       sentLate?: boolean;
+      /** QA 2026-12-29 — this key had saved the bill before, at `startAt`: nothing was sold now. */
+      replayed?: boolean;
     }>('/api/v1/counter-sales', input),
   /** Jira GRW-716 — this till's letter at its branch, so it can keep billing if the internet drops. */
   registerTill: (location: string, deviceKey: string) => post<{ letter: string }>('/api/v1/till-devices', { location, deviceKey }),
@@ -2113,9 +2127,11 @@ export const api = {
       discountReason?: string;
       /** Jira GRW-735 — a coupon typed at payment; never sent with `discountMinor` (the larger is kept, BR-01). */
       couponCode?: string;
+      /** QA 2026-12-29 — the same when the payment is sent again (`settleOnce`). */
+      idempotencyKey?: string;
     },
   ) =>
-    post<{
+    postInTime<{
       saleId: string;
       paymentMode: PaymentMode;
       paidAmountMinor: number;
@@ -2156,12 +2172,14 @@ export const api = {
   saleKots: (saleId: string) => get<OrderKitchenTickets>(`/api/v1/counter-sales/${encodeURIComponent(saleId)}/kots`),
   /** Jira GRW-713 — an issued document's own figures, laid out by the till for a thermal roll. */
   documentTicket: (id: string) => get<DocumentTicket>(`/api/v1/documents/${encodeURIComponent(id)}/ticket`),
-  assignClientToSale: (appointmentId: string, input: { customerId?: string; phone?: string; name?: string }) =>
+  assignClientToSale: (appointmentId: string, input: { customerId?: string; phone?: string; name?: string; /** With a name alone: in place of the guest already on the bill, who otherwise stays. */ replaceGuest?: true }) =>
     // Jira GRW-747 — `customerId` is null when a name alone was given at a kitchen's till: it stays on the order.
     // QA 2026-12-12 — and the points the bill earned the guest, so the bill can say so. Absent from an older API.
     // QA 2026-12-13 — `undoable`: whether Undo can take this number back (a paid sale only, never a salon visit).
     // Absent from an older API, which is read as "yes", as before.
-    post<{ appointmentIds: string[]; customerId: string | null; rewards?: VisitRewards; undoable?: boolean }>(`/api/v1/counter-sales/${appointmentId}/assign-client`, input),
+    // QA, 2026-12-29 — `guestStays`: nothing was changed, and `customerId` is the guest who was already there. Absent when
+    // this login may not see the guest just added.
+    post<{ appointmentIds: string[]; customerId?: string | null; guestStays?: true; rewards?: VisitRewards; undoable?: boolean }>(`/api/v1/counter-sales/${appointmentId}/assign-client`, input),
   /**
    * Owner, 2026-12-12 (loophole L2) — take back a number given after payment: the bill goes back to who it was for, and
    * the points it earned come off that number. The one who added it may for 10 minutes; owner or manager the same day.
