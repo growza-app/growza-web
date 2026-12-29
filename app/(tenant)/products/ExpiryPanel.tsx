@@ -9,6 +9,7 @@ import { useSession, useWritable } from '../components/SessionProvider';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ageTone, batchAge, batchDate, checkSplit, daysBetween, parseWarnDays, rowsFrom, type SplitRow } from './expiry-words';
 import { mayChangeShelf, mayThrowAway, mayTurnExpiryOff } from './throw-away-words';
+import { afterThrowAway } from './delete-says-shelf';
 import { noteKey, ThrowAwayDialog, ThrowAwayNote, type ThrowAwayBatch, type ThrowAwayOutcome } from './ThrowAwayDialog';
 
 /**
@@ -88,7 +89,10 @@ export function ExpiryPanel({ product, onChanged, part }: { product: Product; on
   /** After a throw-away (or its undo): the batches again, and the sheet's count from them, so the tiles above agree. */
   const reloadAfterThrow = async () => {
     const next = await load();
-    if (next && next.stock !== product.stock) onChanged({ ...product, stock: next.stock });
+    // Re-review, 29 Dec 2026 — `stockAllSizes` (what a delete would remove) moves too, also when only a size that is off sale
+    // lost pieces and `stock` did not: both are worked out from the answer's sizes (delete-says-shelf.ts).
+    const moved = next ? afterThrowAway(product, next) : null;
+    if (moved) onChanged(moved);
   };
   // The last throw-away's note is this product's alone.
   useEffect(() => {

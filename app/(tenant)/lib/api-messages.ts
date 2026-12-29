@@ -361,6 +361,12 @@ export const API_MESSAGES_HI: Record<string, string> = {
   // QA, 2026-10-17 — what the product routes answer with a 400 or 404.
   'Product not found': 'सामान नहीं मिला',
   'Category not found': 'श्रेणी नहीं मिली',
+  // Code review, 29 Dec 2026 — a category deleted with its products, when it holds other products than the question named (409).
+  'This category has changed. Look again before you delete.': 'यह श्रेणी बदल गई है। मिटाने से पहले दोबारा देखें।',
+  // QA judge, 29 Dec 2026 — one product, when it holds another count than the question showed (409).
+  'This product has changed. Look again before you delete.': 'यह सामान बदल गया है। मिटाने से पहले दोबारा देखें।',
+  'These products have changed. Look again before you delete.': 'ये सामान बदल गए हैं। मिटाने से पहले दोबारा देखें।',
+  'Send how many pieces were shown': 'कितने पीस दिखाए गए थे, यह भेजें',
   'No such category at this branch': 'इस ब्रांच में ऐसी कोई श्रेणी नहीं है',
   'Send the branch’s categories in the order you want them': 'ब्रांच की श्रेणियाँ उसी क्रम में भेजें जिसमें आप उन्हें चाहते हैं',
   'That is not this branch’s list of categories': 'यह इस ब्रांच की श्रेणियों की सूची नहीं है',

@@ -216,6 +216,7 @@ import type {
   ProductInput,
   ProductSales,
   ProductSizes,
+  ShelfShown,
   Size,
   SizeAxis,
   SizeGridCell,
@@ -582,6 +583,8 @@ const put = <T>(path: string, body: unknown) => send<T>('PUT', path, body);
 const del = <T>(path: string) => send<T>('DELETE', path);
 /** Jira GRW-647 — a DELETE that names what to forget in its body: a push endpoint is too long for a query string. */
 const delWith = <T>(path: string, body: unknown) => send<T>('DELETE', path, body);
+/** The most products a category delete may name (the API's own limit); a larger category is deleted as before, unnamed. */
+const NAMED_PRODUCTS_MAX = 20_000;
 
 /**
  * Multipart upload — deliberately not routed through send(), the browser needs to set its own boundary'd Content-Type, not JSON.
@@ -986,7 +989,11 @@ export const api = {
   undoPriceChange: (location: string, batchId: string) => post<{ restored: number; kept: string[] }>('/api/v1/products/prices/undo', { locationId: location, batchId }),
   createProduct: (location: string, body: ProductInput) => post<Product>('/api/v1/products', { ...body, locationId: location }),
   updateProduct: (id: string, body: Partial<ProductInput>) => patch<Product>(`/api/v1/products/${id}`, body),
-  deleteProduct: (id: string) => del<void>(`/api/v1/products/${id}`),
+  /**
+   * QA judge, 29 Dec 2026 — `shown`: the shelf the question showed (not sent where stock is not counted). Another one now: 409
+   * `product_changed` with the new count, and nothing is deleted.
+   */
+  deleteProduct: (id: string, shown?: ShelfShown) => delWith<void>(`/api/v1/products/${id}`, shown),
   /** Jira GRW-782 — "Has an expiry date". Off is refused (409 `has_dates`) while a batch has a date, unless `forgetDates`. */
   switchExpiry: (id: string, on: boolean, forgetDates = false) =>
     patch<Product>(`/api/v1/products/${id}`, { hasExpiry: on, ...(forgetDates ? { forgetDates: true } : {}) }),
@@ -1040,15 +1047,24 @@ export const api = {
     if (q.location) p.set('location', q.location);
     return get<ThrownAwayReport>(`/api/v1/reports/stock/thrown-away?${p.toString()}`);
   },
-  deleteProducts: async (location: string, productIds: string[]) => {
+  /**
+   * Review, 29 Dec 2026 — 100 at a time, each request with the shelf the question showed for its own products (`shownOf`; none where
+   * stock is not counted). Another count now: 409 `products_changed`, none of that request is deleted and the rest is not sent.
+   * `onDeleted` says which are gone after each request, so a later refusal does not hide them; `onSend` says which are asked for next,
+   * so an answer that is lost on the way is known to be about those.
+   */
+  deleteProducts: async (location: string, productIds: string[], opts: { shownOf?: (ids: readonly string[]) => ShelfShown; onSend?: (ids: readonly string[]) => void; onDeleted?: (ids: readonly string[]) => void } = {}) => {
     let deleted = 0;
     for (let i = 0; i < productIds.length; i += 100) {
       const chunk = productIds.slice(i, i + 100);
       const id = chunk[0]!;
-      const res = await del<{ ok: true; deleted: number }>(
+      opts.onSend?.(chunk);
+      const res = await delWith<{ ok: true; deleted: number }>(
         `/api/v1/products/${id}?location=${encodeURIComponent(location)}&ids=${chunk.map(encodeURIComponent).join(',')}`,
+        opts.shownOf?.(chunk),
       );
       deleted += res.deleted;
+      opts.onDeleted?.(chunk);
     }
     return { ok: true as const, deleted };
   },
@@ -1071,9 +1087,17 @@ export const api = {
   productCategories: (location: string) => get<ProductCategory[]>(`/api/v1/product-categories?location=${encodeURIComponent(location)}`),
   createProductCategory: (location: string, name: string) => post<ProductCategory>('/api/v1/product-categories', { name, locationId: location }),
   renameProductCategory: (location: string, id: string, name: string) => patch<ProductCategory>(`/api/v1/product-categories/${id}?location=${encodeURIComponent(location)}`, { name }),
-  deleteProductCategory: (location: string, id: string, opts?: { deleteProducts?: boolean }) =>
-    del<{ released: number; deleted?: number }>(
+  /**
+   * Blind QA, 29 Dec 2026 — `productIds`: the products the question on the screen named. The API deletes the category with its
+   * products only when it holds exactly those; otherwise 409 `category_changed` and nothing is deleted (a product filed under it
+   * by someone else meanwhile was deleted unseen). Sent only with `deleteProducts`; "keep the items" names nothing. `shown`: the
+   * shelf the question showed, held to in the same way.
+   */
+  deleteProductCategory: (location: string, id: string, opts?: { deleteProducts?: boolean; productIds?: readonly string[]; shown?: ShelfShown }) =>
+    delWith<{ released: number; deleted?: number }>(
       `/api/v1/product-categories/${id}?location=${encodeURIComponent(location)}${opts?.deleteProducts ? '&deleteProducts=true' : ''}`,
+      // No body at all when nothing is named: the request is then the one it always was.
+      opts?.deleteProducts && opts.productIds && opts.productIds.length <= NAMED_PRODUCTS_MAX ? { productIds: opts.productIds, ...opts.shown } : undefined,
     ),
   /** What a product sold in the last 30 days, by day. */
   productSales: (id: string, days = 30) => get<ProductSales>(`/api/v1/products/${id}/sales?days=${days}`),

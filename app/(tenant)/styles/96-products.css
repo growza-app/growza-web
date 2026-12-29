@@ -2197,10 +2197,15 @@
   color: var(--muted);
 }
 
+/* QA, 29 Dec 2026 — 44px (was 32) at every width; long words wrap inside the button, so it stays inside the dialog at 344px. */
 .prd-delete-alt-btn {
-  min-height: 2rem;
-  padding: 0 var(--sp-3);
+  min-width: 0;
+  max-width: 100%;
+  min-height: 2.75rem;
+  padding: var(--sp-1) var(--sp-3);
   font-size: 0.8125rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* ---------- Option 1: Large Spreadsheet-Style Editable & Deletable Table Modal ---------- */
@@ -2354,6 +2359,13 @@
   border: 1px solid var(--border);
 }
 
+/* QA, 29 Dec 2026 — "Delete Racket sports and its 14 items": a long category name wraps in its button, not off the phone's edge. */
+.bulk-delete-btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .bulk-confirm-bar {
   display: flex;
   flex-wrap: wrap;
@@ -2370,12 +2382,34 @@
   font-size: 0.875rem;
   font-weight: 600;
   color: var(--danger);
+  /* Owner, 2026-12-29 — the bar now names a product: a long name wraps inside 344px instead of pushing the answers off the edge. */
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The server's refusal of a row delete, on its own line inside the bar. */
+.bulk-confirm-error {
+  flex: 1 1 100%;
+  font-size: 0.875rem;
+  color: var(--danger);
 }
 
 .bulk-confirm-btns {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
+}
+
+/* Owner, 2026-12-29 — a delete's two answers are 44px targets. */
+.bulk-confirm-btns .btn {
+  min-height: 2.75rem;
+}
+
+/* Blind QA, 29 Dec 2026 — the yes of a question that has just changed takes no tap for a second (use-read-first.ts), and looks it. */
+:is(.bulk-confirm-btns, .confirm-modal .modal-actions) .btn[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .bulk-edit-table-wrap {
@@ -2468,9 +2502,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Owner, 2026-12-29 — 44px (was 40): the trash now opens a question, and it is the smallest target on the row. */
 .bulk-row-del {
-  min-width: 2.5rem;
-  min-height: 2.5rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
   padding: 0;
   color: var(--danger);
 }

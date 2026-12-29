@@ -7,6 +7,10 @@ import Link from '../../shared/AppLink';
 import { useRouter } from 'next/navigation';
 import { api, ApiError, formatMoney } from '../lib/api';
 import { firstShelfOfLoad, takeSheet } from './shelf-fresh';
+import { categoryChanged, categoryDeleteCount, categoryDeleteTakes, categoryDeletedLine, categoryGone, deleteProductLine, deleteShelfLine, lostWent, noAnswer, notIn, productChanged, productGone, productShown, shelfGoing, shelfShown, type Shelf } from './delete-says-shelf';
+import { useReadIfOwed } from './use-read-if-owed';
+import { useReadFirst } from './use-read-first';
+import { useSizesGoing } from './use-sizes-going';
 import type { ExpiryFilter, MenuImportResult, Product, ProductCategory, ProductImportResult, ProductSizes } from '../lib/api-types';
 import { ExpiringBatches } from './ExpiringBatches';
 import { PageHeader } from '../components/PageHeader';
@@ -371,6 +375,9 @@ export function ProductsList({
   const [menuOpen, setMenuOpen] = useState(false);
   const openImport = () => (counted ? setImportOpen(true) : setMenuOpen(true));
   const [deleting, setDeleting] = useState<Product | null>(null);
+  // Goes up when the API says the product has changed since the question was asked: its sizes are read again.
+  const [looks, setLooks] = useState(0);
+  const deletingSizes = useSizesGoing(deleting, counted, looks);
   const [deletingCategory, setDeletingCategory] = useState<ProductCategory | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -383,6 +390,20 @@ export function ProductsList({
    */
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  const categoriesRef = useRef(categories);
+  categoriesRef.current = categories;
+  /*
+   * Blind QA, 29 Dec 2026 — `owed`: a delete got no answer, or a read failed, and no good read since: the list must be read again.
+   * `reads` numbers the reads as they are sent: one that fails after a newer good one says nothing, and one sent before the last lost
+   * delete (`lost`) does not settle it.
+   */
+  const owed = useRef(false);
+  const reads = useRef({ sent: 0, good: 0, lost: 0 });
+  const readFailed = (read: number) => {
+    if (read < reads.current.good) return;
+    owed.current = true;
+    setError(t('shelfMayBeOld'));
+  };
   useEffect(() => {
     if (firstShelfOfLoad()) return;
     // Owner, 26 Dec 2026 — back from the Sizes page, the product it was opened from is open again, on its Stock tab.
@@ -390,13 +411,14 @@ export function ProductsList({
     const from = back ? rowsRef.current.find((p) => p.id === back) : undefined;
     if (from) openDish(from, 'stock');
     const asked = rowsRef.current;
+    const read = ++reads.current.sent;
     api.productsAll(branchId).then(
       (next) => {
         if (rowsRef.current !== asked) return;
         setRows(next);
         setEditing((e) => (e && e !== 'new' ? (next.find((p) => p.id === e.id) ?? e) : e));
       },
-      () => setError(t('shelfMayBeOld')),
+      () => readFailed(read),
     );
   }, [branchId]); // t is read when a read fails; the list re-reads only when it opens or its branch changes.
   const [desk, setDesk] = useState<boolean | null>(null);
@@ -604,6 +626,7 @@ export function ProductsList({
     setImportNote(t('import.done', { created: result.created, updated: result.updated, stockAdded: result.stockAdded }));
     try {
       setRows(await api.productsAll(branchId));
+      readIfOwed.current();
     } catch {
       router.refresh();
     }
@@ -614,24 +637,155 @@ export function ProductsList({
     setImportNote(t('menuImport.doneBody', { created: result.created, already: result.alreadyOnMenu }));
     try {
       setRows(await api.productsAll(branchId));
+      readIfOwed.current();
     } catch {
       router.refresh();
     }
     void refreshCategories();
   };
+  /**
+   * Retail QA, 29 Dec 2026 — what a delete takes off the shelf, said in its confirm ("50 on the shelf will be removed from
+   * stock"). Only where stock is counted: a menu has no shelf to speak of.
+   */
+  const shelfLine = (going: readonly Product[]) => (counted ? deleteShelfLine(shelfGoing(going), t, formatMoney) : undefined);
+  /*
+   * Re-review, 29 Dec 2026 — how many products the category confirm's button deletes: every one filed under it, retired ones too
+   * (its `count` is only the ones on sale, so "Delete X & 2 items" was followed by "Deleted X and its 3 items."). "Keep" keeps
+   * the same ones. Whether Confirm deletes products at all is still `count > 0`.
+   */
+  const categoryGoing = deletingCategory ? categoryDeleteCount(deletingCategory, rows) : 0;
+  const productLine = deleting && counted ? deleteProductLine(deleting, deletingSizes, t, formatMoney) : undefined;
+  const categoryLine = deletingCategory ? shelfLine(categoryDeleteTakes(deletingCategory, rows)) : undefined;
+  // Blind QA, 29 Dec 2026 — after "has changed", the new numbers are read before a yes counts.
+  const readFirst = useReadFirst(`${categoryGoing} ${productLine ?? categoryLine ?? ''}`, busy);
+  /*
+   * QA, 29 Dec 2026 — somebody else already deleted what the question is about. It said "Product not found" (or "Category not
+   * found") and stayed open; after Cancel the filter and the deleted products stayed until a reload. Now it says so, closes, and
+   * the list is read again.
+   */
+  /*
+   * Code review, 29 Dec 2026 — not while "Edit / Delete" is open: a refresh that gets no answer is a full page load, and takes the prices
+   * typed there with it. It is done when that closes; with a read still owed, after that read.
+   */
+  const refreshDue = useRef(false);
+  const editOpen = useRef(bulkEditOpen);
+  editOpen.current = bulkEditOpen;
+  const refreshPage = () => {
+    refreshDue.current = editOpen.current;
+    if (!editOpen.current) router.refresh();
+  };
+  const closeBulkEdit = () => {
+    setBulkEditOpen(false);
+    editOpen.current = false;
+    if (refreshDue.current && !owed.current && navigator.onLine !== false) refreshPage();
+  };
+  const readShelfAgain = async (unlessChanged = false): Promise<Shelf | null> => {
+    const asked = rowsRef.current;
+    const askedCategories = categoriesRef.current;
+    const read = ++reads.current.sent;
+    try {
+      const [nextRows, nextCategories] = await Promise.all([api.productsAll(branchId), api.productCategories(branchId)]);
+      const shelf = { products: nextRows, categories: nextCategories };
+      // A newer answer is already on the screen.
+      if (read < reads.current.good) return shelf;
+      // A stock save, or a category added, while this was on its way is newer than the answer: ask again.
+      if (unlessChanged && (rowsRef.current !== asked || categoriesRef.current !== askedCategories)) return readShelfAgain(true);
+      setError((e) => (e === t('shelfMayBeOld') ? null : e));
+      reads.current.good = read;
+      setRows(nextRows);
+      setEditing((e) => (e && e !== 'new' ? (nextRows.find((p) => p.id === e.id) ?? e) : e));
+      refreshSizes(nextRows.map((p) => p.id));
+      setCategories(nextCategories);
+      const there = new Set(nextCategories.map((c) => c.id));
+      setSelectedCategories((prev) => prev.filter((id) => there.has(id) || id === NO_CATEGORY || id.startsWith(BRAND_PREFIX)));
+      if (read > reads.current.lost) {
+        owed.current = false;
+        unsure.current = new Set();
+      }
+      // Review, 29 Dec 2026 — only now: with no connection a refresh becomes a full page load, and the offline page takes the notice away.
+      refreshPage();
+      return shelf;
+    } catch {
+      readFailed(read);
+      return null;
+    }
+  };
+  /**
+   * Review, 29 Dec 2026 — the products and categories of a delete that got no answer. It may have gone through: then the next try finds
+   * them gone, and says they are deleted, not that somebody else did it. "Edit / Delete" shares it.
+   */
+  const unsure = useRef<ReadonlySet<string>>(new Set());
+  const answerLost = (ids: readonly string[]) => {
+    unsure.current = new Set([...unsure.current, ...ids]);
+    owed.current = true;
+    reads.current.lost = reads.current.sent;
+    // "Edit / Delete" was closed while its delete was on the way: no question is left to close.
+    readIfOwed.current();
+  };
+  const mayBeGone = (err: unknown, ids: readonly string[]) => {
+    if (noAnswer(err)) answerLost(ids);
+  };
+  const readIfOwed = useReadIfOwed(deleting === null && deletingCategory === null && !bulkEditOpen, busy, async () => {
+    if (!owed.current) return;
+    const before = { products: rowsRef.current, categories };
+    const maybe = unsure.current;
+    const now = await readShelfAgain(true);
+    const went = now && lostWent(before, now, maybe, t);
+    if (!went) return;
+    // Still this person's own delete, for a question that was opened again before the answer came.
+    unsure.current = new Set([...unsure.current, ...went.ids]);
+    setEditing((e) => (e && e !== 'new' && went.ids.includes(e.id) ? null : e));
+    setNotice({ text: went.line });
+  });
+  const productIsGone = async (gone: Product) => {
+    setRows((prev) => prev.filter((x) => x.id !== gone.id));
+    setDeleting(null);
+    setEditing(null);
+    setNotice({ text: t(unsure.current.has(gone.id) ? 'deletedNotice' : 'goneNotice', { name: gone.name }) });
+    await readShelfAgain();
+  };
+  /*
+   * QA judge, 29 Dec 2026 — the product holds another count than the question showed (8 shown, 3 sold meanwhile). Nothing was
+   * deleted: the list and the sizes are read again, and the question stays open with the new count and says why.
+   */
+  const askProductAgain = async (gone: Product, refusal: unknown) => {
+    readFirst.lookAgain();
+    setLooks((n) => n + 1);
+    const maybe = unsure.current;
+    const next = await readShelfAgain();
+    if (next === null) {
+      fail(refusal);
+      return;
+    }
+    // Every product is known again: one that goes from here on is somebody else's delete. A category deleted here stays this person's.
+    unsure.current = new Set(categories.filter((c) => maybe.has(c.id)).map((c) => c.id));
+    const now = next.products.find((x) => x.id === gone.id);
+    if (now) {
+      setDeleting(now);
+      setError(t('changedLookAgain'));
+    } else await productIsGone(gone);
+  };
   const remove = async () => {
     if (!deleting) return;
+    const gone = deleting;
     setBusy(true);
     setError(null);
     try {
-      await api.deleteProduct(deleting.id);
+      await api.deleteProduct(deleting.id, counted ? productShown(deleting, deletingSizes) : undefined);
       setRows((prev) => prev.filter((x) => x.id !== deleting.id));
       setDeleting(null);
       setEditing(null);
+      // No Undo: a deleted product cannot be brought back (the API has no restore), so the line only says what happened.
+      setNotice({ text: t('deletedNotice', { name: gone.name }) });
       void refreshCategories();
       router.refresh();
     } catch (err) {
-      fail(err);
+      if (productGone(err)) await productIsGone(gone);
+      else if (productChanged(err)) await askProductAgain(gone, err);
+      else {
+        mayBeGone(err, [gone.id]);
+        fail(err);
+      }
     } finally {
       setBusy(false);
     }
@@ -675,12 +829,67 @@ export function ProductsList({
     setRows((prev) => prev.map((p) => (p.categoryId === updated.id ? { ...p, categoryName: updated.name } : p)));
     router.refresh();
   };
+  /*
+   * Blind QA, 29 Dec 2026 — the category holds other products than the question named (someone filed one under it, or moved one
+   * out), or other pieces than it showed. Nothing was deleted. The list and the categories are read again, so the question stays open with the new numbers and
+   * says why. If the read fails, the server's own sentence is shown.
+   *
+   * Code review, 29 Dec 2026 — a category that is gone at that read closes the question with a notice and leaves no error: the
+   * refusal stayed set, and the next delete question opened with it.
+   */
+  const askCategoryAgain = async (gone: ProductCategory, refusal: unknown) => {
+    readFirst.lookAgain();
+    const next = await readShelfAgain();
+    if (next === null) {
+      fail(refusal);
+      return;
+    }
+    const now = next.categories.find((c) => c.id === gone.id) ?? null;
+    setDeletingCategory(now);
+    if (now) setError(t('categories.changedLookAgain'));
+    else {
+      setError(null);
+      setNotice({ text: t('categories.goneNotice', { name: gone.name }) });
+    }
+  };
+  /*
+   * Code review, 29 Dec 2026 — a delete question never opens with the last one's refusal on it. The "counts may be out of date"
+   * warning of a failed re-read stays: it is about the numbers this question gives.
+   */
+  const forgetRefusal = () => setError((e) => (e === t('shelfMayBeOld') ? e : null));
+  const askDelete = (p: Product) => {
+    forgetRefusal();
+    readFirst.fresh();
+    setDeleting(p);
+  };
+  const askDeleteCategory = (c: ProductCategory) => {
+    forgetRefusal();
+    readFirst.fresh();
+    setDeletingCategory(c);
+  };
+  const categoryIsGone = async (gone: ProductCategory) => {
+    const mine = unsure.current.has(gone.id);
+    const items = rows.filter((p) => p.categoryId === gone.id);
+    setDeletingCategory(null);
+    setCategories((prev) => prev.filter((c) => c.id !== gone.id));
+    setSelectedCategories((prev) => prev.filter((id) => id !== gone.id));
+    const now = await readShelfAgain();
+    // Its items are named only when the list says they went: the request whose answer was lost may have been "Delete category only".
+    setNotice({ text: mine ? categoryDeletedLine(gone.name, now ? notIn(now.products, items) : 0, t) : t('categories.goneNotice', { name: gone.name }) });
+  };
   const removeCategory = async (deleteProducts = false) => {
     if (!deletingCategory) return;
+    const gone = deletingCategory;
+    // Every product filed under it, retired ones too: what the server deletes with it when asked to.
+    const inIt = rows.filter((p) => p.categoryId === gone.id).length;
+    // Blind QA, 29 Dec 2026 — the products the question named: the server deletes those and no others, or refuses.
+    const named = deleteProducts ? categoryDeleteTakes(gone, rows).map((p) => p.id) : undefined;
+    // QA judge, 29 Dec 2026 — and the shelf it showed: 4 sold since, or 50 more received, and it asks again.
+    const shown = deleteProducts && counted ? shelfShown(categoryDeleteTakes(gone, rows)) : undefined;
     setBusy(true);
     setError(null);
     try {
-      await api.deleteProductCategory(branchId, deletingCategory.id, { deleteProducts });
+      await api.deleteProductCategory(branchId, gone.id, { deleteProducts, productIds: named, shown });
       setCategories((prev) => prev.filter((c) => c.id !== deletingCategory.id));
       if (deleteProducts) {
         setRows((prev) => prev.filter((p) => p.categoryId !== deletingCategory.id));
@@ -689,9 +898,16 @@ export function ProductsList({
       }
       setSelectedCategories((prev) => prev.filter((id) => id !== deletingCategory.id));
       setDeletingCategory(null);
+      // Code review, 29 Dec 2026 — this delete said nothing afterwards, where "Edit / Delete" said "2 items deleted."
+      setNotice({ text: categoryDeletedLine(gone.name, deleteProducts ? inIt : 0, t) });
       router.refresh();
     } catch (err) {
-      fail(err);
+      if (categoryGone(err)) await categoryIsGone(gone);
+      else if (deleteProducts && categoryChanged(err)) await askCategoryAgain(gone, err);
+      else {
+        mayBeGone(err, [gone.id, ...(named ?? [])]);
+        fail(err);
+      }
     } finally {
       setBusy(false);
     }
@@ -778,6 +994,7 @@ export function ProductsList({
       if (n > 0) {
         try {
           setRows(await api.productsAll(branchId));
+          readIfOwed.current();
         } catch {
           router.refresh();
         }
@@ -1080,7 +1297,7 @@ export function ProductsList({
         onClear={clearCategories}
         onAdd={writable ? addCategory : undefined}
         onRename={writable ? renameCategory : undefined}
-        onDelete={writable ? (c) => setDeletingCategory(c) : undefined}
+        onDelete={writable ? askDeleteCategory : undefined}
       />
     ) : null;
   const chips = (
@@ -1447,7 +1664,7 @@ export function ProductsList({
         isOn={isOn}
         onOpen={(p, part) => openDish(p, part)}
         onToggleActive={(p) => void toggleActive(p)}
-        onDelete={(p) => setDeleting(p)}
+        onDelete={askDelete}
         head={
           <tr>
             <SortableTh col="name" label={t('cols.product', { product: nouns.Product })} sort={sort} dir={sortDir} onSort={pickColumnSort} />
@@ -1559,7 +1776,7 @@ export function ProductsList({
         branchId={branchId}
         categories={liveCategories}
         onSaved={saved}
-        onDelete={(p) => setDeleting(p)}
+        onDelete={askDelete}
         onClose={() => setEditing(null)}
         inline={inline}
         initialSaved={editing !== 'new' && savedId === editing.id}
@@ -1577,6 +1794,15 @@ export function ProductsList({
         </Link>
       ) : null}
       {noticeLine}
+      {/* Said here when no question, and no "Edit / Delete", is open to say it. */}
+      {error === t('shelfMayBeOld') && !deleting && !deletingCategory && !bulkEditOpen ? (
+        <div className="banner banner-danger mnu-notice" role="alert">
+          <span>{error}</span>
+          <button type="button" className="mnu-undo" onClick={() => readIfOwed.current()}>
+            {t('sizesList.retry')}
+          </button>
+        </div>
+      ) : null}
       {importNote ? (
         <div className="banner" role="status">
           {importNote}
@@ -1593,16 +1819,24 @@ export function ProductsList({
           counted={counted}
           products={rows}
           categories={liveCategories}
-          onProductsChange={(next) => {
+          unsure={unsure}
+          owed={owed}
+          onAnswerLost={answerLost}
+          readShelf={readShelfAgain}
+          onProductsChange={(next, refresh = true) => {
             setRows(next);
+            if (!refresh) return;
             void refreshCategories();
-            router.refresh();
+            refreshPage();
           }}
-          onCategoriesChange={(next) => {
+          onCategoriesChange={(next, refresh = true) => {
+            // Code review, 29 Dec 2026 — a category deleted in there leaves this list's filter too.
+            const left = new Set(categories.filter((c) => !next.some((n) => n.id === c.id)).map((c) => c.id));
+            if (left.size > 0) setSelectedCategories((prev) => prev.filter((id) => !left.has(id)));
             setCategories(next);
-            router.refresh();
+            if (refresh) refreshPage();
           }}
-          onClose={() => setBulkEditOpen(false)}
+          onClose={closeBulkEdit}
         />
       ) : null}
       {menuOpen ? (
@@ -1620,16 +1854,18 @@ export function ProductsList({
       {importOpen ? <ImportProducts shelf={rows} categories={categories} branchId={branchId} onClose={() => setImportOpen(false)} onImported={(r) => void imported(r)} /> : null}
       {deleting ? (
         <ConfirmDialog
-          title={`${t('delete')} ${nouns.product.toLowerCase()}`}
+          title={t('deleteTitle', { product: nouns.product })}
           body={t('deleteAsk', { name: deleting.name })}
+          detail={productLine}
           confirmLabel={t('deletePermanently', { action: t('delete') })}
           tone="danger"
           busy={busy}
+          held={readFirst.held}
           error={error}
           onConfirm={() => void remove()}
           onCancel={() => {
             setDeleting(null);
-            setError(null);
+            forgetRefusal();
           }}
         >
           <div className="prd-delete-preview">
@@ -1658,7 +1894,8 @@ export function ProductsList({
                     saved(updated);
                     setDeleting(null);
                   } catch (err) {
-                    fail(err);
+                    if (productGone(err)) await productIsGone(deleting);
+                    else fail(err);
                   } finally {
                     setBusy(false);
                   }
@@ -1675,21 +1912,23 @@ export function ProductsList({
           title={t('categories.delete')}
           body={
             deletingCategory.count > 0
-              ? t('categories.deleteWithProductsAsk', { name: deletingCategory.name, n: deletingCategory.count })
+              ? t('categories.deleteWithProductsAsk', { name: deletingCategory.name, n: categoryGoing })
               : t('categories.deleteAsk', { name: deletingCategory.name, n: 0 })
           }
+          detail={categoryLine}
           confirmLabel={
             deletingCategory.count > 0
-              ? t('categories.deleteWithProducts', { name: deletingCategory.name, n: deletingCategory.count })
+              ? t('categories.deleteWithProducts', { name: deletingCategory.name, n: categoryGoing })
               : t('categories.delete')
           }
           tone="danger"
           busy={busy}
+          held={readFirst.held}
           error={error}
           onConfirm={() => void removeCategory(deletingCategory.count > 0)}
           onCancel={() => {
             setDeletingCategory(null);
-            setError(null);
+            forgetRefusal();
           }}
         >
           {deletingCategory.count > 0 ? (
@@ -1700,7 +1939,7 @@ export function ProductsList({
                 disabled={busy}
                 onClick={() => void removeCategory(false)}
               >
-                {t('categories.keepProductsUnassigned', { n: deletingCategory.count })}
+                {t('categories.keepProductsUnassigned', { n: categoryGoing })}
               </button>
             </div>
           ) : null}
