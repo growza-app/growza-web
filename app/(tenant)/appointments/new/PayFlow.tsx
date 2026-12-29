@@ -1317,6 +1317,7 @@ export function PayFlow({
   const dropCoupon = () => {
     setCouponCode(null);
     setCouponLost(null);
+    setCouponWon(null);
     billOffers.resume();
   };
   const clearBill = () => {
@@ -1339,7 +1340,7 @@ export function PayFlow({
   type HeldBill = {
     id: string; heldAt: number; client: Client; lines: Line[]; override: number | null; from?: string; orderNo?: string;
     key?: string; lost?: LostSend['words']; refused?: string; tab?: typeof orderTab; table?: typeof atTable; guests?: number | null;
-    points?: HeldPoints; stylistId?: string | null; coupon?: { code: string; lost: string | null }; offers?: OffersAnswer; visit?: typeof visit; token?: typeof token;
+    points?: HeldPoints; stylistId?: string | null; coupon?: { code: string; lost: string | null; won?: 'coupon' | 'same' | null }; offers?: OffersAnswer; visit?: typeof visit; token?: typeof token;
   };
   /** QA 2026-12-29 — a held bill that may be saved: its answer was lost, or it was refused because an earlier version of it is. */
   const heldAs = (h?: HeldBill): LostSend['words'] | undefined => h?.lost ?? (h?.refused ? (h.table ? 'noAnswerTable' : 'noAnswer') : undefined);
@@ -1364,7 +1365,7 @@ export function PayFlow({
       id: newAttemptKey(), heldAt: heldStamp(), client, lines, override, from: orderFrom, orderNo: appOrderNo,
       key: attemptKey, lost: lostWords, refused: refusedWords, tab: orderTab, table: atTable, guests,
       points: holdPoints(sent), stylistId, visit, token,
-      coupon: couponCode !== null ? { code: couponCode, lost: couponLost } : undefined,
+      coupon: couponCode !== null ? { code: couponCode, lost: couponLost, won: couponWon } : undefined,
       offers: billOffers.hold(sent),
     };
   };
@@ -1433,6 +1434,7 @@ export function PayFlow({
     setPointsAsked(found.points?.asSent?.rewards?.discountMinor ?? 0);
     setCouponCode(found.coupon?.code ?? null);
     setCouponLost(found.coupon?.lost ?? null);
+    setCouponWon(found.coupon?.won ?? null);
     billOffers.resume(found.offers);
     if (found.visit) {
       visitFilled.current = true; // its lines are the held ones, not the booking's again
@@ -2090,7 +2092,6 @@ export function PayFlow({
     setAtTable(null);
     setGuests(null);
     setOverride(null);
-    setCouponWon(null);
     setClient({ kind: 'none' });
     setPayNowNoGuest(false);
     setOrderFrom('counter');

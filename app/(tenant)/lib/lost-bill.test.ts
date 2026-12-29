@@ -218,11 +218,13 @@ describe('8 — a booking’s bill stays that booking’s, whatever the page rea
 
 describe('9 — Hold keeps the coupon, and what the offers came to when the bill was sent', () => {
   it('goes with the bill, comes back with it, and is not left for the next one', () => {
-    expect(fn('heldNow')).toContain('coupon: couponCode !== null ? { code: couponCode, lost: couponLost } : undefined,');
+    expect(fn('heldNow')).toContain('coupon: couponCode !== null ? { code: couponCode, lost: couponLost, won: couponWon } : undefined,');
     expect(fn('heldNow')).toContain('offers: billOffers.hold(sent),');
     const resume = fn('resumeHeldBill');
     expect(resume).toContain('setCouponCode(found.coupon?.code ?? null);');
     expect(resume).toContain('setCouponLost(found.coupon?.lost ?? null);');
+    // Why the coupon was kept is that bill's too: the words of the bill before stayed on this one.
+    expect(resume).toContain('setCouponWon(found.coupon?.won ?? null);');
     expect(resume).toContain('billOffers.resume(found.offers);');
   });
   it('the answer it was sent with stands for that same bill only, until the till asks again', async () => {
@@ -334,7 +336,7 @@ describe('14 — the one-page form, a payment with no answer', () => {
 
 describe('15 — the next customer never gets the last one’s coupon', () => {
   it('a new bill has none: Clear all, Hold, Next customer and another branch take it off', () => {
-    expect(fn('dropCoupon')).toMatch(/setCouponCode\(null\);\s*setCouponLost\(null\);\s*billOffers\.resume\(\);/);
+    expect(fn('dropCoupon')).toMatch(/setCouponCode\(null\);\s*setCouponLost\(null\);\s*setCouponWon\(null\);\s*billOffers\.resume\(\);/);
     for (const name of ['clearBill', 'holdBill', 'nextCustomer']) expect(fn(name), name).toContain('dropCoupon();');
     const from = till.indexOf('parkLost.current(heldKeyOf(branchWas.current));');
     expect(till.slice(from, till.indexOf('}, [location, token]);', from))).toContain('dropCoupon();');

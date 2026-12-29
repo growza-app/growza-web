@@ -50,8 +50,8 @@ export interface PosTokenItem {
   productId?: string | null;
   variantId?: string | null;
   priceMinor?: number;
-  /** QA, 2026-12-29 — what each bill line of the row was rung up at, before the bill's discount: what the receipt says (`rungUpItems`). */
-  rungUp?: Array<{ qty: number; amountMinor: number }>;
+  /** QA, 2026-12-29 — what each bill line of the row was rung up at, before the bill's discount: what the receipt says (`rungUpItems`). `said`: `saysDrawn`. */
+  rungUp?: Array<{ qty: number; amountMinor: number; said?: boolean }>;
   /** QA, 2026-12-29 — the GST added on top, worked out again when the order is paid: a line below the dishes, never one of them. */
   tax?: true;
   lines?: Array<{ id: string; qty: number }>;
@@ -84,13 +84,16 @@ export interface PosDailyToken {
   elapsedMin: number;
 }
 
+/** Does the line say what the till drew it at? The service charge and the GST need not: no till draws them (the order page's rule, `billOff`). */
+export const saysDrawn = (l: { kind?: string; drawnMinor?: string | null }): boolean => (l.kind ?? 'item') !== 'item' || l.drawnMinor != null;
+
 /**
  * QA, 2026-12-29 — an order paid later, as its receipt lists it: every piece at the price it was rung up at, and what had already
  * come off the bill then ("Keep payment pending" with 10% off), so the receipt says "@ ₹100" and one Discount line, as a bill
  * paid at once does. It said "@ ₹90" and named no discount. A piece's price is its own bill line's: the same dish added
  * later at another price is never averaged with it. An order that does not say is at what is charged, as before.
  */
-export function rungUpItems(all: readonly PosTokenItem[]): { products: Array<{ name: string; amountMinor: number }>; offMinor: number; taxed: boolean } {
+export function rungUpItems(all: readonly PosTokenItem[]): { products: Array<{ name: string; amountMinor: number }>; offMinor: number; taxed: boolean; said: boolean } {
   const items = all.filter((i) => !i.tax);
   const products = items.flatMap((item) =>
     (item.rungUp ?? [{ qty: item.qty, amountMinor: item.paidMinor }]).flatMap((l) => {
@@ -99,19 +102,20 @@ export function rungUpItems(all: readonly PosTokenItem[]): { products: Array<{ n
       return Array.from({ length: count }, (_, i) => ({ name: item.name, amountMinor: i === count - 1 ? l.amountMinor - unit * (count - 1) : unit }));
     }),
   );
-  return { products, offMinor: products.reduce((n, p) => n + p.amountMinor, 0) - items.reduce((n, i) => n + i.paidMinor, 0), taxed: items.length < all.length };
+  return { products, offMinor: products.reduce((n, p) => n + p.amountMinor, 0) - items.reduce((n, i) => n + i.paidMinor, 0), taxed: items.length < all.length, said: items.every((i) => i.rungUp?.every((l) => l.said)) };
 }
 
 /**
  * QA, 2026-12-29 — what stands between those lines and the total on the receipt of an order paid later: each offer it took by
  * name (`took`, the server's answer), the counter's own discount (`restMinor`: what came off when it was sent, and `offNow` —
  * the discount, or the coupon — at payment), and the GST added on top, on what was left after them and the points. An order whose total
- * was typed UP was charged above its lines: `restMinor` is then below 0 by what was added.
+ * was typed UP was charged, with its offers put back, above its lines: `restMinor` is then below 0 by what was added, as on the order page.
  */
 export function settledOff(rung: ReturnType<typeof rungUpItems>, offNow: number, took: ReadonlyArray<{ name: string; offMinor: number }>, paidMinor: number, pointsMinor: number) {
   const offMinor = rung.offMinor + offNow;
   const charged = rung.products.reduce((n, p) => n + p.amountMinor, 0) - offMinor - pointsMinor;
-  const named = rung.offMinor < 0 ? { offers: [...took], restMinor: offMinor - took.reduce((n, o) => n + o.offMinor, 0) } : namedOffers(offMinor, took);
+  const restMinor = offMinor - took.reduce((n, o) => n + o.offMinor, 0);
+  const named = rung.said && restMinor < 0 ? { offers: [...took], restMinor } : namedOffers(offMinor, took);
   return { ...named, taxMinor: rung.taxed ? Math.max(0, paidMinor - charged) : 0 };
 }
 
@@ -272,7 +276,7 @@ export function buildDailyTokens(
       ? orderLineAmounts(sold.map((p) => ({ qty: p.qty, priceMinor: p.priceMinor, paidMinor: p.paidMinor, drawnMinor: p.drawnMinor ?? undefined, swappedFromId: null, kind: p.kind })))
       : null;
     for (const [at, p] of sold.entries()) {
-      const rungUp = drawn && drawn[at] !== null ? [{ qty: p.qty, amountMinor: drawn[at]! }] : undefined;
+      const rungUp = drawn && drawn[at] !== null ? [{ qty: p.qty, amountMinor: drawn[at]!, said: saysDrawn(p) }] : undefined;
       const netQty = p.qty - (p.returnedQty ?? 0);
       const netPaidMinor = Math.max(0, Number(p.paidMinor ?? 0) - Number(p.returnedMinor ?? 0));
       if (netQty <= 0) continue;

@@ -141,6 +141,18 @@ describe('the receipt of an order paid later', () => {
     expect(text).toContain('@ ₹100');
   });
 
+  // Review, 2026-12-29 — ₹300 typed up to ₹310, and a buy-get offer of ₹100: the receipt said "Discount −₹90", the order page both.
+  it('a total typed up by less than the offer took: both are said, as on the order page', () => {
+    const offer = [{ name: 'Buy 2 get 1', offMinor: 10000 }];
+    const text = receipt(order([dosa({ paidMinor: '21000' })]), 0, 21000, offer);
+    expect(text).toContain('Added: ₹10\nBuy 2 get 1: −₹100\n*Total paid: ₹210*');
+    expect(text).not.toContain('Discount');
+    // A dish that does not say what it was drawn at: nobody can say it was typed up, and the order page does not.
+    const unsure = receipt(order([dosa({ paidMinor: '21000' }), dosa({ id: 'l2', productId: 'idli', name: 'Idli', qty: 1, paidMinor: '5000', priceMinor: '5000', drawnMinor: null })]), 0, 26000, offer);
+    expect(unsure).toContain('Discount: −₹90\n*Total paid: ₹260*');
+    expect(unsure).not.toContain('Added');
+  });
+
   it('10% off when it was sent, a coupon and points when it is paid, GST on top: a line each, and they add up', () => {
     // ₹300 − ₹30 = ₹270, 20% coupon −₹54, 30 points −₹30 = ₹186, and 5% GST on that. The order's own GST line was on the ₹270.
     const tk = order([dosa(), { id: 'gst', productId: null, variantId: null, name: 'GST', kind: 'tax', priceMinor: '1350', qty: 1, paidMinor: '1350', drawnMinor: null }]);

@@ -59,6 +59,7 @@ import {
   calledBy,
   payingFor,
   rungUpItems,
+  saysDrawn,
   settledOff,
   type PosTokenOverride,
   type PosTokenState,
@@ -96,7 +97,7 @@ export function tableBillToken(o: OrderDetail, tableName: string): PosDailyToken
     paymentMode: null,
     paymentPending: true,
     totalMinor: lines.reduce((n, l) => n + net(l), 0),
-    items: lines.map((l, i) => ({ name: l.name, qty: l.qty - l.returnedQty, paidMinor: net(l), ...(l.returnedQty === 0 && amounts[i] !== null ? { rungUp: [{ qty: l.qty, amountMinor: amounts[i]! }] } : {}), ...(l.kind === 'tax' ? { tax: true as const } : {}) })),
+    items: lines.map((l, i) => ({ name: l.name, qty: l.qty - l.returnedQty, paidMinor: net(l), ...(l.returnedQty === 0 && amounts[i] !== null ? { rungUp: [{ qty: l.qty, amountMinor: amounts[i]!, said: saysDrawn(l) }] } : {}), ...(l.kind === 'tax' ? { tax: true as const } : {}) })),
     itemsSummary: lines.map((l) => `${l.qty}× ${l.name}`).join(', '),
     state: 'preparing',
     handedOverAt: null,
@@ -193,7 +194,7 @@ function QueueTokenPayScreen({
   // And while a ₹0 order is being asked about: whether it is a free bill, the owner's to close.
   const checking = pointsChecking || (token.totalMinor <= 0 && offers.checking) || (couponCode !== null && offers.checking) || (offers.taxOnTop && (offers.checking || redeemMinorAsked !== discountMinor));
   // QA 2026-12-29 — the ways of paying stay shut while a quote is asked: one that never answers is said, and asked again when told to.
-  const quoteLate = pointsLate || (couponCode !== null && offers.late);
+  const quoteLate = pointsLate || ((couponCode !== null || token.totalMinor <= 0) && offers.late);
   const askQuoteAgain = () => {
     if (pointsLate) askPointsAgain();
     if (offers.late) offers.askAgain();
