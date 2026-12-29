@@ -163,6 +163,22 @@ export function seesCost(role?: MemberRole | null, reportTabs?: readonly string[
   return Boolean(reportTabs?.includes('sales'));
 }
 
+/**
+ * Retail QA, 29 Dec 2026 — may this person take the whole customer list as a file? The API's own answer
+ * (`mayExportCustomers`, `GET /api/v1/customers/export`), said from the session so Export is not drawn for a login it would
+ * refuse: the owner; a member who holds a role when the role opens Clients AND Reports ("Who sees what"), never a role that
+ * works like a stylist; with no role, a manager and nobody else. A desk saw the button, pressed it, and left with every
+ * customer's name, phone and total spent.
+ *
+ * Not `seesCost`: that one also says yes to a salon's receptionist given the `sales` tab, which opens the register, bill by
+ * bill, and not this file.
+ */
+export function mayExportCustomers(role?: MemberRole | null, areas?: Areas): boolean {
+  if (role == null || role === 'owner') return true;
+  if (areas?.pages) return role !== 'staff' && (areas.pages.clients ?? 'none') !== 'none' && (areas.pages.reports ?? 'none') !== 'none';
+  return role === 'manager';
+}
+
 /** The page a destination belongs to, or undefined when it is open to every member. */
 export function pageOfHref(href: string): keyof PageGrid | undefined {
   return PAGE_OF_HREF.find(([prefix]) => href === prefix || href.startsWith(`${prefix}/`))?.[1];

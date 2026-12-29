@@ -234,6 +234,9 @@ export const API_MESSAGES_HI: Record<string, string> = {
   'This role cannot be given to someone yet. Choose another.': 'यह रोल अभी किसी को दिया नहीं जा सकता। कोई दूसरा चुनें।',
   'Choose a role.': 'एक रोल चुनें।',
   'Your role does not let you do this.': 'आपका रोल आपको यह करने नहीं देता।',
+  // Retail QA, 29 Dec 2026 — the customers file, asked for by a role that may not take it.
+  'Your role cannot download this list. Ask the owner.': 'आपका रोल यह सूची डाउनलोड नहीं कर सकता। मालिक से कहें।',
+  'Your role can open up to 366 days at a time. Choose dates closer together.': 'आपका रोल एक बार में 366 दिन तक खोल सकता है। पास-पास की तारीखें चुनें।',
   'Only the owner can give the manager role.': 'मैनेजर का रोल सिर्फ़ मालिक दे सकते हैं।',
   'The owner does not need a role.': 'मालिक को रोल की ज़रूरत नहीं।',
   'This role works differently from what this person does now. Invite them again with the new role.': 'यह रोल इस व्यक्ति के मौजूदा काम से अलग तरह से चलता है। उन्हें नए रोल के साथ फिर से न्योता भेजें।',
