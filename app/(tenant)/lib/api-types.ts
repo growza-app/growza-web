@@ -152,6 +152,8 @@ export interface Me {
     phone?: string | null;
     /** The name they go by — their own, else their stylist profile's. Null until set (or from an older API). */
     name?: string | null;
+    /** Security review 2026-12-29 — the person's id. Absent from an API that does not send it yet. */
+    userId?: string | null;
     /** Owner, 2026-11-26 — the picture they picked beside their name (`AVATAR_KEYS`); null: never chosen. */
     avatar?: string | null;
     /** Jira GRW-74 — the role they hold, if any; the grid below applies only to a member who has one. */

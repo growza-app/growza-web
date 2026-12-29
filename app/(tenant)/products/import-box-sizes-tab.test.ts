@@ -160,7 +160,7 @@ describe('3 — what stops a second count outlives the tab, and the answer nobod
   const items = (rows: string[][], shelfNow: Product[]) => JSON.stringify({ branchId: 'loc', items: toItems(buildDrafts(rows, map, shelfNow), true) });
   const idOf = (rows: string[][]) => bodyPrint(JSON.stringify(['loc', PLAIN, rows]));
   const open = (s: ReturnType<typeof store>, rows: string[][], file = newFileSend()) => {
-    openFileSend(file, s, 'loc', idOf(rows), T0 + 1_000);
+    openFileSend(file, s, 'loc', idOf(rows), null, T0 + 1_000);
     return file;
   };
   const savedAndClosed = () => {
@@ -197,7 +197,7 @@ describe('3 — what stops a second count outlives the tab, and the answer nobod
   });
 
   it('the dialog prints the file’s own headings and rows, not the matched cells, and the review sends and asks by that print', () => {
-    expect(src('./ImportProducts.tsx')).toMatch(/const id = bodyPrint\(JSON\.stringify\(\[branchId, headers, rows\]\)\);\s*setFileId\(id\);\s*openFileSend\(sent\.current, deviceStorage\(\), branchId, id\);/);
+    expect(src('./ImportProducts.tsx')).toMatch(/const id = bodyPrint\(JSON\.stringify\(\[branchId, headers, rows\]\)\);\s*setFileId\(id\);\s*openFileSend\(sent\.current, deviceStorage\(\), branchId, id, who\);/);
     expect(src('./ImportProductReview.tsx')).toContain('planSend(slot, bodyOf(items), Date.now(), fileId)');
     expect(src('./ImportProductReview.tsx')).toContain('savedNotSeen(slot, bodyOf(items), fileId)');
   });
@@ -240,6 +240,46 @@ describe('3 — what stops a second count outlives the tab, and the answer nobod
     expect(screen.match(/onClick=\{\(\) => chooseStock\((true|false)\)\}/g)).toHaveLength(2);
   });
 
+  /* Security review 2026-12-29 — what is kept is one person's, and it does not lie on the device for ever. */
+  const device = () =>
+    Object.create({
+      getItem(this: Record<string, string>, k: string) { return this[k] ?? null; },
+      setItem(this: Record<string, string>, k: string, v: string) { this[k] = v; },
+      removeItem(this: Record<string, string>, k: string) { delete this[k]; },
+    }) as Record<string, string> & Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+  const keep = (s: ReturnType<typeof device>, branch: string, who: string | null, at = T0) => {
+    const file = newFileSend();
+    planSend(file, 'rows', at);
+    keepFileSend(s, branch, file, who);
+    return file.key;
+  };
+
+  it('an entry of another person is not read, and is removed; the same person finds theirs', () => {
+    const s = device();
+    const key = keep(s, 'loc', 'user-1');
+    expect(readFileSend(s, 'loc', T0 + 1, bodyPrint('rows'), 'user-1').key).toBe(key);
+    // A page that could not learn who is signed in: neither read nor removed.
+    expect(readFileSend(s, 'loc', T0 + 1, bodyPrint('rows'), null).key).toBeNull();
+    expect(readFileSend(s, 'loc', T0 + 1, bodyPrint('rows'), 'user-1').key).toBe(key);
+    expect(readFileSend(s, 'loc', T0 + 1, bodyPrint('rows'), 'user-2').key).toBeNull();
+    expect(Object.keys(s)).toEqual([]);
+  });
+
+  it('entries over 10 minutes old go when the list is read, of any branch', () => {
+    const s = device();
+    keep(s, 'old-branch', 'user-1');
+    const young = keep(s, 'young-branch', 'user-1', T0 + 5 * 60_000);
+    s['growza.other'] = 'stays';
+    expect(readFileSend(s, 'loc', T0 + 10 * 60_000, undefined, 'user-1')).toEqual(newFileSend());
+    expect(Object.keys(s).sort()).toEqual(['growza.importSent.young-branch', 'growza.other']);
+    expect(readFileSend(s, 'young-branch', T0 + 10 * 60_000, undefined, 'user-1').key).toBe(young);
+  });
+
+  it('the dialog keeps and reads by the id of the person signed in, which comes with the session', () => {
+    expect(src('./ImportProducts.tsx')).toContain('const who = session?.userId ?? null;');
+    expect(src('../layout.tsx')).toContain('userId: memberUserId,');
+  });
+
   it('a row that is refused still ends it: the API looked, and wrote nothing', () => {
     const file = newFileSend();
     planSend(file, 'rows', T0);
@@ -257,7 +297,7 @@ describe('3 — what stops a second count outlives the tab, and the answer nobod
     keepFileSend(s, 'loc', file);
     expect(s.kept.size).toBe(0);
     expect(planSend(readFileSend(s, 'loc', T0 + 1), 'rows', T0 + 1)).not.toEqual(first);
-    expect(src('./ImportProducts.tsx')).toMatch(/if \(step !== 'done'\) return;\s*const file = sent\.current;\s*return \(\) => \{\s*afterSend\(file, 'saved'\);\s*keepFileSend\(deviceStorage\(\), branchId, file\);/);
+    expect(src('./ImportProducts.tsx')).toMatch(/if \(step !== 'done'\) return;\s*const file = sent\.current;\s*return \(\) => \{\s*afterSend\(file, 'saved'\);\s*keepFileSend\(deviceStorage\(\), branchId, file, who\);/);
   });
 
   it('two tabs: one takes away its own id only', () => {
@@ -299,6 +339,15 @@ describe('4 — the words of the review and of "Import finished"', () => {
   it('(a) only spaces, dashes, dots and capitals may differ: "+", brackets and other marks are part of a name', () => {
     for (const [a, b] of [['Vitamin C', 'Vitamin C+'], ['Vitamin C+', 'Vitamin C'], ['Pen Blue', 'Pen (Blue)'], ['Half & Half', 'Half Half'], ['Oil 50%', 'Oil 50'], ['Size 1/2 Nut', 'Size 1 2 Nut']] as const) expect(named(a, b), `${a} / ${b}`).toEqual(['codeOnOther']);
     for (const [a, b] of [['VITAMIN-C+', 'Vitamin C+'], ['pen  (blue)', 'Pen (Blue)'], ['Dr. Oil', 'dr oil'], ['T\u2013Shirt', 'T-Shirt'], ['Horlicks\u200b', 'Horlicks']] as const) expect(named(a, b), `${a} / ${b}`).toEqual([null]);
+  });
+
+  it('(a) a name of 4,000 words is another name, and is said to be one at once', () => {
+    const long = Array.from({ length: 4_000 }, (_, i) => `word${i}`).join(' ');
+    const at = performance.now();
+    expect(named(long, 'Horlicks')).toEqual(['codeOnOther']);
+    expect(performance.now() - at).toBeLessThan(250);
+    // 120 letters is a name still.
+    expect(named('a b '.repeat(30).trim(), 'ab'.repeat(30))).toEqual([null]);
   });
 
   const horlicks = product({ barcode: '111', hasExpiry: true });

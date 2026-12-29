@@ -178,7 +178,7 @@ export function setAside(file: FileSend): void {
  * Black-box QA 2026-12-29 — the answer was lost, the page was RELOADED, the same file was sent again with "Add to stock": counted
  * twice, because the file's id lived in memory only. The slot is kept in the device's storage for as long as an id is held
  * (`STILL_SAVING_KEPT_MS` from its first send): the same rows after a reload go under the same id and get the saved answer, and
- * other rows read the shelf first. What is kept: the id, the prints of the file and of what was sent, the flags and a time — nothing of the shop.
+ * other rows read the shelf first. What is kept: the id, the prints of the file and of what was sent, the flags, a time and the id of who sent it — nothing of the shop.
  * It goes when "Import finished" is closed, when it is too old, and at sign-out (`lib/sign-out.ts`, by this prefix).
  *
  * The DEVICE's storage (localStorage), not the tab's: a tab closed while Import ran took the id with it, and the same file in a new
@@ -206,12 +206,16 @@ interface KeptSend {
   saving: boolean;
   answered: boolean;
   since: number;
+  /** Security review 2026-12-29 — whose it is: the id of the person signed in; null when the page could not learn it. */
+  person: string | null;
   /** The person was told "it may be saved" when they brought ANOTHER file: not said again. The same file is still known by it. */
   told?: true;
 }
 
 const isKept = (k: Partial<KeptSend> | null): k is KeptSend =>
   !!k && typeof k.key === 'string' && typeof k.body === 'string' && typeof k.file === 'string' && typeof k.unsure === 'boolean' && typeof k.saving === 'boolean' && typeof k.since === 'number';
+
+const isYoung = (k: KeptSend, now: number): boolean => now >= k.since && now - k.since < STILL_SAVING_KEPT_MS;
 
 /** The branch's imports that are kept, in the order they were first sent. */
 function keptSends(storage: KeptStorage | undefined, branchId: string): KeptSend[] {
@@ -232,7 +236,7 @@ function writeSends(storage: KeptStorage | undefined, branchId: string, list: re
  * Keeps what this page sent, or takes it away when it is over. Code review 2026-12-29 — a list by id, not one slot for the branch: a
  * tab that had only READ an id took away, or wrote over, the id of an import that was running in another tab.
  */
-export function keepFileSend(storage: KeptStorage | undefined, branchId: string, file: FileSend): void {
+export function keepFileSend(storage: KeptStorage | undefined, branchId: string, file: FileSend, who: string | null = null): void {
   try {
     const list = keptSends(storage, branchId);
     if (file.key === null || file.body === null || file.file === null || file.since === null) {
@@ -242,7 +246,7 @@ export function keepFileSend(storage: KeptStorage | undefined, branchId: string,
       file.mine = null;
       return;
     }
-    const kept: KeptSend = { key: file.key, body: file.body, file: file.file, unsure: file.unsure, saving: file.saving, answered: file.answered, since: file.since };
+    const kept: KeptSend = { key: file.key, body: file.body, file: file.file, unsure: file.unsure, saving: file.saving, answered: file.answered, since: file.since, person: who };
     writeSends(storage, branchId, list.some((k) => k.key === kept.key) ? list.map((k) => (k.key === kept.key ? kept : k)) : [...list, kept]);
     file.mine = file.key;
   } catch {
@@ -250,14 +254,20 @@ export function keepFileSend(storage: KeptStorage | undefined, branchId: string,
   }
 }
 
+/** Takes away what is too old and what is another person's, of every branch. Not known who is signed in: nobody's is taken. */
+function tidySends(storage: KeptStorage | undefined, who: string | null, now: number): void {
+  for (const at of Object.keys(storage ?? {})) {
+    if (!at.startsWith(FILE_SEND_PREFIX)) continue;
+    const branch = at.slice(FILE_SEND_PREFIX.length);
+    writeSends(storage, branch, keptSends(storage, branch).filter((k) => isYoung(k, now) && (who === null || k.person === who)));
+  }
+}
+
 /** What is kept of THIS file (`fileId`), else the newest import that nobody saw the end of; an empty one when there is neither. */
-export function readFileSend(storage: KeptStorage | undefined, branchId: string, now: number = Date.now(), fileId?: string): FileSend {
+export function readFileSend(storage: KeptStorage | undefined, branchId: string, now: number = Date.now(), fileId?: string, who: string | null = null): FileSend {
   try {
-    const raw = storage?.getItem(FILE_SEND_PREFIX + branchId);
-    if (!raw) return newFileSend();
-    const list = keptSends(storage, branchId).filter((k) => now >= k.since && now - k.since < STILL_SAVING_KEPT_MS);
-    if (JSON.stringify(list) !== raw) writeSends(storage, branchId, list);
-    const newest = [...list].reverse();
+    tidySends(storage, who, now);
+    const newest = keptSends(storage, branchId).filter((k) => isYoung(k, now) && k.person === who).reverse();
     const kept = newest.find((k) => k.file === fileId) ?? newest.find((k) => !k.answered && !k.told);
     if (!kept) return newFileSend();
     // Code review 2026-12-29, twelfth pass — the id is kept BEFORE the send, so one that is still here never got an answer this
@@ -271,7 +281,7 @@ export function readFileSend(storage: KeptStorage | undefined, branchId: string,
 }
 
 /** A file is brought to the review: what is kept of it takes the place of what the dialog holds. With storage shut, the dialog's own stays. */
-export function openFileSend(file: FileSend, storage: KeptStorage | undefined, branchId: string, fileId: string, now: number = Date.now()): void {
-  const kept = readFileSend(storage, branchId, now, fileId);
+export function openFileSend(file: FileSend, storage: KeptStorage | undefined, branchId: string, fileId: string, who: string | null = null, now: number = Date.now()): void {
+  const kept = readFileSend(storage, branchId, now, fileId, who);
   if (kept.key !== null) Object.assign(file, kept, { mine: kept.key === file.mine ? file.mine : null });
 }

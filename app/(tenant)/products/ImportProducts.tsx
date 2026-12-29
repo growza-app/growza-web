@@ -44,6 +44,8 @@ export function ImportProducts({
   // Retail QA 2026-12-29 — an Expiry or Batch column is read only where dates are kept (a business that counts its stock) by
   // one who may switch "Has an expiry date" on (the API's rule); anywhere else the columns are "Not used", and said to be.
   const session = useSession();
+  // Whose the kept request id is (`import-once.ts`).
+  const who = session?.userId ?? null;
   const expiryOn = counted && mayChangeShelf(session?.role, session?.areas?.pages);
   // Code review 2026-12-29, sixth pass #1 — the API drops a cost posted by one who is not sent cost: no "Bought for" column for them.
   const seesCost = useSeesCost();
@@ -119,9 +121,9 @@ export function ImportProducts({
     const file = sent.current;
     return () => {
       afterSend(file, 'saved');
-      keepFileSend(deviceStorage(), branchId, file);
+      keepFileSend(deviceStorage(), branchId, file, who);
     };
-  }, [step, branchId]);
+  }, [step, branchId, who]);
   const [putBack, setPutBack] = useState<TurnedRow[] | null>(null);
   const live = useRef({ drafts, sizes, addStock });
   useEffect(() => {
@@ -260,7 +262,7 @@ export function ImportProducts({
               setDrafts(built);
               const id = bodyPrint(JSON.stringify([branchId, headers, rows]));
               setFileId(id);
-              openFileSend(sent.current, deviceStorage(), branchId, id);
+              openFileSend(sent.current, deviceStorage(), branchId, id, who);
               setStep('review');
               // The shelf may have changed since the page was opened: read it, and match the rows again.
               void recheck().catch(() => undefined);
@@ -285,7 +287,7 @@ export function ImportProducts({
             }}
             sent={sent.current}
             fileId={fileId}
-            onSentChange={() => keepFileSend(deviceStorage(), branchId, sent.current)}
+            onSentChange={() => keepFileSend(deviceStorage(), branchId, sent.current, who)}
             sizesUnread={sizesUnread}
             stockNote={stockNote}
             sizesOn={sizesOn}

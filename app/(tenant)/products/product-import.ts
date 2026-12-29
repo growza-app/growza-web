@@ -402,12 +402,17 @@ function productOfSize(
  */
 const nameWords = (s: string): string[] => s.normalize('NFC').replace(/\p{Cf}/gu, '').toLowerCase().split(/[\s\p{Pd}\u2212.]+/u).filter(Boolean);
 
-/** Words as one string. Two numbers that meet keep a mark between them: "1.5" is not "15". */
-const oneWord = (words: readonly string[]): string => words.reduce((said, w) => said + (/\p{N}$/u.test(said) && /^\p{N}/u.test(w) ? '.' : '') + w, '');
+/** One more word on the string. Two numbers that meet keep a mark between them: "1.5" is not "15". */
+const joined = (said: string, w: string): string => said + (/\p{N}$/u.test(said) && /^\p{N}/u.test(w) ? '.' : '') + w;
+const oneWord = (words: readonly string[]): string => words.reduce(joined, '');
+
+/** The longest name the API takes (`ProductBody`). */
+const NAME_MAX = 120;
 
 /** `long` begins with all of `short` at the end of a word (spaces and marks aside); what follows it, or null. */
 const tailAfter = (long: readonly string[], short: string): string[] | null => {
-  const at = long.findIndex((_, i) => oneWord(long.slice(0, i + 1)) === short);
+  let said = '';
+  const at = long.findIndex((w) => (said = joined(said, w)) === short);
   return at < 0 ? null : long.slice(at + 1);
 };
 
@@ -418,6 +423,8 @@ const tailAfter = (long: readonly string[], short: string): string[] | null => {
  * asked about: a wrong barcode is most likely between two neighbours of one sheet.
  */
 function sameName(a: string, b: string, d: Pick<ProductDraft, 'size' | 'colour'>): boolean {
+  // Security review 2026-12-29 — a cell of 4,000 words froze the tab. No product has a name that long: it is another name.
+  if (a.trim().length > NAME_MAX || b.trim().length > NAME_MAX) return false;
   const [wa, wb] = [nameWords(a), nameWords(b)];
   const [ja, jb] = [oneWord(wa), oneWord(wb)];
   // A name of dashes and dots only ("—") is compared as it is written.
@@ -1004,7 +1011,7 @@ export function rowProblem(d: ProductDraft, options: boolean | ReviewOptions = f
     if (options === 2 && (!d.size.trim() || !d.colour.trim())) return 'needsBoth';
     if (options === 1 && d.size.trim() && d.colour.trim() && `${d.size.trim()} / ${d.colour.trim()}`.length > 40) return 'tooLong';
   } else if (addStock && isSized(d.existing) && Number(d.stock) > 0) return 'needsSize';
-  if (d.name.trim().length > 120 || d.category.trim().length > 60 || d.sku.trim().length > 40 || d.barcode.trim().length > 64 || d.brand.trim().length > 60 || d.supplier.trim().length > 60) return 'tooLong';
+  if (d.name.trim().length > NAME_MAX || d.category.trim().length > 60 || d.sku.trim().length > 40 || d.barcode.trim().length > 64 || d.brand.trim().length > 60 || d.supplier.trim().length > 60) return 'tooLong';
   if ([d.price, d.stock, d.cost, d.lowStock, d.gst].some(isNegative)) return 'negative';
   if (d.price.trim() === '') {
     if (!d.existing && !priceOptional) return 'needsPrice';

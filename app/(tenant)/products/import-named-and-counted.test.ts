@@ -125,7 +125,14 @@ describe('1 — a row whose barcode is on a product with another name', () => {
 describe('2 — the file\u2019s request id is kept over a reload, for 10 minutes', () => {
   const store = () => {
     const kept = new Map<string, string>();
-    return { kept, getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
+    // As a browser's storage, it lists its keys: that is how what is too old is found, of any branch.
+    const s: Record<string, unknown> = {};
+    return Object.assign(s, {
+      kept,
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => { kept.set(k, v); s[k] = v; },
+      removeItem: (k: string) => { kept.delete(k); delete s[k]; },
+    });
   };
   const T0 = Date.UTC(2026, 11, 29, 12, 15, 0);
   const body = JSON.stringify({ branchId: 'loc', items: [{ mode: 'update', row: 1, existingId: 'p1', addStock: 10, name: 'Nivia Football Size 5' }] });
@@ -153,7 +160,7 @@ describe('2 — the file\u2019s request id is kept over a reload, for 10 minutes
     expect([...s.kept.keys()]).toEqual([`${FILE_SEND_PREFIX}loc`]);
     const raw = s.kept.get(`${FILE_SEND_PREFIX}loc`)!;
     expect(raw).not.toMatch(/Nivia|Football|addStock|existingId|items/);
-    expect(Object.keys(JSON.parse(raw)[0]).sort()).toEqual(['answered', 'body', 'file', 'key', 'saving', 'since', 'unsure']);
+    expect(Object.keys(JSON.parse(raw)[0]).sort()).toEqual(['answered', 'body', 'file', 'key', 'person', 'saving', 'since', 'unsure']);
     expect(file.body).not.toContain('Nivia');
   });
 
@@ -197,8 +204,8 @@ describe('2 — the file\u2019s request id is kept over a reload, for 10 minutes
 
   it('the dialog reads it as the columns are matched, the review keeps it at every step, and sign-out takes it away', () => {
     const dialog = src('./ImportProducts.tsx');
-    expect(dialog).toContain('openFileSend(sent.current, deviceStorage(), branchId, id);');
-    expect(dialog).toContain('onSentChange={() => keepFileSend(deviceStorage(), branchId, sent.current)}');
+    expect(dialog).toContain('openFileSend(sent.current, deviceStorage(), branchId, id, who);');
+    expect(dialog).toContain('onSentChange={() => keepFileSend(deviceStorage(), branchId, sent.current, who)}');
     const screen = src('./ImportProductReview.tsx');
     expect(screen).toMatch(/onSentChange\?\.\(\);\s*try \{\s*const done = await api\.importProducts\(/);
     expect(screen.match(/onSentChange\?\.\(\);/g)!.length).toBeGreaterThanOrEqual(3);
