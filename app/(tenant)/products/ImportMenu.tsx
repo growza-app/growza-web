@@ -81,7 +81,9 @@ export function ImportMenu({
       setStep('done');
       onImported(done);
     } catch (err) {
-      setError(err instanceof ApiError && err.status < 500 ? err.message : t('addFailed'));
+      // Code review 2026-12-29, eighth pass — no answer is not "nothing was saved": the menu may be added. Adding again is safe
+      // here (the API adds no dish that is already on the menu, and this importer adds no count), and the screen says so.
+      setError(err instanceof ApiError && err.status < 500 ? err.message : t('addUnsure'));
     } finally {
       setBusy(false);
     }
@@ -150,6 +152,8 @@ export function ImportMenu({
               {/* L5 (owner, 2026-11-17) — said, never dropped silently. */}
               {review.notKept.includes('veg') ? <p className="mi-note">{t('notKeptVeg')}</p> : null}
               {review.notKept.includes('description') ? <p className="mi-note">{t('notKeptDescription')}</p> : null}
+              {/* Retail QA 2026-12-29 — a Cost, Stock, Barcode, SKU or Brand column was dropped without a word. */}
+              {review.notUsed && review.notUsed.length > 0 ? <p className="mi-note">{t('notUsed', { list: review.notUsed.join(', ') })}</p> : null}
               {differing > 0 ? (
                 <p className="mi-note mi-warn">
                   {t('pricesDiffer', { n: differing })}{' '}

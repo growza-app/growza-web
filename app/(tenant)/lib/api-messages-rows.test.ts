@@ -9,7 +9,18 @@ describe('the refusals of a spreadsheet import, in Hindi', () => {
   });
 
   it('leaves a reason it does not know in English, under the translated row label — never blank', () => {
-    expect(localiseApiMessage('Row 3: "Gel" is in the file twice', 'hi')).toBe('पंक्ति 3: "Gel" is in the file twice');
+    expect(localiseApiMessage('Row 3: The moon is out tonight', 'hi')).toBe('पंक्ति 3: The moon is out tonight');
+  });
+
+  // Retail QA 2026-12-29 (blind QA, point 8) — `पंक्ति 1: "Hockey Stick 6" is already on this branch's shelf`: half English.
+  // A reason that carries the row's own name is a sentence with a hole in it; the row's reason is read by those shapes too.
+  it('a reason that names the product is translated around the name', () => {
+    expect(localiseApiMessage('Row 1: "Hockey Stick 6" is already on this branch\'s shelf', 'hi')).toBe('पंक्ति 1: "Hockey Stick 6" इस ब्रांच की शेल्फ़ पर पहले से है');
+    expect(localiseApiMessage('Row 3: "Gel" is in the file twice', 'hi')).toBe('पंक्ति 3: "Gel" फ़ाइल में दो बार है');
+    expect(localiseApiMessage('Row 4: "Butter Chicken" is already on this branch\'s menu', 'hi')).toBe('पंक्ति 4: "Butter Chicken" इस ब्रांच के मेन्यू में पहले से है');
+    expect(localiseApiMessage('Row 5: "School Shirt" size 32 is in the file twice', 'hi')).toBe('पंक्ति 5: "School Shirt" का साइज़ 32 फ़ाइल में दो बार है');
+    for (const said of ['Row 1: "Hockey Stick 6" is already on this branch\'s shelf', 'Row 3: "Gel" is in the file twice']) expect(localiseApiMessage(said, 'hi')).not.toMatch(/[a-z]{3,} [a-z]{2,} [a-z]{2,}/);
+    expect(localiseApiMessage('Row 1: "Hockey Stick 6" is already on this branch\'s shelf', 'en')).toBe('Row 1: "Hockey Stick 6" is already on this branch\'s shelf');
   });
 
   it('changes nothing in English, and nothing that is not a row', () => {

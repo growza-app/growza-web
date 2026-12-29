@@ -849,6 +849,10 @@ const TABLE_MESSAGES: Array<[RegExp, (m: RegExpExecArray) => string]> = [
   // Jira GRW-779 — a delivery against an order comes from the order's supplier.
   [/^This order is to (.+)\. Keep that supplier\.$/s, (m) => `यह ऑर्डर ${m[1]} को है। वही सप्लायर रखें।`],
   [/^"(.+)" size (.+) is in the file twice$/s, (m) => `"${m[1]}" का साइज़ ${m[2]} फ़ाइल में दो बार है`],
+  // Retail QA 2026-12-29 (blind QA) — a file's row that names its product: `पंक्ति 1: "Hockey Stick 6" is already on this branch's shelf`.
+  [/^"(.+)" is in the file twice$/s, (m) => `"${m[1]}" फ़ाइल में दो बार है`],
+  [/^"(.+)" is already on this branch's shelf$/s, (m) => `"${m[1]}" इस ब्रांच की शेल्फ़ पर पहले से है`],
+  [/^"(.+)" is already on this branch's menu$/s, (m) => `"${m[1]}" इस ब्रांच के मेन्यू में पहले से है`],
   // Jira GRW-734 — a dish with sizes takes an area's % change.
   [/^(.+) has sizes\. It takes the area’s % change, not one price\.$/s, (m) => `${m[1]} के साइज़ हैं। इस पर एरिया का % बदलाव लगता है, एक कीमत नहीं।`],
   // Jira GRW-735 — a coupon that is not good on this bill. The date and the amount stay as the server wrote them.
@@ -916,7 +920,8 @@ export function localiseApiMessage(message: string, lang: string): string {
   // "Row 12: An HSN code is 4 to 8 digits" — a spreadsheet import names the row, then says why. The "why" is one of the
   // sentences above, so it is translated on its own and the row keeps its number.
   const row = /^Row (\d+): (.+)$/s.exec(message);
-  return row ? `पंक्ति ${row[1]}: ${API_MESSAGES_HI[row[2]!] ?? row[2]}` : message;
+  // A reason with the row's own name in it ("Gel" is in the file twice) is one of the shapes, not one of the sentences.
+  return row ? `पंक्ति ${row[1]}: ${API_MESSAGES_HI[row[2]!] ?? localiseTableMessage(row[2]!) ?? row[2]}` : message;
 }
 
 /**

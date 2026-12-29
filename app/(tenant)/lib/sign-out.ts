@@ -54,6 +54,11 @@ function forgetKept(): void {
     for (const key of Object.keys(sessionStorage)) {
       if (KEPT_IN_THIS_TAB.some((prefix) => key.startsWith(prefix))) sessionStorage.removeItem(key);
     }
+    // QA 2026-12-29 — and the request id of a product file whose answer was lost (`growza.importSent.*`, an id and a time, kept
+    // on the device so that it outlives the tab): the next person's import is their own.
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('growza.importSent.')) localStorage.removeItem(key);
+    }
   } catch {
     // Storage can be unavailable (a private window, blocked site data); leaving is still right.
   }

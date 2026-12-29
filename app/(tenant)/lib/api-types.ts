@@ -152,6 +152,8 @@ export interface Me {
     phone?: string | null;
     /** The name they go by — their own, else their stylist profile's. Null until set (or from an older API). */
     name?: string | null;
+    /** Security review 2026-12-29 — the person's id. Absent from an API that does not send it yet. */
+    userId?: string | null;
     /** Owner, 2026-11-26 — the picture they picked beside their name (`AVATAR_KEYS`); null: never chosen. */
     avatar?: string | null;
     /** Jira GRW-74 — the role they hold, if any; the grid below applies only to a member who has one. */
@@ -676,7 +678,10 @@ export interface ProductImportItem {
   axes?: string[];
   /** Jira GRW-770 — the product's sizes from the file, a row each. A product with sizes sends no codes or count of its own. */
   sizes?: ProductImportSize[];
-  /** Jira GRW-783 — with `addStock`, on a product kept by date: the date on the pack (YYYY-MM-DD) and its batch number. */
+  /**
+   * Jira GRW-783 — with `addStock`, on a product kept by date: the date on the pack (YYYY-MM-DD) and its batch number.
+   * Retail QA 2026-12-29 — on `create` (no sizes): the product is made with "Has an expiry date" on, its opening stock in this batch.
+   */
   expiresOn?: string;
   batchNo?: string;
 }
@@ -725,6 +730,8 @@ export interface MenuReview {
   extrasDropped: boolean;
   /** L5 — what the file carried that a dish cannot hold yet. */
   notKept: Array<'veg' | 'description'>;
+  /** Retail QA 2026-12-29 — the file's columns that nothing is read from (Cost, Stock, Barcode…), by their own headings. */
+  notUsed?: string[];
 }
 
 export interface MenuImportResult {
@@ -747,6 +754,15 @@ export interface ShelfSize {
   active: boolean;
   sku: string | null;
   barcode: string | null;
+  /**
+   * Retail QA 2026-12-29 (blind QA, point 3) — what the size sells for and what it cost, in paise: its own, else the product's.
+   * The review says a size is "on your shelf at" THIS price. An API a deploy behind sends neither; the cost is not sent to one
+   * who is not sent what things cost.
+   */
+  priceMinor?: string;
+  costMinor?: string | null;
+  /** Black-box QA 2026-12-29 — how many of this size the shelf holds, so the review can say it. Absent on an API a deploy behind. */
+  stock?: number;
 }
 
 export interface ProductImportResult {
@@ -767,6 +783,22 @@ export interface ProductImportResult {
   productIds?: string[];
   /** Code review 2026-12-01 #4 — of those, the ones a row of the file left without a barcode: the ones to code. */
   uncodedIds?: string[];
+  /**
+   * Black-box QA 2026-12-29 — this file was saved the first time it was sent under this request id, and this is that answer again:
+   * nothing was written now. Absent on a file saved now, and on an API from before it said so.
+   */
+  savedBefore?: true;
+  /**
+   * Code review 2026-12-29 #3 — how many rows of the file had their Expiry date saved. Sent whenever the file had a date to save,
+   * 0 included (sixth pass #3). Absent for a file with no date, and on an API from before a new product kept its date: that one
+   * dropped a new product's date, and the Done screen says so.
+   */
+  datesSaved?: number;
+  /**
+   * Code review 2026-12-29, ninth pass — the sizes that came with a count and were already on the shelf: that count was not
+   * used. Absent when there is none, and on an API from before it said so.
+   */
+  sizesAlreadyThere?: { row: number; productId: string; option1: string; option2: string | null; onShelf: number; inFile: number }[];
 }
 
 /** 0117 — a shelf of the shelf: the owner's own grouping at one branch, with how many live products it holds. */
