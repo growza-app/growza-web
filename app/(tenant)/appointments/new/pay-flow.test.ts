@@ -2,6 +2,10 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { NextIntlClientProvider } from 'next-intl';
+import { Figure, typeDigit } from './Keypad';
 import enMessages from '../../../../messages/en.json';
 import hiMessages from '../../../../messages/hi.json';
 import { spread } from './PayFlow';
@@ -526,7 +530,8 @@ describe('Record payment in three taps', () => {
 
   it('buzzes the taps that change the bill, and only those', () => {
     // A tick on the way up, nothing on the way down: the two must not feel the same.
-    expect(flow).toMatch(/felt\(BUZZ\.added\);\s*setLines\(\(prev\) => \[\.\.\.prev, toLine\(s\)\]\);/);
+    // Owner, 2026-12-29 — the piece joins its row at the row's typed price (`joinRow`, `row-price.test.ts`); the tick is the same.
+    expect(flow).toMatch(/felt\(BUZZ\.added\);\s*setLines\(\(prev\) => \[\.\.\.prev, joinRow\(prev, toLine\(s\)\)\]\);/);
     expect(feedback).toMatch(/added: 10,/);
     expect(flow).not.toMatch(/const oneLess = [\s\S]{0,200}felt\(/);
     // The refusal at twelve lines has its own pattern, so it cannot be mistaken for a success.
@@ -682,5 +687,59 @@ describe('a kitchen’s phone till shows the whole menu (owner, 2026-11-17)', ()
     // Nine dishes left the ninth reachable only by typing it; the laptop till already showed them all.
     expect(flow).toContain('const shown = counted ? (inStock.length > 0 ? inStock : byCat).slice(0, TILES) : [...byCat];');
     expect(flow).toContain('}, [productsOnly, products, productCategory, lines, counted]);');
+  });
+});
+
+/** QA, 2026-12-29 — the pad opened on ₹899 and 1, 0, 0 was added to it: ₹8,99,100, and Done took it. */
+describe('the first digit on a pad replaces the figure it opened with', () => {
+  /** The pad as a person uses it: what it opened on, then keys ('<' is backspace, 'C' is Clear). */
+  const press = (opened: string, keys: string) => {
+    let value = opened;
+    let filledIn = opened !== '';
+    for (const k of keys) {
+      value = k === 'C' ? '' : k === '<' ? value.slice(0, -1) : typeDigit(value, k, 7, filledIn);
+      filledIn = false;
+    }
+    return value;
+  };
+
+  it('₹899, then 1 0 0 is ₹100; a figure of seven digits, or with paise, is replaced too', () => {
+    expect(press('899', '100')).toBe('100');
+    expect(press('9999999', '5')).toBe('5');
+    expect(press('269.7', '250')).toBe('250');
+  });
+  it('backspace first edits it, and Clear empties it, as before', () => {
+    expect(press('899', '<5')).toBe('895');
+    expect(press('899', 'C140')).toBe('140');
+  });
+  it('a pad that opens empty ("Paid two ways") keeps every digit typed on it', () => {
+    expect(press('', '800')).toBe('800');
+  });
+  it('a typed 0 is a figure like any other: 0 and 00 are ₹0, and the next digit takes its place', () => {
+    for (const opened of ['', '899']) {
+      expect(press(opened, '0')).toBe('0');
+      expect(press(opened, '00')).toBe('0');
+      expect(press(opened, '05')).toBe('5');
+    }
+    expect(press('0', '<')).toBe('');
+    expect(press('899', '100')).toBe('100');
+  });
+  it.each([['en', enMessages, 'Nothing typed'], ['hi', hiMessages, 'कुछ नहीं लिखा']] as const)('₹0 on the pad is a typed 0 only; cleared, it shows no price (%s)', (locale, messages, nothing) => {
+    const shown = (value: string) => renderToStaticMarkup(createElement(NextIntlClientProvider, { locale, messages, timeZone: 'Asia/Kolkata' } as never, createElement(Figure, { value }))).replace(/<[^>]+>/g, '');
+    expect(shown('0')).toBe('₹0');
+    expect(shown('1500')).toBe('₹1,500');
+    expect(shown('')).toBe(`₹—${nothing}`);
+  });
+  it('Done takes the 0 for a row and for the total, on both tills; with nothing typed it does what it did', () => {
+    expect(flow.match(/const ok = Number\.isFinite\(rupees\) && keypad !== '';/g)).toHaveLength(2);
+    expect(flow.match(/if \(ok\) setRowPrice\(keypadFor\.key, Math\.round\(rupees \* 100\)\);/g)).toHaveLength(2);
+    expect(flow).toContain('const totalMinor = override ?? listMinor;');
+  });
+  it('the screen’s keys and a real keyboard go one way, and any key ends it', () => {
+    expect(keypad).toContain("const [filledIn, setFilledIn] = useState(value !== '');");
+    expect(keypad).toContain('useTypedDigits(digit, backspace, onDone);');
+    expect(keypad).toContain('<Keys onDigit={digit} onBackspace={backspace} onDone={onDone} />');
+    expect(keypad).toContain("onClick={() => change('')}");
+    expect(keypad).toMatch(/const change = \(next: string\) => \{\s*setFilledIn\(false\);\s*onChange\(next\);/);
   });
 });

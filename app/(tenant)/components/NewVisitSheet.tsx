@@ -66,6 +66,7 @@ import { fixVisitHref, payVisitHref } from '../lib/pay-token';
 import { ServiceSheet } from './ServiceSheet';
 import { DeskServiceGrid } from '../appointments/new/DeskServiceGrid';
 import { BillRows, type BillLine } from '../appointments/new/BillCard';
+import { spread } from '../appointments/new/row-price';
 import { autoFocusField, useAutoFocusField } from '../../shared/a11y/soft-keyboard';
 import { ReceiptShare } from './ReceiptShare';
 import { PaymentDone } from './PaymentDone';
@@ -151,20 +152,13 @@ export function rupeesToMinor(value: string | undefined): number | null {
 
 /**
  * A combo's fixed price spread over its lines by each line's list price, the
- * remainder on the last line so the shares always sum to the combo price —
- * the same rule CheckoutSheet's `splitComboDefaults` uses for a booked combo.
+ * remainder on the last line with a price so the shares always sum to the combo price —
+ * the till's own `spread`, and the same rule CheckoutSheet's `splitComboDefaults` uses for a booked combo.
  */
 export function splitComboRupees(items: PickedItem[], comboPriceMinor: string | null): string[] {
   const list = items.map((i) => Number(i.priceMinor ?? 0));
   if (!comboPriceMinor) return list.map((m) => String(m / 100));
-  const combo = Number(comboPriceMinor);
-  const listTotal = list.reduce((a, b) => a + b, 0);
-  let allocated = 0;
-  return list.map((m, i) => {
-    const share = i === list.length - 1 ? combo - allocated : listTotal > 0 ? Math.round((m / listTotal) * combo) : 0;
-    allocated += share;
-    return String(share / 100);
-  });
+  return spread(list.map((priceMinor) => ({ priceMinor })), Number(comboPriceMinor)).map((share) => String(share / 100));
 }
 
 /** Total minutes of a chosen list — what "starts now" runs until. */

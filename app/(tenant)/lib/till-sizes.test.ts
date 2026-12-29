@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Product, TillSize } from './api-types';
-import { canAddSize, colourChoices, groupProductLines, hasSizes, productLineKey, sizeByCode, sizedName, sizeLabel, sizePriceMinor, sizesFor } from './till-sizes';
+import { canAddSize, colourChoices, groupProductLines, hasSizes, productLineKey, sizeByCode, sizedName, sizeLabel, sizePriceMinor, sizesFor, rungUpLines, slipSums } from './till-sizes';
 
 /**
  * Jira GRW-599 — the till's rules for a product that has sizes.
@@ -105,7 +106,48 @@ describe('what the bill sends (groupProductLines)', () => {
     expect(groupProductLines(lines, [1, 2, 3, 4]).map((p) => p.productId)).toEqual(['oil', 'sh']);
   });
 
+  it('says what each entry was drawn at, before the bill’s discount, when the till gives it', () => {
+    const lines = [{ product: { id: 'ball' } }, { product: { id: 'oil' } }, { product: { id: 'ball' } }];
+    expect(groupProductLines(lines, [9000, 27000, 9000], [10000, 30000, 10000])).toEqual([
+      { productId: 'ball', qty: 2, paidMinor: 18000, drawnMinor: 20000 },
+      { productId: 'oil', qty: 1, paidMinor: 27000, drawnMinor: 30000 },
+    ]);
+  });
+
   it('no products, no entries', () => {
     expect(groupProductLines([{}, {}], [1, 2])).toEqual([]);
+  });
+});
+
+describe('the receipt a till prints with no internet (QA, 2026-12-29)', () => {
+  it('says each line as it was drawn, and what came off them all', () => {
+    expect(rungUpLines([{ productId: 'football', qty: 3, paidMinor: 27000, drawnMinor: 30000 }, { productId: 'bottle', qty: 1, paidMinor: 35910, drawnMinor: 39900 }])).toEqual({
+      lines: [{ qty: 3, eachMinor: 10000, amountMinor: 30000 }, { qty: 1, eachMinor: 39900, amountMinor: 39900 }],
+      offMinor: 6990,
+    });
+  });
+  it('a line that does not say is at what was charged', () => {
+    expect(rungUpLines([{ productId: 'football', qty: 3, paidMinor: 27000 }])).toEqual({ lines: [{ qty: 3, eachMinor: 9000, amountMinor: 27000 }], offMinor: 0 });
+  });
+  it('a total typed up is what was added to the lines (QA, 2026-12-29), and the slip adds up', () => {
+    const rung = rungUpLines([{ productId: 'rope', qty: 1, paidMinor: 40000, drawnMinor: 30000 }]);
+    expect(rung).toEqual({ lines: [{ qty: 1, eachMinor: 30000, amountMinor: 30000 }], offMinor: -10000 });
+    expect(slipSums(rung, [{ offMinor: 4000 }], 36000)).toEqual({ subTotalMinor: 30000, taxMinor: 0 });
+    const flow = readFileSync(new URL('../appointments/new/PayFlow.tsx', import.meta.url), 'utf8');
+    expect(flow).toContain("...(rung.offMinor < 0 ? [{ label: t('billExtra'), amount: `+${figure(-rung.offMinor)}` }] : []),");
+  });
+  it('is what the offline receipt prints, with one Discount line', () => {
+    const flow = readFileSync(new URL('../appointments/new/PayFlow.tsx', import.meta.url), 'utf8');
+    expect(flow).toContain('const rung = rungUpLines(productLines);');
+    expect(flow).toContain("...(rung.offMinor > 0 ? [{ label: t('billOff'), amount: `-${figure(rung.offMinor)}` }] : []),");
+    expect(flow).toContain('subTotal: figure(sums.subTotalMinor),');
+    // And each offer by its name, then the GST added on top.
+    expect(flow).toContain('...offersTaken.map((o) => ({ label: o.name, amount: `-${figure(o.offMinor)}` })),');
+    expect(flow).toContain("...(sums.taxMinor > 0 ? [{ label: t('offers.gst'), amount: figure(sums.taxMinor) }] : []),");
+  });
+  it('its lines, less the discount and the coupon, plus the GST on top, come to what was paid', () => {
+    const rung = rungUpLines([{ productId: 'rope', qty: 2, paidMinor: 29900 }]);
+    expect(slipSums(rung, [{ offMinor: 2990 }], 30139)).toEqual({ subTotalMinor: 29900, taxMinor: 3229 });
+    expect(slipSums(rungUpLines([{ productId: 'football', qty: 3, paidMinor: 27000, drawnMinor: 30000 }]), [], 27000)).toEqual({ subTotalMinor: 30000, taxMinor: 0 });
   });
 });

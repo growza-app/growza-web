@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useDialog } from '../../../shared/a11y/useDialog';
 import { useScrimDismiss } from '../../../shared/a11y/scrim-dismiss';
 
@@ -59,11 +59,34 @@ export function useTypedDigits(onDigit: (d: string) => void, onBackspace: () => 
   }, [onDigit, onBackspace, onDone, active]);
 }
 
-/** One more digit, or the same value when there is no room: a leading zero never starts a figure. */
+/** One more digit, or the same value when there is no room. A 0 alone is ₹0; the next digit takes its place, so no figure starts with one. */
 export function pushDigit(value: string, digit: string, max: number, leadingZero = false): string {
-  if (!leadingZero && value === '' && digit === '0') return value;
+  if (!leadingZero && value === '0') return digit;
   if (value.length >= max) return value;
   return value + digit;
+}
+
+/** A digit on a pad: it replaces a figure the pad was opened with (`filledIn`), and is added to one the person is typing. */
+export function typeDigit(value: string, digit: string, max: number, filledIn: boolean): string {
+  return pushDigit(filledIn ? '' : value, digit, max);
+}
+
+/** The figure on the pad: ₹0 only when a 0 was typed. With nothing typed it is a dash, because Done then sets no price. */
+export function Figure({ value }: { value: string }) {
+  const t = useTranslations('payFlow');
+  return (
+    <output className={`pf-keypad-figure${value === '' ? ' is-empty' : ''}`} aria-live="polite">
+      <span aria-hidden="true">₹</span>
+      {value === '' ? (
+        <>
+          <span aria-hidden="true">—</span>
+          <span className="sr-only">{t('keypadEmpty')}</span>
+        </>
+      ) : (
+        Number(value).toLocaleString('en-IN')
+      )}
+    </output>
+  );
 }
 
 /** The total, changed: a discount or a price of the owner's own. Rupees only, no paise — a counter does not take them. */
@@ -88,12 +111,19 @@ export function Keypad({
   const ref = useRef<HTMLDivElement>(null);
   // A dialog over the tiles: focus in, Tab kept inside, Escape closes. No field in it, so no keyboard can follow.
   useDialog(ref, { onClose, initialFocus: 'container' });
+  /*
+   * QA, 2026-12-29 — the pad opens on the price there now, and the first digit typed replaces it: ₹899, then 1, 0, 0 was
+   * ₹8,99,100. Backspace first edits that price, as before; after any key the figure is the person's own.
+   */
+  const [filledIn, setFilledIn] = useState(value !== '');
+  const change = (next: string) => {
+    setFilledIn(false);
+    onChange(next);
+  };
   // Seven digits is ₹99,99,999 — more than any one bill.
-  useTypedDigits(
-    (d) => onChange(pushDigit(value, d, 7)),
-    () => onChange(value.slice(0, -1)),
-    onDone,
-  );
+  const digit = (d: string) => change(typeDigit(value, d, 7, filledIn));
+  const backspace = () => change(value.slice(0, -1));
+  useTypedDigits(digit, backspace, onDone);
 
   // A tap on the dimmed area closes it, as every other sheet in the app does (`sheet-backdrop`).
   // A tap beside the card closes it and presses nothing underneath (owner, 2026-10-28).
@@ -103,16 +133,13 @@ export function Keypad({
       <div ref={ref} className="pf-keypad" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
         <div className="pf-keypad-head">
           <span className="pf-keypad-title">{title}</span>
-          <button type="button" className="pf-keypad-clear" onClick={() => onChange('')}>
+          <button type="button" className="pf-keypad-clear" onClick={() => change('')}>
             {t('keypadClear')}
           </button>
         </div>
-        <output className="pf-keypad-figure" aria-live="polite">
-          <span aria-hidden="true">₹</span>
-          {value === '' ? '0' : Number(value).toLocaleString('en-IN')}
-        </output>
+        <Figure value={value} />
         {hint ? <p className="pf-keypad-hint">{hint}</p> : null}
-        <Keys onDigit={(d) => onChange(pushDigit(value, d, 7))} onBackspace={() => onChange(value.slice(0, -1))} onDone={onDone} />
+        <Keys onDigit={digit} onBackspace={backspace} onDone={onDone} />
       </div>
     </div>
   );

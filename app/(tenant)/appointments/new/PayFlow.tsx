@@ -39,6 +39,7 @@ import { guestFromPhoneBook, hasPhoneBook, type PhoneBookOutcome } from '../../l
 import { Keypad } from './Keypad';
 import { ServiceSheet } from '../../components/ServiceSheet';
 import { BillCard, BillRows, lineKey, lineMinor, type BillLine as Line } from './BillCard';
+import { joinRow, offersOnBill, priceRow, rowPiece, spread, worthMinor } from './row-price';
 import { PosBillRows } from './PosBillRows';
 import { DeskServiceGrid } from './DeskServiceGrid';
 import { DeskUnpaid } from './DeskUnpaid';
@@ -47,7 +48,7 @@ import { cameraAfterScan, planScans, type ScanProblem } from '../../lib/scan-pla
 import { flyToBill, scanTone, toneFor, wakeScanSound } from '../../lib/scan-feedback';
 
 type ScanAddLike = ReturnType<typeof planScans>['add'][number];
-import { canAddSize, groupProductLines, hasSizes, productLineKey, sizedName, sizePriceMinor } from '../../lib/till-sizes';
+import { canAddSize, groupProductLines, rungUpLines, slipSums, hasSizes, productLineKey, sizedName, sizePriceMinor } from '../../lib/till-sizes';
 import { expiredRefusal, expiryKey, leftToSell, maySellExpired, noteFor, refusedForExpiry, withSellAnyway, type ExpiredNote } from '../../lib/till-expiry';
 import { ExpiryNote } from './ExpiryNote';
 import { hasAreaPrices, withAreaPrices, type AreaPricing } from '../../lib/area-prices';
@@ -77,7 +78,7 @@ import { OfflineTillBar } from '../../components/OfflineTillBar';
 import { DiscountSheet } from './DiscountSheet';
 import { freeBillBlock, isFreeBill, shownPercent } from './bill-discount';
 import { FreeBillReason } from './FreeBillReason';
-import { offlineSums, paidOnBill } from './paid-amount';
+import { paidOnBill } from './paid-amount';
 
 /**
  * Record payment in three taps (owner, 2026-10-09).
@@ -163,27 +164,13 @@ function newAttemptKey(): string {
 }
 
 
-/**
- * A changed total, spread over the lines in proportion to their list prices, the last line taking the rounding.
- * The API wants an amount per leg; the owner wants to type one number.
- */
-
 /** Jira GRW-745 — the icon beside each way of eating, so the type is never said by colour alone. */
 function TypeIcon({ type }: { type: 'dine_in' | 'takeaway' | 'delivery' }) {
   return <span className="pf-type-icon" aria-hidden="true">{type === 'dine_in' ? <IconDineIn /> : type === 'delivery' ? <IconDelivery /> : <IconTakeaway />}</span>;
 }
 
-export function spread(lines: readonly { priceMinor: number }[], totalMinor: number): number[] {
-  const list = lines.reduce((sum, l) => sum + l.priceMinor, 0);
-  let left = totalMinor;
-  return lines.map((l, i) => {
-    if (i === lines.length - 1) return left;
-    const share = list === 0 ? 0 : Math.round((totalMinor * l.priceMinor) / list);
-    left -= share;
-    return share;
-  });
-}
-
+/** A changed total, spread over the lines by list price — it lives beside the row's price now (`row-price.ts`); kept exported from here. */
+export { spread };
 
 export function PayFlow({
   token,
@@ -498,6 +485,8 @@ export function PayFlow({
    */
   const [couponCode, setCouponCode] = useState<string | null>(null);
   const [couponLost, setCouponLost] = useState<string | null>(null);
+  /** QA, 2026-12-29 — the coupon beat a discount (or was as large), which then came off the bill: the row goes on saying why. */
+  const [couponWon, setCouponWon] = useState<'coupon' | 'same' | null>(null);
   /** Jira GRW-736 — the points this bill spends, as last quoted: GST added on top is worked out after them. */
   const [pointsAsked, setPointsAsked] = useState(0);
   const [discountOpen, setDiscountOpen] = useState(false);
@@ -505,7 +494,8 @@ export function PayFlow({
   const [freeReason, setFreeReason] = useState('');
   const [keypad, setKeypad] = useState<string | null>(null);
   /** Owner, 2026-10-14 — the bill row the keypad is pricing; null means it is pricing the whole total. */
-  const [keypadFor, setKeypadFor] = useState<{ key: string; name: string; list: number } | null>(null);
+  /** Owner, 2026-12-29 — `one`: the figure typed is ONE piece's (a row of two or more, all one price) and `list` a piece's list price; else both are the row's. */
+  const [keypadFor, setKeypadFor] = useState<{ key: string; name: string; list: number; one: boolean } | null>(null);
   const [whoOpen, setWhoOpen] = useState<false | 'find' | 'add'>(false);
   /*
    * Owner, 2026-12-12 (option A) — sell to somebody in the phone book. A contacts button sits in the guest bar where the
@@ -839,13 +829,13 @@ export function PayFlow({
    */
   const offersHere = Boolean(productsOnly && location && !fromApp && !atTable && !addingTo && !token && !visit && lines.length > 0 && lines.every((l) => l.product && !l.pkg));
   const couponOn = couponCode !== null && couponLost === null;
+  const onBill = offersOnBill(baseAmounts, totalMinor, couponOn);
   const offersAsk = offersHere
     ? {
         location: location!,
-        // A coupon goes on the bill at its list prices (it and the discount never stack); else the lines as they will be sent.
-        products: groupProductLines(lines, couponOn ? baseAmounts : spread(baseAmounts.map((priceMinor) => ({ priceMinor })), totalMinor)).map((p) => ({ productId: p.productId, qty: p.qty, paidMinor: p.paidMinor })),
+        products: groupProductLines(lines, onBill.amounts).map((p) => ({ productId: p.productId, qty: p.qty, paidMinor: p.paidMinor })),
         couponCode: couponOn ? couponCode : null,
-        discountMinor: listMinor - totalMinor,
+        discountMinor: onBill.discountMinor,
         customerId: client.kind === 'existing' ? client.id : null,
         // L2 — a new guest's number, typed here: a per-guest coupon can be counted against them, so it is quoted (else refused, with the reason).
         ...(client.kind === 'named' && client.phone ? { customerPhone: client.phone } : {}),
@@ -858,15 +848,19 @@ export function PayFlow({
     if (!couponOn || billOffers.checking || !billOffers.coupon) return;
     if (billOffers.kept === 'discount') setCouponLost(billOffers.coupon.name);
     else if (billOffers.kept === 'coupon') {
-      // The coupon is larger: the discount comes off the bill, so the two never stack.
+      // The coupon is larger, or as large: the discount comes off the bill, so the two never stack.
+      setCouponWon(billOffers.coupon.offMinor > onBill.discountMinor ? 'coupon' : 'same');
       setOverride(null);
       setDiscountPct(null);
     }
-  }, [couponOn, billOffers.checking, billOffers.coupon, billOffers.kept]);
+  }, [couponOn, billOffers.checking, billOffers.coupon, billOffers.kept, onBill.discountMinor]);
   /** What the bill comes to after its billOffers, before points (BR-03). */
   const afterOffersMinor = Math.max(0, totalMinor - (offersHere ? billOffers.offersMinor : 0));
-  const freeBill = lines.length > 0 && isFreeBill(listMinor, afterOffersMinor);
-  const freeBlock = lines.length > 0 ? freeBillBlock(listMinor, afterOffersMinor, isOwner, freeReason) : null;
+  // Review, 2026-12-29 — worth its list prices: a row typed down to ₹0 takes `listMinor` with it, and the server would refuse a bill
+  // nobody was asked the reason for. More for an open order is not a whole bill, and is asked nothing.
+  const worth = addingTo ? listMinor : worthMinor(lines, (id) => Number(offers.find((o) => o.id === id)?.comboPriceMinor ?? 0) || null);
+  const freeBill = lines.length > 0 && isFreeBill(worth, afterOffersMinor);
+  const freeBlock = lines.length > 0 ? freeBillBlock(worth, afterOffersMinor, isOwner, freeReason) : null;
   const freeReasonSent = freeBill && !freeBlock ? { discountReason: freeReason.trim() } : {};
 
   /*
@@ -1007,8 +1001,9 @@ export function PayFlow({
       felt(BUZZ.tooMany);
       return;
     }
+    // Owner, 2026-12-29 — a piece joins its row at the price typed for that row (`joinRow`), here and at every add below.
     felt(BUZZ.added);
-    setLines((prev) => [...prev, toLine(s)]);
+    setLines((prev) => [...prev, joinRow(prev, toLine(s))]);
     setOverride(null);
   };
   /** Owner, 2026-10-14 — a product on the bill: one line per unit, so "tap again for a second one" holds. */
@@ -1021,7 +1016,7 @@ export function PayFlow({
         return 'refused';
       }
       felt(BUZZ.added);
-      setLines((prev) => [...prev, { ...again, override: undefined } as Line]);
+      setLines((prev) => [...prev, joinRow(prev, again)]);
       setOverride(null);
       return 'added';
     }
@@ -1047,7 +1042,7 @@ export function PayFlow({
         return 'refused';
       }
       felt(BUZZ.added);
-      setLines((prev) => [...prev, { serviceId: '', name: sizedName(p, size), priceMinor: sizePriceMinor(p, size), product: { id: p.id, variantId: size.id } }]);
+      setLines((prev) => [...prev, joinRow(prev, { serviceId: '', name: sizedName(p, size), priceMinor: sizePriceMinor(p, size), product: { id: p.id, variantId: size.id } })]);
       setOverride(null);
       return 'added';
     }
@@ -1062,7 +1057,7 @@ export function PayFlow({
       return 'refused';
     }
     felt(BUZZ.added);
-    setLines((prev) => [...prev, { serviceId: '', name: p.name, priceMinor: Number(p.priceMinor ?? 0), product: { id: p.id } }]);
+    setLines((prev) => [...prev, joinRow(prev, { serviceId: '', name: p.name, priceMinor: Number(p.priceMinor ?? 0), product: { id: p.id } })]);
     setOverride(null);
     return 'added';
   };
@@ -1123,7 +1118,7 @@ export function PayFlow({
       priceMinor: choice.unitMinor,
       product: { id: p.id, ...(choice.size ? { variantId: choice.size.id } : {}), ...(choice.addons.length > 0 ? { addons: choice.addons } : {}) },
     };
-    setLines((prev) => [...prev, ...Array.from({ length: n }, () => ({ ...line }))]);
+    setLines((prev) => [...prev, ...Array.from({ length: n }, () => joinRow(prev, line))]);
     setOverride(null);
     setChoosing(null);
   };
@@ -1321,34 +1316,30 @@ export function PayFlow({
     setHeldBills((prev) => prev.filter((h) => h.id !== id));
   };
   /*
-   * Owner, 2026-10-14 — a price typed for one row. A single's row may be two of the same service, so the typed
-   * figure is the row's total, spread over its lines by list price; a package row's figure is the package price.
-   * Either way the whole-bill override is cleared: the bill is now the sum of what each line says.
+   * Owner, 2026-12-29 — a price typed for one row is the price of ONE piece, at every till (a shop's product, a salon's
+   * "Haircut × 2", a kitchen's dish): 2 belts with 140 typed are ₹140 each, ₹280 the row. A package row's figure is the
+   * package price, as before. Either way the whole-bill override is cleared: the bill is now the sum of what each line says.
+   *
+   * This replaces the rule of 2026-10-14 (Jira GRW-572), where a single's figure was the row's TOTAL, spread over its
+   * lines by list price — the same 140 read "₹70 × 2" and took ₹140 for both.
+   *
+   * The exception (review, 2026-12-29) — a SERVICE row whose pieces are not all one price: a booking's Haircut at ₹300 and
+   * at ₹500. There is no "price of one" to type, so that row keeps the 2026-10-14 meaning (the figure is the row's total,
+   * shared by list price) and the keypad's title has no "one". A product row is always priced by the piece. The sums, and
+   * which row is which, are in `row-price.ts`.
    */
   const setRowPrice = (key: string, minor: number) => {
-    setLines((prev) => {
-      if (prev.some((l) => l.pkg?.key === key)) return prev.map((l) => (l.pkg?.key === key ? { ...l, pkg: { ...l.pkg!, priceMinor: minor } } : l));
-      const at = prev.map((l, i) => (!l.pkg && lineKey(l) === key ? i : -1)).filter((i) => i >= 0);
-      if (at.length === 0) return prev;
-      const shares = spread(at.map((i) => prev[i]!), minor);
-      const next = [...prev];
-      at.forEach((i, k) => (next[i] = { ...prev[i]!, paidMinor: shares[k]! }));
-      return next;
-    });
+    // Done with the figure the keypad opened on is not a price typed: no line is rewritten, a typed total stays.
+    if (rowPiece(lines, key)?.nowMinor === minor) return;
+    setLines((prev) => priceRow(prev, key, minor));
     setOverride(null);
   };
+  /** The keypad for one row: it opens on what one piece costs now and one piece's list price — the row's, for a service row of unlike pieces; empty when a product's pieces cost different prices. */
   const openRowKeypad = (key: string) => {
-    const pkgLine = lines.find((l) => l.pkg?.key === key);
-    if (pkgLine) {
-      setKeypadFor({ key, name: pkgLine.pkg!.title, list: pkgLine.pkg!.priceMinor });
-      setKeypad(rupeesText(pkgLine.pkg!.priceMinor));
-      return;
-    }
-    const own = lines.filter((l) => !l.pkg && lineKey(l) === key);
-    if (own.length === 0) return;
-    const list = own.reduce((sum, l) => sum + l.priceMinor, 0);
-    setKeypadFor({ key, name: own[0]!.name, list });
-    setKeypad(rupeesText(own.reduce((sum, l) => sum + lineMinor(l), 0)));
+    const row = rowPiece(lines, key);
+    if (!row) return;
+    setKeypadFor({ key, name: row.name, list: row.listMinor, one: row.perPiece && row.count > 1 });
+    setKeypad(row.nowMinor === null ? '' : rupeesText(row.nowMinor));
   };
 
   /*
@@ -1457,8 +1448,10 @@ export function PayFlow({
     const legs = lines.flatMap((l, i) => (l.product ? [] : [{ serviceId: l.serviceId, paidAmountMinor: amounts[i]!, ...(l.pkg ? { offerId: l.pkg.id } : {}) }]));
     // Owner, 2026-10-14 — the products on the bill, grouped: which, how many, what the line came to.
     // Jira GRW-599 — one entry per product, and per size of a product that has sizes (the size is what the server takes the unit from).
+    // Owner, 2026-12-29 — with what each was drawn at (`baseAmounts`), before the bill's discount or a total typed up: the order page then
+    // calls no typed price a discount, and says what was added on a line of its own.
     // Jira GRW-785 — "Sell anyway" rides on the lines it was said for (only the owner or a manager can have said it).
-    const productLines = withSellAnyway(groupProductLines(lines, amounts), canSellExpired ? sellAnyway : new Set<string>());
+    const productLines = withSellAnyway(groupProductLines(lines, amounts, baseAmounts), canSellExpired ? sellAnyway : new Set<string>());
     const soldProducts = productLines.length > 0 ? { products: productLines } : {};
     // Owner, 2026-10-14 — a bill paid two ways goes as `payments`; the legs' one word is the larger way's.
     const ways = waysFor(mode);
@@ -1467,19 +1460,23 @@ export function PayFlow({
     const mainMode = ways.reduce((best, w) => (w.amountMinor > best.amountMinor ? w : best), ways[0]!).mode;
     const howPaid = ways.length > 1 ? { paymentMode: mainMode, payments: ways } : { paymentMode: mode };
     /**
-     * Jira GRW-716 — the receipt for an order taken offline, from what the till has: the dishes and what was paid for
-     * them, the token, and no bill number — the server gives the next one when the order is sent (owner, 2026-11-16).
+     * Jira GRW-716 — the receipt for an order taken offline, from what the till has: the dishes at what they were rung
+     * up at, the token, and no bill number — the server gives the next one when the order is sent (owner, 2026-11-16).
      * The taxes are the GST bill's to work out, and it can be printed from the order once it has reached us.
      */
+    // QA, 2026-12-29 — what the bill took off by its offers, for the receipt: each is named there, as the discount is.
+    const offersTaken = offersHere && !pending ? [...billOffers.bogo, ...(billOffers.couponKept && billOffers.coupon ? [billOffers.coupon] : [])] : [];
     const offlineReceipt = (offlineToken: string, paidWords: string, paidTotal: number, atISO: string): BillData => {
       const figure = (minor: number) => new Intl.NumberFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(minor / 100);
-      const items = productLines.map((p) => ({
+      // QA, 2026-12-29 — as the receipt on the screen: each line as it was drawn, the bill's discount on a line of its own.
+      const rung = rungUpLines(productLines);
+      const sums = slipSums(rung, offersTaken, paidTotal);
+      const items = productLines.map((p, i) => ({
         name: lines.find((l) => l.product?.id === p.productId)?.name ?? '',
         qty: p.qty,
-        price: figure(Math.round(p.paidMinor / Math.max(1, p.qty))),
-        amount: figure(p.paidMinor),
+        price: figure(rung.lines[i]!.eachMinor),
+        amount: figure(rung.lines[i]!.amountMinor),
       }));
-      const sums = offlineSums(paidTotal, taxOnTopNow ? billOffers.taxMinor : 0);
       return {
         businessName: session?.businessName ?? '',
         docTitle: t('offline.receiptTitle'),
@@ -1496,7 +1493,12 @@ export function PayFlow({
         items,
         totalQty: productLines.reduce((n, p) => n + p.qty, 0),
         subTotal: figure(sums.subTotalMinor),
-        adjustments: sums.taxMinor > 0 ? [{ label: t('offers.gst'), amount: figure(sums.taxMinor) }] : [],
+        adjustments: [
+          ...(rung.offMinor > 0 ? [{ label: t('billOff'), amount: `-${figure(rung.offMinor)}` }] : []),
+          ...(rung.offMinor < 0 ? [{ label: t('billExtra'), amount: `+${figure(-rung.offMinor)}` }] : []),
+          ...offersTaken.map((o) => ({ label: o.name, amount: `-${figure(o.offMinor)}` })),
+          ...(sums.taxMinor > 0 ? [{ label: t('offers.gst'), amount: figure(sums.taxMinor) }] : []),
+        ],
         roundOff: null,
         grandTotal: money(paidTotal),
         paidBy: t('offline.paidBy', { ways: paidWords }),
@@ -1721,6 +1723,7 @@ export function PayFlow({
             paidMinor: baseAmounts.reduce((sum, a, i) => sum + (lines[i]!.pkg?.key === pkg.key ? a : 0), 0),
             separateMinor: lines.filter((l) => l.pkg?.key === pkg.key).reduce((sum, l) => sum + l.priceMinor, 0),
           })),
+          offers: offersTaken,
           totalMinor: paidMinor,
           adjustMinor: totalMinor - listMinor,
           taxMinor: taxOnTopNow ? billOffers.taxMinor : 0,
@@ -1859,6 +1862,7 @@ export function PayFlow({
     setAtTable(null);
     setGuests(null);
     setOverride(null);
+    setCouponWon(null);
     setClient({ kind: 'none' });
     setPayNowNoGuest(false);
     setOrderFrom('counter');
@@ -1989,7 +1993,7 @@ export function PayFlow({
     setAddingBusy(true);
     try {
       const amounts = spread(baseAmounts.map((priceMinor) => ({ priceMinor })), totalMinor);
-      await addingTo.onAdd(withSellAnyway(groupProductLines(lines, amounts), canSellExpired ? sellAnyway : new Set<string>()));
+      await addingTo.onAdd(withSellAnyway(groupProductLines(lines, amounts, baseAmounts), canSellExpired ? sellAnyway : new Set<string>()));
       nextCustomer();
     } catch (e) {
       // Jira GRW-785 — more for an open order is checked the same way: said under the line, the shelf read again.
@@ -2240,16 +2244,18 @@ export function PayFlow({
           code={couponCode}
           coupon={couponLost ? { code: couponCode, name: couponLost, offMinor: 0 } : billOffers.coupon}
           refusal={couponOn ? billOffers.couponRefusal : null}
-          kept={couponLost ? 'discount' : billOffers.kept}
+          kept={couponLost ? 'discount' : (couponWon ?? billOffers.kept)}
           checking={couponOn && billOffers.checking}
           disabled={saving !== null}
           onApply={(code) => {
             setCouponLost(null);
+            setCouponWon(null);
             setCouponCode(code);
           }}
           onRemove={() => {
             setCouponCode(null);
             setCouponLost(null);
+            setCouponWon(null);
           }}
         />
       )}
@@ -2264,11 +2270,13 @@ export function PayFlow({
       onApply={(offMinor, pct) => {
         setOverride(offMinor > 0 ? listMinor - offMinor : null);
         setDiscountPct(pct);
+        setCouponWon(null);
         setDiscountOpen(false);
       }}
       onRemove={() => {
         setOverride(null);
         setDiscountPct(null);
+        setCouponWon(null);
         setDiscountOpen(false);
       }}
       onClose={() => setDiscountOpen(false)}
@@ -3369,7 +3377,7 @@ export function PayFlow({
         ) : null}
         {keypad !== null ? (
           <Keypad
-            title={keypadFor ? t('desk.priceFor', { name: keypadFor.name }) : t('keypadTitle')}
+            title={keypadFor ? t(keypadFor.one ? 'desk.priceForOne' : 'desk.priceFor', { name: keypadFor.name }) : t('keypadTitle')}
             value={keypad}
             hint={t('listPrice', { amount: money(keypadFor ? keypadFor.list : listMinor) })}
             onChange={setKeypad}
@@ -3847,7 +3855,7 @@ export function PayFlow({
       ) : null}
       {keypad !== null ? (
         <Keypad
-          title={keypadFor ? t('desk.priceFor', { name: keypadFor.name }) : t('keypadTitle')}
+          title={keypadFor ? t(keypadFor.one ? 'desk.priceForOne' : 'desk.priceFor', { name: keypadFor.name }) : t('keypadTitle')}
           value={keypad}
           hint={t('listPrice', { amount: money(keypadFor ? keypadFor.list : listMinor) })}
           onChange={setKeypad}

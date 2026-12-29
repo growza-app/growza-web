@@ -32,6 +32,7 @@ import { Keypad } from '../appointments/new/Keypad';
 import { formatDate } from '../lib/format';
 import { displayPhone } from '../lib/phone';
 import { nounInSentence, pickNoun } from '../lib/nouns';
+import { orderLineAmounts } from '../lib/order-discount';
 import { receiptRows, type ReceiptRow } from '../lib/receipt-text';
 import { thankYouFrom } from '../lib/social-links';
 import { billGoesByNumber, billNumberOf, tokenOnBill } from '../lib/bill-number';
@@ -52,6 +53,10 @@ import {
   returnLookbackFrom,
   type PosDailyToken,
   type PosMode,
+  calledBy,
+  payingFor,
+  rungUpItems,
+  settledOff,
   type PosTokenOverride,
   type PosTokenState,
 } from './pos-helpers';
@@ -73,6 +78,8 @@ function isWalkInToken(tk: Pick<PosDailyToken, 'customerName' | 'customerPhone'>
 export function tableBillToken(o: OrderDetail, tableName: string): PosDailyToken {
   const lines = o.lines.filter((l) => !l.cancelReason && l.qty > l.returnedQty);
   const net = (l: OrderDetail['lines'][number]) => Number(l.paidMinor ?? 0) - Number(l.returnedMinor ?? 0);
+  // QA, 2026-12-29 — what each line was rung up at, for the receipt; an unpaid bill has nothing back on it.
+  const amounts = orderLineAmounts(lines);
   return {
     id: o.id,
     tokenNo: 0,
@@ -86,7 +93,7 @@ export function tableBillToken(o: OrderDetail, tableName: string): PosDailyToken
     paymentMode: null,
     paymentPending: true,
     totalMinor: lines.reduce((n, l) => n + net(l), 0),
-    items: lines.map((l) => ({ name: l.name, qty: l.qty - l.returnedQty, paidMinor: net(l) })),
+    items: lines.map((l, i) => ({ name: l.name, qty: l.qty - l.returnedQty, paidMinor: net(l), ...(l.returnedQty === 0 && amounts[i] !== null ? { rungUp: [{ qty: l.qty, amountMinor: amounts[i]! }] } : {}), ...(l.kind === 'tax' ? { tax: true as const } : {}) })),
     itemsSummary: lines.map((l) => `${l.qty}× ${l.name}`).join(', '),
     state: 'preparing',
     handedOverAt: null,
@@ -100,6 +107,7 @@ function QueueTokenPayScreen({
   saving,
   error,
   walkInGuestLabel,
+  tableLabel,
   clientNoun,
   onOpenClientSheet,
   onBack,
@@ -113,6 +121,8 @@ function QueueTokenPayScreen({
   saving: PaymentMode | null;
   error: string | null;
   walkInGuestLabel: string;
+  /** "Table T1", for a table's bill (QA, 2026-12-29). */
+  tableLabel: (name: string) => string;
   clientNoun: string;
   onOpenClientSheet: (startAdding: boolean) => void;
   onBack: () => void;
@@ -177,7 +187,8 @@ function QueueTokenPayScreen({
   const billMinor = Math.max(0, foodMinor - offMinor);
   const { rewards, usePoints, toggle: toggleRedeem, redeemPoints, redeemMinor: discountMinor, checking: pointsChecking } = useRewardQuote(token.customerId, billMinor);
   // Jira GRW-735 — and while a typed coupon is being asked about: its amount is not known yet.
-  const checking = pointsChecking || (couponCode !== null && offers.checking) || (offers.taxOnTop && (offers.checking || redeemMinorAsked !== discountMinor));
+  // And while a ₹0 order is being asked about: whether it is a free bill, the owner's to close.
+  const checking = pointsChecking || (token.totalMinor <= 0 && offers.checking) || (couponCode !== null && offers.checking) || (offers.taxOnTop && (offers.checking || redeemMinorAsked !== discountMinor));
   useEffect(() => setRedeemMinorAsked(discountMinor), [discountMinor]);
   /** Money is not taken while the points for this bill are still being asked (QA 2026-11-17, finding 1). */
   const busy = saving !== null || checking;
@@ -188,8 +199,9 @@ function QueueTokenPayScreen({
    */
   const isOwner = useSession()?.role === 'owner';
   const [freeReason, setFreeReason] = useState('');
-  const freeBlock = offMinor > 0 ? freeBillBlock(foodMinor, foodMinor - offMinor, isOwner, freeReason) : null;
-  const wholeOrderOff = foodMinor > 0 && offMinor >= foodMinor;
+  // Review, 2026-12-29 — or it is ₹0 as it stands, its dishes typed down to nothing (`offers.freeBill`, the server's word): the same.
+  const freeBlock = offers.freeBill ? freeBillBlock(1, 0, isOwner, freeReason) : offMinor > 0 ? freeBillBlock(foodMinor, foodMinor - offMinor, isOwner, freeReason) : null;
+  const wholeOrderOff = offers.freeBill || (foodMinor > 0 && offMinor >= foodMinor);
   // A code that is not good takes nothing off (AC-02): the reason is shown by it, and the bill is paid as it is.
   const [nameDraft, setNameDraft] = useState('');
   /** Money can be taken once someone is named on the bill — picked from the list, or (a waiter) typed — or "Who is paying?" was skipped. */
@@ -268,7 +280,7 @@ function QueueTokenPayScreen({
           <span className="pf-head-stack">
             <h1 className="pf-title">{tPay('qrTitle')}</h1>
             <span className="pf-at">
-              {token.tokenLabel} · {guestLabel}
+              {payingFor(token, tableLabel)} · {guestLabel}
             </span>
           </span>
           <span className="pf-head-gap" aria-hidden="true" />
@@ -325,7 +337,7 @@ function QueueTokenPayScreen({
         <span className="pf-head-stack">
           <h1 className="pf-title">{tPay('howTitle')}</h1>
           <span className="pf-at">
-            {token.tokenLabel} · {guestLabel}
+            {payingFor(token, tableLabel)} · {guestLabel}
           </span>
         </span>
         <span className="pf-head-gap" aria-hidden="true" />
@@ -422,7 +434,7 @@ function QueueTokenPayScreen({
           code={couponCode}
           coupon={offers.coupon}
           refusal={offers.couponRefusal}
-          kept={offers.kept}
+          kept={offers.kept === 'coupon' && offers.coupon?.offMinor === billOff.offMinor ? 'same' : offers.kept}
           checking={offers.checking}
           disabled={saving !== null}
           onApply={setCouponCode}
@@ -1110,6 +1122,8 @@ export function PosClient({
           null;
         const returnLine = branch.branches.find((b) => b.id === location)?.returnLine ?? session?.branches?.find((b) => b.id === location)?.returnLine ?? null;
         // QA 2026-12-12 — kept as a function: a number typed on the bill after payment earns its points, and the bill is built again.
+        const rung = rungUpItems(tk.items);
+        const off = settledOff(rung, billOff.offMinor, settled.offers?.applied ?? [], paidMinor, discountMinor);
         const billOf = (rewardsNow: VisitRewards | null | undefined) =>
           receiptRows(
           {
@@ -1120,20 +1134,17 @@ export function PosClient({
             tokenNo: tokenOnBill(countedShelf, billNo, tk.tokenNo),
             stylist: null,
             singles: [],
-            products: tk.items.flatMap((item) => {
-              const count = Math.max(1, item.qty);
-              const unit = Math.round(item.paidMinor / count);
-              return Array.from({ length: count }, (_, idx) => ({
-                name: item.name,
-                amountMinor: idx === count - 1 ? item.paidMinor - unit * (count - 1) : unit,
-              }));
-            }),
+            // QA, 2026-12-29 — at what they were rung up at, as a bill paid at once: what came off then is in the one Discount line.
+            products: rung.products,
             pkg: null,
             pkgs: [],
+            offers: off.offers,
             totalMinor: paidMinor,
             // Owner, 2026-11-15 — the discount given at the Queue, named as the till names one: "Discount (10%): −₹36".
-            adjustMinor: -billOff.offMinor,
-            discountPct: billOff.offMinor > 0 ? billOff.pct : null,
+            // With what had come off when the order was sent (QA, 2026-12-29); the % only where it is the whole of it.
+            adjustMinor: -off.restMinor,
+            taxMinor: off.taxMinor,
+            discountPct: billOff.offMinor > 0 && off.restMinor === billOff.offMinor ? billOff.pct : null,
             ...(rewardsNow ? { rewards: receiptRewardsFrom(rewardsNow, timezone, locale) } : {}),
             paidBy,
             googleReviewUrl,
@@ -1155,6 +1166,7 @@ export function PosClient({
             total: nv.receiptTotal,
             discount: nv.receiptDiscount,
             extra: nv.receiptExtra,
+            tax: (amount) => `${tPay('offers.gst')}: ${amount}`,
             saved: nv.receiptSaved,
             rewardsTitle: tPay('rewards.receiptTitle'),
             rewardRedeemed: (points, amount) => tPay('rewards.receiptUsed', { points, amount }),
@@ -1177,7 +1189,7 @@ export function PosClient({
           modeLabel: paidBy,
           summary: [
             // Owner, 2026-12-02 — the desk reads the same number the shop's customer got: the bill's, where it has one.
-            tk.offlineToken ?? (countedShelf && billNo ? nv.receiptBillNo(billNo) : nv.token(tk.tokenNo)),
+            tk.offlineToken ?? (countedShelf && billNo ? nv.receiptBillNo(billNo) : calledBy(tk, nv.token, (name) => t('tableNamed', { name }))),
             paidBy,
             tk.items.map((i) => i.name).join(' + '),
             (settled.rewards?.earnedPoints ?? 0) > 0
@@ -1990,6 +2002,7 @@ export function PosClient({
             saving={settlingMode}
             error={settleError}
             walkInGuestLabel={t('walkInGuest')}
+            tableLabel={(name) => t('tableNamed', { name })}
             clientNoun={clientNoun}
             onOpenClientSheet={(startAdding) => setClientSheetTarget({ token: payingToken, startAdding })}
             onBack={() => {
@@ -2000,7 +2013,7 @@ export function PosClient({
               setPayingTable(null);
             }}
             byNameOnly={waiter}
-            guestSkipped={guestSkippedFor === payingToken.id}
+            guestSkipped={payingTable === null && guestSkippedFor === payingToken.id}
             // A waiter prints no bill (owner decision 2026-11-16), so it is never told to print one again.
             {...(waiter ? {} : { onPrintAgain: (held: { couponCode?: string; discountMinor?: number }) => printer.printBill(payingToken.id, true, held) })}
             onSettle={(ways, redeemPoints, billOff, guestName) =>
@@ -2126,8 +2139,9 @@ export function PosClient({
           /*
            * Owner, 2026-11-22 (Jira GRW-747) — a kitchen's Pickup can skip "Who is paying?": the order is finished and
            * waiting, so it is paid as Walk-in. A name or number can still be added from its card or the order later.
+           * Not a table's bill (QA, 2026-12-29): the API refuses it with nobody (`guest_needed`), so Skip led nowhere.
            */
-          {...(guestOptional && !waiter && payingToken && clientSheetTarget.token.id === payingToken.id && isWalkInToken(payingToken)
+          {...(guestOptional && payingTable === null && !waiter && payingToken && clientSheetTarget.token.id === payingToken.id && isWalkInToken(payingToken)
             ? {
                 onSkip: () => {
                   setGuestSkippedFor(payingToken.id);

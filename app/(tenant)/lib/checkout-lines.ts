@@ -26,15 +26,16 @@ export function minorToRupees(minor: string | null): string {
 
 /**
  * Splits a total across parts in proportion to what each costs on its own. The remainder lands on the last
- * part, so the parts add up to the total exactly. With nothing to weigh by, the parts are equal. No part is
+ * part with a price (a service free by the menu gets nothing), so the parts add up to the total exactly. With nothing to weigh by, the parts are equal. No part is
  * ever negative: rounding up early parts cannot take more than is left (many parts and a tiny total).
  */
 export function splitByList(totalMinor: number, listMinors: number[]): number[] {
   const n = listMinors.length;
   const listTotal = listMinors.reduce((sum, m) => sum + m, 0);
+  const last = listTotal > 0 ? listMinors.map((m) => m > 0).lastIndexOf(true) : n - 1;
   let allocated = 0;
   return listMinors.map((list, i) => {
-    if (i === n - 1) return totalMinor - allocated;
+    if (i === last) return totalMinor - allocated;
     const wanted = listTotal > 0 ? Math.round((list / listTotal) * totalMinor) : Math.floor(totalMinor / n);
     const share = Math.max(0, Math.min(wanted, totalMinor - allocated));
     allocated += share;

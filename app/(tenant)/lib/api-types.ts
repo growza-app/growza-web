@@ -1034,6 +1034,10 @@ export interface Appointment {
   paymentMode: string | null;
   /** Jira GRW-725 — why the owner gave this bill free (every leg carries it). Withheld with the prices; null on every other bill. */
   discountReason?: string | null;
+  /** QA, 2026-12-29 — what reward points took off the visit (every leg says it), so it is not called a discount. Absent from an older API. */
+  pointsOffMinor?: string | null;
+  /** QA, 2026-12-29 — the coupon and the buy-get offers a counter order took, by name. Empty for a viewer not shown money; absent on a visit and from an older API. */
+  offers?: Array<{ kind: 'bogo' | 'coupon'; name: string; code: string | null; offMinor: number }>;
   /** True while a counter product order is in the POS queue waiting for payment at handover. */
   paymentPending?: boolean;
   /**
@@ -1099,6 +1103,10 @@ export interface VisitProductLine {
   returnedQty?: number;
   paidMinor: string;
   returnedMinor?: string;
+  /** Owner, 2026-12-29 — what the till drew the line at, before the bill's discount; null or absent when it did not say. */
+  drawnMinor?: string | null;
+  /** QA, 2026-12-29 — `tax` is the GST added on top. Absent from an older API. */
+  kind?: 'item' | 'service_charge' | 'tax';
   sku?: string | null;
   barcode?: string | null;
   /** Jira GRW-747 — chosen with add-ons ("+ Hot, Raita"): one more of it needs its choices, so Pickup's Edit sends it to Add items. */
@@ -1925,6 +1933,8 @@ export interface OrderDetail {
   branchName: string | null;
   status: string;
   known: boolean;
+  /** QA, 2026-12-29 — still to be paid, by the list's rule (`status` is `done` from the moment it is rung up). Absent from an older API. */
+  paymentPending?: boolean;
   channel: string;
   externalRef: string | null;
   soldAt: string;
@@ -1961,6 +1971,8 @@ export interface OrderDetail {
     priceMinor?: string;
     paidMinor?: string;
     returnedMinor?: string;
+    /** Owner, 2026-12-29 — what the till drew the line at (its typed price), before the bill's discount. Absent when it did not say. */
+    drawnMinor?: string;
   }>;
   /** Jira GRW-617 — may this viewer swap a size? Decided by the server with the function that would refuse the swap. */
   canSwap: boolean;
@@ -1998,6 +2010,10 @@ export interface OrderDetail {
   refundedMinor?: number;
   /** The reward points that paid part of this counter order (net of any given back), with what they came to. Null when none did. */
   rewardPoints?: { points: number; discountMinor: string } | null;
+  /** Review, 2026-12-29 — all the points it was paid with at the sale, whatever a return gave back since. Null when none; absent from an older API. */
+  pointsRedeemed?: { points: number; discountMinor: string } | null;
+  /** QA, 2026-12-29 — the coupon and the buy-get offers the order took, by name. Money: absent for a viewer not shown it, without any, and from an older API. */
+  offers?: Array<{ kind: 'bogo' | 'coupon'; name: string; code: string | null; offMinor: number }>;
   /** Jira GRW-725 — why the owner gave the whole bill free. Money, so absent with it; null on every other bill. */
   discountReason?: string | null;
 }
@@ -2794,6 +2810,10 @@ export interface DocumentTicket {
   /** "Rupees Four Hundred Sixty Two Only". Absent from an API a release behind. */
   amountInWords?: string;
   rewardPointsUsed: number;
+  /** Review, 2026-12-29 — on a bill that used points, the counter's discount, not in `discountMinor`. Absent without points (it is in `discountMinor` then), on a tax invoice and from an older API. */
+  billDiscountMinor?: number;
+  /** QA, 2026-12-29 — what a total typed up added to the lines. Absent when nothing was, on a tax invoice and from an older API. */
+  addedMinor?: number;
   /** Jira GRW-735 — each coupon and buy-get offer the bill took, on its own line. Absent from an older API. */
   offers?: Array<{ name: string; code: string | null; amountMinor: number }>;
   paymentModes: string[];
@@ -3475,6 +3495,8 @@ export interface BillOffersQuote {
   taxMinor?: number;
   /** QA of the overnight stack (item 7) — the bill was printed, and its paper asks for another amount than this payment would take. */
   printedOutOfDate?: boolean;
+  /** Review, 2026-12-29 — an unpaid order that is ₹0 already, though its dishes have a price, and the owner has not said why: a free bill. */
+  freeBill?: boolean;
 }
 
 /* Jira GRW-758 — the restaurant's Reports tabs (`/api/v1/reports/restaurant/*`). Money in paise, as numbers. */

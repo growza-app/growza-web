@@ -1,4 +1,6 @@
 import type { Appointment, VisitPaymentLine, VisitProductLine } from './api';
+import { splitByList } from './checkout-lines';
+import { billOff } from './order-discount';
 
 /** The `status` message group's keys — the label is looked up where the chip is shown. */
 export type StatusKey = 'done' | 'didNotCome' | 'cancelled' | 'moved' | 'reminded' | 'walkIn' | 'confirmed';
@@ -267,4 +269,64 @@ export function bookingBill(legs: Appointment[]): { totalMinor: number; savingsM
     savingsMinor += Math.max(0, g.unpaid - share);
   }
   return { totalMinor, savingsMinor };
+}
+
+/** The packages on a visit's bill, each once, in the order they were done. */
+export function packagesOf(legs: readonly Appointment[]): string[] {
+  const live = legs.filter((a) => a.status !== 'cancelled');
+  return [...new Set((live.length > 0 ? live : legs).flatMap((a) => (a.offerTitle ? [a.offerTitle] : [])))];
+}
+
+/**
+ * QA, 2026-12-29 — a paid visit's bill as the till rang it up: each line before the bill's discount, the discount and the points, so the
+ * receipt screen adds up and says the discount as the receipt does. It said ₹810 + ₹360 = ₹1,170 and nothing of the 10% off ₹1,300.
+ *
+ * A service does not keep what it was rung up at (a product does, `drawnMinor`), and a typed price is not a discount. So a discount is
+ * said only where the bill proves one: the till shares it over every line by price, so at least two different things on the bill are off
+ * by the same share, to the paisa. Null for every other bill, which reads as it did: a line on its own, prices typed one by one, a bill
+ * with nothing off or added, an amount this viewer is not shown. A total typed up is proved, and said, the same way (`addedMinor`).
+ *
+ * A bill of products alone says all of it itself (it read ₹720 + ₹270 = ₹990 for ₹1,100 less 10%): nothing has to be proved, and the
+ * offers it took are named. One whose products do not say what they were drawn at reads as it did.
+ */
+export function billAsRungUp(
+  legs: readonly Appointment[],
+  products: readonly VisitProductLine[],
+): { legMinor: Map<string, number>; productMinor: number[]; discountMinor: number; pointsMinor: number; addedMinor: number; offers: NonNullable<Appointment['offers']> } | null {
+  const live = legs.filter((a) => a.status !== 'cancelled' && Boolean(a.serviceId || a.serviceName));
+  if (live.some((a) => a.priceMinor == null || a.paidAmountMinor == null) || products.some((p) => p.kind === 'tax')) return null;
+  const alone = live.length === 0;
+  if (alone && (products.length === 0 || products.some((p) => p.drawnMinor == null || p.paidMinor == null))) return null;
+
+  // A package's services are at their shares of its price, by their own prices. The same package twice is one price per copy.
+  const legMinor = new Map(live.map((a) => [a.id, Number(a.priceMinor)]));
+  const packageOf = (a: Appointment) => (a.offerTitle && a.comboPriceMinor ? `${a.offerTitle}:${a.comboPriceMinor}` : null);
+  for (const key of new Set(live.map(packageOf))) {
+    if (key === null) continue;
+    const own = live.filter((a) => packageOf(a) === key);
+    const copies = Math.max(...own.map((a) => own.filter((b) => b.serviceId === a.serviceId).length));
+    const shares = splitByList(Number(own[0]!.comboPriceMinor) * copies, own.map((a) => Number(a.priceMinor)));
+    own.forEach((a, i) => legMinor.set(a.id, shares[i]!));
+  }
+  const productMinor = products.map((p) => (p.drawnMinor == null ? Number(p.priceMinor) * p.qty : Number(p.drawnMinor)));
+
+  const lines = [
+    ...live.map((a) => ({ what: packageOf(a) ?? `service:${a.serviceId ?? a.serviceName}`, rungMinor: legMinor.get(a.id)!, paidMinor: Number(a.paidAmountMinor) })),
+    ...products.map((p, i) => ({ what: `product:${p.productId ?? p.name}:${p.variantId ?? ''}`, rungMinor: productMinor[i]!, paidMinor: Number(p.paidMinor) })),
+  ];
+  const rung = lines.reduce((n, l) => n + l.rungMinor, 0);
+  const paid = lines.reduce((n, l) => n + l.paidMinor, 0);
+  const pointsMinor = Number((alone ? legs : live).find((a) => a.pointsOffMinor)?.pointsOffMinor ?? 0);
+  if (alone) {
+    const { offers, restMinor, addedMinor } = billOff(products.map((p) => ({ ...p, drawnMinor: p.drawnMinor ?? undefined, swappedFromId: null })), pointsMinor, legs.flatMap((a) => a.offers ?? []));
+    return offers.length > 0 || restMinor + addedMinor + pointsMinor > 0 ? { legMinor, productMinor, discountMinor: restMinor, pointsMinor, addedMinor, offers } : null;
+  }
+  const discountMinor = Math.max(0, rung - paid - pointsMinor);
+  const addedMinor = Math.max(0, paid + pointsMinor - rung);
+  if (rung <= 0 || discountMinor + addedMinor + pointsMinor === 0) return null;
+  // The odd paise of sharing it out, which the last line takes.
+  const oddPaise = lines.length + 2;
+  if (lines.some((l) => Math.abs(l.paidMinor - (l.rungMinor * paid) / rung) > oddPaise)) return null;
+  if (discountMinor + addedMinor > 0 && new Set(lines.filter((l) => l.rungMinor > 0).map((l) => l.what)).size < 2) return null;
+  return { legMinor, productMinor, discountMinor, pointsMinor, addedMinor, offers: [] };
 }

@@ -1,5 +1,6 @@
 import type { PageGrid } from '../lib/areas';
 import type { Appointment } from '../lib/api-types';
+import { namedOffers, orderLineAmounts } from '../lib/order-discount';
 import type { MemberRole } from '../lib/nav-policy';
 
 /**
@@ -49,6 +50,10 @@ export interface PosTokenItem {
   productId?: string | null;
   variantId?: string | null;
   priceMinor?: number;
+  /** QA, 2026-12-29 — what each bill line of the row was rung up at, before the bill's discount: what the receipt says (`rungUpItems`). */
+  rungUp?: Array<{ qty: number; amountMinor: number }>;
+  /** QA, 2026-12-29 — the GST added on top, worked out again when the order is paid: a line below the dishes, never one of them. */
+  tax?: true;
   lines?: Array<{ id: string; qty: number }>;
   /** Chosen with add-ons: Edit can take some off, but one more needs its choices (Add items asks them). */
   hasAddons?: boolean;
@@ -77,6 +82,51 @@ export interface PosDailyToken {
   /** Owner, 4 Nov 2026 — when the shop handed it over, as the server knows it; null while it waits. */
   handedOverAt: string | null;
   elapsedMin: number;
+}
+
+/**
+ * QA, 2026-12-29 — an order paid later, as its receipt lists it: every piece at the price it was rung up at, and what had already
+ * come off the bill then ("Keep payment pending" with 10% off), so the receipt says "@ ₹100" and one Discount line, as a bill
+ * paid at once does. It said "@ ₹90" and named no discount. A piece's price is its own bill line's: the same dish added
+ * later at another price is never averaged with it. An order that does not say is at what is charged, as before.
+ */
+export function rungUpItems(all: readonly PosTokenItem[]): { products: Array<{ name: string; amountMinor: number }>; offMinor: number; taxed: boolean } {
+  const items = all.filter((i) => !i.tax);
+  const products = items.flatMap((item) =>
+    (item.rungUp ?? [{ qty: item.qty, amountMinor: item.paidMinor }]).flatMap((l) => {
+      const count = Math.max(1, l.qty);
+      const unit = Math.round(l.amountMinor / count);
+      return Array.from({ length: count }, (_, i) => ({ name: item.name, amountMinor: i === count - 1 ? l.amountMinor - unit * (count - 1) : unit }));
+    }),
+  );
+  return { products, offMinor: products.reduce((n, p) => n + p.amountMinor, 0) - items.reduce((n, i) => n + i.paidMinor, 0), taxed: items.length < all.length };
+}
+
+/**
+ * QA, 2026-12-29 — what stands between those lines and the total on the receipt of an order paid later: each offer it took by
+ * name (`took`, the server's answer), the counter's own discount (`restMinor`: what came off when it was sent, and `offNow` —
+ * the discount, or the coupon — at payment), and the GST added on top, on what was left after them and the points. An order whose total
+ * was typed UP was charged above its lines: `restMinor` is then below 0 by what was added.
+ */
+export function settledOff(rung: ReturnType<typeof rungUpItems>, offNow: number, took: ReadonlyArray<{ name: string; offMinor: number }>, paidMinor: number, pointsMinor: number) {
+  const offMinor = rung.offMinor + offNow;
+  const charged = rung.products.reduce((n, p) => n + p.amountMinor, 0) - offMinor - pointsMinor;
+  const named = rung.offMinor < 0 ? { offers: [...took], restMinor: offMinor - took.reduce((n, o) => n + o.offMinor, 0) } : namedOffers(offMinor, took);
+  return { ...named, taxMinor: rung.taxed ? Math.max(0, paidMinor - charged) : 0 };
+}
+
+/**
+ * What a paid order is called on the receipt screen: its token, or for a table (which has none, and said "Token 0") the
+ * table: "Table T1" (QA, 2026-12-29). A table the owner named "Family table" is that, not "Table Family table".
+ */
+export function calledBy(tk: Pick<PosDailyToken, 'tokenNo' | 'tokenLabel'>, token: (n: number) => string, table: (name: string) => string): string {
+  if (tk.tokenNo > 0) return token(tk.tokenNo);
+  return /table|टेबल/i.test(tk.tokenLabel) ? tk.tokenLabel : table(tk.tokenLabel);
+}
+
+/** Whose bill the payment screen is on: the table by the same name (it said "T1"), an order by its number, one taken offline too. */
+export function payingFor(tk: Pick<PosDailyToken, 'tokenNo' | 'tokenLabel' | 'offlineToken'>, table: (name: string) => string): string {
+  return tk.offlineToken ? tk.tokenLabel : calledBy(tk, () => tk.tokenLabel, table);
 }
 
 /** Formats daily token number as `#01`..`#99`, `#100`+. */
@@ -216,7 +266,13 @@ export function buildDailyTokens(
     }
     // Owner, 9 Nov 2026 — "Add items" writes its own lines onto the order, so the same dish added twice is one row here.
     const sameProduct = new Map<string, PosTokenItem>();
-    for (const p of first.products ?? []) {
+    const sold = first.products ?? [];
+    // Only an order that says how it was drawn, with nothing back on it: a receipt is made here for one still to be paid.
+    const drawn = sold.some((p) => p.drawnMinor) && sold.every((p) => !p.returnedQty)
+      ? orderLineAmounts(sold.map((p) => ({ qty: p.qty, priceMinor: p.priceMinor, paidMinor: p.paidMinor, drawnMinor: p.drawnMinor ?? undefined, swappedFromId: null, kind: p.kind })))
+      : null;
+    for (const [at, p] of sold.entries()) {
+      const rungUp = drawn && drawn[at] !== null ? [{ qty: p.qty, amountMinor: drawn[at]! }] : undefined;
       const netQty = p.qty - (p.returnedQty ?? 0);
       const netPaidMinor = Math.max(0, Number(p.paidMinor ?? 0) - Number(p.returnedMinor ?? 0));
       if (netQty <= 0) continue;
@@ -227,6 +283,7 @@ export function buildDailyTokens(
         seen.qty += netQty;
         seen.paidMinor += netPaidMinor;
         seen.lines = [...(seen.lines ?? []), ...line];
+        if (rungUp) seen.rungUp = [...(seen.rungUp ?? []), ...rungUp];
       } else {
         const row: PosTokenItem = {
           name: p.name,
@@ -235,6 +292,8 @@ export function buildDailyTokens(
           productId: p.productId ?? null,
           variantId: p.variantId ?? null,
           priceMinor: Number(p.priceMinor ?? 0),
+          ...(rungUp ? { rungUp } : {}),
+          ...(p.kind === 'tax' ? { tax: true as const } : {}),
           lines: line,
           hasAddons: p.hasAddons === true,
         };

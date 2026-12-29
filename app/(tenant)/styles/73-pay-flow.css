@@ -1341,6 +1341,11 @@
   letter-spacing: -0.01em;
 }
 
+/* Nothing typed: a dash, quieter than a price. */
+.pf-keypad-figure.is-empty {
+  color: var(--muted);
+}
+
 .pf-keypad-hint {
   margin: calc(-1 * var(--sp-2)) 0 0;
   text-align: center;
@@ -1910,6 +1915,17 @@
 .pf-bill-name {
   font-size: 1rem;
   font-weight: 600;
+  /* A long word breaks in its own column, never under the amount. */
+  overflow-wrap: anywhere;
+}
+
+/* QA, 2026-12-29 — "₹100 × 3" under the name: what one piece costs, and how many. */
+.pf-bill-each {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
 }
 
 .pf-bill-times {

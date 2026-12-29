@@ -173,3 +173,13 @@ describe('the list opens it', () => {
     expect(list.match(/href=\{`\/orders\/\$\{r\.id\}`\}/g)).toHaveLength(2);
   });
 });
+
+/** QA, 2026-12-29 — an unpaid table's order page said "Done", while Home and Orders said "Payment pending". */
+describe('an unpaid order says so on its own page', () => {
+  it('with the list’s words and colour, in place of "Done"', () => {
+    expect(client).toContain("order.paymentPending ? 'ord-s-waiting' : `ord-s-${order.known ? order.status : 'unknown'}`");
+    expect(client).toContain("{order.paymentPending ? t('list.paymentPending') : stateWord(order.status)}</span>");
+    expect(messages('en').orders.list.paymentPending).toBe('Payment pending');
+    expect(messages('hi').orders.list.paymentPending).toBe('भुगतान बाकी');
+  });
+});

@@ -72,3 +72,20 @@ export function freeBillBlock(listMinor: number, totalMinor: number, isOwner: bo
   if (!isOwner) return 'ownerOnly';
   return freeReasonOk(reason) ? null : 'needsReason';
 }
+
+/**
+ * QA, 2026-12-29 — the first digit typed in a field that opened with a figure replaces it, wherever the caret is: 50, then
+ * 1 and 0, is 10 and not 5010. Anything else (a backspace, a point, a part picked out and typed over) edits it, as before.
+ */
+export function typedOver(before: string, after: string): string {
+  if (after.length !== before.length + 1) return after;
+  let at = 0;
+  while (at < before.length && before[at] === after[at]) at += 1;
+  const added = after[at]!;
+  return /[0-9]/.test(added) && before.slice(at) === after.slice(at + 1) ? added : after;
+}
+
+/** Pasted, or put in whole by the phone (or a test): that is the figure, not a digit added to one. */
+export function putInWhole(e: Pick<InputEvent, 'inputType' | 'data'>): boolean {
+  return e.inputType === 'insertFromPaste' || e.inputType === 'insertReplacementText' || (e.inputType === 'insertText' && (e.data?.length ?? 0) > 1);
+}

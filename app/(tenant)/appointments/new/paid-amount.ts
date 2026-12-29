@@ -38,12 +38,3 @@ export function dueWithoutPoints(dueMinor: number, taxMinor: number, pointsMinor
   const gross = net + pointsMinor;
   return net > 0 ? gross + Math.round((taxMinor * gross) / net) : gross;
 }
-
-/**
- * The slip of a bill kept offline: the GST added on top as its own line between the subtotal and the total. The subtotal is
- * the bill before that GST (after an offer or a coupon, where one was taken), never the total paid.
- */
-export function offlineSums(paidMinor: number, taxMinor: number): { subTotalMinor: number; taxMinor: number } {
-  const tax = taxMinor > 0 && taxMinor < paidMinor ? taxMinor : 0;
-  return { subTotalMinor: paidMinor - tax, taxMinor: tax };
-}

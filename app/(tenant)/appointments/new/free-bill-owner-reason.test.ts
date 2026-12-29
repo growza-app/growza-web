@@ -79,6 +79,18 @@ describe('the Queue’s payment', () => {
     expect(screen).toContain('ownerOnlyFree={!isOwner}');
     expect(pos).toContain('...(billOff.reason ? { discountReason: billOff.reason } : {}),');
   });
+
+  /** Review, 2026-12-29 — a ₹10 item sent unpaid, a ₹500 dish typed ₹0 added, the ₹10 item off: a manager closed it at ₹0, asked nothing. */
+  it('asks the same of an order that is ₹0 before any discount, by the server\'s word: its dishes have a price, and the owner has not said why', () => {
+    expect(read('../../lib/use-bill-offers.ts')).toContain('freeBill: Boolean(fresh?.freeBill),');
+    expect(screen).toContain('const freeBlock = offers.freeBill ? freeBillBlock(1, 0, isOwner, freeReason) : offMinor > 0 ? freeBillBlock(foodMinor, foodMinor - offMinor, isOwner, freeReason) : null;');
+    expect(screen).toContain('const wholeOrderOff = offers.freeBill || (foodMinor > 0 && offMinor >= foodMinor);');
+    // The sentence or the Reason is drawn, and the reason sent, for either.
+    expect(screen).toContain('{wholeOrderOff ? <FreeBillReason block={freeBlock}');
+    expect(screen).toContain('wholeOrderOff ? { ...given, reason: freeReason.trim() } : given,');
+    // A ₹0 order waits for that word before it can be closed.
+    expect(screen).toContain('(token.totalMinor <= 0 && offers.checking)');
+  });
 });
 
 describe('the reason is read where the discount is shown', () => {

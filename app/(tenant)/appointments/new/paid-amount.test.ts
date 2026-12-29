@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseReceiptCard, receiptText, type ReceiptCopy, type ReceiptInput } from '../../lib/receipt-text';
 import { receiptRows } from '../../lib/receipt-text';
-import { offlineSums, paidOnBill } from './paid-amount';
+import { rungUpLines, slipSums } from '../../lib/till-sizes';
+import { paidOnBill } from './paid-amount';
 
 const flow = readFileSync(new URL('./PayFlow.tsx', import.meta.url), 'utf8');
 const money = (minor: number) => `₹${(minor / 100).toLocaleString('en-IN')}`;
@@ -27,9 +28,10 @@ describe('what the paid screen says was paid', () => {
   });
 
   it('a slip printed offline adds up: items, then the GST, then the total', () => {
-    expect(offlineSums(112_000, 12_000)).toEqual({ subTotalMinor: 100_000, taxMinor: 12_000 });
-    expect(offlineSums(100_000, 0)).toEqual({ subTotalMinor: 100_000, taxMinor: 0 });
-    expect(flow).toMatch(/subTotal: figure\(sums\.subTotalMinor\),\s*adjustments: sums\.taxMinor > 0/);
+    const rung = rungUpLines([{ productId: 'helmet', qty: 1, paidMinor: 100_000 }]);
+    expect(slipSums(rung, [], 112_000)).toEqual({ subTotalMinor: 100_000, taxMinor: 12_000 });
+    expect(slipSums(rung, [], 100_000)).toEqual({ subTotalMinor: 100_000, taxMinor: 0 });
+    expect(flow).toMatch(/subTotal: figure\(sums\.subTotalMinor\),\s*adjustments: \[[\s\S]{0,420}sums\.taxMinor > 0 \? \[\{ label: t\('offers\.gst'\)/);
   });
 
   it('GST inside the price, or no GST: as before', () => {

@@ -68,14 +68,16 @@ export interface SoldProduct {
   addons?: string[];
   qty: number;
   paidMinor: number;
+  /** Owner, 2026-12-29 — what the line was drawn at (its typed price), before the bill's discount: for the order page, never for money. */
+  drawnMinor?: number;
 }
 
 /**
  * The bill's product lines (one per unit) grouped for the route: one entry per product, and per SIZE of a product that
  * has sizes — the size is what the server takes the unit from, so two sizes of one shirt are two entries, never one.
- * `amounts[i]` is what line i came to.
+ * `amounts[i]` is what line i came to; `drawn[i]`, when given, what it was drawn at before the bill's discount.
  */
-export function groupProductLines(lines: ReadonlyArray<{ product?: { id: string; variantId?: string; addons?: readonly string[] } }>, amounts: readonly number[]): SoldProduct[] {
+export function groupProductLines(lines: ReadonlyArray<{ product?: { id: string; variantId?: string; addons?: readonly string[] } }>, amounts: readonly number[], drawn?: readonly number[]): SoldProduct[] {
   const sold = new Map<string, SoldProduct>();
   lines.forEach((l, i) => {
     if (!l.product) return;
@@ -86,9 +88,11 @@ export function groupProductLines(lines: ReadonlyArray<{ product?: { id: string;
       ...(l.product.addons && l.product.addons.length > 0 ? { addons: [...l.product.addons] } : {}),
       qty: 0,
       paidMinor: 0,
+      ...(drawn ? { drawnMinor: 0 } : {}),
     };
     at.qty += 1;
     at.paidMinor += amounts[i] ?? 0;
+    if (drawn) at.drawnMinor = (at.drawnMinor ?? 0) + (drawn[i] ?? 0);
     sold.set(key, at);
   });
   return [...sold.values()];
@@ -99,3 +103,25 @@ export const secondAxisName = (p: Product): string => (p.optionAxes ?? [])[1]?.n
 
 /** Re-export the axis type so a caller needs one import. */
 export type { SizeAxis };
+
+/**
+ * QA, 2026-12-29 — the products of a bill as its receipt lists them: each as it was drawn (the price typed on its row, before
+ * the bill's discount), and what came off them all, for the one Discount line (below 0: what a total typed up added). A line that does
+ * not say is at what was charged.
+ */
+export function rungUpLines(sold: readonly SoldProduct[]): { lines: Array<{ qty: number; eachMinor: number; amountMinor: number }>; offMinor: number } {
+  const lines = sold.map((p) => {
+    const amountMinor = p.drawnMinor ?? p.paidMinor;
+    return { qty: p.qty, eachMinor: Math.round(amountMinor / Math.max(1, p.qty)), amountMinor };
+  });
+  return { lines, offMinor: lines.reduce((n, l) => n + l.amountMinor, 0) - sold.reduce((n, p) => n + p.paidMinor, 0) };
+}
+
+/**
+ * QA, 2026-12-29 — the slip of a bill kept offline, so that it adds up: its lines, less the discount and the offers, plus the GST
+ * added on top, are what was paid. The GST is what the paid amount has over the rest.
+ */
+export function slipSums(rung: ReturnType<typeof rungUpLines>, offers: ReadonlyArray<{ offMinor: number }>, paidMinor: number): { subTotalMinor: number; taxMinor: number } {
+  const subTotalMinor = rung.lines.reduce((n, l) => n + l.amountMinor, 0);
+  return { subTotalMinor, taxMinor: Math.max(0, paidMinor - (subTotalMinor - rung.offMinor - offers.reduce((n, o) => n + o.offMinor, 0))) };
+}

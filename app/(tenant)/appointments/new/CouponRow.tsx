@@ -40,7 +40,8 @@ export function CouponRow({
   code: string | null;
   coupon: { code: string | null; name: string; offMinor: number } | null;
   refusal: string | null;
-  kept: 'coupon' | 'discount' | null;
+  /** Which of the coupon and the counter's discount stands; `same`: they take off as much, and the coupon is kept (BR-01). */
+  kept: 'coupon' | 'same' | 'discount' | null;
   checking: boolean;
   disabled: boolean;
   onApply: (code: string) => void;
@@ -65,7 +66,7 @@ export function CouponRow({
             {localiseApiMessage(refusal, locale)}
           </p>
         ) : null}
-        {coupon && kept === 'coupon' && !checking ? <p className="field-hint pf-coupon-note">{t('couponKept')}</p> : null}
+        {coupon && (kept === 'coupon' || kept === 'same') && !checking ? <p className="field-hint pf-coupon-note">{t(kept === 'same' ? 'couponSame' : 'couponKept')}</p> : null}
       </div>
     );
   }

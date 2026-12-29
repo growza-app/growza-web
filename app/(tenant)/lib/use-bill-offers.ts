@@ -76,5 +76,7 @@ export function useBillOffers(ask: OffersAsk, again = 0) {
     dueMinor: fresh?.dueMinor ?? null,
     /** QA of the overnight stack (item 7) — the printed bill asks for another amount than this payment: print it again. */
     printedOutOfDate: Boolean(fresh?.printedOutOfDate),
+    /** Review, 2026-12-29 — an unpaid order that is ₹0 before anything typed at its payment, though its dishes have a price: the owner's, with a reason. */
+    freeBill: Boolean(fresh?.freeBill),
   };
 }

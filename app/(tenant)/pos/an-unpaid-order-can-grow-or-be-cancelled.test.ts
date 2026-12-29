@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildDailyTokens } from './pos-helpers';
+import { buildDailyTokens, rungUpItems, settledOff } from './pos-helpers';
+import { receiptRows, rowsToText } from '../lib/receipt-text';
 import type { Appointment } from '../lib/api-types';
 import en from '../../../messages/en.json';
 import hi from '../../../messages/hi.json';
@@ -109,5 +110,89 @@ describe('the words', () => {
         expect((lang.payFlow.desk as Record<string, string>)[k], k).toBeTruthy();
       }
     }
+  });
+});
+
+/** QA, 2026-12-29 — ₹100 typed for a dish, 10% off, "Keep payment pending": paid later, the receipt said "@ ₹90" and no discount. */
+describe('the receipt of an order paid later', () => {
+  const NOW = Date.parse('2026-12-29T06:00:00.000Z');
+  type P = NonNullable<Appointment['products']>[number];
+  const dosa = (over: Partial<P> = {}): P => ({ id: 'l1', productId: 'dosa', variantId: null, name: 'Dosa + Cheese', priceMinor: '12000', qty: 3, paidMinor: '27000', drawnMinor: '30000', ...over });
+  const order = (products: P[]) =>
+    buildDailyTokens(
+      [{ id: 'o1', startAt: '2026-12-29T05:00:00.000Z', endAt: '2026-12-29T05:00:00.000Z', status: 'completed', serviceName: '', serviceId: null, locationId: 'loc-1', channel: 'counter', paymentMode: null, paymentPending: true, products } as unknown as Appointment],
+      'loc-1', {}, NOW,
+    )[0]!;
+  const copy = { title: 'R', thanks: 'T', services: 'S', products: 'Menu', token: (n: number) => `${n}`, stylist: (n: string) => n, packageName: (t: string) => t, separately: () => '', total: (a: string) => `Total paid: ${a}`, discount: (a: string) => `Discount: −${a}`, extra: (a: string) => `Added: ${a}`, saved: (a: string) => `Saved ${a}`, paidBy: (m: string) => m, seeYou: 'Bye' };
+  /** As PosClient builds it: what the order was rung up at, and one discount — what was given then and what is given now. */
+  const receipt = (tk: ReturnType<typeof order>, offNow = 0, paid = tk.totalMinor - offNow, took: Array<{ name: string; offMinor: number }> = [], points = 0) => {
+    const rung = rungUpItems(tk.items);
+    const off = settledOff(rung, offNow, took, paid, points);
+    return rowsToText(
+      receiptRows({ businessName: null, branchName: null, when: 'now', tokenNo: null, stylist: null, singles: [], pkg: null, products: rung.products, totalMinor: paid, adjustMinor: -off.restMinor, offers: off.offers, taxMinor: off.taxMinor, ...(points > 0 ? { rewards: { redeemedPoints: points / 100, redeemedMinor: points } } : {}), paidBy: 'Cash' }, { ...copy, tax: (a) => `GST added on top: ${a}`, rewardRedeemed: (p, a) => `Points (${p}): −${a}` }, (m) => `₹${m / 100}`),
+    );
+  };
+
+  it('a total typed up when it was sent: the dish at its price and what was added, with a coupon at payment too (QA, 2026-12-29)', () => {
+    const tk = order([dosa({ paidMinor: '40000' })]);
+    expect(receipt(tk)).toContain('Added: ₹100\n*Total paid: ₹400*');
+    const text = receipt(tk, 8000, 32000, [{ name: 'DROOL20', offMinor: 8000 }]);
+    expect(text).toContain('Added: ₹100\nDROOL20: −₹80\n*Total paid: ₹320*');
+    expect(text).toContain('@ ₹100');
+  });
+
+  it('10% off when it was sent, a coupon and points when it is paid, GST on top: a line each, and they add up', () => {
+    // ₹300 − ₹30 = ₹270, 20% coupon −₹54, 30 points −₹30 = ₹186, and 5% GST on that. The order's own GST line was on the ₹270.
+    const tk = order([dosa(), { id: 'gst', productId: null, variantId: null, name: 'GST', kind: 'tax', priceMinor: '1350', qty: 1, paidMinor: '1350', drawnMinor: null }]);
+    const text = receipt(tk, 5400, 19530, [{ name: 'DROOL20', offMinor: 5400 }], 3000);
+    expect(text).toContain('Discount: −₹30\nDROOL20: −₹54\nPoints (30): −₹30\nGST added on top: ₹9.3\n*Total paid: ₹195.3*');
+    expect(text).not.toContain('GST — ');
+  });
+
+  it('a buy-get offer the order took when it was sent is named too, and is not called a discount', () => {
+    const text = receipt(order([dosa({ paidMinor: '20000' })]), 0, 20000, [{ name: 'Buy 2 get 1', offMinor: 10000 }]);
+    expect(text).toContain('Dosa + Cheese × 3 @ ₹100 — ₹300');
+    expect(text).toContain('Buy 2 get 1: −₹100\n*Total paid: ₹200*');
+    expect(text).not.toContain('Discount');
+  });
+
+  it('says the piece price as rung up and one discount: @ ₹100 — ₹300, −₹30, ₹270', () => {
+    const tk = order([dosa()]);
+    expect(tk.totalMinor).toBe(27000);
+    const text = receipt(tk);
+    expect(text).toContain('Dosa + Cheese × 3 @ ₹100 — ₹300');
+    expect(text).toContain('Discount: −₹30\n*Total paid: ₹270*');
+  });
+
+  it('₹20 more off when it is paid is the same one line: −₹50', () => {
+    const text = receipt(order([dosa()]), 2000);
+    expect(text.match(/Discount/g)).toHaveLength(1);
+    expect(text).toContain('Discount: −₹50\n*Total paid: ₹250*');
+  });
+
+  it('the same dish added later at another price is not averaged into a price nobody typed', () => {
+    const text = receipt(order([dosa({ qty: 1, paidMinor: '9000', drawnMinor: '10000' }), dosa({ id: 'l2', qty: 1, paidMinor: '12000', drawnMinor: '12000' })]));
+    expect(text).toContain('Dosa + Cheese × 2 — ₹220');
+    expect(text).not.toContain('@');
+    expect(text).toContain('Discount: −₹10\n*Total paid: ₹210*');
+  });
+
+  it('an order from before, or from an API behind, reads as it did', () => {
+    const text = receipt(order([dosa({ drawnMinor: null })]));
+    expect(text).toContain('Dosa + Cheese × 3 @ ₹90 — ₹270');
+    expect(text).not.toContain('Discount');
+  });
+
+  it('is what the POS builds, for an order from the Queue and for a table’s bill', () => {
+    const pos = readFileSync(resolve(__dirname, 'PosClient.tsx'), 'utf8');
+    expect(pos).toContain('const rung = rungUpItems(tk.items);');
+    expect(pos).toContain('products: rung.products,');
+    expect(pos).toContain('const off = settledOff(rung, billOff.offMinor, settled.offers?.applied ?? [], paidMinor, discountMinor);');
+    expect(pos).toContain('adjustMinor: -off.restMinor,');
+    expect(pos).toContain('offers: off.offers,');
+    expect(pos).toContain('taxMinor: off.taxMinor,');
+    // The % is said only when it is the whole of the discount.
+    expect(pos).toContain('discountPct: billOff.offMinor > 0 && off.restMinor === billOff.offMinor ? billOff.pct : null,');
+    expect(pos).toContain('const amounts = orderLineAmounts(lines);');
   });
 });
