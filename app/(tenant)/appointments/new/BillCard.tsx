@@ -35,6 +35,9 @@ export interface BillLine {
 /** The bill row's key: a service id, a package id, or `p:` + a product id. */
 export const lineKey = (l: BillLine): string => (l.pkg ? l.pkg.key : l.product ? productLineKey(l.product.id, l.product.variantId, l.product.addons) : l.serviceId);
 
+/** How many things are on the bill, as its rows say: a package is one, with every service in it (QA 2026-12-29, F9); a row of ×2 is two. */
+export const itemsOnBill = (lines: ReadonlyArray<{ pkg?: { key: string } }>): number => lines.filter((l) => !l.pkg).length + new Set(lines.flatMap((l) => (l.pkg ? [l.pkg.key] : []))).size;
+
 /** What a line is worth before the whole-bill total is typed over: its typed price, else its list price. */
 export const lineMinor = (l: BillLine): number => l.paidMinor ?? l.priceMinor;
 

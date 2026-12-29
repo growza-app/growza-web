@@ -69,7 +69,7 @@ import { PackageDetails } from './PackageDetails';
 import { fixVisitHref, payVisitHref } from '../lib/pay-token';
 import { ServiceSheet } from './ServiceSheet';
 import { DeskServiceGrid } from '../appointments/new/DeskServiceGrid';
-import { BillRows, type BillLine } from '../appointments/new/BillCard';
+import { BillRows, itemsOnBill, type BillLine } from '../appointments/new/BillCard';
 import { spread } from '../appointments/new/row-price';
 import { autoFocusField, useAutoFocusField } from '../../shared/a11y/soft-keyboard';
 import { ReceiptShare } from './ReceiptShare';
@@ -145,6 +145,11 @@ export interface PickedItem {
    * (rupees). Prefilled from the price, or the line's share of a combo price.
    */
   paidRupees?: string;
+  /**
+   * QA 2026-12-29 (F6) — Record payment only: this line is a service of one more package on the bill, beside the first (`offerId`).
+   * `key` — one per package on the bill. `typed` — the amount for the whole package, as typed.
+   */
+  pkg?: { id: string; key: string; title: string; priceMinor: string | null; typed: string };
 }
 
 /** Rupees as typed → minor units, or null when it is not a usable amount (BR-02: 0 is fine, blank or negative is not). */
@@ -171,10 +176,33 @@ export function totalMinutes(items: PickedItem[]): number {
   return items.reduce((sum, i) => sum + i.durationMin, 0);
 }
 
-/** Sum of list prices, or the combo's fixed price when one is in play. */
-export function totalMinor(items: PickedItem[], comboPriceMinor: string | null): string {
-  if (comboPriceMinor) return comboPriceMinor;
-  return String(items.reduce((sum, i) => sum + Number(i.priceMinor ?? 0), 0));
+/** Sum of list prices, or the combo's fixed price when one is in play; and what is `beside` it (QA 2026-12-29, F3: a ₹500 Manicure was left out). */
+export function totalMinor(items: PickedItem[], comboPriceMinor: string | null, beside: PickedItem[] = []): string {
+  const list = (of: PickedItem[]) => of.reduce((sum, i) => sum + Number(i.priceMinor ?? 0), 0);
+  return String((comboPriceMinor ? Number(comboPriceMinor) : list(items)) + list(beside));
+}
+
+/** The packages beside the first one, each a row of its own. */
+export function packagesBeside(extras: PickedItem[]): Array<NonNullable<PickedItem['pkg']> & { legs: PickedItem[] }> {
+  const rows = new Map<string, NonNullable<PickedItem['pkg']> & { legs: PickedItem[] }>();
+  for (const x of extras) if (x.pkg) rows.set(x.pkg.key, { ...x.pkg, legs: [...(rows.get(x.pkg.key)?.legs ?? []), x] });
+  return [...rows.values()];
+}
+
+/** One amount for the whole of such a package, shared over its services as the first one's is; blank or not a number: none. */
+export function withPackageAmount(extras: PickedItem[], key: string, typed: string): PickedItem[] {
+  const minor = rupeesToMinor(typed);
+  const shares = minor === null ? [] : splitComboRupees(extras.filter((x) => x.pkg?.key === key), String(minor));
+  let at = 0;
+  return extras.map((x) => (x.pkg?.key === key ? { ...x, paidRupees: shares[at++] ?? '', pkg: { ...x.pkg, typed } } : x));
+}
+
+/** The first package was taken off: the next one takes its place. Null when there is none. */
+export function nextPackage(extras: PickedItem[]) {
+  const pkg = extras.find((x) => x.pkg)?.pkg;
+  if (!pkg) return null;
+  const legs = extras.filter((x) => x.pkg?.key === pkg.key).map((x): PickedItem => ({ ...x, pkg: undefined }));
+  return { pkg, legs, rest: extras.filter((x) => x.pkg?.key !== pkg.key) };
 }
 
 /** Jira GRW-524 — the stylist dropdown's two values that are not a stylist's id. */
@@ -206,11 +234,11 @@ const PACKAGES_CHIP = '\u0000packages';
  * A bill line's name, numbered when the same service is on the bill more than once — "Haircut (2/3)" — so three
  * lines that each take an amount can be told apart (a child's cut may cost less than the parent's).
  */
-function numberedName(list: { serviceId: string; name: string }[], i: number): string {
+function numberedName(list: { serviceId: string; name: string; pkg?: unknown }[], i: number): string {
   const item = list[i]!;
-  const same = list.filter((x) => x.serviceId === item.serviceId).length;
+  const same = list.filter((x) => x.serviceId === item.serviceId && !x.pkg).length;
   if (same < 2) return item.name;
-  const nth = list.slice(0, i + 1).filter((x) => x.serviceId === item.serviceId).length;
+  const nth = list.slice(0, i + 1).filter((x) => x.serviceId === item.serviceId && !x.pkg).length;
   return `${item.name} (${nth}/${same})`;
 }
 
@@ -977,7 +1005,10 @@ export function NewVisitSheet({
     setServiceTerm('');
   };
 
-  const applyCombo = (offer: Pick<Offer, 'id' | 'title' | 'comboPriceMinor' | 'serviceIds'>) => {
+  /** Each further package's own key; a counter, because two taps can land in the same millisecond. */
+  const packageSeq = useRef(0);
+  /** `instead` — Book again: in place of the package that is on, never one more. */
+  const applyCombo = (offer: Pick<Offer, 'id' | 'title' | 'comboPriceMinor' | 'serviceIds'>, instead = false) => {
     const items = offer.serviceIds
       .map((id) => serviceById.get(id))
       .filter((s): s is Service => Boolean(s))
@@ -987,9 +1018,21 @@ export function NewVisitSheet({
     /*
      * Record payment: a package joins the bill, it does not replace it (owner, 2026-10-07 — a facial rung up, then
      * a package picked, left only the package). Whatever single services were already on the bill move beside it,
-     * as extras, with the amounts already typed for them. Only a previous package's own services go, since one
-     * package is on the bill at a time. New booking keeps replacing: it cannot settle extras beside a package.
+     * as extras, with the amounts already typed for them. New booking keeps replacing: it books one package.
+     *
+     * QA 2026-12-29 (F6) — and a second package joins the first, the same one included, as on the desk's till (`pickPackage`).
      */
+    if (forPayment && comboActive && !instead) {
+      if (picked.length + extras.length + items.length > BILL_MAX_LINES) {
+        setBillFull(true);
+        return;
+      }
+      const typed = String(Number(offer.comboPriceMinor ?? totalMinor(items, null)) / 100);
+      const pkg = { id: offer.id, key: `${offer.id}#${++packageSeq.current}`, title: offer.title, priceMinor: offer.comboPriceMinor, typed };
+      setExtras((prev) => [...prev, ...items.map((item, i) => ({ ...item, paidRupees: shares[i], pkg }))]);
+      setServiceTerm('');
+      return;
+    }
     const singles = comboActive ? extras : picked;
     // `POST /counter-sales` takes at most BILL_MAX_LINES lines: say so now, not as a refusal at Mark done.
     if (forPayment && singles.length + items.length > BILL_MAX_LINES) {
@@ -1037,6 +1080,25 @@ export function NewVisitSheet({
     setComboPriceMinor(null);
     setComboTitle(null);
     setComboAmountText('');
+    // One more package beside it is still a package.
+    const next = nextPackage(extras);
+    if (!next) return;
+    setPicked(next.legs);
+    setExtras(next.rest);
+    setOfferId(next.pkg.id);
+    setComboPriceMinor(next.pkg.priceMinor ?? totalMinor(next.legs, null));
+    setComboTitle(next.pkg.title);
+    setComboAmountText(next.pkg.typed);
+  };
+
+  /** How many of a package are on the bill. */
+  const packageCount = (id: string) => (offerId === id ? 1 : 0) + packagesBeside(extras).filter((p) => p.id === id).length;
+  const removePackageBeside = (key: string) => setExtras((prev) => prev.filter((x) => x.pkg?.key !== key));
+  /** One off, the last one added first. */
+  const onePackageLess = (id: string) => {
+    const last = packagesBeside(extras).filter((p) => p.id === id).pop();
+    if (last) removePackageBeside(last.key);
+    else removeCombo();
   };
 
   /**
@@ -1046,7 +1108,7 @@ export function NewVisitSheet({
    */
   const applyPlan = (plan: BookAgainPlan) => {
     if (plan.offer) {
-      applyCombo(plan.offer);
+      applyCombo(plan.offer, true);
     } else {
       setPicked(plan.services.map(toItem));
       setExtras([]);
@@ -1096,7 +1158,7 @@ export function NewVisitSheet({
     // With a package on the bill, `picked` is the package's own services: a Haircut inside it is not a Haircut
     // the row's counter added, and − on it must not take the package apart.
     (comboActive ? 0 : picked.filter((x) => x.serviceId === serviceId).length) +
-    extras.filter((x) => x.serviceId === serviceId).length;
+    extras.filter((x) => x.serviceId === serviceId && !x.pkg).length;
 
   /** One more of a service. Unlike `addService`, the search it was found by stays, so + can be tapped again. */
   const addOneMore = (s: Service) => {
@@ -1107,7 +1169,7 @@ export function NewVisitSheet({
 
   /** One fewer: the line added last goes first, so an amount typed on an earlier line is kept. */
   const removeOneOf = (serviceId: string) => {
-    const e = extras.map((x) => x.serviceId).lastIndexOf(serviceId);
+    const e = extras.map((x) => (x.pkg ? null : x.serviceId)).lastIndexOf(serviceId);
     if (e >= 0) return removeExtraAt(e);
     if (comboActive) return;
     const p = picked.map((x) => x.serviceId).lastIndexOf(serviceId);
@@ -1116,7 +1178,7 @@ export function NewVisitSheet({
 
   /** Off the bill altogether: the row's own tap, as it always was. */
   const removeAllOf = (serviceId: string) => {
-    setExtras((prev) => prev.filter((x) => x.serviceId !== serviceId));
+    setExtras((prev) => prev.filter((x) => x.pkg || x.serviceId !== serviceId));
     if (!comboActive && picked.some((x) => x.serviceId === serviceId)) {
       setPicked((prev) => prev.filter((x) => x.serviceId !== serviceId));
       setOfferId(null);
@@ -1584,6 +1646,7 @@ export function NewVisitSheet({
     const extraServices = extras.map((item) => ({
       serviceId: item.serviceId,
       paidAmountMinor: rupeesToMinor(item.paidRupees) ?? 0,
+      ...(item.pkg ? { offerId: item.pkg.id } : {}),
     }));
     const knownOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
     try {
@@ -1745,6 +1808,16 @@ export function NewVisitSheet({
     return null;
   };
 
+  /** What a counter sale is sent. One package goes as the bill's `offerId`; with more, each line names its own, as the desk's till sends them. */
+  const billedLegs = () => {
+    const more = extras.some((x) => x.pkg);
+    const leg = (item: PickedItem, pkgId?: string | null) => ({ serviceId: item.serviceId, paidAmountMinor: rupeesToMinor(item.paidRupees) ?? 0, ...(pkgId ? { offerId: pkgId } : {}) });
+    return {
+      services: [...picked.map((x) => leg(x, more ? offerId : null)), ...extras.map((x) => leg(x, x.pkg?.id))],
+      ...(offerId && !more ? { offerId } : {}),
+    };
+  };
+
   const submit = async (client: PickedClient) => {
     // QA 2026-12-29 — the points never answered: said, and asked again. An earlier send that may be saved keeps its own words.
     if (pointsLate) {
@@ -1804,15 +1877,10 @@ export function NewVisitSheet({
        * at the branch the token was issued at, and the server says so.
        */
       if (paysToken) {
-        const lines = [...picked, ...extras].map((item) => ({
-          serviceId: item.serviceId,
-          paidAmountMinor: rupeesToMinor(item.paidRupees) ?? 0,
-        }));
         const result = await guardLargeAmount((confirmed) =>
           api.recordCounterSale({
             queueEntryId: paysToken.id,
-            services: lines,
-            ...(offerId ? { offerId } : {}),
+            ...billedLegs(),
             ...(noStylist || !schedulableId ? { noStylist: true as const } : { schedulableId }),
             paymentMode,
             idempotencyKey: attemptKey,
@@ -1844,17 +1912,12 @@ export function NewVisitSheet({
       }
 
       if (forPayment && noStylist) {
-        const services = [...picked, ...extras].map((item) => ({
-          serviceId: item.serviceId,
-          paidAmountMinor: rupeesToMinor(item.paidRupees) ?? 0,
-        }));
         const result = await guardLargeAmount((confirmed) =>
           api.recordCounterSale({
             ...(client.kind === 'existing'
               ? { customerId: client.id }
               : { customerName: client.name, ...(client.phone ? { customerPhone: client.phone } : {}) }),
-            services,
-            ...(offerId ? { offerId } : {}),
+            ...billedLegs(),
             noStylist: true,
             paymentMode,
             idempotencyKey: attemptKey,
@@ -2021,7 +2084,13 @@ export function NewVisitSheet({
         billNo: paid.billNo ?? null,
         tokenNo: tokenOnBill(billGoesByNumber(areas), paid.billNo, paid.result.tokenNo ?? null),
         stylist,
-        singles: (comboActive ? extras : picked).map(lineOf),
+        singles: (comboActive ? extras.filter((x) => !x.pkg) : picked).map(lineOf),
+        pkgs: packagesBeside(extras).map((p) => ({
+          title: p.title,
+          services: p.legs.map((x) => x.name),
+          paidMinor: rupeesToMinor(p.typed) ?? 0,
+          separateMinor: Number(totalMinor(p.legs, null)),
+        })),
         pkg: comboActive
           ? {
               title: comboTitle ?? nv.combo,
@@ -2190,7 +2259,7 @@ export function NewVisitSheet({
                 * one puts its services on the bill at the package's one price; tapping it again takes the package off.
                 */}
               {pagedPackages.map((o) => {
-                const on = offerId === o.id;
+                const on = packageCount(o.id) > 0;
                 const first = serviceById.get(o.serviceIds[0] ?? '');
                 const price = o.comboPriceMinor ? formatMoney(o.comboPriceMinor) : nv.comboServices(o.serviceIds.length);
                 /*
@@ -2206,7 +2275,7 @@ export function NewVisitSheet({
                       className="wi-card-hit"
                       aria-pressed={on}
                       aria-label={`${o.title}, ${price}`}
-                      onClick={() => (on ? removeCombo() : applyCombo(o))}
+                      onClick={() => (on && !forPayment ? removeCombo() : applyCombo(o))}
                       disabled={busy || linesLocked}
                     />
                     <span className="wi-card-photo" aria-hidden="true">
@@ -2235,7 +2304,7 @@ export function NewVisitSheet({
                       </span>
                     </span>
                     <span className="wi-card-tick" aria-hidden="true">
-                      {on ? <IconCheck /> : null}
+                      {packageCount(o.id) > 1 ? packageCount(o.id) : on ? <IconCheck /> : null}
                     </span>
                   </div>
                 );
@@ -2362,9 +2431,9 @@ export function NewVisitSheet({
                   title={o.title}
                   services={inIt}
                   priceMinor={o.comboPriceMinor ?? null}
-                  onBill={offerId === o.id}
+                  onBill={packageCount(o.id) > 0}
                   disabled={busy || linesLocked}
-                  onToggle={() => (offerId === o.id ? removeCombo() : applyCombo(o))}
+                  onToggle={() => (packageCount(o.id) > 0 ? onePackageLess(o.id) : applyCombo(o))}
                   onClose={() => setPkgDetailsId(null)}
                 />
               );
@@ -2736,7 +2805,7 @@ export function NewVisitSheet({
                 {/* Record payment calls it the bill, and says beside it that the money taken need not match these prices. */}
                 {payPage ? (
                   <div className="wi-bill-head" id="wi-bill">
-                    <h2 className="wi-section-label">{nv.inThisBill(picked.length + extras.length)}</h2>
+                    <h2 className="wi-section-label">{nv.inThisBill((comboActive ? 1 : picked.length) + itemsOnBill(extras))}</h2>
                     <span className="wi-bill-hint">
                       {nv.totalCanDiffer(tmin('minutes', { count: totalMinutes([...picked, ...extras]) }))}
                     </span>
@@ -2798,7 +2867,38 @@ export function NewVisitSheet({
                    * disables the primary button and says why while any of
                    * these sit next to a combo.
                    */}
-                  {extras.map((item, i) => (
+                  {/* QA 2026-12-29 (F6) — each further package: one row, as the first. */}
+                  {packagesBeside(extras).map((p) => {
+                    const listMinor = Number(totalMinor(p.legs, null));
+                    return (
+                      <div className="wi-picked-row wi-picked-combo" key={p.key}>
+                        <span className="wi-picked-name">
+                          {p.title}
+                          <span className="wi-combo-tag">{nv.combo}</span>
+                        </span>
+                        <span className="wi-combo-figures">
+                          <span className="wi-combo-list">{formatMoney(String(listMinor))}</span>
+                          <span className="wi-combo-save">{nv.comboSaves(formatMoney(String(Math.max(0, listMinor - Number(p.priceMinor ?? listMinor)))))}</span>
+                          <label className="wi-amount">
+                            <span aria-hidden>₹</span>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              aria-label={nv.amountFor(p.title)}
+                              aria-invalid={rupeesToMinor(p.typed) === null}
+                              value={p.typed}
+                              onChange={(e) => setExtras((prev) => withPackageAmount(prev, p.key, e.target.value.replace(/[^0-9.]/g, '')))}
+                              disabled={busy || linesLocked}
+                            />
+                          </label>
+                        </span>
+                        <button type="button" className="wi-remove" aria-label={`${nv.removeService} ${p.title}`} onClick={() => removePackageBeside(p.key)} disabled={busy || linesLocked}>
+                          <IconClose />
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {extras.map((item, i) => (item.pkg ? null : (
                     <div className="wi-picked-row" key={`extra-${item.serviceId}-${i}`}>
                       <span className="wi-picked-name">{numberedName(extras, i)}</span>
                       {forPayment ? (
@@ -2827,7 +2927,7 @@ export function NewVisitSheet({
                         <IconClose />
                       </button>
                     </div>
-                  ))}
+                  )))}
                   {/*
                    * Jira GRW-292 — the combo row already says its own price;
                    * this total only appears once there is something ELSE to
@@ -3108,9 +3208,9 @@ export function NewVisitSheet({
    *
    * Not `billTotalMinor`: that is Record payment's total, the sum of the amounts typed into each line at the
    * till, and nothing is typed on this screen — the Services row read "1 service · ₹0" beside a line saying
-   * ₹300. A booking is quoted at list price, and a combo at the combo's price, which is what `totalMinor` does.
+   * ₹300. A booking is quoted at list price, and a combo at the combo's price and what is beside it, which is what `totalMinor` does.
    */
-  const bookTotalMinor = totalMinor(everything, comboActive ? comboPriceMinor : null);
+  const bookTotalMinor = totalMinor(picked, comboActive ? comboPriceMinor : null, extras);
 
   /** What the stylist row says: a person and what they are doing, or whoever is free and how many that is. */
   const stylistAnswer = (() => {

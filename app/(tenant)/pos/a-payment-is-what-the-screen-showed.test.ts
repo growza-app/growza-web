@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { billMoved, billReadAgain, percentAgain, type PosDailyToken } from './pos-helpers';
+import type { OrderDetail } from '../lib/api';
+import type { Appointment } from '../lib/api-types';
+import { billMoved, billReadAgain, buildDailyTokens, linesShown, openedOver, percentAgain, type PosDailyToken } from './pos-helpers';
+import { tableBillToken } from './PosClient';
 
 /**
  * QA 2026-12-29 — a table's payment screen showed ₹120; another person added dishes, and the cash tapped on it was recorded as
@@ -33,7 +36,7 @@ describe('every screen that pays an open order says the total it shows', () => {
     expect(pos).toContain('dueMinor: ways.reduce((n, w) => n + w.amountMinor, 0),');
   });
   it('the table’s own bill sheet: its Total', () => {
-    expect(sheet).toContain('settleOnce(saleId, { paymentMode: mode, dueMinor: totalMinor })');
+    expect(sheet).toContain('settleOnce(saleId, { paymentMode: mode, dueMinor: totalMinor, lines: linesOf(live) })');
   });
   it('and reads the bill again when the server refuses the payment', () => {
     expect(pos).toMatch(/setSettleError\(whyNotSettled\(tk\.id, e, tPay\)\);\s*if \(refusedForNow\(e\)\) \{/);
@@ -71,5 +74,45 @@ describe('a quote that is not of the dishes shown', () => {
   it('the table’s own bill sheet lists, totals and charges one read of the bill, never a quote', () => {
     expect(sheet).not.toContain('useBillOffers');
     expect(sheet).toMatch(/const totalMinor = \(order\?\.lines \?\? \[\]\)\.reduce/);
+  });
+});
+
+/**
+ * QA 2026-12-29 (F1) — ₹270 on the screen, chai and biryani. The waiter took the chai off and added a lassi, both ₹30: the same
+ * total, so the cash was taken and the receipt said chai. (F4) — a table's sheet said ₹240, and its payment opened at ₹460 with no word.
+ */
+describe('the dishes the screen shows go with its total', () => {
+  const chai = { id: 'l1', productId: 'chai', variantId: null, name: 'Masala chai', priceMinor: '3000', qty: 1, returnedQty: 0, paidMinor: '3000', returnedMinor: '0' };
+  const lassi = { ...chai, id: 'l5', productId: 'lassi', name: 'Sweet lassi' };
+  const biryani = { ...chai, id: 'l2', productId: 'biryani', name: 'Veg biryani', priceMinor: '24000', qty: 2, returnedQty: 1, paidMinor: '48000', returnedMinor: '24000' };
+  const more = { ...biryani, id: 'l3', qty: 1, returnedQty: 0, paidMinor: '24000', returnedMinor: '0' };
+  const charge = { ...chai, id: 'l8', productId: null, name: 'Service charge (5%)', kind: 'service_charge' };
+  const tax = { ...chai, id: 'l9', productId: null, name: 'GST', kind: 'tax' };
+  const off = { ...chai, id: 'l4', paidMinor: '0', cancelReason: 'Changed their mind' };
+  const dayList = (...products: object[]) =>
+    buildDailyTokens([{ id: 's1', startAt: '2026-12-29T10:00:00.000Z', tokenNo: 4, channel: 'counter', paymentPending: true, locationId: 'b1', products }] as unknown as Appointment[], 'b1', {}, Date.parse('2026-12-29T10:01:00.000Z'))[0]!;
+  const waiters = (...lines: object[]) => tableBillToken({ id: 's1', soldAt: '2026-12-29T10:00:00.000Z', channel: 'counter', lines, client: null } as unknown as OrderDetail, 'T5');
+  const onIt = [{ id: 'l1', qty: 1 }, { id: 'l2', qty: 1 }, { id: 'l3', qty: 1 }];
+
+  it('by bill line, what is left of each; never the service charge or the GST, which the server works out again', () => {
+    expect(linesShown(dayList(chai, biryani, more, charge, tax))).toEqual(onIt);
+    expect(linesShown(waiters(chai, biryani, more, off, charge, tax))).toEqual(onIt);
+    const { id: _id, ...older } = chai;
+    expect(linesShown(dayList(older))).toBeUndefined();
+  });
+  it('one way, two ways and the QR send them; read again, they are the new ones', () => {
+    expect(pos).toMatch(/dueMinor: ways\.reduce\([^\n]*\n\s*lines: linesShown\(tk\),/);
+    expect(linesShown(billReadAgain(dayList(chai), dayList(lassi)))).toEqual([{ id: 'l5', qty: 1 }]);
+  });
+  it('a table opened on another bill than its sheet showed lists its dishes and says so; the same bill opens as before', () => {
+    const sheetSaid = { totalMinor: 27_000, lines: [{ id: 'l2', qty: 1 }, { id: 'l1', qty: 1 }] };
+    const same = dayList(chai, biryani);
+    expect(openedOver(sheetSaid, same)).toBe(same);
+    expect(openedOver(undefined, same)).toBe(same);
+    expect(openedOver(sheetSaid, dayList(chai, biryani, more))).toMatchObject({ totalMinor: 51_000, readAgain: 1, movedAtOpen: true });
+    expect(openedOver(sheetSaid, waiters(lassi, biryani))).toMatchObject({ totalMinor: 27_000, readAgain: 1, movedAtOpen: true });
+    expect(pos).toContain('void settleAndCompleteToken(openedOver(shown, tableBillToken(o, tableName)));');
+    expect(pos).toContain("token.movedAtOpen ? tPay('billMovedAtOpen') : null");
+    expect(sheet).toContain('onTakePayment({ totalMinor, lines: linesOf(live) })');
   });
 });

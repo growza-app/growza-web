@@ -99,7 +99,7 @@ describe('Record payment fits one phone screen', () => {
 
   it('calls it the bill, and says the total need not match the prices', () => {
     expect(sheet).toMatch(/<div className="wi-bill-head" id="wi-bill">/);
-    expect(sheet).toMatch(/nv\.inThisBill\(picked\.length \+ extras\.length\)/);
+    expect(sheet).toMatch(/nv\.inThisBill\(\(comboActive \? 1 : picked\.length\) \+ itemsOnBill\(extras\)\)/);
     expect(sheet).toMatch(/nv\.totalCanDiffer\(/);
   });
 
@@ -173,7 +173,8 @@ describe('Record payment fits one phone screen', () => {
   it('lists the Packages tab under its own chip, and calls them packages, never combos', () => {
     // A chip of its own, only when the business has packages; each one a row that toggles at its one price.
     expect(sheet).toMatch(/\.\.\.\(combos\.length > 0 \? \[PACKAGES_CHIP\] : \[\]\)/);
-    expect(sheet).toMatch(/onClick=\{\(\) => \(on \? removeCombo\(\) : applyCombo\(o\)\)\}/);
+    // QA 2026-12-29 — while taking payment a second tap is a second package, as on the desk's till.
+    expect(sheet).toMatch(/onClick=\{\(\) => \(on && !forPayment \? removeCombo\(\) : applyCombo\(o\)\)\}/);
     // Neither page ALSO shows the sheet's row of package chips under the list: the Packages chip is the way in.
     expect(sheet).toMatch(/\{!onPage && combos\.length > 0 && serviceTerm\.trim\(\) === '' && \(/);
     // Owner, 2026-10-07: the word is "package", in both languages, everywhere.
@@ -186,7 +187,7 @@ describe('Record payment fits one phone screen', () => {
 
   it('opens what a package holds from its own "View details", without taking a tap off the row', () => {
     expect(sheet).toMatch(/className="wi-pkg-details"\s+aria-label=\{nv\.viewDetailsOf\(o\.title\)\}\s+aria-haspopup="dialog"/);
-    expect(sheet).toMatch(/<PackageDetails[\s\S]{0,400}onToggle=\{\(\) => \(offerId === o\.id \? removeCombo\(\) : applyCombo\(o\)\)\}/);
+    expect(sheet).toMatch(/<PackageDetails[\s\S]{0,400}onToggle=\{\(\) => \(packageCount\(o\.id\) > 0 \? onePackageLess\(o\.id\) : applyCombo\(o\)\)\}/);
     const details = readFileSync(resolve(here, 'PackageDetails.tsx'), 'utf8');
     // A real dialog: named by its title, Escape and the focus trap from the shared hook.
     expect(details).toMatch(/role="dialog"\s+aria-modal="true"\s+aria-labelledby="pkg-details-title"/);

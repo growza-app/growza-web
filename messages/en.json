@@ -3951,6 +3951,7 @@
       "table_order": "This order was already sent before you changed it. Look at the table's bill. If it is there, send only what you added. If it is not, send it again."
     },
     "billChanged": "The bill changed on another device. Nothing was saved. Check the new total, then take the payment again.",
+    "billMovedAtOpen": "The bill changed on another device. Check the dishes and the new total before you take the payment.",
     "billNow": "The bill now",
     "noQuote": "No answer. Nothing was saved. Try again.",
     "askAgain": "Try again",

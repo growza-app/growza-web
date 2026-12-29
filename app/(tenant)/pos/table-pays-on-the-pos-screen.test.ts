@@ -21,13 +21,13 @@ const sheet = readFileSync(resolve(__dirname, 'TableBillSheet.tsx'), 'utf8');
 
 describe('a table is paid on the POS payment screen', () => {
   it('the sheet hands Take payment up when it can', () => {
-    expect(sheet).toContain('onClick={() => (onTakePayment ? onTakePayment() : setPaying(true))}');
-    expect(flow).toContain('onPayTable({ saleId: billOf.table.openBill!.saleId, tableName: billOf.table.name });');
+    expect(sheet).toContain('onClick={() => (onTakePayment ? onTakePayment({ totalMinor, lines: linesOf(live) }) : setPaying(true))}');
+    expect(flow).toContain('onPayTable({ saleId: billOf.table.openBill!.saleId, tableName: billOf.table.name, shown });');
   });
   it('the POS reads the bill fresh and opens its payment screen under the table’s name, with no token number', () => {
     expect(pos).toContain("onPayTable={(bill) => void payTable(bill)}");
     expect(pos).toContain('.map((r) => ({ ...r, tableName: null }))');
-    expect(pos).toContain('void settleAndCompleteToken({ ...tk, tokenNo: 0, offlineToken: null, tokenLabel: tableName });');
+    expect(pos).toContain('void settleAndCompleteToken(openedOver(shown, { ...tk, tokenNo: 0, offlineToken: null, tokenLabel: tableName }));');
     expect(pos).toContain("{mode === 'queue' || payingTable !== null ? (");
   });
   it('Back and the receipt return to the tables, and the room reads again once paid', () => {
@@ -42,7 +42,7 @@ describe('a table is paid on the POS payment screen', () => {
 describe('a waiter pays a table on the same screen (owner, 17 Nov)', () => {
   it('reads the bill itself, since a waiter reads no day list', () => {
     expect(pos).toContain('o = await api.order(saleId);');
-    expect(pos).toContain('void settleAndCompleteToken(tableBillToken(o, tableName));');
+    expect(pos).toContain('void settleAndCompleteToken(openedOver(shown, tableBillToken(o, tableName)));');
   });
   // Review, 2026-12-29 — a guest who is a number alone has no name on the bill, and a waiter is not sent the number: the screen
   // took them for a walk-in and asked for a name, and the bill then lost its customer and their points.
