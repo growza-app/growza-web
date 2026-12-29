@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
 import { api, ApiError, type TillReport } from './api';
 import { ofBusiness } from './offline-bill-check';
-import { deviceKey, freeSpace, lastTokens, list, readLocal, writeLocal } from './offline-bills';
+import { freeSpace, lastTokens, list, madeDeviceKey, readLocal, writeLocal } from './offline-bills';
 import { givenOver, type Sender } from './offline-sender';
+import { beforeSignOut } from './sign-out';
 
 /**
  * Jira GRW-799 (FR-1) — the till tells the server what it still holds, so the owner knows what the day's figures lack. Counts and an
@@ -15,6 +16,10 @@ const AT_MOST_MS = 60_000;
 const STILL_HERE_MS = 120_000;
 /** Longer than two of its reports: the till's screen in another tab is gone. */
 const UP_MS = 5 * 60_000;
+/** No answer for this long is none. */
+const ANSWER_MS = 15_000;
+/** Signing out waits no longer than this for the last word. */
+const GOODBYE_MS = 2_000;
 /** The server takes 20 days at most, and looks at nine. */
 const DAYS = 9;
 
@@ -87,43 +92,55 @@ async function reportOf(branch: string, letter: string, who: Sender): Promise<Ti
 
 /** The last of each till, for the moment its page is closed: there is no time then to read anything. */
 const last = new Map<string, TillReport>();
-function saidAt(branch: string): { at: number; what: string | null } {
+/** `open`: the server was last told that the till's screen is up, or that is on its way. */
+type Said = { at: number; what: string | null; open: boolean };
+function saidAt(branch: string): Said {
   try {
-    const { at, what } = JSON.parse(readLocal(saidKey(branch)) ?? 'null') as { at: number; what: string | null };
+    const { at, what, open } = JSON.parse(readLocal(saidKey(branch)) ?? 'null') as Said;
     // Ahead of now: the clock was set back.
-    return at <= Date.now() ? { at, what } : { at: 0, what: null };
+    return at <= Date.now() ? { at, what, open } : { at: 0, what: null, open };
   } catch {
-    return { at: 0, what: null };
+    return { at: 0, what: null, open: false };
   }
 }
-const nowSaid = (branch: string, at: number, what: string | null) => writeLocal(saidKey(branch), JSON.stringify({ at, what }));
+const nowSaid = (branch: string, said: Said) => writeLocal(saidKey(branch), JSON.stringify(said));
+/** One at a time for each till: "closed" must not arrive before "open". */
+const onItsWay = new Map<string, Promise<unknown>>();
+/** Signed out: the last word was said, and the session is gone. */
+let signedOut = false;
 
 async function tellOne(branch: string, letter: string, key: string, who: Sender): Promise<number> {
+  await onItsWay.get(branch);
   const report = await reportOf(branch, letter, who);
+  if (signedOut) return STILL_HERE_MS;
   if (!report) return AT_MOST_MS;
   last.set(branch, report);
   // The free space moves by itself: it is no news.
   const what = JSON.stringify({ ...report, freeBytes: null });
   const was = saidAt(branch);
   const due = was.at + (was.what === what ? STILL_HERE_MS : AT_MOST_MS) - Date.now();
-  if (due > 0) return due;
-  nowSaid(branch, Date.now(), null); // before it is sent: another tab must not say it too
+  // The till was left: said at once, or an owner would wait for bills of a till that is put away. Coming back waits its minute, so this is rare.
+  if (due > 0 && (!was.open || report.open)) return due;
+  nowSaid(branch, { at: Date.now(), what: null, open: report.open }); // before it is sent: another tab must not say it too
+  let late: ReturnType<typeof setTimeout>;
+  const sent = Promise.race([api.tillReport(key, report), new Promise<never>((_, no) => (late = setTimeout(() => no(new Error('No answer')), ANSWER_MS)))]).finally(() => clearTimeout(late));
+  onItsWay.set(branch, sent.catch(() => undefined));
   try {
-    await api.tillReport(key, report);
+    await sent;
   } catch (e) {
     // Refused for good (not its till any more): no sooner than when there is nothing new.
     if (!(e instanceof ApiError && (e.status === 400 || e.status === 403))) return AT_MOST_MS;
   }
   // 0: the page was closed meanwhile, and what is said next is new.
-  const { at } = saidAt(branch);
-  if (at > 0) nowSaid(branch, at, what);
+  const now = saidAt(branch);
+  if (now.at > 0) nowSaid(branch, { ...now, what });
   return STILL_HERE_MS;
 }
 
 /** Says what is to be said of every till this device is, and for whom this sign-in may speak. Never throws. In how many ms to look again. */
 export async function tellTills(who: Sender): Promise<number> {
-  const key = deviceKey();
-  if (!key) return STILL_HERE_MS;
+  const key = madeDeviceKey();
+  if (!key || signedOut) return STILL_HERE_MS;
   let next = STILL_HERE_MS;
   for (const branch of who.branches) {
     const letter = who.heldTo !== null && branch !== who.heldTo ? null : tillLetter(branch);
@@ -132,17 +149,26 @@ export async function tellTills(who: Sender): Promise<number> {
   return next;
 }
 
-/** The page is closed with the till on it: a till that is put away is not one that lost its internet. Opened again, it is said at once. */
-export function sayGone(): void {
-  const key = deviceKey();
-  for (const branch of up) {
-    writeLocal(upKey(branch), null);
+/** The page is closed, or the person signs out: a till that is put away is not one that lost its internet. Opened again, it is said at once. Never throws. */
+export function sayGone(): Promise<unknown> {
+  const key = madeDeviceKey();
+  const sent: Array<Promise<unknown>> = [];
+  // Also one that was left a moment ago, when that is not said yet.
+  for (const branch of new Set([...up, ...last.keys()])) {
+    const here = up.has(branch);
+    if (here) writeLocal(upKey(branch), null);
     const report = last.get(branch);
-    if (!key || !report) continue;
-    nowSaid(branch, 0, null);
-    void api.tillReport(key, { ...report, open: false }, true).catch(() => undefined);
+    if (!key || !report || !saidAt(branch).open || (!here && isUp(branch))) continue;
+    nowSaid(branch, { at: 0, what: null, open: false });
+    sent.push(api.tillReport(key, { ...report, open: false }, true).catch(() => undefined));
   }
+  return Promise.all(sent);
 }
+// Before the session ends: after it the server hears nothing more from this till.
+beforeSignOut.add(async () => {
+  signedOut = true;
+  await Promise.race([sayGone(), new Promise((late) => setTimeout(late, GOODBYE_MS))]);
+});
 
 /** Mounted once in the signed-in shell, for a sign-in that may bill. `changed`: anything that is another object when the bills are. */
 export function useTillReports({ tenantId, userId, heldTo, branches }: Sender, online: boolean, changed: unknown): void {
@@ -169,7 +195,8 @@ export function useTillReports({ tenantId, userId, heldTo, branches }: Sender, o
   }, [online, tenantId, userId, heldTo, key, changed]);
   useEffect(() => {
     // Brought back by the Back button, the page is as it was: its bills are read again (`watch`), and that looks here.
-    window.addEventListener('pagehide', sayGone);
-    return () => window.removeEventListener('pagehide', sayGone);
+    const closed = () => void sayGone();
+    window.addEventListener('pagehide', closed);
+    return () => window.removeEventListener('pagehide', closed);
   }, []);
 }

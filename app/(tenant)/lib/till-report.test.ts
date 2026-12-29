@@ -107,6 +107,19 @@ describe('when', () => {
     await tellTills(WHO);
     expect(tillReport).toHaveBeenCalledTimes(2);
   });
+  it('one that never answers does not hold up the next', async () => {
+    tillReport.mockImplementationOnce(() => new Promise(() => undefined));
+    const { tellTills } = await load();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const first = tellTills(WHO);
+    await vi.waitFor(() => expect(tillReport).toHaveBeenCalledTimes(1));
+    await vi.advanceTimersByTimeAsync(15_000);
+    vi.useRealTimers();
+    expect(await first).toBe(60_000);
+    now += 60_000;
+    await tellTills(WHO);
+    expect(tillReport).toHaveBeenCalledTimes(2);
+  });
   it('a clock that was set back does not silence the till', async () => {
     const { tellTills } = await load();
     await tellTills(WHO);
@@ -134,10 +147,119 @@ describe('when', () => {
     sayGone();
     expect(tillReport, 'not up: nothing to take back').toHaveBeenCalledTimes(4);
   });
+  it('the till is left inside the minute: said at once, and not again', async () => {
+    const { tellTills, tillUp, tillLeft } = await load();
+    tillUp('mg');
+    await tellTills(WHO);
+    now += 5_000;
+    tillLeft('mg');
+    await tellTills(WHO);
+    expect(said(1).open).toBe(false);
+    now += 5_000;
+    await tellTills(WHO);
+    tillUp('mg');
+    await tellTills(WHO);
+    tillLeft('mg');
+    await tellTills(WHO);
+    expect(tillReport, 'up and left again, with nobody told that it was up').toHaveBeenCalledTimes(2);
+  });
+  it('left, and the page closed before that was said: the closing call says it', async () => {
+    const { tellTills, tillUp, tillLeft, sayGone } = await load();
+    tillUp('mg');
+    await tellTills(WHO);
+    now += 5_000;
+    tillLeft('mg');
+    void sayGone();
+    expect(said(1)).toMatchObject({ open: false });
+    void sayGone();
+    expect(tillReport, 'once').toHaveBeenCalledTimes(2);
+  });
+  it('"closed" never overtakes "open" on the way', async () => {
+    let answer = () => undefined as void;
+    tillReport.mockImplementationOnce(() => new Promise<void>((done) => (answer = done)));
+    const { tellTills, tillUp, tillLeft } = await load();
+    tillUp('mg');
+    const first = tellTills(WHO);
+    await vi.waitFor(() => expect(tillReport).toHaveBeenCalledTimes(1));
+    tillLeft('mg');
+    const second = tellTills(WHO);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(tillReport).toHaveBeenCalledTimes(1);
+    answer();
+    await Promise.all([first, second]);
+    expect(said(1).open).toBe(false);
+  });
   it('no letter, no till', async () => {
     device.storage.removeItem('growza.till.letter.mg');
     await (await load()).tellTills(WHO);
     expect(tillReport).not.toHaveBeenCalled();
+  });
+});
+
+describe('a browser that is no till', () => {
+  it('gets no till id from being signed in: only the till makes one', async () => {
+    device.storage.removeItem('growza.till.device');
+    device.storage.removeItem('growza.till.letter.mg');
+    const { tellTills, sayGone } = await load();
+    await tellTills(WHO);
+    await sayGone();
+    expect(device.storage.getItem('growza.till.device')).toBeNull();
+    // A letter with no id: site data half cleared. Still not made here.
+    device.storage.setItem('growza.till.letter.mg', 'A');
+    await tellTills(WHO);
+    expect(device.storage.getItem('growza.till.device')).toBeNull();
+    expect(tillReport).not.toHaveBeenCalled();
+  });
+});
+
+describe('signing out from the till', () => {
+  const order: string[] = [];
+  beforeEach(() => {
+    order.length = 0;
+    Object.assign(device.window, { location: { assign: () => void order.push('left') } });
+    vi.stubGlobal('sessionStorage', device.storage);
+    vi.stubGlobal('localStorage', device.storage);
+    vi.stubGlobal('fetch', async () => (order.push('logout'), new Response(null, { status: 204 })));
+  });
+  const atTheTill = async () => {
+    const till = await load();
+    till.tillUp('mg');
+    await till.tellTills(WHO);
+    tillReport.mockClear();
+    return till;
+  };
+  const signOut = async () => (await import('./sign-out')).signOut();
+
+  it('says that it is closed while the session still stands, and nothing after', async () => {
+    const till = await atTheTill();
+    tillReport.mockImplementation(async (_k: string, r: { open: boolean }) => void order.push(r.open ? 'open' : 'closed'));
+    await signOut();
+    expect(order).toEqual(['closed', 'logout', 'left']);
+    now += 600_000;
+    await till.tellTills(WHO);
+    void till.sayGone();
+    expect(tillReport).toHaveBeenCalledTimes(1);
+  });
+  it('is not stopped by a report that fails', async () => {
+    await atTheTill();
+    tillReport.mockRejectedValue(new TypeError('Failed to fetch'));
+    await signOut();
+    expect(order).toEqual(['logout', 'left']);
+  });
+  it('waits two seconds at most for one that does not answer', async () => {
+    await atTheTill();
+    tillReport.mockImplementation(() => new Promise(() => undefined));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const out = signOut();
+      await vi.advanceTimersByTimeAsync(1_900);
+      expect(order).toEqual([]);
+      await vi.advanceTimersByTimeAsync(200);
+      await out;
+      expect(order).toEqual(['logout', 'left']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

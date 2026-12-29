@@ -71,6 +71,9 @@ export function deviceKey(): string | null {
   return made;
 }
 
+/** Jira GRW-799 — the id of a browser that is a till already, or null. A page that is no till must not make one: a copied session would share it. */
+export const madeDeviceKey = (): string | null => readLocal(DEVICE_KEY);
+
 export function readLocal(key: string): string | null {
   try {
     return window.localStorage.getItem(key);
