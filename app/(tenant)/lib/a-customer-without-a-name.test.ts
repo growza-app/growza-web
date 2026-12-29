@@ -300,7 +300,8 @@ describe('a deleted customer’s number is where they are restored (QA, 2026-12-
     expect(src('appointments/new/PayFlow.tsx').match(/\{errorBox\((true)?\)\}/g)).toHaveLength(4);
     expect(src('appointments/new/PayFlow.tsx')).toMatch(/deletedCustomer\(e, \(\) => \{\s+setError\(null\);\s+setSaving\(mode\);\s+setHeldTap\(\{ mode, pending \}\);/);
     expect(src('pos/PosClient.tsx')).toContain('deletedCustomer(e, () => void attachClientToToken(tk, picked))');
-    expect(src('pos/PosClient.tsx').match(/<RestoreCustomer refused=\{refused\} shown=\{error\} \/>/g)).toHaveLength(2);
+    expect(src('pos/PosClient.tsx').match(/<RestoreCustomer refused=\{refused\} shown=\{error\} \/>/g)).toHaveLength(1);
+    expect(src('pos/PosClient.tsx').match(/^ *\{errorBox\}$/gm)).toHaveLength(2);
   });
 
   it('a refusal is over, with its button, once the way of paying, the customer or the lines change: the payment after Restore is the one on screen', () => {
