@@ -24,6 +24,7 @@ const { BulkEditProductsModal } = await import('./BulkEditProductsModal');
 const { ConfirmDialog } = await import('../components/ConfirmDialog');
 const { ProductCategoriesDropdown } = await import('./DeskProductCategories');
 const { ProductSheet } = await import('./ProductSheet');
+const { SizeStockRows } = await import('./SizeStockRows');
 const { MenuKebab } = await import('./MenuKebab');
 
 // Many draws: over vitest's 5 s on a busy machine.
@@ -89,7 +90,7 @@ const answer = async (input: string, init: RequestInit = {}): Promise<Response> 
     return json(then);
   }
   if (offline) throw lost();
-  if (down) return json({ error: 'Bad gateway' }, 502);
+  if (down && (init.method ?? 'GET') === 'GET') return json({ error: 'Bad gateway' }, 502);
   if (init.method === 'POST' && url.pathname.endsWith('/product-categories')) {
     const made = { id: 'c2', name: 'Lunch boxes', count: 0, sort: 1 } as unknown as ProductCategory;
     shop.categories = [...shop.categories, made];
@@ -862,5 +863,150 @@ describe('that read, and the rest of the screen', () => {
     go('ok');
     await screen.settle();
     expect(names()).toContain('Lunch boxes');
+  });
+
+  /** Every product of the shop but the first is as it was; the first now has `n`. */
+  const nowLeft = (n: number) => void (shop.products = shop.products.map((p, i) => (i === 0 ? { ...p, stock: n, stockAllSizes: n } : p)));
+  const typeIn = (screen: Screen, has: string, value: string) => (screen.all('input').find((n) => String(n.props.className).includes(has))!.props.onChange as (e: object) => void)({ target: { value } });
+  const bar = (screen: Screen) => said(screen).split(' | ').filter((l) => l.includes(old));
+
+  it('"Edit / Delete": a category added or renamed, a save, and one that is refused: the line stays until a read is good', async () => {
+    const screen = open(shelf(3, 'c1'), bottles(3));
+    await editDelete(screen);
+    await loseRow(screen, 0, 'late');
+    offline = false;
+    down = true;
+    const acts: Record<string, () => Promise<void>> = {
+      add: async () => {
+        await screen.press(t('bulkTable.addCategoryBtn'));
+        typeIn(screen, 'bulk-add-cat-input', 'Lunch boxes');
+        await screen.press(t('categories.add'));
+        expect(shop.categories).toHaveLength(2);
+      },
+      'add refused': async () => {
+        await screen.press(t('bulkTable.addCategoryBtn'));
+        typeIn(screen, 'bulk-add-cat-input', 'Lunch bags');
+        offline = true;
+        await screen.press(t('categories.add'));
+        offline = false;
+        expect(said(screen)).toContain("That didn't work.");
+        await screen.press(t('categories.cancel'));
+      },
+      rename: async () => {
+        (screen.all('select')[0]!.props.onChange as (e: object) => void)({ target: { value: 'c1' } });
+        await screen.press('Rename Bottles');
+        typeIn(screen, 'bulk-add-cat-input', 'Flasks');
+        await screen.press(t('bulkTable.renameSave'));
+      },
+      save: async () => {
+        const price = screen.all('input').filter((n) => n.props.type === 'number').at(-1)!;
+        (price.props.onChange as (e: object) => void)({ target: { value: '1500' } });
+        await screen.press(t('bulkTable.saveChanges', { count: 1 }));
+      },
+    };
+    for (const [name, act] of Object.entries(acts)) {
+      await act();
+      expect(bar(screen), name).toHaveLength(1);
+      expect(bar(screen)[0], name).toContain(again);
+    }
+    down = false;
+    await screen.press(again);
+    expect(said(screen)).not.toContain(old);
+    expect(said(screen)).toContain('Deleted Flask 0.');
+  });
+
+  it('an iPhone leaves the focus in the field when a button is tapped: Cancel and "Try again" read at once, and the line stays until the answer', async () => {
+    const screen = open(shelf(3));
+    await editDelete(screen);
+    await screen.press('Delete Flask 0');
+    focusOn(true);
+    [next, offline] = [['late'], true];
+    await screen.press('Delete permanently');
+    await screen.press('Cancel');
+    expect(said(screen)).toBe(old + again);
+    offline = false;
+    const { held, go } = hold<'ok'>();
+    heldReads = [held];
+    await screen.press(again);
+    expect(heldReads).toHaveLength(0);
+    expect(said(screen)).toBe(old + again);
+    go('ok');
+    await screen.settle();
+    expect(said(screen)).toBe('Deleted Flask 0.');
+  });
+
+  it('a question asked and closed again: the line does not go before the read has answered', async () => {
+    const screen = open(shelf(3));
+    await editDelete(screen);
+    await loseRow(screen, 0, 'never');
+    offline = false;
+    await screen.press('Delete all 3 shown');
+    expect(said(screen)).toContain(old);
+    const { held, go } = hold<'ok'>();
+    heldReads = [held];
+    await screen.press('Cancel');
+    expect(said(screen)).toContain(old);
+    go('ok');
+    await screen.settle();
+    expect(said(screen)).toBe('');
+  });
+
+  it('the size rows of the open sheet are read again too', async () => {
+    shop = { products: [{ ...product(0), variantCount: 1 } as Product, product(1)], categories: [] };
+    const props = { branchId: 'b', products: shop.products, categories: [], counted: true, canStockTake: true, heading: 'Stock', initialFilter: 'all', initialDates: null } as unknown as Parameters<typeof ProductsList>[0];
+    const screen = run(ProductsList, props, { inside: [BulkEditProductsModal, ConfirmDialog, ProductSheet, SizeStockRows] });
+    await screen.press(/^Flask 0/);
+    await screen.press(t('form.part.stock'));
+    const inSheet = () => screen.all(SizeStockRows)[0]!.words;
+    expect(inSheet()).toContain('2');
+    (screen.all(ProductSheet)[0]!.props.onDelete as (p: Product) => void)(product(0));
+    await screen.settle();
+    next = ['never'];
+    await screen.press('Delete permanently');
+    nowLeft(6);
+    await screen.press('Cancel');
+    expect(inSheet()).toContain('6');
+  });
+
+  it('"Edit / Delete": Enter in the name of a new category does nothing while a read or a row’s delete is on its way', async () => {
+    const screen = open(shelf(3), bottles(0));
+    await editDelete(screen);
+    await screen.press(t('bulkTable.addCategoryBtn'));
+    typeIn(screen, 'bulk-add-cat-input', 'Lunch boxes');
+    const enter = async () => {
+      (screen.all('input').find((n) => String(n.props.className).includes('bulk-add-cat-input'))!.props.onKeyDown as (e: object) => void)({ key: 'Enter', preventDefault() {} });
+      await screen.settle();
+    };
+    await screen.press('Delete Flask 0');
+    next = ['changed'];
+    const { held, go } = hold<'ok'>();
+    heldReads = [held];
+    await screen.press('Delete permanently');
+    await enter();
+    expect(screen.button(t('categories.add')).props.disabled).toBe(true);
+    expect(shop.categories).toHaveLength(1);
+    go('ok');
+    await screen.settle();
+    await enter();
+    expect(shop.categories).toHaveLength(2);
+    expect(screen.all('option').some((o) => o.words.startsWith('Lunch boxes'))).toBe(true);
+  });
+
+  it('the Stock list: "Try again" waits for its read', async () => {
+    const screen = open(shelf(3));
+    await askProduct(screen, 0);
+    [next, down] = [['late'], true];
+    await screen.press('Delete permanently');
+    await screen.press('Cancel');
+    const { held, go } = hold<'lost'>();
+    heldReads = [held];
+    down = false;
+    await screen.press(again);
+    expect(screen.button(again).props.disabled).toBe(true);
+    go('lost');
+    await screen.settle();
+    expect(screen.button(again).props.disabled).toBe(false);
+    await screen.press(again);
+    expect(said(screen)).toBe('Deleted Flask 0.');
   });
 });

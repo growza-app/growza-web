@@ -617,7 +617,7 @@ describe('"Delete all shown" is held to the pieces its question showed', () => {
     // At once, before the list is asked for: with no connection the button still counts only what is left.
     expect(stopped.indexOf('dropRows(done);')).toBeGreaterThan(0);
     expect(stopped.indexOf('dropRows(done);')).toBeLessThan(stopped.indexOf('await readShelfAgain()'));
-    expect(stopped).toContain("setError(`${shownFailedLine(done.length, reason, t)} ${t('shelfMayBeOld')}`);");
+    expect(stopped).toContain("setError(shownFailedLine(done.length, reason, t));");
   });
 
   /*
@@ -663,7 +663,7 @@ describe('"Delete all shown" is held to the pieces its question showed', () => {
     expect(again).toContain('const now = await readShelfAgain();');
     expect(again).toContain('const words = shownChangedLine(done.length, t);');
     // The list could not be read: both things are said, and the old numbers are refused again.
-    expect(again).toContain("setError(`${words} ${t('shelfMayBeOld')}`);");
+    expect(again).toContain("setError(words);");
   });
 
   it('none of them is under the filter any more: the question closes, so it never turns into one about the whole shelf', () => {
@@ -721,7 +721,7 @@ describe('somebody else already deleted it: the question says so, closes, and th
 
   it('a list that could not be read again says its counts may be old', () => {
     expect(list.slice(list.indexOf('const readShelfAgain'))).toMatch(/^[\s\S]*?catch \{\s*readFailed\(read\);/);
-    expect(bulk.slice(bulk.indexOf('const readBoth'))).toMatch(/^[\s\S]*?if \(next === null\) \{\s*setError\(t\('shelfMayBeOld'\)\);/);
+    expect(bulk.slice(bulk.indexOf('const readBoth'))).toMatch(/^[\s\S]*?setMayBeOld\(next === null\);/);
   });
 
   it('"Delete all shown": how many were already deleted, and how many are not deleted', () => {

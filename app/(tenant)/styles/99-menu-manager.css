@@ -465,6 +465,11 @@
   cursor: pointer;
 }
 
+.mnu-undo:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 /* A phone's tabs sit on the page, between the figures and the tools. */
 @media (max-width: 860px) {
   .prd-page > .mnu-tabs {

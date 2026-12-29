@@ -48,7 +48,7 @@ describe('every way a batch leaves the shelf or changes its date uses it', () =>
     expect(panel).not.toContain('{ ...product, stock:');
   });
   it('the size rows beside it are read again', () => {
-    expect(src('./ProductSheet.tsx')).toContain('<SizeStockRows product={product} onChanged={onSaved} reread={batchesChanged} />');
+    expect(src('./ProductSheet.tsx')).toContain('<SizeStockRows product={product} onChanged={onSaved} reread={batchesChanged + reread} />');
     expect(src('./SizeStockRows.tsx')).toMatch(/if \(reread > 0\) void load\(\);/);
   });
   it('a throw-away from the Expired list, and its undo, read the shelf behind it again', () => {
