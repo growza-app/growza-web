@@ -6,6 +6,7 @@ const words: BillWords = {
   docTitle: (type) => ({ tax_invoice: 'Tax invoice', bill_of_supply: 'Bill of supply', receipt: 'Receipt' })[type],
   paidBy: (ways) => (ways.length ? `Pay mode: ${ways.map((w) => (w.amount ? `${w.mode} ${w.amount}` : w.mode)).join(' · ')}` : null),
   discount: 'Discount',
+  added: 'Added',
   points: (n) => `Reward points (${n})`,
   tax: (name, rate, included) => (rate === null ? name : `${name} @${rate}%${included ? ' (incl.)' : ''}`),
 };
@@ -138,5 +139,43 @@ describe('where the order went', () => {
       true,
     );
     expect(k).toMatchObject({ number: 7, kind: 'add', tokenNo: 14, destination: 'Zomato', when: '14 Nov, 8:40 pm', reprint: true });
+  });
+});
+
+describe('the paper says what the receipt says (QA, 2026-12-29)', () => {
+  const football = (over: Partial<DocumentTicket> = {}) =>
+    sampleDoc({
+      docType: 'receipt',
+      lines: [{ description: 'Football', qty: 3, unitPriceMinor: 10000, amountMinor: 30000, discountMinor: 3000, totalMinor: 27000, rateBps: null }],
+      subTotalMinor: 30000, discountMinor: 3000, taxableMinor: 27000, cgstMinor: 0, sgstMinor: 0, roundOffMinor: 0, grandTotalMinor: 27000, ...over,
+    });
+
+  it('Football 300.00, Discount -30.00, ₹270.00 — the first print and the one from Orders', () => {
+    for (const reprint of [false, true]) {
+      const b = billFromDocument(football(), words, fmt, reprint);
+      expect(b.items[0]).toMatchObject({ price: '100.00', amount: '300.00' });
+      expect([b.subTotal, b.adjustments, b.grandTotal]).toEqual(['300.00', [{ label: 'Discount', amount: '-30.00' }], '₹270.00']);
+    }
+  });
+
+  it('the counter’s discount and the points are two lines; without points the API sends one figure, read once', () => {
+    expect(billFromDocument(football({ discountMinor: 3000, billDiscountMinor: 3000, rewardPointsUsed: 30, grandTotalMinor: 24000 }), words, fmt).adjustments).toEqual([
+      { label: 'Discount', amount: '-30.00' },
+      { label: 'Reward points (30)', amount: '-30.00' },
+    ]);
+    expect(billFromDocument(football({ discountMinor: 3000 }), words, fmt).adjustments).toEqual([{ label: 'Discount', amount: '-30.00' }]);
+    // Sent twice by mistake, it is still taken off once: only a bill with points has it apart.
+    expect(billFromDocument(football({ discountMinor: 3000, billDiscountMinor: 3000 }), words, fmt).adjustments).toEqual([{ label: 'Discount', amount: '-30.00' }]);
+  });
+
+  it('a total typed up: "Added" on a line of its own, above what came off (QA, 2026-12-29)', () => {
+    const b = billFromDocument(football({ addedMinor: 10000, discountMinor: 4000, offers: [{ name: 'SAVE10', code: 'SAVE10', amountMinor: 4000 }], taxableMinor: 36000, grandTotalMinor: 36000 }), words, fmt);
+    expect(b.adjustments).toEqual([{ label: 'Added', amount: '+100.00' }, { label: 'SAVE10', amount: '-40.00' }]);
+  });
+
+  it('an older API, with no counter’s discount of its own, reads as before', () => {
+    expect(billFromDocument(football({ rewardPointsUsed: 30 }), words, fmt).adjustments).toEqual([{ label: 'Reward points (30)', amount: '-30.00' }]);
+    const offers = [{ name: 'DROOL20', code: 'DROOL20', amountMinor: 3000 }];
+    expect(billFromDocument(football({ offers }), words, fmt).adjustments).toEqual([{ label: 'DROOL20', amount: '-30.00' }]);
   });
 });

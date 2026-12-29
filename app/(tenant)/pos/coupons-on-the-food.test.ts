@@ -21,7 +21,7 @@ describe('item 1 — the payment screen measures a coupon on the food, never on 
     expect(hook).toMatch(/billMinor: fresh\?\.billMinor \?\? null/);
     expect(pay).toMatch(/const foodMinor = offers\.billMinor \?\? token\.totalMinor;/);
     expect(pay).toMatch(/freeBillBlock\(foodMinor, foodMinor - offMinor, isOwner, freeReason\)/);
-    expect(pay).toMatch(/const wholeOrderOff = foodMinor > 0 && offMinor >= foodMinor;/);
+    expect(pay).toMatch(/const wholeOrderOff = offers\.freeBill \|\| \(foodMinor > 0 && offMinor >= foodMinor\);/);
     expect(pay).toMatch(/listMinor=\{foodMinor\}/);
     expect(pay).not.toMatch(/freeBillBlock\(token\.totalMinor/);
     expect(pay).not.toMatch(/offMinor >= token\.totalMinor/);

@@ -276,6 +276,7 @@ export function useTicketPrinter() {
                       .join(' · '),
                   }),
             discount: t('discount'),
+            added: t('added'),
             points: (n) => t('points', { n }),
             orderType: typeWords(false),
             returnLine: nv.returnLine,

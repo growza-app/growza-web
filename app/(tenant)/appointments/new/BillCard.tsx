@@ -39,6 +39,13 @@ export const lineKey = (l: BillLine): string => (l.pkg ? l.pkg.key : l.product ?
 export const lineMinor = (l: BillLine): number => l.paidMinor ?? l.priceMinor;
 
 /**
+ * Owner, 2026-12-29 — are these pieces of one row all one price now, and for a service one list price too? Then the row may
+ * say "₹140 × 2". A SERVICE row that is not (a booked ₹300 Haircut beside a ₹500 one) is priced as a whole; a product row
+ * is always priced by the piece — see `row-price.ts`.
+ */
+export const onePrice = (pieces: readonly BillLine[]): boolean => pieces.every((l) => (l.product || l.priceMinor === pieces[0]!.priceMinor) && lineMinor(l) === lineMinor(pieces[0]!));
+
+/**
  * What is on the bill, in full (owner, 2026-10-10).
  *
  * The tray shows one figure, and when that figure has been changed by hand it is the only thing on screen that
@@ -119,12 +126,13 @@ export function BillRows({
   const t = useTranslations('payFlow');
   // Same service rung up twice is one row with a count, as the receipt groups it. A package is one row too.
   // `minor` is what the row is charged; `list` what it would be at list prices, shown struck through when they differ.
-  const rows: Array<{ key: string; name: string; count: number; minor: number; list: number; sub?: string }> = [];
+  // `even` — every piece of the row is one price (`onePrice`). The price typed for it is then "the price of one"; a product row's always is.
+  const rows: Array<{ key: string; name: string; count: number; minor: number; list: number; sub?: string; first: BillLine; even: boolean }> = [];
   for (const l of lines) {
     if (l.pkg) {
       const same = rows.find((r) => r.key === l.pkg!.key);
       if (same) same.sub = [same.sub, l.name].filter(Boolean).join(', ');
-      else rows.push({ key: l.pkg.key, name: l.pkg.title, count: 1, minor: l.pkg.priceMinor, list: l.pkg.priceMinor, sub: l.name });
+      else rows.push({ key: l.pkg.key, name: l.pkg.title, count: 1, minor: l.pkg.priceMinor, list: l.pkg.priceMinor, sub: l.name, first: l, even: true });
       continue;
     }
     const key = lineKey(l);
@@ -133,7 +141,8 @@ export function BillRows({
       same.count += 1;
       same.minor += lineMinor(l);
       same.list += l.priceMinor;
-    } else rows.push({ key, name: l.name, count: 1, minor: lineMinor(l), list: l.priceMinor });
+      same.even = same.even && onePrice([same.first, l]);
+    } else rows.push({ key, name: l.name, count: 1, minor: lineMinor(l), list: l.priceMinor, first: l, even: true });
   }
   const offMinor = listMinor - totalMinor;
   const money = (minor: number) => formatMoney(String(minor));
@@ -145,11 +154,13 @@ export function BillRows({
             <li key={r.key} className="pf-bill-line">
               <span className="pf-bill-name">
                 {r.name}
-                {r.count > 1 ? <span className="pf-bill-times"> × {r.count}</span> : null}
+                {/* QA, 2026-12-29 — "₹100 × 3", as the wide till's row (`PosBillRows`): one piece's price, seen. Only when every piece is that price. */}
+                {r.count > 1 && r.even ? <span className="pf-bill-each">{`${money(Math.round(r.minor / r.count))} × ${r.count}`}</span> : null}
+                {r.count > 1 && !r.even ? <span className="pf-bill-times"> × {r.count}</span> : null}
                 {r.sub ? <span className="pf-bill-sub">{r.sub}</span> : null}
               </span>
               {onPrice ? (
-                <button type="button" className="pf-bill-amount pf-bill-amount-tap" aria-label={t('desk.priceFor', { name: r.name })} onClick={() => onPrice(r.key)}>
+                <button type="button" className="pf-bill-amount pf-bill-amount-tap" aria-label={t(r.count > 1 && (r.even || r.first.product) ? 'desk.priceForOne' : 'desk.priceFor', { name: r.name })} onClick={() => onPrice(r.key)}>
                   {r.minor !== r.list ? <s className="pf-bill-was">{money(r.list)}</s> : null}
                   {money(r.minor)}
                 </button>

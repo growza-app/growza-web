@@ -90,7 +90,7 @@ describe('a product with no sizes is not changed (FR-06)', () => {
   });
 
   it('the bill sends a size only when the line has one', () => {
-    expect(payFlow).toContain('groupProductLines(lines, amounts)');
+    expect(payFlow).toContain('groupProductLines(lines, amounts, baseAmounts)');
   });
 });
 

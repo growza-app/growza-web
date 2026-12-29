@@ -40,7 +40,8 @@ export function CouponRow({
   code: string | null;
   coupon: { code: string | null; name: string; offMinor: number } | null;
   refusal: string | null;
-  kept: 'coupon' | 'discount' | null;
+  /** Which of the coupon and the counter's discount stands; `same`: they take off as much, and the coupon is kept (BR-01). */
+  kept: 'coupon' | 'same' | 'discount' | null;
   checking: boolean;
   disabled: boolean;
   onApply: (code: string) => void;
@@ -54,7 +55,7 @@ export function CouponRow({
     return (
       <div className="pf-coupon is-on" role="group" aria-label={t('coupon')}>
         <span className="pf-coupon-words">
-          {checking ? t('checking') : coupon ? (kept === 'discount' ? t('discountKept', { name: coupon.name }) : t('couponOn', { name: coupon.name })) : refusal ? localiseApiMessage(refusal, locale) : code}
+          {checking ? t('checking') : coupon ? (kept === 'discount' ? t('discountKept', { name: coupon.name }) : t('couponOn', { name: coupon.name })) : code}
         </span>
         {coupon && kept !== 'discount' && !checking ? <strong className="pf-coupon-off">−{money(coupon.offMinor)}</strong> : null}
         <button type="button" className="btn btn-ghost pf-coupon-remove" aria-label={t('remove')} disabled={disabled} onClick={onRemove}>
@@ -65,7 +66,7 @@ export function CouponRow({
             {localiseApiMessage(refusal, locale)}
           </p>
         ) : null}
-        {coupon && kept === 'coupon' && !checking ? <p className="field-hint pf-coupon-note">{t('couponKept')}</p> : null}
+        {coupon && (kept === 'coupon' || kept === 'same') && !checking ? <p className="field-hint pf-coupon-note">{t(kept === 'same' ? 'couponSame' : 'couponKept')}</p> : null}
       </div>
     );
   }

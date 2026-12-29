@@ -179,7 +179,7 @@ describe('7 — words', () => {
     expect(words('hi').offline.notKept).not.toMatch(/कतार|सर्विस/);
   });
   it('a table’s payment names the table, on the paid screen; its receipt has no "Token 0"', () => {
-    expect(pos).toContain("(tk.tokenNo > 0 ? nv.token(tk.tokenNo) : tk.tokenLabel)");
+    expect(pos).toContain("calledBy(tk, nv.token, (name) => t('tableNamed', { name }))");
     expect(pos).toContain('tokenNo: tokenOnBill(countedShelf, billNo, tk.tokenNo || null),');
   });
 });
@@ -219,11 +219,13 @@ describe('8 — a booking’s bill stays that booking’s, whatever the page rea
 
 describe('9 — Hold keeps the coupon, and what the offers came to when the bill was sent', () => {
   it('goes with the bill, comes back with it, and is not left for the next one', () => {
-    expect(fn('heldNow')).toContain('coupon: couponCode !== null ? { code: couponCode, lost: couponLost } : undefined,');
+    expect(fn('heldNow')).toContain('coupon: couponCode !== null ? { code: couponCode, lost: couponLost, won: couponWon } : undefined,');
     expect(fn('heldNow')).toContain('offers: billOffers.hold(sent),');
     const resume = fn('resumeHeldBill');
     expect(resume).toContain('setCouponCode(found.coupon?.code ?? null);');
     expect(resume).toContain('setCouponLost(found.coupon?.lost ?? null);');
+    // Why the coupon was kept is that bill's too: the words of the bill before stayed on this one.
+    expect(resume).toContain('setCouponWon(found.coupon?.won ?? null);');
     expect(resume).toContain('billOffers.resume(found.offers);');
   });
   it('the answer it was sent with stands for that same bill only, until the till asks again', async () => {
@@ -252,13 +254,11 @@ describe('10 — "Paid two ways" with more than the bill typed', () => {
     expect(src).toContain('const splitOver = splitTyped > dueMinor;');
     expect(src).toContain("const splitZero = splitAmount !== '' && splitTyped <= 0;");
   });
-  it('the keypad tells a typed 0, and the next digit takes its place; elsewhere a first 0 is dropped as before', () => {
-    expect(pushDigit('', '0', 7, true)).toBe('0');
-    expect(pushDigit('0', '0', 7, true)).toBe('0');
-    expect(pushDigit('0', '5', 7, true)).toBe('5');
-    expect(pushDigit('', '0', 7)).toBe('');
+  it('the keypad tells a typed 0, and the next digit takes its place', () => {
+    expect(pushDigit('', '0', 7)).toBe('0');
+    expect(pushDigit('0', '0', 7)).toBe('0');
+    expect(pushDigit('0', '5', 7)).toBe('5');
     expect(pushDigit('5', '0', 7)).toBe('50');
-    for (const src of [till, pos]) expect(src.slice(src.indexOf("split.howMuch'"), src.indexOf('/>', src.indexOf("split.howMuch'")))).toMatch(/\n\s+zero\n/);
   });
   it('exactly the bill: one way, and the wide till waits for Complete sale', () => {
     expect(till).toMatch(/if \(minor === dueMinor\) \{\s*setFirstWay\(null\);[^{}]*if \(productsOnly && wide\) setSelectedMode\(mode\);\s*else void pay\(mode\);\s*return;/);
@@ -345,7 +345,7 @@ describe('14 — the one-page form, a payment with no answer', () => {
 
 describe('15 — the next customer never gets the last one’s coupon', () => {
   it('a new bill has none: Clear all, Hold, Next customer and another branch take it off', () => {
-    expect(fn('dropCoupon')).toMatch(/setCouponCode\(null\);\s*setCouponLost\(null\);\s*billOffers\.resume\(\);/);
+    expect(fn('dropCoupon')).toMatch(/setCouponCode\(null\);\s*setCouponLost\(null\);\s*setCouponWon\(null\);\s*billOffers\.resume\(\);/);
     for (const name of ['clearBill', 'holdBill', 'nextCustomer']) expect(fn(name), name).toContain('dropCoupon();');
     // Nor the customer; a token's, a booking's and a table's guest stays.
     expect(fn('clearBill')).toContain("if (!token && !visit && !atTable) setClient({ kind: 'none' });");

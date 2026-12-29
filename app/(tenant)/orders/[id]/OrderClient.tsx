@@ -12,7 +12,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DocumentAction } from '../../components/DocumentAction';
 import { PrinterButton, PrintStatusLine, useTicketPrinter } from '../../components/TicketPrinter';
 import { IconPrint } from '../../components/icons';
-import { orderDiscountMinor } from '../../lib/order-discount';
+import { billOff, linesAreAsDrawn, orderLineAmounts, pointsSpentOn } from '../../lib/order-discount';
 import { ReturnProductSheet, type ReturnableSaleBill } from '../../sales/ReturnProductSheet';
 import { KNOWN_STATES } from '../../lib/orders-filter';
 import { useAreas, useSession, useWritable } from '../../components/SessionProvider';
@@ -257,7 +257,19 @@ export function OrderClient({
   const noAddress = !isCounter && toSend && !order.buyer?.address;
 
   const isPaidCounter = !isCounter || (order.payments?.length ?? 0) > 0;
-  const billDiscountMinor = orderDiscountMinor(order.lines, Number(order.rewardPoints?.discountMinor ?? 0));
+  const pointsSpent = pointsSpentOn(order);
+  const pointsMinor = Number(pointsSpent?.discountMinor ?? 0);
+  const off = billOff(order.lines, pointsMinor, order.offers ?? []);
+  const lineAmounts = orderLineAmounts(order.lines, pointsMinor);
+  // QA, 2026-12-29 — the points stood below the Total: they come off lines that say what the till drew, so they are above it there. An
+  // order from before has lines that are what was paid, its points already off them: a note below, as it was.
+  const pointsAbove = linesAreAsDrawn(order.lines, pointsMinor);
+  const pointsRow = pointsSpent ? (
+    <div className="ord-d-note">
+      <dt>{t('detail.pointsUsed')}</dt>
+      <dd>{t('detail.pointsUsedValue', { points: pointsSpent.points, off: money(pointsSpent.discountMinor) ?? '' })}</dd>
+    </div>
+  ) : null;
   /*
    * QA 2026-11-14, F21 — a bill every unit of which came back has nothing on it to put on paper: the API's bill is only
    * what was delivered and kept (`readBill`), so it answers the receipt preview 404 "That bill was not found", and the
@@ -321,7 +333,8 @@ export function OrderClient({
       <div className={`page-body ord-page ord-detail ${hasBar ? 'has-bar' : ''} ${hasSide ? 'has-side' : ''}`} aria-busy={busy || undefined}>
         <div className="ord-d-main">
           <section className="ord-d-head">
-            <span className={`ord-state-chip ord-s-${order.known ? order.status : 'unknown'}`}>{stateWord(order.status)}</span>
+            {/* QA, 2026-12-29 — a counter order is `done` once rung up; until it is paid it says so, as the list and Home do. */}
+            <span className={`ord-state-chip ${order.paymentPending ? 'ord-s-waiting' : `ord-s-${order.known ? order.status : 'unknown'}`}`}>{order.paymentPending ? t('list.paymentPending') : stateWord(order.status)}</span>
             <span className="ord-d-meta">
               {when(order.soldAt)} · {channelWord(order.channel)}
               {/* Develop QA 2026-12-04 (D2) — a shop's bill titled by its number says no "Order #…" as well: one bill, one
@@ -435,7 +448,7 @@ export function OrderClient({
               <p className="ord-d-warn">{t('detail.noLines')}</p>
             ) : (
               <ul className="ord-d-lines">
-                {order.lines.map((l) => (
+                {order.lines.map((l, i) => (
                   <li key={l.id}>
                     <span className="ord-d-line-name">
                       {l.name}
@@ -444,7 +457,7 @@ export function OrderClient({
                       {l.swappedFromId ? <span className="ord-d-quiet"> · {t('detail.swap.swappedFrom', { name: sizeIn(order.lines.find((o) => o.id === l.swappedFromId)?.name ?? '') })}</span> : null}
                     </span>
                     <span className="ord-d-line-qty">{t('detail.times', { count: l.qty })}</span>
-                    {l.paidMinor !== undefined ? <span className="ord-d-line-amount">{money(l.paidMinor)}</span> : null}
+                    {l.paidMinor !== undefined ? <span className="ord-d-line-amount">{money(lineAmounts[i]!)}</span> : null}
                     {canSwap && l.swappable ? (
                       <button type="button" className="btn btn-ghost ord-d-line-swap" onClick={() => setSwapping(l.id)}>
                         {t('detail.swap.action')}
@@ -453,9 +466,9 @@ export function OrderClient({
                     {/* Jira GRW-784 — which batches the line took ("Batch B-221 × 6"). Sent for the owner and a manager only. */}
                     {l.batches && l.batches.length > 0 ? (
                       <ul className="ord-d-line-batches" aria-label={t('detail.batchesTitle')}>
-                        {l.batches.map((b, i) => {
+                        {l.batches.map((b, n) => {
                           const w = batchWords(b, locale);
-                          return <li key={`${b.batchNo ?? ''}|${b.expiresOn ?? ''}|${i}`}>{t(`detail.${w.key}`, w.values)}</li>;
+                          return <li key={`${b.batchNo ?? ''}|${b.expiresOn ?? ''}|${n}`}>{t(`detail.${w.key}`, w.values)}</li>;
                         })}
                       </ul>
                     ) : null}
@@ -517,11 +530,26 @@ export function OrderClient({
               <section className="ord-d-block" aria-label={t('detail.moneyTitle')}>
                 <h2>{t('detail.moneyTitle')}</h2>
                 <dl className="ord-d-money">
-                  {/* QA 2026-11-15 — the discount the counter gave: the lines carry what was charged and said nothing of it. */}
-                  {billDiscountMinor !== null ? (
+                  {/* QA 2026-11-15 — the discount the counter gave: the lines carry what was charged and said nothing of it.
+                      QA 2026-12-29 — the lines carry what the till drew now (`orderLineAmounts`): less this, they come to the total. */}
+                  {/* QA, 2026-12-29 — a coupon by its name, never inside "Discount on the bill". */}
+                  {/* QA, 2026-12-29 — a total typed up at the till: the lines stay at their prices, as on the paid screen. */}
+                  {off.addedMinor > 0 ? (
+                    <div>
+                      <dt>{t('detail.added')}</dt>
+                      <dd>+{money(off.addedMinor)}</dd>
+                    </div>
+                  ) : null}
+                  {off.offers.map((o) => (
+                    <div key={`${o.kind}-${o.name}`} className="ord-d-discount">
+                      <dt>{o.name}</dt>
+                      <dd>−{money(o.offMinor)}</dd>
+                    </div>
+                  ))}
+                  {off.restMinor > 0 ? (
                     <div className="ord-d-discount">
                       <dt>{t('detail.discountGiven')}</dt>
-                      <dd>−{money(billDiscountMinor)}</dd>
+                      <dd>−{money(off.restMinor)}</dd>
                     </div>
                   ) : null}
                   {/* Jira GRW-725 — why the owner gave the whole bill free, kept on the bill (0195). */}
@@ -531,22 +559,25 @@ export function OrderClient({
                       <dd>{order.discountReason}</dd>
                     </div>
                   ) : null}
+                  {pointsAbove ? pointsRow : null}
                   <div>
                     <dt>{t('detail.total')}</dt>
-                    <dd>{money(order.totalMinor)}</dd>
+                    <dd>{money((order.totalMinor ?? 0) + (order.refundedMinor ?? 0))}</dd>
                   </div>
+                  {/* QA, 2026-12-29 — the lines are as they were sold, so is the Total; it was what was left, with "Given back" below it. */}
                   {order.refundedMinor ? (
-                    <div>
-                      <dt>{t('detail.givenBack')}</dt>
-                      <dd>{money(order.refundedMinor)}</dd>
-                    </div>
+                    <>
+                      <div>
+                        <dt>{t('detail.givenBack')}</dt>
+                        <dd>−{money(order.refundedMinor)}</dd>
+                      </div>
+                      <div>
+                        <dt>{t('detail.billNow')}</dt>
+                        <dd>{money(order.totalMinor)}</dd>
+                      </div>
+                    </>
                   ) : null}
-                  {order.rewardPoints ? (
-                    <div className="ord-d-note">
-                      <dt>{t('detail.pointsUsed')}</dt>
-                      <dd>{t('detail.pointsUsedValue', { points: order.rewardPoints.points, off: money(order.rewardPoints.discountMinor) ?? '' })}</dd>
-                    </div>
-                  ) : null}
+                  {pointsAbove ? null : pointsRow}
                   {/* Owner, 2026-12-26 — every change made after the bill was paid: what, how it went back, who, when, why. */}
                   {(order.billEdits ?? []).map((e) => (
                     <div key={`${e.at}-${e.afterMinor}`} className="ord-d-note ord-d-bill-edit">

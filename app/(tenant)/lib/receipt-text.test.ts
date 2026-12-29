@@ -512,3 +512,38 @@ describe('Graphic Receipt Card model, structured WhatsApp text, and optional Rew
     );
   });
 });
+
+/** QA, 2026-12-29 — two ropes ₹299, GST on top ₹32.29, total ₹301.39: the coupon SAVE10 had taken ₹29.90 and was named nowhere. */
+describe('a coupon on the bill is named, as a typed discount is', () => {
+  const rupees = (minor: number) => `₹${(minor / 100).toLocaleString('en-IN')}`;
+  const words: ReceiptCopy = { ...copy, discount: (a) => `Discount: −${a}`, tax: (a) => `GST added on top: ${a}`, rewardRedeemed: (p, a) => `Reward points used (${p}): −${a}` };
+  const ropes = { businessName: 'Champion Sports', branchName: null, when: '29 Dec', tokenNo: null, stylist: null, singles: [], pkg: null, products: [{ name: 'Skipping rope', amountMinor: 14950 }, { name: 'Skipping rope', amountMinor: 14950 }], paidBy: 'Card' };
+  const amount = (a: string) => Number(a.replace(/[^0-9.]/g, '')) * (/−/.test(a) ? -1 : 1);
+  const adds = (input: Parameters<typeof receiptRows>[0]) => {
+    const card = parseReceiptCard(receiptRows(input, words, rupees));
+    const sum = [...card.items.map((i) => amount(i.amount)), ...card.adjustments.map((a) => amount(a.amount))].reduce((n, x) => n + x, 0);
+    expect(sum).toBeCloseTo(amount(card.totalAmount), 2);
+    return card.adjustments;
+  };
+
+  it('SAVE10 −₹29.90 and the GST: ₹299 comes to ₹301.39, and the saving is said', () => {
+    const input = { ...ropes, offers: [{ name: 'SAVE10', offMinor: 2990 }], taxMinor: 3229, totalMinor: 30139 };
+    expect(adds(input)).toEqual([
+      { label: 'SAVE10', amount: '−₹29.9', isDiscount: true },
+      { label: 'GST added on top', amount: '₹32.29', isDiscount: false },
+    ]);
+    expect(formatStructuredWhatsappText(receiptRows(input, words, rupees))).toContain('SAVE10');
+    expect(rowsToText(receiptRows(input, words, rupees))).toContain(words.saved('₹29.9'));
+  });
+
+  it('a coupon with a typed discount, points and GST: a line each, and they add up', () => {
+    const input = { ...ropes, adjustMinor: -2000, offers: [{ name: 'Buy 2: get 5% off', offMinor: 1000 }, { name: 'SAVE10', offMinor: 2690 }], rewards: { redeemedPoints: 10, redeemedMinor: 1000 }, taxMinor: 2786, totalMinor: 29900 - 2000 - 1000 - 2690 - 1000 + 2786 };
+    expect(adds(input).map((a) => a.label)).toEqual(['Discount', 'Buy 2: get 5% off', 'SAVE10', 'Reward points used (10)', 'GST added on top']);
+  });
+
+  it('the till hands over the offers the bill took, and the GST on top where it has it', () => {
+    const flow = readFileSync(new URL('../appointments/new/PayFlow.tsx', import.meta.url), 'utf8');
+    expect(flow).toContain('const offersTaken = offersHere && !pending ? [...billOffers.bogo, ...(billOffers.couponKept && billOffers.coupon ? [billOffers.coupon] : [])] : [];');
+    expect(flow).toMatch(/offers: offersTaken,\s*totalMinor: paidMinor,/);
+  });
+});
