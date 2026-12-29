@@ -24,8 +24,8 @@ describe('the line', () => {
   });
 
   it('is drawn for a day of app orders alone, which has no counter split to hang it on', () => {
-    expect(hero).toMatch(/if \(\(slices\.length === 0 && apps === 0\) \|\| total === 0\) return/);
-    expect(shop).toMatch(/\(phoneFigures\.byPaymentMode\.length > 0 \|\| \(phoneFigures\.fromAppsMinor \?\? 0\) > 0\) && phoneFigures\.takingsMinor > 0/);
+    expect(hero).toMatch(/if \(!anyWay\(slices\) && \(apps === 0 \|\| total === 0\)\) return/);
+    expect(shop).toMatch(/anyWay\(phoneFigures\.byPaymentMode\) \|\| \(\(phoneFigures\.fromAppsMinor \?\? 0\) > 0 && phoneFigures\.takingsMinor > 0\)/);
   });
 });
 

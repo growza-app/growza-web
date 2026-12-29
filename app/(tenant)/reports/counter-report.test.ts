@@ -230,6 +230,18 @@ describe('the strategy playbook and channel/payment mix', () => {
     expect(hiOut).toContain('काउंटर ₹18,000 (66%)');
     expect(hiOut).not.toContain('How to sell more');
   });
+
+  it('a way that gave back more than it took says its amount and no percent', () => {
+    // Retail QA 2026-12-29 — a UPI bill given back in cash read "UPI ₹2,895 (145%) · Cash −₹895 (−45%)".
+    const strategy = { ...withStrategy.strategy!, byPaymentMode: [{ mode: 'upi' as const, valueMinor: '289488', sharePct: 100 }, { mode: 'cash' as const, valueMinor: '-89488', sharePct: null }] };
+    for (const locale of ['en', 'hi'] as const) {
+      const out = render(locale, { ...withStrategy, strategy });
+      const pills = [...out.matchAll(/<span class="cr-mix-pill">(.*?)<\/span>/g)].map((m) => text(m[1]!));
+      expect(pills.at(-2)).toMatch(/\(100%\)$/);
+      expect(pills.at(-1)).toContain('894.88');
+      expect(pills.at(-1)).not.toContain('%');
+    }
+  });
 });
 
 describe('the message files', () => {
