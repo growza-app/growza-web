@@ -13,7 +13,7 @@ let till: HeldTill;
 let online = true;
 vi.mock('../lib/offline-till', async (real) => ({ ...(await real<object>()), useHeldTill: () => till, useOnline: () => online }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/orders' }));
-import { OfflineTillBar, tryTime } from './OfflineTillBar';
+import { OfflineTillBar, RefusedBillDialog, tryTime } from './OfflineTillBar';
 import { SessionProvider, useMayBill, type SessionInfo } from './SessionProvider';
 
 const read = (p: string) => readFileSync(resolve(__dirname, p), 'utf8');
@@ -37,6 +37,32 @@ beforeEach(() => {
   till = { bills: [], damaged: [], notices: [], problem: null, unmoved: false, again: false, lowSpace: false, mayClear: false, round: null, signedOut: false, until: null, retryAt: null };
 });
 afterEach(() => vi.useRealTimers());
+
+describe('Jira GRW-798 — a refused bill, opened from the till’s question', () => {
+  const open = (lang: 'en' | 'hi' = 'en') => words(page(createElement(RefusedBillDialog, { id: 'b1', branches: ['mg'], onRetry: () => undefined, onClose: () => undefined }), lang));
+  it('says its number, its amount, its reason, that it does not go by itself, and has Retry', () => {
+    till.bills = [bill(1, { state: 'refused', reason: 'Only 1 left of Bat' })];
+    expect(open()).toBe('Bill A01 of ₹100 was refused Only 1 left of Bat It does not go by itself. Do not bill it again. Put this right, then tap Retry. Close Retry');
+    expect(open('hi')).toContain('अपने आप नहीं जाएगा');
+    expect(open('hi')).toContain('फिर से भेजें');
+  });
+  it('no internet: Retry says so. Saved before: nothing to retry. Sent meanwhile: nothing is shown', () => {
+    till.bills = [bill(1, { state: 'refused', reason: 'x' })];
+    online = false;
+    expect(open()).toContain('Needs internet');
+    online = true;
+    till.bills = [bill(1, { state: 'refused', code: 'idempotency_key_in_use' })];
+    expect(open()).toContain('An earlier version of this bill is already saved.');
+    expect(open()).not.toContain('Retry');
+    till.bills = [];
+    expect(open()).toBe('');
+  });
+  it('too many bills that cannot be saved today: the bill is still here, in both languages', () => {
+    till.bills = [bill(1, { reason: 'Too many', code: 'too_many_not_saved', tries: 1, nextAt: AT })];
+    expect(words(html())).toContain('1 bill cannot be sent yet: Too many bills could not be saved today. It stays on this phone and is sent again.');
+    expect(words(html('hi'))).toContain('आज बहुत ज़्यादा बिल सेव नहीं हो सके।');
+  });
+});
 
 describe('the words of the story', () => {
   it('a bill the server failed on: how many wait and when it is tried next', () => {

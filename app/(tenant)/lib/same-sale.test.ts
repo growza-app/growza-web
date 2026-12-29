@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { StoredBill } from './offline-bill-check';
-import { waitingTwin } from './same-sale';
+import { twinWords, waitingTwin } from './same-sale';
 
 /** Jira GRW-798 (FR-9) — the same customer and the same amount within two hours of a bill that still waits here: it is asked about, not sold twice. */
 const NOW = Date.parse('2026-12-29T10:30:00.000Z');
@@ -19,6 +20,14 @@ describe('waitingTwin', () => {
   });
   it('one the server refused is asked about too', () => {
     expect(twin({ ...meena, state: 'refused' }, sale({ phone: '9845311101' }))).toBe('A05');
+  });
+  it('one that waits goes by itself; one that was refused does not, so other words are said of it, in both languages', () => {
+    expect(twinWords({ ...meena, state: 'waiting' })).toEqual({ body: 'body', yes: 'yes', kept: 'kept' });
+    expect(twinWords({ ...meena, state: 'refused' })).toEqual({ body: 'refusedBody', yes: 'refusedYes', kept: 'refusedKept' });
+    const [en, hi] = ['en', 'hi'].map((l) => (JSON.parse(readFileSync(new URL(`../../../messages/${l}.json`, import.meta.url), 'utf8')) as { payFlow: { sameSale: Record<string, string> } }).payFlow.sameSale);
+    expect(en!.refusedBody).toBe('Bill {token} of {amount} for this customer, taken at {time}, is on this phone but was refused. It does not go by itself.');
+    for (const key of ['refusedBody', 'refusedYes', 'refusedKept']) expect(hi![key], key).toMatch(/[\u0900-\u097F]/);
+    for (const said of [en!, hi!]) for (const place of ['{token}', '{amount}', '{time}']) expect(said.refusedBody).toContain(place);
   });
   it.each([
     ['another number under the same name', sale({ name: 'Meena Rao', phone: '9845311102' })],

@@ -14,6 +14,10 @@ function sameCustomer(kept: StoredBill['body'], who: { id?: string; name?: strin
   return name !== null && name === plain(who.name);
 }
 
+/** What the till says of it (`payFlow.sameSale`): a refused bill does not go by itself, so nobody may be told that it does. */
+export const twinWords = (bill: StoredBill) =>
+  bill.state === 'refused' ? ({ body: 'refusedBody', yes: 'refusedYes', kept: 'refusedKept' } as const) : ({ body: 'body', yes: 'yes', kept: 'kept' } as const);
+
 /**
  * Jira GRW-798 (FR-9) — a bill this device still keeps for the same customer, of the same amount, taken in the last two hours: rung up again
  * because the first one looked lost, it is sold twice. The till asks before it takes the money. Never on a bill with no customer.

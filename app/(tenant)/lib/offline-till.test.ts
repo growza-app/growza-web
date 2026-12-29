@@ -223,7 +223,8 @@ describe('the loopholes (owner, 2026-11-17)', () => {
     expect(device.idb.rows('bills')[0]).toMatchObject({ state: 'refused', code: 'idempotency_key_in_use' });
     const bar = readFileSync(path.join(__dirname, '../components/OfflineTillBar.tsx'), 'utf8');
     expect(bar).toContain("const savedBefore = (i: StoredBill) => i.code === 'idempotency_key_in_use';");
-    expect(bar).toContain("{i.savedAs ? t('alreadySaved', { no: i.savedAs }) : savedBefore(i) ? t('changedSaved', { menu: salesMenu }) : (i.reason ?? t('failedUnknown'))}");
+    expect(bar).toContain('{why(i)}');
+    expect(bar).toContain("(i.savedAs ? t('alreadySaved', { no: i.savedAs }) : savedBefore(i) ? t('changedSaved', { menu: salesMenu }) : (i.reason ?? t('failedUnknown')))");
     expect(bar).toMatch(/\{savedBefore\(i\) \? null : \(\s*<button [^\n]*retryOfflineOrder/);
     expect(bar).toMatch(/savedBefore\(removing\)\s*\? t\('removeSavedBody', \{ menu: salesMenu \}\)\s*: t\('removeBody'/);
     for (const lang of ['en', 'hi']) {

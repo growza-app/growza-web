@@ -46,6 +46,14 @@ describe('the till and the device’s answer', () => {
     const dialog = src.slice(src.indexOf('const twinDialog = '), src.indexOf('const queuedPrint ='));
     expect(dialog.slice(dialog.indexOf('onCancel='))).not.toContain('completePay');
     expect(src.match(/\{twinDialog\}/g), 'the phone and the laptop').toHaveLength(2);
+    // One that was refused does not go by itself: it is opened, with its reason and Retry.
+    expect(dialog).toContain("if (twin.bill.state === 'refused') setOpened(twin.bill.id);");
+    expect(dialog).toContain('<RefusedBillDialog');
+  });
+
+  it('Jira GRW-798 — it keeps what each line was given and by which offer, and who took the money', () => {
+    expect(save).toContain('...(billOffers.lineOffers ? { offers: (billOffers.lineOffers[i] ?? []).map(({ offerId, kind, offMinor }) => ({ offerId, kind, offMinor })) } : {}),');
+    expect(save).toContain('takenAt: takenAt.toISOString(), ...(session?.userId ? { takenBy: session.userId } : {}) }');
   });
 
   it('security — a customer on file is kept as their id, with no name or phone; one typed now, as typed', () => {

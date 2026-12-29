@@ -30,6 +30,49 @@ const IconOffline = () => (
   </svg>
 );
 
+/** What waits here, and who would send it. */
+function useSender(branches: readonly string[]) {
+  const session = useSession();
+  const till = useHeldTill();
+  const heldTo = (till.heldTo === undefined ? session?.heldTo : till.heldTo) ?? null;
+  return { till, who: { tenantId: session?.tenantId ?? null, userId: session?.userId ?? null, branches, heldTo } };
+}
+
+/** Why a bill was refused: in words of ours when it is saved already, else the server's. */
+function useWhyRefused() {
+  const t = useTranslations('payFlow.offline');
+  const salesMenu = useSalesMenu();
+  return (i: StoredBill) => (i.savedAs ? t('alreadySaved', { no: i.savedAs }) : savedBefore(i) ? t('changedSaved', { menu: salesMenu }) : (i.reason ?? t('failedUnknown')));
+}
+
+/** Jira GRW-798 — one refused bill, opened from "Is this the same sale?": it does not go by itself. */
+export function RefusedBillDialog({ id, branches, onRetry, onClose }: { id: string; branches: readonly string[]; onRetry: (token: string) => void; onClose: () => void }) {
+  const t = useTranslations('payFlow.offline');
+  const online = useOnline();
+  const why = useWhyRefused();
+  const { till, who } = useSender(branches);
+  const bill = till.bills.find((i) => i.id === id && i.state === 'refused');
+  if (!bill) return null;
+  const saved = savedBefore(bill);
+  return (
+    <ConfirmDialog
+      title={t('refusedTitle', { token: bill.token, amount: formatMoney(String(bill.totalMinor)) })}
+      body={why(bill)}
+      detail={saved ? undefined : t('refusedDetail')}
+      confirmLabel={saved ? t('ok') : online ? t('retry') : t('needsInternet')}
+      cancelLabel={t('close')}
+      held={!saved && !online}
+      onConfirm={() => {
+        onClose();
+        if (saved) return;
+        onRetry(bill.token);
+        void retryOfflineOrder(id, who);
+      }}
+      onCancel={onClose}
+    />
+  );
+}
+
 /** The till draws the bar over itself: then the shell does not draw it a second time above the page. */
 let onTill = 0;
 const drawn = new Set<() => void>();
@@ -84,6 +127,7 @@ export function OfflineTillBar({
 }) {
   const t = useTranslations('payFlow.offline');
   const { customer } = useNouns();
+  const why = useWhyRefused();
   const salesMenu = useSalesMenu();
   const online = useOnline();
   const locale = useLocale();
@@ -94,8 +138,7 @@ export function OfflineTillBar({
     count(1);
     return () => count(-1);
   }, [shell]);
-  const till = useHeldTill();
-  const who = { tenantId: session?.tenantId ?? null, userId: session?.userId ?? null, branches, heldTo: (till.heldTo === undefined ? session?.heldTo : till.heldTo) ?? null };
+  const { till, who } = useSender(branches);
   const held = till.bills.filter((i) => maySend(i, who));
   const elsewhere = till.bills.filter((i) => ofBusiness(i, who)).length - held.length;
   const renamed = till.notices.filter((r) => ofBusiness(r, who));
@@ -105,7 +148,8 @@ export function OfflineTillBar({
   const waiting = waits.length;
   const failed = held.filter((i) => i.state === 'refused');
   // What the server said of this sign-in, not of the bill: it is tried again, and somebody may put it right meanwhile.
-  const reasons = [...new Set(waits.flatMap((i) => i.reason ?? []))].map((reason) => t('waitsFor', { n: waits.filter((i) => i.reason === reason).length, reason }));
+  const waitsFor = (i: StoredBill) => (i.code === 'too_many_not_saved' ? t('tooManyNotSaved') : i.reason);
+  const reasons = [...new Set(waits.flatMap((i) => waitsFor(i) ?? []))].map((reason) => t('waitsFor', { n: waits.filter((i) => waitsFor(i) === reason).length, reason }));
   // One that no longer says whose it is, is said at every business of this device: only that there is one.
   const damaged = till.damaged.filter((d) => d.branch === null || branches.includes(d.branch)).length;
   const needHelp = failed.length + damaged;
@@ -211,7 +255,7 @@ export function OfflineTillBar({
                       {t('removeFailed')}
                     </span>
                   ) : null}
-                  <span className="otb-failed-why">{i.savedAs ? t('alreadySaved', { no: i.savedAs }) : savedBefore(i) ? t('changedSaved', { menu: salesMenu }) : (i.reason ?? t('failedUnknown'))}</span>
+                  <span className="otb-failed-why">{why(i)}</span>
                 </span>
                 <span className="otb-actions">
                   {savedBefore(i) ? null : (

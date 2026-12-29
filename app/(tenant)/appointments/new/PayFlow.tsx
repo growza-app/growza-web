@@ -85,11 +85,11 @@ import { changedWords } from '../../lib/sent-again';
 import { useSalesMenu } from '../../lib/use-sales-menu';
 import { hasOrderQueue } from '../../lib/areas';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { waitingTwin } from '../../lib/same-sale';
+import { twinWords, waitingTwin } from '../../lib/same-sale';
 import type { StoredBill } from '../../lib/offline-bill-check';
 import { hasLastWord, lostAfter, neverArrived, noAnswer, type LostSend, tillLetter, deviceKey, useAnsweredAs, useOfflineOrders, useOfflineTill, useOnline, type AnsweredSale } from '../../lib/offline-till';
 import { keep } from '../../lib/offline-bills';
-import { OfflineTillBar } from '../../components/OfflineTillBar';
+import { OfflineTillBar, RefusedBillDialog } from '../../components/OfflineTillBar';
 import { DiscountSheet } from './DiscountSheet';
 import { freeBillBlock, isFreeBill, shownPercent } from './bill-discount';
 import { FreeBillReason } from './FreeBillReason';
@@ -1690,6 +1690,8 @@ export function PayFlow({
   const paying = useRef(false);
   const keptHere = useOfflineOrders();
   const [twin, setTwin] = useState<{ bill: StoredBill; mode: PaymentMode } | null>(null);
+  /** Jira GRW-798 — and one of them that was refused, opened: its reason, and Retry. */
+  const [opened, setOpened] = useState<string | null>(null);
   /** The bill somebody said is a new sale. */
   const newSale = useRef<string | null>(null);
   /** The save itself, once what is owed is known. */
@@ -1868,12 +1870,13 @@ export function PayFlow({
               const kept = await keep({
                 id: attemptKey, tenantId: session?.tenantId ?? null, branch: tillAt, letter, takenAt: takenAt.toISOString(),
                 day: new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(takenAt),
-                lines: productLines.map((p) => {
+                lines: productLines.map((p, i) => {
                   const key = productLineKey(p.productId, p.variantId, p.addons);
                   const { name, size } = splitSized(lines.find((l) => lineKey(l) === key)?.name ?? '', Boolean(p.variantId));
                   return {
                     productId: p.productId, ...(p.variantId ? { variantId: p.variantId } : {}), ...(p.addons ? { addons: p.addons } : {}), name, ...(size ? { size } : {}),
                     qty: p.qty, listMinor: p.drawnMinor ?? p.paidMinor, paidMinor: p.paidMinor,
+                    ...(billOffers.lineOffers ? { offers: (billOffers.lineOffers[i] ?? []).map(({ offerId, kind, offMinor }) => ({ offerId, kind, offMinor })) } : {}),
                   };
                 }),
                 discountMinor: listMinor - totalMinor,
@@ -1883,7 +1886,7 @@ export function PayFlow({
                 payments: ways,
                 // Security 2026-12-29 — a customer on file is their id: no name or phone is left on the device.
                 customer: client.kind === 'none' ? {} : client.kind === 'existing' ? { id: client.id } : { ...(client.name ? { name: client.name } : {}), ...(client.phone ? { phone: client.phone } : {}) },
-                bodyFor: (tokenNo) => ({ ...common, noStylist: true, location: tillAt, idempotencyKey: attemptKey, offline: { deviceKey: device, tokenNo, takenAt: takenAt.toISOString() } }),
+                bodyFor: (tokenNo) => ({ ...common, noStylist: true, location: tillAt, idempotencyKey: attemptKey, offline: { deviceKey: device, tokenNo, takenAt: takenAt.toISOString(), ...(session?.userId ? { takenBy: session.userId } : {}) } }),
               });
               // Kept before as another bill (on Hold, opened in two tabs): refused, as the server would, in words of its own. It is not in
               // the menu yet, and rung up again it is sold twice. The way on, a new bill, is beside it.
@@ -2612,9 +2615,9 @@ export function PayFlow({
   const twinDialog = twin ? (
     <ConfirmDialog
       title={t('sameSale.title')}
-      body={t('sameSale.body', { token: twin.bill.token, amount: formatMoney(String(twin.bill.totalMinor), 'INR', locale), time: savedAtWords(twin.bill.takenAt) })}
+      body={t(`sameSale.${twinWords(twin.bill).body}`, { token: twin.bill.token, amount: formatMoney(String(twin.bill.totalMinor), 'INR', locale), time: savedAtWords(twin.bill.takenAt) })}
       confirmLabel={t('sameSale.no')}
-      cancelLabel={t('sameSale.yes')}
+      cancelLabel={t(`sameSale.${twinWords(twin.bill).yes}`)}
       tone="danger"
       onConfirm={() => {
         newSale.current = attemptKey;
@@ -2624,9 +2627,12 @@ export function PayFlow({
       }}
       onCancel={() => {
         setTwin(null);
-        setError(t('sameSale.kept', { token: twin.bill.token }));
+        setError(t(`sameSale.${twinWords(twin.bill).kept}`, { token: twin.bill.token }));
+        if (twin.bill.state === 'refused') setOpened(twin.bill.id);
       }}
     />
+  ) : opened ? (
+    <RefusedBillDialog id={opened} branches={tillBranches} onRetry={(token) => setError(t('sameSale.kept', { token }))} onClose={() => setOpened(null)} />
   ) : null;
   const queuedPrint =
     queuedBanner?.saleId && queuedBanner.kot ? (

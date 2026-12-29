@@ -4009,7 +4009,11 @@
       "signIn": "Sign in to send {n, plural, one {# waiting bill} other {# waiting bills}}.",
       "signInGo": "Sign in",
       "sendNow": "Send now",
-      "progress": "{sent} of {total} sent"
+      "progress": "{sent} of {total} sent",
+      "refusedTitle": "Bill {token} of {amount} was refused",
+      "refusedDetail": "It does not go by itself. Do not bill it again. Put this right, then tap Retry.",
+      "close": "Close",
+      "tooManyNotSaved": "Too many bills could not be saved today. It stays on this phone and is sent again."
     },
     "choices": {
       "close": "Close",
@@ -4355,7 +4359,10 @@
       "body": "Bill {token} of {amount} for this customer, taken at {time}, is still on this phone and waits to be sent.",
       "yes": "Yes, same sale",
       "no": "No, new sale",
-      "kept": "Not billed again. This sale is bill {token}. It is sent when you are online."
+      "kept": "Not billed again. This sale is bill {token}. It is sent when you are online.",
+      "refusedBody": "Bill {token} of {amount} for this customer, taken at {time}, is on this phone but was refused. It does not go by itself.",
+      "refusedYes": "Yes, open that bill",
+      "refusedKept": "Not billed again. This sale is bill {token}. It needs help before it can be sent."
     }
   },
   "help": {
