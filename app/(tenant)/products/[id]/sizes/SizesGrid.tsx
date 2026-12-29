@@ -2,6 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { api, ApiError } from '../../../lib/api';
 import AppLink from '../../../../shared/AppLink';
 import type { ProductSizes } from '../../../lib/api-types';
@@ -74,6 +75,7 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
   const t = useTranslations('products.sizes');
   const tp = useTranslations('products');
   const writable = useWritable();
+  const router = useRouter();
   const initial = useMemo(() => {
     const loaded = initialState(sizes);
     return counted ? loaded : { ...loaded, state: fillUncounted(loaded.state, loaded.baseline) };
@@ -125,6 +127,8 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
   // food cost comes from its recipes, so the column is a counted shop's.
   const seesCost = counted && sizes.product.costMinor !== undefined;
   const retiring = willRetire(state, baseline);
+  /** QA, 29 Dec 2026 — the pieces on them: Stock and the till leave out a size that is off, and nothing said so. */
+  const retiringStock = retiring.reduce((n, r) => n + r.stock, 0);
   const locked: [Set<string>, Set<string>] = [lockedValues(baseline, 0), lockedValues(baseline, 1)];
   const secondLocked = baseline.sizes.some((s) => s.option2 !== null);
   const off = offSale(state, baseline);
@@ -162,13 +166,16 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
     if (text.trim() === '') return;
     let repeats = 0;
     let tooMany = false;
+    // QA, 29 Dec 2026 — the first colour of a product counted by size takes every piece: said as it happens.
+    const moves = i === 1 && colourValues.length === 0 && baseline.sizes.some((s) => s.option2 === null) ? grandTotal : 0;
+    const first = moves > 0 ? addAxisValues(state, i, text).state.axes[1]?.values[0] : undefined;
     edit((s) => {
       const r = addAxisValues(s, i, text);
       repeats = r.repeats;
       tooMany = r.tooMany;
       return r.state;
     });
-    setNote([repeats > 0 ? t('repeats', { count: repeats }) : '', tooMany ? t('tooMany', { max: MAX_VALUES }) : ''].filter(Boolean).join(' ') || null);
+    setNote([first ? t('goToColour', { count: moves, name: first }) : '', repeats > 0 ? t('repeats', { count: repeats }) : '', tooMany ? t('tooMany', { max: MAX_VALUES }) : ''].filter(Boolean).join(' ') || null);
   };
 
   const add = (i: 0 | 1) => {
@@ -197,9 +204,11 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
   };
 
   /** "Size 30 is now 20. Look again before you save." — three sizes by name at most, so it is read. */
-  const clashWords = (all: readonly Clash[], left: boolean): string => {
+  const clashWords = (all: readonly Clash[], left: boolean, axesNow: ProductSizes['axes'] = baseline.axes): string => {
     const named = all.filter((c) => c.kind !== 'other');
-    if (named.length === 0) return t('changedKept');
+    // QA, 29 Dec 2026 — an option renamed by somebody else was "Someone changed these sizes", with no word of what.
+    const renamed = axesNow.flatMap((a, i) => (baseline.axes[i] && baseline.axes[i].name !== a.name ? [t('renamedNow', { from: baseline.axes[i].name, to: a.name })] : []));
+    if (named.length === 0) return [...renamed, t('changedKept')].join(' ');
     // The sizes somebody took out are said together, first.
     const gone = named.filter((c) => c.kind === 'gone');
     const rest = named.filter((c) => c.kind !== 'gone').slice(0, 3);
@@ -214,7 +223,7 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
       gone.length > 0
         ? t('goneNow', { name: gone.slice(0, 3).map((c) => c.label).join(', ') })
         : '';
-    return [goneWords, ...each, more > 0 ? t('moreNow', { count: more }) : '', named.length < all.length ? t('changedKept') : left ? t('lookAgain') : ''].filter(Boolean).join(' ');
+    return [...renamed, goneWords, ...each, more > 0 ? t('moreNow', { count: more }) : '', named.length < all.length ? t('changedKept') : left ? t('lookAgain') : ''].filter(Boolean).join(' ');
   };
 
   /** The clashes said above Save now, and their words: how a refresh tells them from another error. */
@@ -240,13 +249,16 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
     const saying = error !== null && error === said.current.words;
     if (!saying && next.clashes.length === 0) return;
     const all = saying && left ? withEarlier(said.current.all, next) : next.clashes;
-    if (all.length > 0) sayClashes(all, clashWords(all, left));
+    if (all.length > 0) sayClashes(all, clashWords(all, left, now.axes));
     // "What you typed is kept", with no size named, is so while there is something to save.
     else if (!left || said.current.all.length > 0) sayClashes([], null);
   }, notRead);
 
   const save = async () => {
     if (busy || !dirty || badCount) return;
+    // QA, 29 Dec 2026 — "UK 10" still in the "Add to Size" box: "All changes saved" was said, and it was not one of them.
+    const left = state.axes.findIndex((_, i) => drafts[i as 0 | 1].trim() !== '') as 0 | 1 | -1;
+    if (left !== -1) return refuse(t('notAdded', { name: drafts[left].trim() }));
     const bad = problems(state);
     if (bad[0]) {
       refuse(t(bad[0].issue === 'cost' ? 'badCost' : 'badPrice', { name: bad[0].label }), bad.map((b) => b.key));
@@ -265,6 +277,8 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
       setOwnStock(0);
       setJustSaved(true);
       setNote(null);
+      // QA, 29 Dec 2026 — browser Back, then Forward, showed the page the router had kept: 9, after 12 was saved.
+      router.refresh();
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && (err.field === 'version' || err.field === 'counts')) {
         // Someone else changed the sizes: nothing was saved. Show what is there now under what was typed here, and say what changed.
@@ -277,7 +291,7 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
           // Saved is said only when all that was asked for is there: this very save had gone through and only its answer was lost, or
           // the other person did the same. A change that could not be kept is said, with nothing left to save too.
           const left = isDirty(next.state, next.baseline);
-          if (left || next.clashes.length > 0) sayClashes(next.clashes, clashWords(next.clashes, left));
+          if (left || next.clashes.length > 0) sayClashes(next.clashes, clashWords(next.clashes, left, current.axes));
           else setJustSaved(true);
         } else {
           // No copy of what is there now to show: reload, so the next save is made from the sizes as they are.
@@ -737,6 +751,7 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
       {retiring.length > 0 ? (
         <p className="szg-note szg-note-warn" role="status">
           {t('retiring', { count: retiring.length })}
+          {counted && retiringStock > 0 ? ` ${t('retiringStock', { count: retiringStock })}` : ''}
         </p>
       ) : null}
       {ownStockNote ? (

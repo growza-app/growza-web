@@ -205,6 +205,7 @@
 }
 
 .szg-val-chip-del {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -217,6 +218,13 @@
   background: transparent;
   color: var(--muted);
   cursor: pointer;
+}
+
+/* The cross is small; what a thumb has to hit is 44px. */
+.szg-val-chip-del::after {
+  content: '';
+  position: absolute;
+  inset: -0.625rem;
 }
 
 .szg-val-chip-del:hover {

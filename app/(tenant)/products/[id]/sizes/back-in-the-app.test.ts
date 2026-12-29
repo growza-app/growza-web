@@ -10,6 +10,8 @@ import { run } from '../../../lib/run-component';
  * is not typed follows the shop, and a number both people changed is named before the next Save.
  */
 const server = vi.hoisted(() => ({ productSizes: vi.fn(), saveSizeGrid: vi.fn(), me: vi.fn() }));
+const router = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock('next/navigation', async (real) => ({ ...(await real<object>()), useRouter: () => router }));
 vi.mock('react', async (real) => (await import('../../../lib/run-component')).withHooks(await real()));
 vi.mock('next-intl', async (real) => {
   const intl = await real<typeof import('next-intl')>();
@@ -63,6 +65,55 @@ const n32 = '32, how many';
 beforeEach(() => {
   server.productSizes.mockReset();
   server.saveSizeGrid.mockReset();
+});
+
+/** QA, 29 Dec 2026 — four things Save did or left out with no word. */
+describe('what Save does is said', () => {
+  const field = (s: ReturnType<typeof open>, id: string) => s.page.all('input').find((n) => n.props.id === id)!.props as { onChange: (e: object) => void };
+  const status = (s: ReturnType<typeof open>) => s.page.all('p').filter((n) => n.props.role === 'status').map((n) => n.words).join(' ');
+
+  it('a size typed and not added is not "saved": nothing is sent, and it is named', async () => {
+    const s = open(SizesGrid, shirt('v1', { '30': 9 }));
+    s.type(n30, '8');
+    field(s, 'szg-add-0').onChange({ target: { value: 'UK 10' } });
+    await s.page.press('Save');
+    expect(server.saveSizeGrid).not.toHaveBeenCalled();
+    expect(s.alert()).toContain('“UK 10” is not added yet.');
+  });
+
+  it('a blank box says what happens to the pieces on it; one with none says no more', () => {
+    const s = open(SizesGrid, shirt('v1', { '30': 5, '32': 4, '34': 0 }));
+    s.type('34, how many', '');
+    expect(status(s)).not.toContain('Stock does not count');
+    s.type(n30, '');
+    expect(status(s)).toContain('5 pieces on them stay on the shelf, but Stock does not count them');
+  });
+
+  it('the first colour of a product counted by size says it takes the pieces there are', async () => {
+    const s = open(SizesGrid, shirt('v1', { '30': 6, '32': 5 }));
+    await s.page.press('Add another option, like Colour');
+    await s.page.press('White');
+    expect(status(s)).toContain('The 11 pieces you have go to White.');
+    await s.page.press('Black');
+    expect(status(s)).not.toContain('go to');
+  });
+
+  it('after a save the page the router keeps is read again, so browser Forward does not bring the old count', async () => {
+    router.refresh.mockClear();
+    const s = open(SizesGrid, shirt('v1', { '30': 9 }));
+    s.type(n30, '12');
+    server.saveSizeGrid.mockResolvedValue(shirt('v2', { '30': 12 }));
+    await s.page.press('Save');
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('no answer is not "nothing was changed"', async () => {
+    const s = open(SizesGrid, shirt('v1', { '30': 9 }));
+    s.type(n30, '12');
+    server.saveSizeGrid.mockRejectedValue(new TypeError('Failed to fetch'));
+    await s.page.press('Save');
+    expect(s.alert()).toBe('Could not save the sizes. What you typed is kept. Check the internet, then save again.');
+  });
 });
 
 describe('the grid', () => {
@@ -121,7 +172,7 @@ describe('the grid', () => {
     const s = open(SizesGrid, listed('v1', 'Size', ['30', '32', '34']));
     optionName(s, 'Waist');
     await s.back(listed('v2', 'Inches', ['30', '32', '34']));
-    expect(s.alert()).toBe(KEPT);
+    expect(s.alert()).toBe(`Someone else renamed Size to Inches. ${KEPT}`);
     expect(s.page.all('input').some((n) => n.props.value === 'Waist')).toBe(true);
 
     const one = open(SizesGrid, listed('v1', 'Size', ['30', '32', '34']));
@@ -166,7 +217,7 @@ describe('the grid', () => {
     const named = open(SizesGrid, listed('v1', 'Size', ['30', '32', '34']));
     optionName(named, 'Waist');
     await named.back(listed('v2', 'Inches', ['30', '32', '34']));
-    expect(named.alert()).toBe(KEPT);
+    expect(named.alert()).toBe(`Someone else renamed Size to Inches. ${KEPT}`);
     await named.back(listed('v3', 'Waist', ['30', '32', '34']));
     expect(named.alert()).toBe('');
   });
