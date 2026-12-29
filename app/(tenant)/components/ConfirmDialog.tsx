@@ -20,6 +20,7 @@ export function ConfirmDialog({
   cancelLabel,
   tone = 'default',
   busy = false,
+  held = false,
   error,
   children,
   onConfirm,
@@ -33,6 +34,11 @@ export function ConfirmDialog({
   cancelLabel?: string;
   tone?: 'default' | 'danger';
   busy?: boolean;
+  /**
+   * Blind QA, 29 Dec 2026 — what the question says has just changed: the confirm button takes no tap yet (use-read-first.ts). It keeps
+   * its place and its focus, and Cancel and Escape work as ever.
+   */
+  held?: boolean;
   /**
    * Jira GRW-435 — why it was refused, shown without closing the dialog.
    *
@@ -63,6 +69,11 @@ export function ConfirmDialog({
     // Focus once, when the dialog opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // `busy` disables both buttons, and the browser takes the focus off a disabled button: a changed question starts from its way out again.
+  useEffect(() => {
+    if (held && !busy && !dialogRef.current?.contains(document.activeElement)) cancelRef.current?.focus();
+  }, [held, busy]);
 
   return (
     <div className="modal-backdrop" onClick={busy ? undefined : onCancel}>
@@ -95,7 +106,8 @@ export function ConfirmDialog({
             type="button"
             className={`btn ${tone === 'danger' ? 'btn-danger-solid' : ''}`}
             disabled={busy}
-            onClick={onConfirm}
+            aria-disabled={held || undefined}
+            onClick={held ? undefined : onConfirm}
           >
             {busy ? t('working') : (confirmLabel ?? t('confirm'))}
           </button>

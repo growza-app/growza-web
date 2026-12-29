@@ -338,6 +338,26 @@
   }
 }
 
+/*
+ * QA, 29 Dec 2026 — "Delete Washing and cleaning & 3 items" is longer than the space beside Cancel. On one line the words
+ * ran out of the red button to the left and lay over Cancel, so a tap in the middle of Cancel deleted the category and its
+ * products. In a question the words that can be anybody's (a category's name) wrap inside their button, and the way out
+ * keeps its own full width. `.confirm-modal.modal` outweighs the one-line rule above and `.btn`'s 44px floor.
+ */
+.confirm-modal.modal .modal-actions .btn {
+  min-width: 0;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.confirm-modal.modal .modal-actions .btn.btn-ghost {
+  flex: none;
+  min-width: 72px;
+  max-width: 60%;
+}
+
 /* ---------- services taken off, and the way back (Jira GRW-314) ---------- */
 .checkout-removed {
   margin-top: var(--sp-3, 12px);

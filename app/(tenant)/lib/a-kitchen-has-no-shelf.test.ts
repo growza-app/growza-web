@@ -160,7 +160,7 @@ describe('Home and the return sheet', () => {
      * sets `display: flex`, and a class beats the user agent's `[hidden] { display: none }`. The attribute was
      * there, the test passed, and the block was on the screen. A guard that a stylesheet can undo is not a guard.
      */
-    expect(ret).toMatch(/\{!counted \? null : \(\s*<div className="sls-ret-condition">/);
+    expect(ret).toMatch(/\{!counted \|\| comingBack\.length === 0 \? null : \(\s*<div className="sls-ret-condition">/);
     // On the ELEMENT, not in the comment above it that explains why it is gone.
     expect(ret).not.toMatch(/<div className="sls-ret-condition" hidden=/);
     // The rule that caused it, pinned: if this ever stops setting `display`, the reason above still holds.
@@ -206,7 +206,7 @@ describe('what the review found', () => {
   });
 
   it('a kitchen\'s return is never called damaged: the API says `restocked: false` for want of a shelf, not for damage', () => {
-    expect(ret).toMatch(/\{counted \? <> · \{it\.restocked \? t\('restockShelf'\) : t\('damagedOpened'\)\}<\/> : null\}/);
+    expect(ret).toMatch(/\{counted \? <> · \{it\.restocked \? t\('restockShelf'\) : nothingWentBack\(selectedBill\.products, it, restock\) \? t\('productGoneDone'\) : t\('damagedOpened'\)\}<\/> : null\}/);
     expect(order).toMatch(/const counted = useAreas\(\)\.stock;/);
     expect(order).toMatch(/\{counted && !r\.restocked \? <span className="ord-d-quiet"> · \{t\('detail\.notRestocked'\)\}<\/span> : null\}/);
   });

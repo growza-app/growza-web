@@ -291,6 +291,7 @@ export function OrderClient({
             returnedMinor: l.returnedMinor,
             sku: l.sku,
             barcode: l.barcode,
+            productGone: l.productGone,
           })),
           totalMinor: order.totalMinor!,
           paymentModes: order.payments?.map((p) => p.mode),

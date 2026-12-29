@@ -383,7 +383,7 @@ export function CounterCards({ data, openHours = null }: { data: CounterReportPa
                 <div className="cr-mix-pills">
                   {strategy.byPaymentMode.map((p) => (
                     <span key={p.mode} className="cr-mix-pill">
-                      <strong>{modeLabel(p.mode)}</strong> {money(p.valueMinor)} <em>({p.sharePct}%)</em>
+                      <strong>{modeLabel(p.mode)}</strong> {money(p.valueMinor)} {p.sharePct !== null && Number(p.valueMinor) > 0 ? <em>({p.sharePct}%)</em> : null}
                     </span>
                   ))}
                 </div>

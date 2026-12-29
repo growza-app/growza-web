@@ -8,6 +8,7 @@ import type { BatchGroup, Product, ProductBatches } from '../lib/api-types';
 import { useSession, useWritable } from '../components/SessionProvider';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ageTone, batchAge, batchDate, checkSplit, daysBetween, parseWarnDays, rowsFrom, type SplitRow } from './expiry-words';
+import { productAfterBatches } from './product-again';
 import { mayChangeShelf, mayThrowAway, mayTurnExpiryOff } from './throw-away-words';
 import { noteKey, ThrowAwayDialog, ThrowAwayNote, type ThrowAwayBatch, type ThrowAwayOutcome } from './ThrowAwayDialog';
 
@@ -85,11 +86,13 @@ export function ExpiryPanel({ product, onChanged, part }: { product: Product; on
         return null;
       });
   };
-  /** After a throw-away (or its undo): the batches again, and the sheet's count from them, so the tiles above agree. */
-  const reloadAfterThrow = async () => {
-    const next = await load();
-    if (next && next.stock !== product.stock) onChanged({ ...product, stock: next.stock });
+  /** The batches changed: the sheet and its row get the product as the API has it now, so the count and "5 expired" agree with them. */
+  const tellShelf = async (now: ProductBatches | null) => {
+    const next = await productAfterBatches(product, now);
+    if (next) onChanged(next);
   };
+  /** After a throw-away (or its undo): the batches again, then the product. */
+  const reloadAfterThrow = async () => tellShelf(await load());
   // The last throw-away's note is this product's alone.
   useEffect(() => {
     setThrown(null);
@@ -167,6 +170,7 @@ export function ExpiryPanel({ product, onChanged, part }: { product: Product; on
       requestKey.current = null;
       setData(res.batches);
       setEditing(null);
+      void tellShelf(res.batches);
     } catch (err) {
       const body = err instanceof ApiError ? (err.body as { error?: string; onShelf?: number; sum?: number } | undefined) : undefined;
       if (body?.error === 'stock_moved') {
