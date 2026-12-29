@@ -98,6 +98,12 @@ export function billReadAgain(shown: PosDailyToken, now: PosDailyToken): PosDail
   return { ...shown, totalMinor: now.totalMinor, items: now.items, itemsSummary: now.itemsSummary, readAgain: (shown.readAgain ?? 0) + 1 };
 }
 
+/** What the dishes shown come to: the bill without the GST added on top, as the quote counts it. */
+export const dishesMinor = (shown: Pick<PosDailyToken, 'items'>): number => shown.items.reduce((n, i) => (i.tax ? n : n + i.paidMinor), 0);
+
+/** Review, 2026-12-29 — the quote is of another bill than the dishes shown: somebody changed it since. Null: not quoted yet. */
+export const billMoved = (shown: Pick<PosDailyToken, 'items'>, quotedMinor: number | null): boolean => quotedMinor !== null && quotedMinor !== dishesMinor(shown);
+
 /** A discount given as a % is that % of the bill as it is now; one given as an amount stays. */
 export function percentAgain<T extends { offMinor: number; pct: number | null }>(given: T, billMinor: number): T {
   const offMinor = given.pct === null ? given.offMinor : percentOffMinor(billMinor, given.pct);

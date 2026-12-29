@@ -1,6 +1,6 @@
 import type { Appointment, Service } from '../../lib/api-types';
 import type { QueueEntry } from '../../lib/home-types';
-import type { BillLine } from './BillCard';
+import { lineMinor, type BillLine } from './BillCard';
 
 /**
  * QA 2026-12-29 — a booking's legs as the lines of its bill, each at what it was BOOKED at. A leg of a package keeps its package:
@@ -17,6 +17,30 @@ export function bookedLines(legs: readonly Appointment[], packageWord: string): 
     seen.set(`${id}|${line.serviceId}`, copy);
     return { ...line, pkg: { id, key: `${id}#booked${copy}`, title: a.offerTitle ?? packageWord, priceMinor: Number(a.comboPriceMinor) } };
   });
+}
+
+/**
+ * Review, 2026-12-29 — the lines of a booking's bill put on Hold by a till that did not keep the booking's packages on them: each
+ * package that is whole on the bill is a package again, at the price it was booked at. `sent`: the bill may be saved already, so it
+ * keeps the amounts it was sent at, and so does one with a price typed on it. Anything else on the bill stays as it was held.
+ */
+export function heldBookedLines(held: readonly BillLine[], legs: readonly Appointment[], packageWord: string, sent: boolean): BillLine[] {
+  const out = [...held];
+  if (out.some((l) => l.pkg)) return out;
+  const booked = bookedLines(legs, packageWord);
+  for (const key of new Set(booked.flatMap((b) => (b.pkg ? [b.pkg.key] : [])))) {
+    const own = booked.filter((b) => b.pkg?.key === key);
+    const at: number[] = [];
+    for (const b of own) at.push(out.findIndex((l, i) => !l.product && !l.pkg && l.serviceId === b.serviceId && !at.includes(i)));
+    if (at.includes(-1)) continue;
+    const asHeld = sent || at.some((i) => out[i]!.paidMinor !== undefined);
+    const priceMinor = asHeld ? at.reduce((n, i) => n + lineMinor(out[i]!), 0) : own[0]!.pkg!.priceMinor;
+    for (const i of at) {
+      const { serviceId, name } = out[i]!;
+      out[i] = { serviceId, name, priceMinor: asHeld ? lineMinor(out[i]!) : out[i]!.priceMinor, pkg: { ...own[0]!.pkg!, priceMinor } };
+    }
+  }
+  return out;
 }
 
 /**

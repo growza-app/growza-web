@@ -44,7 +44,7 @@ import { guestFromPhoneBook, hasPhoneBook, type PhoneBookOutcome } from '../../l
 import { Keypad } from './Keypad';
 import { ServiceSheet } from '../../components/ServiceSheet';
 import { BillCard, BillRows, lineKey, lineMinor, type BillLine as Line } from './BillCard';
-import { bookedLines, payBooked, tokenLines } from './booked-lines';
+import { bookedLines, heldBookedLines, payBooked, tokenLines } from './booked-lines';
 import { joinRow, offersOnBill, priceRow, rowPiece, spread, worthMinor } from './row-price';
 import { PosBillRows } from './PosBillRows';
 import { DeskServiceGrid } from './DeskServiceGrid';
@@ -1353,6 +1353,8 @@ export function PayFlow({
     id: string; heldAt: number; client: Client; lines: Line[]; override: number | null; from?: string; orderNo?: string;
     key?: string; lost?: LostSend['words']; refused?: string; tab?: typeof orderTab; table?: typeof atTable; guests?: number | null;
     points?: HeldPoints; stylistId?: string | null; coupon?: { code: string; lost: string | null; won?: 'coupon' | 'same' | null }; offers?: OffersAnswer; visit?: typeof visit; token?: typeof token;
+    /** Review 2026-12-29 — its lines say which package they are of. A booking's bill held by an older till does not (`heldBookedLines`). */
+    packaged?: true;
   };
   /** QA 2026-12-29 — a held bill that may be saved: its answer was lost, or it was refused because an earlier version of it is. */
   const heldAs = (h?: HeldBill): LostSend['words'] | undefined => h?.lost ?? (h?.refused ? (h.table ? 'noAnswerTable' : 'noAnswer') : undefined);
@@ -1376,7 +1378,7 @@ export function PayFlow({
     return {
       id: newAttemptKey(), heldAt: heldStamp(), client, lines, override, from: orderFrom, orderNo: appOrderNo,
       key: attemptKey, lost: lostWords, refused: refusedWords, tab: orderTab, table: atTable, guests,
-      points: holdPoints(sent), stylistId, visit, token,
+      points: holdPoints(sent), stylistId, visit, token, packaged: true,
       coupon: couponCode !== null ? { code: couponCode, lost: couponLost, won: couponWon } : undefined,
       offers: billOffers.hold(sent),
     };
@@ -1439,7 +1441,7 @@ export function PayFlow({
     // A bill on the till now takes its place: it was dropped without a word.
     setHeldBills((prev) => [...(lines.length > 0 ? [heldNow()] : []), ...prev.filter((h) => h.id !== id)]);
     setClient(found.client);
-    setLines(found.lines);
+    setLines(found.visit && !found.packaged ? heldBookedLines(found.lines, [found.visit.appointment, ...found.visit.legs], nv.combo, Boolean(heldAs(found))) : found.lines);
     packageSeq.current += found.lines.length; // a package picked next is never taken for one of these
     resumePoints(found.points);
     // The offers are asked with the points on the bill: from the first moment those it was sent with, or its own answer would not fit it.

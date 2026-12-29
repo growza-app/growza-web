@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { Appointment } from '../../lib/api-types';
 import type { Service } from '../../lib/api-types';
 import type { QueueEntry } from '../../lib/home-types';
-import { bookedLines, payBooked, tokenLines } from './booked-lines';
+import { bookedLines, heldBookedLines, payBooked, tokenLines } from './booked-lines';
 import { spread, worthMinor } from './row-price';
 import type { BillLine } from './BillCard';
 
@@ -114,5 +114,37 @@ describe('a waiting token’s lines on the payment screen', () => {
     const form = readFileSync(resolve(__dirname, '../../components/NewVisitSheet.tsx'), 'utf8');
     expect(form).toContain('comboPriceMinor: paysToken.comboPriceMinor');
     expect(form).toContain('serviceIds: paysToken.offerServiceIds');
+  });
+});
+
+/** Review — a booking's bill put on Hold before its package was kept on its lines: its legs were cancelled and sold again at ₹2,100. */
+describe('a booking’s bill held by an older till', () => {
+  const plain = (serviceId: string, priceMinor: number, more: object = {}) => ({ serviceId, name: serviceId, priceMinor, ...more });
+  const old = [plain('hair', 90_000), plain('facial', 120_000)];
+  const oil = { serviceId: '', name: 'Oil', priceMinor: 5_000, product: { id: 'p' } };
+
+  it('is the package again, at the price it was booked at, and pays its own legs; what was added stays', () => {
+    const lines = heldBookedLines([...old, plain('hair', 90_000), oil], [hair, facial], 'Package', false);
+    expect(lines.map((l) => l.pkg?.title)).toEqual(['Glow package', 'Glow package', undefined, undefined]);
+    expect(total(lines)).toBe(180_000 + 90_000 + 5_000);
+    expect(payBooked(lines, [hair, facial])).toEqual({ legIds: ['a1', 'a2', null, null], cancelled: [] });
+  });
+  it('one that may be saved already is sent again at the amounts it was sent at, on the same legs', () => {
+    const lines = heldBookedLines(old, [hair, facial], 'Package', true);
+    expect(amountsOf(lines)).toEqual([90_000, 120_000]);
+    expect(payBooked(lines, [hair, facial])).toEqual({ legIds: ['a1', 'a2'], cancelled: [] });
+  });
+  it('a price typed on one of its lines stays what is charged', () => {
+    expect(amountsOf(heldBookedLines([plain('hair', 90_000, { paidMinor: 70_000 }), old[1]!], [hair, facial], 'Package', false))).toEqual([70_000, 120_000]);
+  });
+  it('a package that is not whole on the bill, or a bill with one, or a booking with none, is as it was held', () => {
+    expect(heldBookedLines([old[0]!], [hair, facial], 'Package', false)).toEqual([old[0]]);
+    const kept = [...bookedLines([hair, facial], 'Package'), ...old];
+    expect(heldBookedLines(kept, [hair, facial], 'Package', false)).toEqual(kept);
+    expect(heldBookedLines(old, [leg('a1', 'hair', '90000'), leg('a2', 'facial', '120000')], 'Package', false)).toEqual(old);
+  });
+  it('PayFlow does it for a bill that does not say its packages were kept, and every bill held now says so', () => {
+    expect(flow).toMatch(/setLines\(found\.visit && !found\.packaged \? heldBookedLines\(found\.lines, \[found\.visit\.appointment, \.\.\.found\.visit\.legs\], nv\.combo, Boolean\(heldAs\(found\)\)\) : found\.lines\);/);
+    expect(flow).toContain('packaged: true,');
   });
 });
