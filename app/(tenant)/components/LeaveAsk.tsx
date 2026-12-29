@@ -25,14 +25,11 @@ export function LeaveAsk({ when }: { when: boolean }) {
   const passing = useRef(false);
   /** Discard was chosen: the browser does not ask a second time. */
   const going = useRef(false);
-  /** The pages up to this one, counted before an entry is added, for a browser that cannot say what is behind: with none, Discard goes Home. */
-  const pages = useRef(0);
   const guard = useRef<ReturnType<typeof backCloser> | null>(null);
 
   useEffect(() => {
     const stale = !looked && onSheetEntry(window.history);
     looked = true;
-    pages.current = window.history.length - (stale ? 1 : 0);
     // Reloaded with typed changes: they are gone, and a Back that only took this entry off would do nothing.
     if (stale) window.history.back();
   }, []);
@@ -58,6 +55,8 @@ export function LeaveAsk({ when }: { when: boolean }) {
       setAsked(null);
     };
   }, [when]);
+  // Each draw, so also the one a refresh of the page makes.
+  useEffect(() => guard.current?.mark());
 
   useEffect(() => {
     if (!when) return;
@@ -91,7 +90,7 @@ export function LeaveAsk({ when }: { when: boolean }) {
     if (!to) return;
     await guard.current?.leave();
     if (to === 'back') {
-      if (pageBehind(pages.current)) router.back();
+      if (pageBehind()) router.back();
       else router.push('/');
       return;
     }

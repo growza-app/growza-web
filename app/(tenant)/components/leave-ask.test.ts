@@ -5,18 +5,22 @@ import { run } from '../lib/run-component';
 /**
  * Review, 29 Dec 2026 — "Discard your changes?" run for real (`LeaveAsk`, `ConfirmDialog`, the header's `BackButton`) against a history
  * that behaves like Chrome's: `back()` and `forward()` are answered later, and the phone's Back jumps over the entries of a page that
- * added one with no tap or key since the last Back (chromium: docs/history_manipulation_intervention.md).
+ * added one with no tap or key since the last Back (chromium: docs/history_manipulation_intervention.md). And like Next's: a
+ * `router.refresh()` writes the entry's state again and drops what was not its own (app-router.js, HistoryUpdater).
  */
 const SIZES = '/products/p1/sizes';
 interface Entry {
   path: string;
   state: Record<string, unknown> | null;
   skipped?: boolean;
+  key: number;
 }
+let keys = 0;
 function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
-  let entries: Entry[] = paths.map((path) => ({ path, state: null }));
+  let entries: Entry[] = paths.map((path) => ({ path, state: { __NA: true }, key: ++keys }));
   let at = entries.length - 1;
   let touched = false;
+  const kept = new Map<string, string>();
   const heard = new Map<string, Set<(e: unknown) => void>>();
   const on = (type: string, fn: (e: unknown) => void) => void (heard.get(type) ?? heard.set(type, new Set()).get(type)!).add(fn);
   const off = (type: string, fn: (e: unknown) => void) => void heard.get(type)?.delete(fn);
@@ -28,7 +32,7 @@ function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
   };
   const push = (path: string, state: Entry['state']) => {
     if (!touched) entries.forEach((e) => (e.skipped = true));
-    entries = [...entries.slice(0, at + 1), { path, state }];
+    entries = [...entries.slice(0, at + 1), { path, state: { __NA: true, ...state }, key: ++keys }];
     at += 1;
   };
   const history = {
@@ -40,6 +44,7 @@ function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
       return entries.length;
     },
     pushState: (state: Entry['state']) => push(entries[at]!.path, state),
+    replaceState: (state: Entry['state']) => void (entries[at]!.state = { __NA: true, ...state }),
     back: () => void setTimeout(() => step(-1), 0),
     forward: () => void setTimeout(() => step(1), 0),
   };
@@ -50,7 +55,10 @@ function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
     } },
     ...(opts.navigationApi === false ? {} : { navigation: { get canGoBack() {
       return at > 0;
+    }, get currentEntry() {
+      return { key: String(entries[at]!.key) };
     } } }),
+    sessionStorage: { getItem: (name: string) => kept.get(name) ?? null, setItem: (name: string, value: string) => void kept.set(name, value) },
     addEventListener: on,
     removeEventListener: off,
     setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
@@ -72,6 +80,8 @@ function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
       if (to >= 0) step(to - at);
     },
     go: (path: string) => push(path, null),
+    /** Back in the app after a while (`LiveRefresh`): the router reads the page again. */
+    refresh: () => void (entries[at]!.state = { __NA: true }),
     /** The entries stay, the page is a new one. */
     reload: () => heard.clear(),
   };
@@ -107,6 +117,10 @@ async function load() {
   return {
     type: () => becomes(true),
     saved: () => becomes(false),
+    refresh: async () => {
+      b.refresh();
+      await page.settle();
+    },
     asked: () => page.words().includes(QUESTION),
     back: async () => {
       b.pressBack();
@@ -230,4 +244,60 @@ it('with a page behind it, the header arrow goes there after a save', async () =
   await page.saved();
   await page.arrow();
   expect(b.path()).toBe('/products');
+});
+
+describe.each([true, false])('the app was left and opened again, so the page was read again (Navigation API: %s)', (navigationApi) => {
+  beforeEach(() => {
+    b = browser(['/', '/products', SIZES], { navigationApi });
+  });
+  it('Back still asks, Back again is Keep editing, and Discard leaves', async () => {
+    const page = await load();
+    await page.type();
+    await page.refresh();
+    for (const asked of [true, false, true]) {
+      await page.back();
+      expect(page.asked()).toBe(asked);
+      await page.refresh();
+    }
+    await page.press('Discard');
+    expect(b.path()).toBe('/products');
+  });
+  it('after a save one Back leaves', async () => {
+    const page = await load();
+    await page.type();
+    await page.refresh();
+    await page.saved();
+    await page.back();
+    expect(b.path()).toBe('/products');
+  });
+  it('after a reload one Back leaves', async () => {
+    const page = await load();
+    await page.type();
+    await page.refresh();
+    b.reload();
+    await (await load()).back();
+    expect(b.path()).toBe('/products');
+  });
+});
+
+describe('a new tab in a browser that cannot say what is behind', () => {
+  beforeEach(() => {
+    b = browser([SIZES], { navigationApi: false });
+  });
+  it('the header arrow goes Home after a save, and after a reload of the saved page', async () => {
+    const page = await load();
+    await page.type();
+    await page.saved();
+    b.reload();
+    await (await load()).arrow();
+    expect(b.path()).toBe('/');
+  });
+  it('the arrow still asks while something is typed, and Discard goes Home', async () => {
+    const page = await load();
+    await page.type();
+    await page.arrow();
+    expect(page.asked()).toBe(true);
+    await page.press('Discard');
+    expect(b.path()).toBe('/');
+  });
 });

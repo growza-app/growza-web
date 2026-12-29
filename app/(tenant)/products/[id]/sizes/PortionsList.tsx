@@ -10,6 +10,8 @@ import { LeaveAsk } from '../../../components/LeaveAsk';
 import { useWritable } from '../../../components/SessionProvider';
 import { autoFocusField } from '../../../../shared/a11y/soft-keyboard';
 import { cleanPrice } from './grid-model';
+import type { NotRead } from './SizesScreen';
+import { useFreshSizes } from './use-fresh-sizes';
 import {
   addPreset,
   firstProblem,
@@ -34,14 +36,14 @@ import {
  * dish with portions shows a row each — name, ₹ price, a bin — and "Add another size". Every price is required, so
  * nothing on the till depends on a rule the owner cannot see. The rules live in `portions-model.ts`.
  */
-export function PortionsList({ sizes }: { sizes: ProductSizes }) {
+export function PortionsList({ sizes, notRead }: { sizes: ProductSizes; notRead?: NotRead }) {
   const t = useTranslations('products.sizes');
   const writable = useWritable();
   const [current, setCurrent] = useState<ProductSizes>(sizes);
   const loaded = useMemo(() => portionsFrom(current), [current]);
   const [rows, setRows] = useState<PortionRow[]>(loaded);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{ text: string; id?: string } | null>(null);
+  const [error, setError] = useState<{ text: string; id?: string; changes?: PortionChange[] } | null>(null);
   const [justSaved, setJustSaved] = useState(false);
   const focusId = useRef<string | null>(null);
 
@@ -79,6 +81,19 @@ export function PortionsList({ sizes }: { sizes: ProductSizes }) {
     return [...each, all.length > 3 ? t('moreNow', { count: all.length - 3 }) : '', left ? t('lookAgain') : ''].filter(Boolean).join(' ');
   };
 
+  /** The page was read again: what is there now goes under what is typed, as after a refused save. */
+  const missed = useFreshSizes(sizes, busy, (now) => {
+    const latest = portionsFrom(now);
+    setCurrent(now);
+    if (!portionsChanged(latest, loaded)) return;
+    const next = changed ? portionsOnTop(rows, current, now) : { rows: latest, changes: [] };
+    setRows(next.rows);
+    if (next.changes.length === 0) return;
+    // What is said above Save and not answered yet is still said.
+    const all = [...(error?.changes ?? []).filter((c) => !next.changes.some((n) => n.name === c.name)), ...next.changes];
+    setError({ text: changeWords(all, portionsChanged(next.rows, latest)), changes: all });
+  }, notRead);
+
   const save = async () => {
     if (busy || !changed || badPrice) return;
     const p = firstProblem(rows);
@@ -105,7 +120,7 @@ export function PortionsList({ sizes }: { sizes: ProductSizes }) {
           setCurrent(latest);
           setRows(next.rows);
           // Nothing of theirs to name and nothing left to save: this very save had gone through, and only its answer was lost.
-          if (left || next.changes.length > 0) setError({ text: changeWords(next.changes, left) });
+          if (left || next.changes.length > 0) setError({ text: changeWords(next.changes, left), changes: next.changes });
           else setJustSaved(true);
         } else {
           window.location.reload();
@@ -221,6 +236,11 @@ export function PortionsList({ sizes }: { sizes: ProductSizes }) {
         </section>
       )}
 
+      {missed ? (
+        <p className="szg-note szg-note-warn" role="status">
+          {t('notRead')}
+        </p>
+      ) : null}
       {error ? (
         <p className="szg-error" role="alert">
           {error.text}

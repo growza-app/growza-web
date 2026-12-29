@@ -5261,6 +5261,7 @@
       "moreNow": "{count, plural, one {# more size} other {# more sizes}} changed too.",
       "lookAgain": "Look again before you save.",
       "changedKept": "Someone changed these sizes while you were editing. What you typed is kept. Look again before you save.",
+      "notRead": "Could not read the newest numbers. These are the ones from before.",
       "boxNow": "Now {count}",
       "boxOffNow": "Off now",
       "ownStockTitle": "{count} in stock, not counted by size",

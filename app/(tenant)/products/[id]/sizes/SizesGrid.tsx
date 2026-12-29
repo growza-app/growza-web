@@ -45,6 +45,8 @@ import {
   type Clash,
   type GridState,
 } from './grid-model';
+import type { NotRead } from './SizesScreen';
+import { useFreshSizes } from './use-fresh-sizes';
 import { rememberSheet } from '../../shelf-fresh';
 import { countProblem, MAX_COUNT, readNewCount } from '../../typed-count';
 
@@ -67,7 +69,7 @@ function swatchKey(name: string): string | undefined {
  * what it sells — a kitchen — gets the same screen as names and prices only: Half / Full presets instead of S–XXL and
  * waist sizes, no Colour option, no "How many" column, no stock totals, and nothing it can save as a count.
  */
-export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; counted?: boolean }) {
+export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSizes; counted?: boolean; notRead?: NotRead }) {
   const t = useTranslations('products.sizes');
   const tp = useTranslations('products');
   const writable = useWritable();
@@ -212,6 +214,21 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
         : '';
     return [goneWords, ...each, more > 0 ? t('moreNow', { count: more }) : '', left ? t('lookAgain') : ''].filter(Boolean).join(' ');
   };
+
+  /** The page was read again: what is there now goes under what is typed, as after a refused save. */
+  const missed = useFreshSizes(sizes, busy, (now) => {
+    setOwnStock(counted ? (now.product.stock ?? 0) : 0);
+    if (JSON.stringify([now.axes, now.variants]) === JSON.stringify([baseline.axes, baseline.sizes])) return;
+    const mine = counted ? state : withoutFilled(state, baseline);
+    const edited = isDirty(mine, baseline);
+    const next = edited ? putOnTop(mine, baseline, now) : { ...initialState(now), clashes: [] };
+    // What is said above Save and not answered yet is still said.
+    const all = edited && error ? [...clashes.filter((c) => !next.clashes.some((n) => n.key === c.key)), ...next.clashes] : next.clashes;
+    setState(counted ? next.state : fillUncounted(next.state, next.baseline));
+    setBaseline(next.baseline);
+    setClashes(all);
+    if (next.clashes.length > 0) setError(clashWords(all, isDirty(next.state, next.baseline)));
+  }, notRead);
 
   const save = async () => {
     if (busy || !dirty || badCount) return;
@@ -711,6 +728,11 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
         <div ref={ownStockRef} role="alert">
           {ownStockNote}
         </div>
+      ) : null}
+      {missed ? (
+        <p className="szg-note szg-note-warn" role="status">
+          {t('notRead')}
+        </p>
       ) : null}
       {error ? (
         <p ref={errorRef} className="szg-error" role="alert">

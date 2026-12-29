@@ -232,8 +232,8 @@ describe('the screen', () => {
   const hi = JSON.parse(read('messages/hi.json')) as { products: { sizes: Record<string, string> } };
 
   it('a kitchen (stock not counted) with one option gets the list; everyone else keeps the grid', () => {
-    expect(page).toContain('const portions = !counted && sizes.axes.length <= 1;');
-    expect(page).toMatch(/portions \? <PortionsList/);
+    expect(page).toContain('<SizesScreen sizes={sizes} counted={counted} />');
+    expect(read('app/(tenant)/products/[id]/sizes/SizesScreen.tsx')).toContain('portions: counted === false && shown.axes.length <= 1');
     expect(page).toContain("t(portions ? 'portionsTitle' : 'title')");
   });
 

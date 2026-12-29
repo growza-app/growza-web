@@ -15,7 +15,9 @@ import { useCallback, useEffect, useRef } from 'react';
  */
 export interface BackHistory {
   readonly state: unknown;
+  readonly length?: number;
   pushState(data: unknown, unused: string): void;
+  replaceState?(data: unknown, unused: string): void;
   back(): void;
   forward?(): void;
 }
@@ -23,20 +25,30 @@ export interface BackWindow {
   addEventListener(type: 'popstate', fn: () => void): void;
   removeEventListener(type: 'popstate', fn: () => void): void;
   setTimeout(fn: () => void, ms: number): unknown;
+  readonly location?: { readonly href: string };
+  readonly sessionStorage?: { setItem(key: string, value: string): void };
 }
+/** The Navigation API, where the browser has it (Safari before 26.2 does not). */
+type WithNavigation = { navigation?: { canGoBack?: boolean; currentEntry?: { key: string } | null } };
 
 const MARK = 'growzaSheet';
+/** The address this tab was opened on, kept when a sheet adds its entry to that first one. */
+const FIRST = 'growzaFirstPage';
 let nextId = 0;
-
-/**
- * True when Back has a page to go to. `history.length` also counts what is ahead: in a new tab, the entry a closed sheet left there
- * made it 2, and the header's arrow did nothing. A browser without the Navigation API (Safari before 26.2) is asked for `pages` instead.
- */
-export const pageBehind = (pages = window.history.length): boolean =>
-  (window as { navigation?: { canGoBack?: boolean } }).navigation?.canGoBack ?? pages > 1;
 
 /** True on an entry a sheet added: just after a load, one from before it, with this same page right behind. */
 export const onSheetEntry = (history: BackHistory): boolean => (history.state as Record<string, unknown> | null)?.[MARK] !== undefined;
+
+/**
+ * True when Back has a page to go to. `history.length` also counts what is ahead: in a new tab, the entry a closed sheet left there
+ * made it 2, and the header's arrow did nothing. Without the Navigation API, that is told by the address the tab was opened on.
+ */
+export function pageBehind(): boolean {
+  const { history, location, sessionStorage } = window;
+  const known = (window as WithNavigation).navigation?.canGoBack;
+  if (known !== undefined) return known;
+  return onSheetEntry(history) || history.length > 2 || (history.length === 2 && sessionStorage.getItem(FIRST) !== location.href);
+}
 
 /**
  * The plain machine behind the hook, so a test can drive it with a fake history. `stepsBackOn` is for one that stays through many Backs:
@@ -44,11 +56,26 @@ export const onSheetEntry = (history: BackHistory): boolean => (history.state as
  */
 export function backCloser(history: BackHistory, win: BackWindow, closeNow: () => (() => void) | undefined, stepsBackOn = false) {
   const id = `s${++nextId}`;
-  const ours = () => (history.state as Record<string, unknown> | null)?.[MARK] === id;
+  const place = () => ({ key: (win as WithNavigation).navigation?.currentEntry?.key, href: win.location?.href, length: history.length });
+  /** Our entry, and whether the person is on it: a refresh of the page (Next) writes `history.state` anew, and our mark is gone. */
+  let entry = place();
+  let onIt = true;
+  const add = () => {
+    history.pushState({ [MARK]: id }, '');
+    entry = place();
+    onIt = true;
+  };
+  const ours = () => {
+    const mark = (history.state as Record<string, unknown> | null)?.[MARK];
+    if (mark !== undefined) return mark === id;
+    const now = place();
+    return now.href === entry.href && (entry.key !== undefined ? now.key === entry.key : onIt && now.length === entry.length);
+  };
   let gone = false;
   let returning = false;
   let leaving: (() => void) | null = null;
-  history.pushState({ [MARK]: id }, '');
+  if (history.length === 1 && entry.href) win.sessionStorage?.setItem(FIRST, entry.href);
+  add();
   const onPop = () => {
     if (gone) return;
     if (leaving) {
@@ -60,8 +87,10 @@ export function backCloser(history: BackHistory, win: BackWindow, closeNow: () =
     }
     if (returning) {
       returning = false;
+      onIt = true;
       return;
     }
+    onIt = false;
     const close = closeNow();
     if (!close && stepsBackOn) {
       returning = true;
@@ -70,7 +99,7 @@ export function backCloser(history: BackHistory, win: BackWindow, closeNow: () =
     }
     if (!close) {
       // Busy: keep the sheet, and the entry Back just took off.
-      history.pushState({ [MARK]: id }, '');
+      add();
       return;
     }
     gone = true;
@@ -79,6 +108,10 @@ export function backCloser(history: BackHistory, win: BackWindow, closeNow: () =
   win.addEventListener('popstate', onPop);
   return {
     onPop,
+    /** The mark again after a refresh took it, so a reload still finds this entry (`onSheetEntry`). */
+    mark(): void {
+      if (!gone && !onSheetEntry(history) && ours()) history.replaceState?.({ [MARK]: id }, '');
+    },
     /** Take the entry off before moving on; resolves once the browser has (or at once when it is not on top). */
     leave(): Promise<void> {
       if (gone || !ours()) {
