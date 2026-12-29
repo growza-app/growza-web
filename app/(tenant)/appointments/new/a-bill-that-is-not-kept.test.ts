@@ -39,6 +39,15 @@ describe('the till and the device’s answer', () => {
     }
   });
 
+  it('Jira GRW-798 (FR-9): a bill that looks like one still waiting here is asked about before anything is saved; leaving the question takes no money', () => {
+    const asks = save.indexOf('waitingTwin(keptHere,');
+    expect(asks).toBeGreaterThan(0);
+    for (const after of ['paying.current = true;', 'api.recordCounterSale(', 'await keepOffline()']) expect(save.indexOf(after), after).toBeGreaterThan(asks);
+    const dialog = src.slice(src.indexOf('const twinDialog = '), src.indexOf('const queuedPrint ='));
+    expect(dialog.slice(dialog.indexOf('onCancel='))).not.toContain('completePay');
+    expect(src.match(/\{twinDialog\}/g), 'the phone and the laptop').toHaveLength(2);
+  });
+
   it('security — a customer on file is kept as their id, with no name or phone; one typed now, as typed', () => {
     expect(save).toContain("customer: client.kind === 'none' ? {} : client.kind === 'existing' ? { id: client.id } : { ...(client.name");
   });

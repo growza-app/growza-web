@@ -4349,7 +4349,14 @@
     "cancelName": "Cancel",
     "nameNotSaved": "Name not saved. Try again.",
     "withGst": "with GST",
-    "plusGst": "+ GST"
+    "plusGst": "+ GST",
+    "sameSale": {
+      "title": "Is this the same sale?",
+      "body": "Bill {token} of {amount} for this customer, taken at {time}, is still on this phone and waits to be sent.",
+      "yes": "Yes, same sale",
+      "no": "No, new sale",
+      "kept": "Not billed again. This sale is bill {token}. It is sent when you are online."
+    }
   },
   "help": {
     "title": "Help",

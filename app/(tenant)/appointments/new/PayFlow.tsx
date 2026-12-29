@@ -85,6 +85,8 @@ import { changedWords } from '../../lib/sent-again';
 import { useSalesMenu } from '../../lib/use-sales-menu';
 import { hasOrderQueue } from '../../lib/areas';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { waitingTwin } from '../../lib/same-sale';
+import type { StoredBill } from '../../lib/offline-bill-check';
 import { hasLastWord, lostAfter, neverArrived, noAnswer, type LostSend, tillLetter, deviceKey, useAnsweredAs, useOfflineOrders, useOfflineTill, useOnline, type AnsweredSale } from '../../lib/offline-till';
 import { keep } from '../../lib/offline-bills';
 import { OfflineTillBar } from '../../components/OfflineTillBar';
@@ -1686,9 +1688,20 @@ export function PayFlow({
 
   /** Jira GRW-796 — one save at a time, also of two taps in the same moment: `saving` is this render's. */
   const paying = useRef(false);
+  const keptHere = useOfflineOrders();
+  const [twin, setTwin] = useState<{ bill: StoredBill; mode: PaymentMode } | null>(null);
+  /** The bill somebody said is a new sale. */
+  const newSale = useRef<string | null>(null);
   /** The save itself, once what is owed is known. */
   const completePay = async (mode: PaymentMode, pending: boolean) => {
     if (paying.current) return;
+    // Jira GRW-798 (FR-9) — a bill that still waits here looks like this one: asked once, before any money is written down.
+    const alike = visit || pending || fromApp || newSale.current === attemptKey || client.kind === 'none' ? null : waitingTwin(keptHere, { id: attemptKey, branch: location, totalMinor: dueMinor, now: Date.now(), who: client });
+    if (alike) {
+      setTwin({ bill: alike, mode });
+      setSaving(null);
+      return;
+    }
     const knownOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
     const amounts = spread(baseAmounts.map((priceMinor) => ({ priceMinor })), totalMinor);
     // Jira GRW-648 — how many points this bill spends: all the till offered, or none.
@@ -2593,6 +2606,26 @@ export function PayFlow({
       tone="danger"
       onConfirm={() => discardHeldBill(discarding, true)}
       onCancel={() => setDiscarding(null)}
+    />
+  ) : null;
+  // On the way out by default: Enter, or a tap beside it, takes no money twice.
+  const twinDialog = twin ? (
+    <ConfirmDialog
+      title={t('sameSale.title')}
+      body={t('sameSale.body', { token: twin.bill.token, amount: formatMoney(String(twin.bill.totalMinor), 'INR', locale), time: savedAtWords(twin.bill.takenAt) })}
+      confirmLabel={t('sameSale.no')}
+      cancelLabel={t('sameSale.yes')}
+      tone="danger"
+      onConfirm={() => {
+        newSale.current = attemptKey;
+        setTwin(null);
+        setSaving(twin.mode);
+        void completePay(twin.mode, false);
+      }}
+      onCancel={() => {
+        setTwin(null);
+        setError(t('sameSale.kept', { token: twin.bill.token }));
+      }}
     />
   ) : null;
   const queuedPrint =
@@ -3800,6 +3833,7 @@ export function PayFlow({
         {splitKeypadEl}
         {dialog}
         {discardDialog}
+        {twinDialog}
         {choosing !== null && products.some((p) => p.id === choosing) ? (
           <ChoiceSheet
             product={products.find((p) => p.id === choosing)!}
@@ -3976,6 +4010,7 @@ export function PayFlow({
       ) : null}
       {heldStrip}
       {discardDialog}
+      {twinDialog}
       {addingTo ? null : typesHere ? (
         <>
           {typeRow}
