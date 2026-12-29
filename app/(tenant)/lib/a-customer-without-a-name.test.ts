@@ -296,7 +296,7 @@ describe('a deleted customer’s number is where they are restored (QA, 2026-12-
     expect(src('appointments/new/ClientSheet.tsx')).toContain('<RestoreCustomer refused={refused} shown={error} />');
     // Paid by one tap: the three places the till's payment step says a refusal.
     // QA, 2026-12-29 — "Restore customer" took the payment with no word of it.
-    expect(src('appointments/new/PayFlow.tsx').match(/<RestoreCustomer refused=\{refused\} shown=\{error\} finishes \/>/g)).toHaveLength(4);
+    expect(src('appointments/new/PayFlow.tsx').match(/<RestoreCustomer refused=\{refused\} shown=\{error\} finishes=\{!refusedPending\} \/>/g)).toHaveLength(4);
     expect(src('appointments/new/PayFlow.tsx')).toMatch(/deletedCustomer\(e, \(\) => \{\s+setError\(null\);\s+setSaving\(mode\);\s+setHeldTap\(\{ mode, pending \}\);/);
     expect(src('pos/PosClient.tsx')).toContain('deletedCustomer(e, () => void attachClientToToken(tk, picked))');
     expect(src('pos/PosClient.tsx').match(/<RestoreCustomer refused=\{refused\} shown=\{error\} \/>/g)).toHaveLength(2);

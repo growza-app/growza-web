@@ -1451,6 +1451,8 @@ export function PayFlow({
   const quoting = pointsChecking || (offersHere && (billOffers.checking || (billOffers.taxOnTop && !taxOnTopNow)));
   const [heldTap, setHeldTap] = useState<{ mode: PaymentMode; pending: boolean } | null>(null);
   const [refused, setRefused] = useState<RefusedNumber | null>(null);
+  /** The refused tap was "Keep payment pending": going on after Restore takes no money, so the button does not say it does. */
+  const [refusedPending, setRefusedPending] = useState(false);
   // Review, 2026-12-29 — Restore pays as it was asked then. Another way of paying, another customer or other lines since, and
   // that refusal is over, with its button: the bill was saved as Cash after UPI was picked, or for the wrong person.
   useEffect(() => {
@@ -1856,6 +1858,7 @@ export function PayFlow({
         const expired = e instanceof ApiError ? expiredRefusal(e.body) : null;
         if (expired) askExpiry(expired.productId, expired.variantId);
         // QA, 2026-12-29 — the number is a deleted customer's: restored from the refusal, the same payment goes on by itself.
+        setRefusedPending(pending);
         setRefused(
           deletedCustomer(e, () => {
             setError(null);
@@ -2382,7 +2385,7 @@ export function PayFlow({
         {error ? (
           <div role="alert" className="pf-error">
             {error}
-            <RestoreCustomer refused={refused} shown={error} finishes />
+            <RestoreCustomer refused={refused} shown={error} finishes={!refusedPending} />
           </div>
         ) : null}
         <div className="pf-qr">
@@ -2566,7 +2569,7 @@ export function PayFlow({
         {error ? (
           <div role="alert" className="pf-error">
             {error}
-            <RestoreCustomer refused={refused} shown={error} finishes />
+            <RestoreCustomer refused={refused} shown={error} finishes={!refusedPending} />
           </div>
         ) : null}
         {/*
@@ -3314,7 +3317,7 @@ export function PayFlow({
             {error ? (
               <div role="alert" className="pf-error">
                 {error}
-                <RestoreCustomer refused={refused} shown={error} finishes />
+                <RestoreCustomer refused={refused} shown={error} finishes={!refusedPending} />
               </div>
             ) : null}
             {addingTo ? (
@@ -3843,7 +3846,7 @@ export function PayFlow({
       {error ? (
         <div role="alert" className="pf-error pf-error-tray">
           {error}
-          <RestoreCustomer refused={refused} shown={error} finishes />
+          <RestoreCustomer refused={refused} shown={error} finishes={!refusedPending} />
         </div>
       ) : null}
 
