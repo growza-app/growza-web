@@ -30,6 +30,7 @@ import {
 import { PAGE_SIZE } from '../components/Pagination';
 import {
   buildSelectAllQtyMap,
+  cameBack,
   computeReturnSelection,
   defaultRefundMode,
   formatBillRef,
@@ -797,23 +798,23 @@ describe('a refund is paid out one way, sent once, and warns about an issued inv
     ];
 
     // Scenario A: Return 1 Face Wash -> ₹180 (18000 paise), zero-quantity items excluded
-    const scenarioA = computeReturnSelection(billProducts, { 'prd-fw': 1, 'prd-ho': 0, 'prd-cp': 0 });
+    const scenarioA = computeReturnSelection(billProducts, { 'vp-fw': 1, 'vp-ho': 0, 'vp-cp': 0 });
     expect(scenarioA.selectedItemsCount).toBe(1);
     expect(scenarioA.totalSelectedUnits).toBe(1);
     expect(scenarioA.totalRefundMinor).toBe(18000);
     expect(scenarioA.selectedLines.map((l) => ({ id: l.id, qty: l.qty, refundMinor: l.refundMinor }))).toEqual([
-      { id: 'prd-fw', qty: 1, refundMinor: 18000 },
+      { id: 'vp-fw', qty: 1, refundMinor: 18000 },
     ]);
 
     // Scenario B: Return 1 Face Wash and 1 Hair Oil -> ₹430 (43000 paise)
-    const scenarioB = computeReturnSelection(billProducts, { 'prd-fw': 1, 'prd-ho': 1 });
+    const scenarioB = computeReturnSelection(billProducts, { 'vp-fw': 1, 'vp-ho': 1 });
     expect(scenarioB.selectedItemsCount).toBe(2);
     expect(scenarioB.totalSelectedUnits).toBe(2);
     expect(scenarioB.totalRefundMinor).toBe(43000);
 
     // Scenario C: Select all eligible items -> 2 Face Wash + 1 Hair Oil + 1 Comb Pro = ₹710 (71000 paise)
     const allMap = buildSelectAllQtyMap(billProducts);
-    expect(allMap).toEqual({ 'prd-fw': 2, 'prd-ho': 1, 'prd-cp': 1 });
+    expect(allMap).toEqual({ 'vp-fw': 2, 'vp-ho': 1, 'vp-cp': 1 });
     const scenarioC = computeReturnSelection(billProducts, allMap);
     expect(scenarioC.selectedItemsCount).toBe(3);
     expect(scenarioC.totalSelectedUnits).toBe(4);
@@ -825,8 +826,8 @@ describe('a refund is paid out one way, sent once, and warns about an issued inv
       billProducts[1]!,
       { ...billProducts[2]!, returnedQty: 1, returnedMinor: '10000' },
     ];
-    expect(buildSelectAllQtyMap(withReturnedComb)).toEqual({ 'prd-fw': 2, 'prd-ho': 1 });
-    const clamped = computeReturnSelection(withReturnedComb, { 'prd-fw': 99, 'prd-cp': 5 });
+    expect(buildSelectAllQtyMap(withReturnedComb)).toEqual({ 'vp-fw': 2, 'vp-ho': 1 });
+    const clamped = computeReturnSelection(withReturnedComb, { 'vp-fw': 99, 'vp-cp': 5 });
     expect(clamped.selectedItemsCount).toBe(1);
     expect(clamped.totalSelectedUnits).toBe(2);
     expect(clamped.totalRefundMinor).toBe(36000);
@@ -864,10 +865,21 @@ describe('Jira GRW-603 — a line that sold a size is returned by its own id', (
     expect(lineReturnId(line({ variantId: 'size-28' }))).toBe('line-1');
   });
 
-  it('a line with no sizes is named by its product, exactly as before', () => {
-    expect(lineReturnId(line())).toBe('style-1');
-    expect(lineReturnId(line({ variantId: null }))).toBe('style-1');
-    expect(lineReturnId(line({ productId: null }))).toBe('line-1');
+  // QA, 2026-12-29 — one dish on two lines (two rounds at a table) was two rows with one name: neither could go back alone.
+  it('a line with no sizes is named by the line too; by its product only where no line id came', () => {
+    expect(lineReturnId(line())).toBe('line-1');
+    expect(lineReturnId(line({ variantId: null }))).toBe('line-1');
+    expect(lineReturnId(line({ id: undefined }))).toBe('style-1');
+  });
+
+  it('what came back is put on the line it names; an older API names the product, which is one line or it is not known which', () => {
+    const [a, b] = [line({ id: 'l-a' }), line({ id: 'l-b' })];
+    expect([a, b].filter((p) => cameBack([a, b], p, { productId: 'style-1', lineId: 'l-b' }))).toEqual([b]);
+    expect([a].filter((p) => cameBack([a], p, { productId: 'style-1' }))).toEqual([a]);
+    expect([a, b].filter((p) => cameBack([a, b], p, { productId: 'style-1' }))).toEqual([]);
+    const sized = line({ id: 'l-s', variantId: 's28' });
+    expect([sized, a].filter((p) => cameBack([sized, a], p, { productId: 'l-s' }))).toEqual([sized]);
+    expect(here('SalesClient.tsx')).toContain('res.items.find((it) => cameBack(a.products!, p, it))');
   });
 
   it('two sizes of one style on one bill are two different lines on the screen', () => {

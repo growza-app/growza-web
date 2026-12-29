@@ -1201,6 +1201,8 @@ export interface ReturnQuote {
   taxRefundMinor: number;
   items: Array<{
     productId: string;
+    /** The bill's line, when it was named by its own id. Absent from an older API. */
+    lineId?: string;
     name: string;
     qty: number;
     refundMinor: number;
@@ -1222,6 +1224,8 @@ export interface ReturnSaleProductsResponse {
   restocked: boolean;
   items: Array<{
     productId: string;
+    /** The bill's line, when it was named by its own id. Absent from an older API. */
+    lineId?: string;
     name: string;
     qty: number;
     refundMinor: number;

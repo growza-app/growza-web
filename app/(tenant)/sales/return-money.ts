@@ -19,7 +19,7 @@ export interface ReturnMoney {
 export function moneyFromQuote(q: ReturnQuote): ReturnMoney {
   const rows: ReturnMoney['rows'] = {};
   for (const i of q.items) {
-    rows[i.productId] = { minor: i.refundMinor + i.taxMinor, taxMinor: i.taxMinor, onlyWith: i.offerKept ? i.offerKept.buy + i.offerKept.get : null, free: i.offerKept?.get ?? 0 };
+    rows[i.lineId ?? i.productId] = { minor: i.refundMinor + i.taxMinor, taxMinor: i.taxMinor, onlyWith: i.offerKept ? i.offerKept.buy + i.offerKept.get : null, free: i.offerKept?.get ?? 0 };
   }
   const itemsMinor = Object.values(rows).reduce((n, r) => n + r.minor, 0);
   return { totalMinor: q.refundMinor, taxMinor: q.taxRefundMinor, chargeMinor: Math.max(0, q.refundMinor - itemsMinor), rows };

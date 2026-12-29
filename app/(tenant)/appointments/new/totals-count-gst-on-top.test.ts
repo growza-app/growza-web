@@ -24,6 +24,11 @@ describe('GST added on top is in the totals', () => {
       expect(words(l).plusGst).toContain('GST');
     }
   });
+  it('the keypad for the total says it takes the price before GST, in both languages', () => {
+    expect((till.match(/: t\(offersHere && billOffers\.taxOnTopLast \? 'keypadTitleNoGst' : 'keypadTitle'\)\}/g) ?? []).length).toBe(2);
+    expect(words('en').keypadTitleNoGst).toBe('Total before GST');
+    expect(words('hi').keypadTitleNoGst).toBe('GST से पहले की कुल रकम');
+  });
   it('the phone till shows the amount to be taken', () => {
     expect(till).toContain('<strong className="pf-total-figure">{money(taxOnTopNow ? dueMinor : totalMinor)}</strong>');
     expect(till).toContain('dueMinor={taxOnTopNow ? dueMinor : undefined}');

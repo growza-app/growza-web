@@ -35,6 +35,7 @@ import { queueScan, SCAN_RUN_END_MS } from '../lib/scan-queue';
 import { ReturnProductSheet } from './ReturnProductSheet';
 import { SearchClear } from '../components/SearchClear';
 import {
+  cameBack,
   clampSalesDateRange,
   computeReturnWindow,
   DEFAULT_PRODUCT_RETURN_WINDOW_DAYS,
@@ -2436,7 +2437,7 @@ export function SalesClient({
                     ...a,
                     refunds: [...(a.refunds ?? []), { mode: res.refundMode, amountMinor: String(res.refundMinor) }],
                     products: a.products.map((p) => {
-                      const ret = res.items.find((it) => it.productId === lineReturnId(p));
+                      const ret = res.items.find((it) => cameBack(a.products!, p, it));
                       if (!ret) return p;
                       return {
                         ...p,

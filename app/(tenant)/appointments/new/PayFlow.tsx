@@ -3795,7 +3795,7 @@ export function PayFlow({
         ) : null}
         {keypad !== null ? (
           <Keypad
-            title={keypadFor ? t(keypadFor.one ? 'desk.priceForOne' : 'desk.priceFor', { name: keypadFor.name }) : t('keypadTitle')}
+            title={keypadFor ? t(keypadFor.one ? 'desk.priceForOne' : 'desk.priceFor', { name: keypadFor.name }) : t(offersHere && billOffers.taxOnTopLast ? 'keypadTitleNoGst' : 'keypadTitle')}
             value={keypad}
             hint={keypadFor ? t('listPrice', { amount: money(keypadFor.list) }) : t('billAddsUp', { amount: money(listMinor) })}
             onChange={setKeypad}
@@ -4276,7 +4276,7 @@ export function PayFlow({
       ) : null}
       {keypad !== null ? (
         <Keypad
-          title={keypadFor ? t(keypadFor.one ? 'desk.priceForOne' : 'desk.priceFor', { name: keypadFor.name }) : t('keypadTitle')}
+          title={keypadFor ? t(keypadFor.one ? 'desk.priceForOne' : 'desk.priceFor', { name: keypadFor.name }) : t(offersHere && billOffers.taxOnTopLast ? 'keypadTitleNoGst' : 'keypadTitle')}
           value={keypad}
           hint={keypadFor ? t('listPrice', { amount: money(keypadFor.list) }) : t('billAddsUp', { amount: money(listMinor) })}
           onChange={setKeypad}

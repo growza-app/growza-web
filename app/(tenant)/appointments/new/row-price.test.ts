@@ -304,7 +304,7 @@ describe('the till uses the rule everywhere a row is priced or grows', () => {
   });
 
   it('says "one" on every product row of two or more, and on a service row that is all one price, in both languages and in plain words', () => {
-    expect((flow.match(/title=\{keypadFor \? t\(keypadFor\.one \? 'desk\.priceForOne' : 'desk\.priceFor', \{ name: keypadFor\.name \}\) : t\('keypadTitle'\)\}/g) ?? []).length).toBe(2);
+    expect((flow.match(/title=\{keypadFor \? t\(keypadFor\.one \? 'desk\.priceForOne' : 'desk\.priceFor', \{ name: keypadFor\.name \}\) : t\(offersHere && billOffers\.taxOnTopLast \? 'keypadTitleNoGst' : 'keypadTitle'\)\}/g) ?? []).length).toBe(2);
     expect(card).toMatch(/aria-label=\{t\(r\.count > 1 && \(r\.even \|\| r\.first\.product\) \? 'desk\.priceForOne' : 'desk\.priceFor', \{ name: r\.name \}\)\}/);
     expect(pos).toMatch(/aria-label=\{t\(r\.count > 1 && \(r\.even \|\| r\.line\.product\) \? 'desk\.priceForOne' : 'desk\.priceFor', \{ name: r\.name \}\)\}/);
     expect(en.payFlow.desk.priceForOne).toBe('Price for one {name}');

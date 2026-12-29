@@ -4085,6 +4085,7 @@
     "soundOn": "आवाज़ चालू",
     "soundOff": "आवाज़ बंद",
     "keypadTitle": "कुल रकम",
+    "keypadTitleNoGst": "GST से पहले की कुल रकम",
     "keypadDone": "ठीक है",
     "keypadClear": "साफ़ करें",
     "keypadEmpty": "कुछ नहीं लिखा",

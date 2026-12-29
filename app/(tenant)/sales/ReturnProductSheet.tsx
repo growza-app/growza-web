@@ -234,7 +234,9 @@ export function ReturnProductSheet({
     if (!selectedBill) return;
     const code = rawCode.trim();
     if (!code) return;
-    const line = findProductLineByCode(selectedBill.products, code);
+    // One product on two lines: the line with some left to tick, else the first, which says there is no more.
+    const withSomeLeft = selectedBill.products.filter((p) => (qtyByLine[lineReturnId(p)] ?? 0) < lineRemainingQty(p));
+    const line = findProductLineByCode(withSomeLeft, code) ?? findProductLineByCode(selectedBill.products, code);
     if (!line) {
       setScanNotice(t('scannedNotFound', { code }));
       return;
@@ -1117,7 +1119,7 @@ export function ReturnProductSheet({
 
               <div className="sls-ret-done-items">
                 {completedResult.items.map((it) => (
-                  <div key={it.productId} className="sls-ret-done-item">
+                  <div key={it.lineId ?? it.productId} className="sls-ret-done-item">
                     <div>
                       <strong>{it.name}</strong>
                       <span>
