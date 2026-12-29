@@ -8,10 +8,12 @@ import { useDialog } from '../../shared/a11y/useDialog';
 import { useBackCloses } from '../lib/use-back-closes';
 import { useScrimDismiss } from '../../shared/a11y/scrim-dismiss';
 import type { useTicketPrinter } from '../components/TicketPrinter';
+import type { BillShown } from './pos-helpers';
 import { useWaiter } from './waiter';
 import { minutesSeated, stateOf, STILL_SEATED_MIN } from './TableMap';
 import { useSession } from '../components/SessionProvider';
 import { slipsOf } from '../lib/print/from-api';
+import { chargeName, reasonWords } from '../lib/built-in-words';
 import { realName } from '../lib/name-or-number';
 import { IconMinus } from '../components/icons';
 
@@ -35,6 +37,8 @@ const MODES = ['cash', 'upi', 'card'] as const;
 /** Why a dish comes off a table's bill, picked with one tap; "other" asks for the words. */
 const OFF_REASONS = ['changed_mind', 'wrong_dish', 'too_late', 'not_good', 'other'] as const;
 type OffReason = (typeof OFF_REASONS)[number];
+/** The dishes this sheet shows, by bill line: they go with its total, to the payment and to the payment screen (QA 2026-12-29). */
+const linesOf = (live: OrderDetail['lines']): BillShown['lines'] => live.map((l) => ({ id: l.id, qty: l.qty - l.returnedQty }));
 
 export function TableBillSheet({
   table,
@@ -58,7 +62,7 @@ export function TableBillSheet({
    * Owner, 17 Nov 2026 — given, Take payment hands the bill to the POS's payment screen instead of the three buttons here —
    * a waiter's too, where that screen asks for a name only and offers no discount or points.
    */
-  onTakePayment?: () => void;
+  onTakePayment?: (shown: BillShown) => void;
   /** Closed, paid, or dismissed — the map reads again, and says what happened when something did. */
   onDone: (said?: string) => void;
 }) {
@@ -216,7 +220,7 @@ export function TableBillSheet({
         // On the bill now: a payment sent again does not name them again, which a paid bill refuses.
         nameGiven.current = true;
       }
-      await settleOnce(saleId, { paymentMode: mode, dueMinor: totalMinor }).catch(async (e: unknown) => {
+      await settleOnce(saleId, { paymentMode: mode, dueMinor: totalMinor, lines: linesOf(live) }).catch(async (e: unknown) => {
         const why = whyNotSettled(saleId, e, tPay);
         // QA 2026-12-29 — the dishes and the total under the refusal are the bill's as it is now.
         if (refusedForNow(e)) await read();
@@ -365,10 +369,10 @@ export function TableBillSheet({
                   <span className="tb-line-qty">{l.qty}×</span>
                   <span className="tb-line-name">
                     {l.name}
-                    {l.cancelReason ? <span className="tb-off">{t('takenOff', { reason: l.cancelReason })}</span> : null}
+                    {l.cancelReason ? <span className="tb-off">{t('takenOff', { reason: reasonWords(l.cancelReason, t) })}</span> : null}
                     {l.addedBy && !l.cancelReason && !oneTaker ? <span className="tb-off">{t('takenBy', { name: l.addedBy })}</span> : null}
                   </span>
-                  <span className="tb-line-amount">{money(Number(l.paidMinor ?? 0) - Number(l.returnedMinor ?? 0))}</span>
+                  {l.cancelReason ? null : <span className="tb-line-amount">{money(Number(l.paidMinor ?? 0) - Number(l.returnedMinor ?? 0))}</span>}
                   {/* Owner, 17 Nov 2026 — the reason is asked right under the dish coming off, ready to type, and the rest
                       of the sheet steps back until it is taken off or cancelled. */}
                   {takingOff?.lineId === l.id ? (
@@ -438,7 +442,7 @@ export function TableBillSheet({
             {/* Jira GRW-724 — the service charge, its own named line; added only when the guest agrees, removable until paid. */}
             {charge ? (
               <div className="tb-sc">
-                <span className="tb-line-name">{charge.name}</span>
+                <span className="tb-line-name">{chargeName(charge.name, t)}</span>
                 <span className="tb-line-amount">{money(Number(charge.paidMinor ?? 0))}</span>
                 <button type="button" className="btn btn-ghost" disabled={busy || takingOff !== null} onClick={() => void run(() => api.setBillServiceCharge(saleId, false))}>
                   {t('serviceChargeRemove')}
@@ -566,7 +570,7 @@ export function TableBillSheet({
               ) : waiter && !table.openBill?.billPrinted ? (
                 <p className="field-hint tb-wait-bill">{t('waiterAskBill')}</p>
               ) : (
-                <button type="button" className="btn tb-take-pay" disabled={busy} onClick={() => (onTakePayment ? onTakePayment() : setPaying(true))}>
+                <button type="button" className="btn tb-take-pay" disabled={busy} onClick={() => (onTakePayment ? onTakePayment({ totalMinor, lines: linesOf(live) }) : setPaying(true))}>
                   {t('takePayment', { amount: money(totalMinor) })}
                 </button>
               )}

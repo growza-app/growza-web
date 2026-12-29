@@ -4,6 +4,7 @@ import { formatTokenNo } from '../../pos/pos-helpers';
 import { useCallback, useRef, useState } from 'react';
 import AppLink from '../../../shared/AppLink';
 import { useLocale, useTranslations } from 'next-intl';
+import { chargeName, reasonWords } from '../../lib/built-in-words';
 import { billGoesByNumber } from '../../lib/bill-number';
 import { api, ApiError, formatMoney } from '../../lib/api';
 import type { OrderDetail, ReturnSaleProductsResponse } from '../../lib/api-types';
@@ -316,10 +317,11 @@ export function OrderClient({
     <>
       {/* QA 10 Nov 2026 — titled by the token the guest holds (#08), as the list and Home show it; the code stays in the line below.
           Owner's review 2026-11-13 — on a counted shelf the token is a queue number and the code is what the receipt carries, so
-          the two are no longer both said as "Order #…": the title says "Token 5", the line below "Order #7D9906BA". */}
+          the two are no longer both said as "Order #…": the title says "Token 5", the line below "Order #7D9906BA".
+          QA, 2026-12-29 — a restaurant's too, once its bill has a printed number: that number, never the code. */}
       <PageHeader
         title={
-          shopBills && order.billNo
+          order.billNo && (shopBills || !(order.tokenNo || order.offlineToken))
             ? t('list.billTitle', { no: order.billNo })
             : order.offlineToken
             ? t('list.orderCode', { code: order.offlineToken })
@@ -340,7 +342,7 @@ export function OrderClient({
               {when(order.soldAt)} · {channelWord(order.channel)}
               {/* Develop QA 2026-12-04 (D2) — a shop's bill titled by its number says no "Order #…" as well: one bill, one
                   number, and "#1802593D" read like the token a shop never shows. The code stays wherever a token is the title. */}
-              {(order.tokenNo || order.offlineToken) && !(shopBills && order.billNo) ? ` · ${t('list.orderCode', { code })}` : ''}
+              {(order.tokenNo || order.offlineToken) && !(shopBills && order.billNo) ? ` · ${order.billNo ? t('list.billTitle', { no: order.billNo }) : t('list.orderCode', { code })}` : ''}
               {isCounter && severalBranches && order.branchName ? ` · ${order.branchName}` : ''}
               {order.externalRef ? ` · ${fromApp ? t('detail.appOrderRef', { ref: order.externalRef }) : order.externalRef}` : ''}
             </span>
@@ -452,9 +454,9 @@ export function OrderClient({
                 {order.lines.map((l, i) => (
                   <li key={l.id}>
                     <span className="ord-d-line-name">
-                      {l.name}
+                      {l.kind === 'service_charge' ? chargeName(l.name, tTables) : l.name}
                       {/* QA, 2026-12-29 — taken off before it was paid for: it read "× 3 ₹0", a dish sold for nothing. */}
-                      {l.cancelReason ? <span className="ord-d-quiet"> · {t('detail.takenOff', { reason: l.cancelReason })}</span> : null}
+                      {l.cancelReason ? <span className="ord-d-quiet"> · {t('detail.takenOff', { reason: reasonWords(l.cancelReason, tTables) })}</span> : null}
                       {isItemLine(l) && l.returnedQty - l.swappedQty > 0 ? <span className="ord-d-quiet"> · {t('detail.cameBack', { count: l.returnedQty - l.swappedQty })}</span> : null}
                       {l.swappedQty > 0 ? <span className="ord-d-quiet"> · {t('detail.swap.swapped', { count: l.swappedQty })}</span> : null}
                       {l.swappedFromId ? <span className="ord-d-quiet"> · {t('detail.swap.swappedFrom', { name: sizeIn(order.lines.find((o) => o.id === l.swappedFromId)?.name ?? '') })}</span> : null}
@@ -896,6 +898,7 @@ export function OrderClient({
           todayISO={new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date())}
           returnWindowDays={returnWindowDays}
           onClose={() => setReturning(false)}
+          onBillChanged={() => void refresh()}
           onReturned={(_res: ReturnSaleProductsResponse) => {
             setReturning(false);
             void refresh();

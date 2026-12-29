@@ -94,7 +94,7 @@ describe('the wide till', () => {
   it('opens the whole bill as a card from a View details link (owner, 2026-10-14)', () => {
     const wide = flow.slice(flow.indexOf('<div className="pf pf-wide">'), flow.indexOf('/* ---------- ① What did they get? ---------- */', flow.indexOf('<div className="pf pf-wide">')));
     expect(wide).toMatch(/className="pf-wide-link" onClick=\{\(\) => setBillOpen\(true\)\}/);
-    expect(wide).toMatch(/\{t\('onBill', \{ count: lines\.length \}\)\} · \{t\('viewDetails'\)\}/);
+    expect(wide).toMatch(/\{t\('onBill', \{ count: itemsOnBill\(lines\) \}\)\} · \{t\('viewDetails'\)\}/);
     expect(wide).toMatch(/\{billOpen && lines\.length > 0 \? \(\s*<BillCard/);
   });
 

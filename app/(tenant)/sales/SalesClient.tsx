@@ -2427,6 +2427,7 @@ export function SalesClient({
               setOpenBooking(found.group);
             }
           }}
+          onBillChanged={() => router.refresh()}
           onReturned={(res) => {
             // A replay answers a request already made: its units are in the list the refresh brings, not new ones.
             setLoadedAppointments((prev) =>

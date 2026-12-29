@@ -50,6 +50,7 @@ import { CouponRow, OfferLines } from '../appointments/new/CouponRow';
 import { SellProductClient } from '../products/sell/SellProductClient';
 import { MenuKebab } from '../products/MenuKebab';
 import { PosTypeBarContext, type PosTypeBar, type TillOrderType } from './pos-type-bar';
+import { chargeName } from '../lib/built-in-words';
 import { buildSaleRows, type SaleRow } from '../sales/SalesClient';
 import { ReturnProductSheet } from '../sales/ReturnProductSheet';
 import {
@@ -61,11 +62,14 @@ import {
   billMoved,
   billReadAgain,
   dishesMinor,
+  linesShown,
+  openedOver,
   mayChangeGuest,
   namedAtTable,
   nameOnBill,
   posQueueStorageKey,
   returnLookbackFrom,
+  type BillShown,
   type PosDailyToken,
   type PosMode,
   calledBy,
@@ -123,7 +127,7 @@ export function tableBillToken(o: OrderDetail, tableName: string): PosDailyToken
     paymentMode: null,
     paymentPending: true,
     totalMinor: lines.reduce((n, l) => n + net(l), 0),
-    items: lines.map((l, i) => ({ name: l.name, qty: l.qty - l.returnedQty, paidMinor: net(l), ...(l.returnedQty === 0 && amounts[i] !== null ? { rungUp: [{ qty: l.qty, amountMinor: amounts[i]!, said: saysDrawn(l) }] } : {}), ...(l.kind === 'tax' ? { tax: true as const } : {}) })),
+    items: lines.map((l, i) => ({ name: l.name, qty: l.qty - l.returnedQty, paidMinor: net(l), ...(l.returnedQty === 0 && amounts[i] !== null ? { rungUp: [{ qty: l.qty, amountMinor: amounts[i]!, said: saysDrawn(l) }] } : {}), ...(l.kind === 'tax' ? { tax: true as const } : {}), ...((l.kind ?? 'item') === 'item' ? { lines: [{ id: l.id, qty: l.qty - l.returnedQty }] } : {}) })),
     itemsSummary: lines.map((l) => `${l.qty}× ${l.name}`).join(', '),
     state: 'preparing',
     handedOverAt: null,
@@ -262,7 +266,7 @@ function QueueTokenPayScreen({
     if (offers.late || notRead) offers.askAgain();
   };
   // `error` first: a payment that may already be saved is not one of which nothing was saved.
-  const said = error ?? (quoteLate ? tPay('noQuote') : null);
+  const said = error ?? (quoteLate ? tPay('noQuote') : token.movedAtOpen ? tPay('billMovedAtOpen') : null);
   const errorBox = said ? (
     <div role="alert" className="pf-error">
       {said}
@@ -1212,6 +1216,7 @@ export function PosClient({
           paymentMode: chosen,
           // QA 2026-12-29 — the total on this screen: an order changed on another device since is refused, never charged unseen.
           dueMinor: ways.reduce((n, w) => n + w.amountMinor, 0),
+          lines: linesShown(tk),
           ...(ways.length > 1 ? { payments: ways } : {}),
           // Jira GRW-735 — a kept coupon goes by its code, never with the discount beside it (they do not stack).
           ...(billOff.couponCode ? { couponCode: billOff.couponCode } : billOff.offMinor > 0 ? { discountMinor: billOff.offMinor } : {}),
@@ -1344,7 +1349,7 @@ export function PosClient({
             // QA 2026-12-29 — a table has no token ("Token 0"): it goes by its name.
             tk.offlineToken ?? (countedShelf && billNo ? nv.receiptBillNo(billNo) : calledBy(tk, nv.token, (name) => t('tableNamed', { name }))),
             paidBy,
-            tk.items.map((i) => i.name).join(' + '),
+            tk.items.map((i) => chargeName(i.name, tTables)).join(' + '),
             (settled.rewards?.earnedPoints ?? 0) > 0
               ? tPay('rewards.earnedDone', { points: settled.rewards!.earnedPoints })
               : null,
@@ -1377,6 +1382,7 @@ export function PosClient({
       loadTodayTokens,
       t,
       tPay,
+      tTables,
       nv,
       locale,
       timezone,
@@ -1476,9 +1482,10 @@ export function PosClient({
    * Owner, 17 Nov 2026 — "these options should be as we have without tables": a table's Take payment opens this
    * payment screen — the ways to pay, split, discount, points, the QR and the guest — not three buttons on its sheet.
    * The bill is read fresh (a round may have just gone in) and shown under the table's name, with no token number.
+   * `shown` — what its sheet showed: another bill than that is said, with its dishes (`openedOver`).
    */
   const payTable = useCallback(
-    async ({ saleId, tableName }: { saleId: string; tableName: string }) => {
+    async ({ saleId, tableName, shown }: { saleId: string; tableName: string; shown?: BillShown }) => {
       if (waiter) {
         // A waiter reads no day's list: the bill itself, as the table's sheet does (GET /orders/:id is theirs).
         let o: OrderDetail;
@@ -1489,7 +1496,7 @@ export function PosClient({
           return;
         }
         setPayingTable(tableName);
-        void settleAndCompleteToken(tableBillToken(o, tableName));
+        void settleAndCompleteToken(openedOver(shown, tableBillToken(o, tableName)));
         return;
       }
       let rows: typeof todayRows;
@@ -1507,7 +1514,7 @@ export function PosClient({
         return;
       }
       setPayingTable(tableName);
-      void settleAndCompleteToken({ ...tk, tokenNo: 0, offlineToken: null, tokenLabel: tableName });
+      void settleAndCompleteToken(openedOver(shown, { ...tk, tokenNo: 0, offlineToken: null, tokenLabel: tableName }));
     },
     [todayISO, location, settleAndCompleteToken, t, waiter],
   );
@@ -1710,7 +1717,7 @@ export function PosClient({
           {tk.items.map((item, i) => (
             <li key={i} className="pos-qcard-item">
               <span className="pos-qcard-item-qty">{item.qty}×</span>
-              <span className="pos-qcard-item-name">{item.name}</span>
+              <span className="pos-qcard-item-name">{chargeName(item.name, tTables)}</span>
               {canReturn ? <span className="pos-qcard-item-amt">{formatMoney(String(item.paidMinor))}</span> : null}
             </li>
           ))}

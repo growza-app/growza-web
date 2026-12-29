@@ -43,7 +43,7 @@ import { ClientSheet } from './ClientSheet';
 import { guestFromPhoneBook, hasPhoneBook, type PhoneBookOutcome } from '../../lib/phone-book';
 import { Keypad } from './Keypad';
 import { ServiceSheet } from '../../components/ServiceSheet';
-import { BillCard, BillRows, lineKey, lineMinor, type BillLine as Line } from './BillCard';
+import { BillCard, BillRows, itemsOnBill, lineKey, lineMinor, type BillLine as Line } from './BillCard';
 import { bookedLines, heldBookedLines, payBooked, tokenLines } from './booked-lines';
 import { joinRow, offersOnBill, priceRow, rowPiece, spread, worthMinor } from './row-price';
 import { PosBillRows } from './PosBillRows';
@@ -73,6 +73,7 @@ import { PaymentDone } from '../../components/PaymentDone';
 import { PrintStatusLine, TillPrintActions, useTicketPrinter } from '../../components/TicketPrinter';
 import { TableMap } from '../../pos/TableMap';
 import { TableBillSheet } from '../../pos/TableBillSheet';
+import type { BillShown } from '../../pos/pos-helpers';
 import { useWaiter } from '../../pos/waiter';
 import type { DiningTable } from '../../lib/api';
 import type { KitchenSlips, KitchenTicketDto, VisitRewards } from '../../lib/api-types';
@@ -108,6 +109,8 @@ import { paidOnBill } from './paid-amount';
  * call the full form makes for a sale with no chair (GRW-293) or for a token (GRW-403), so nothing here invents a
  * second way of recording money.
  */
+
+const inWholeView = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: 'nearest' });
 
 /**
  * Jira GRW-796 — the device could not keep the bill: it stays open, and the till says so. A TypeError, as the failed connection
@@ -278,7 +281,7 @@ export function PayFlow({
    * Owner, 17 Nov 2026 — "these options should be as we have without tables": a table's Take payment opens the same
    * payment screen a Pickup order is paid on (ways to pay, split, discount, points, QR, the guest), not three buttons.
    */
-  onPayTable?: (bill: { saleId: string; tableName: string }) => void;
+  onPayTable?: (bill: { saleId: string; tableName: string; shown: BillShown }) => void;
   /** Incremented after a return or exchange on POS so the product shelf refreshes its live stock counts in place. */
   reloadKey?: number;
   /**
@@ -2534,7 +2537,8 @@ export function PayFlow({
   /** Why the bill was not taken, and — QA 2026-12-29 — beside a refusal that stands for this bill, the way on: a new bill, or today's bookings. */
   const errorBox = (tray = false) =>
     error ? (
-      <div role="alert" className={tray ? 'pf-error pf-error-tray' : 'pf-error'}>
+      // GRW-796, QA (F4) — on the wide till the words were half behind the payment block: a new refusal is scrolled into view whole.
+      <div role="alert" key={error} ref={tray ? undefined : inWholeView} className={tray ? 'pf-error pf-error-tray' : 'pf-error'}>
         {error}
         <RestoreCustomer refused={deletedGuest} shown={reason} finishes={!refusedPending} />
         {visit ? (
@@ -3456,8 +3460,8 @@ export function PayFlow({
             }}
             onTakePayment={
               onPayTable && billOf.table.openBill
-                ? () => {
-                    onPayTable({ saleId: billOf.table.openBill!.saleId, tableName: billOf.table.name });
+                ? (shown) => {
+                    onPayTable({ saleId: billOf.table.openBill!.saleId, tableName: billOf.table.name, shown });
                     setBillOf(null);
                   }
                 : undefined
@@ -3644,7 +3648,7 @@ export function PayFlow({
                     </>
                   ) : null}
                   <button type="button" className="pf-wide-link" onClick={() => setBillOpen(true)}>
-                    {t('onBill', { count: lines.length })} · {t('viewDetails')}
+                    {t('onBill', { count: itemsOnBill(lines) })} · {t('viewDetails')}
                   </button>
                 </div>
               ) : null}
@@ -4206,7 +4210,7 @@ export function PayFlow({
         {lines.length > 0 ? (
           <button type="button" className="pf-total-label pf-total-label-tap" onClick={() => setBillOpen(true)}>
             <span className="pf-total-words">
-              {t('onBill', { count: lines.length })}
+              {t('onBill', { count: itemsOnBill(lines) })}
               {/* QA, 2026-12-29 — the figure below is the amount to be taken, the GST added on top in it; while it is asked, GST is still to come. */}
               {offersHere && billOffers.taxOnTopLast ? ` · ${t(taxOnTopNow ? 'withGst' : 'plusGst')}` : ''}
               {override !== null && override !== listMinor ? ` · ${t('billAddsUp', { amount: money(listMinor) })}` : ''}

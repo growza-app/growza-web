@@ -31,7 +31,7 @@ describe('the number an order goes by', () => {
     // Owner's review 2026-11-13 — a counted shelf titles by "Token n"; the restaurant keeps "Order #n" (QA 10 Nov).
     expect(page).toContain(": t('list.orderCode', { code: order.tokenNo ? formatTokenNo(order.tokenNo).slice(1) : code })");
     expect(page).toContain("order.tokenNo && counted");
-    expect(page).toContain("{(order.tokenNo || order.offlineToken) && !(shopBills && order.billNo) ? ` · ${t('list.orderCode', { code })}` : ''}");
+    expect(page).toContain("{(order.tokenNo || order.offlineToken) && !(shopBills && order.billNo) ? ` · ${order.billNo ? t('list.billTitle', { no: order.billNo }) : t('list.orderCode', { code })}` : ''}");
   });
 });
 
@@ -49,7 +49,7 @@ describe('a shop names an order by its bill number (owner, 2026-12-02)', () => {
   it('a shop bill titled by its number says no "Order #…" under the title (QA 2026-12-04, D2)', () => {
     const page = src('../orders/[id]/OrderClient.tsx');
     // The title and the line below decide on the same test, so a bill without a number keeps its code.
-    expect(page).toContain("shopBills && order.billNo\n            ? t('list.billTitle', { no: order.billNo })");
-    expect(page).toContain("!(shopBills && order.billNo) ? ` · ${t('list.orderCode', { code })}` : ''");
+    expect(page).toContain("order.billNo && (shopBills || !(order.tokenNo || order.offlineToken))\n            ? t('list.billTitle', { no: order.billNo })");
+    expect(page).toContain("!(shopBills && order.billNo) ? ` · ${order.billNo ?");
   });
 });
