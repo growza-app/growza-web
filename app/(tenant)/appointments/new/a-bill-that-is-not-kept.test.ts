@@ -49,6 +49,8 @@ describe('the till and the device’s answer', () => {
     // One that was refused does not go by itself: it is opened, with its reason and Retry.
     expect(dialog).toContain("if (twin.bill.state === 'refused') setOpened(twin.bill.id);");
     expect(dialog).toContain('<RefusedBillDialog');
+    // Review: it left this till meanwhile, so nothing is open and phone Back is not caught.
+    expect(src).toContain("const opened = keptHere.some((b) => b.id === openedId && b.state === 'refused') ? openedId : null;");
   });
 
   it('Jira GRW-798 — it keeps what each line was given and by which offer, and who took the money', () => {

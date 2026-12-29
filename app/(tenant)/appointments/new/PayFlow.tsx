@@ -1692,7 +1692,9 @@ export function PayFlow({
   const keptHere = useOfflineOrders();
   const [twin, setTwin] = useState<{ bill: StoredBill; mode: PaymentMode } | null>(null);
   /** Jira GRW-798 — and one of them that was refused, opened: its reason, and Retry. */
-  const [opened, setOpened] = useState<string | null>(null);
+  const [openedId, setOpened] = useState<string | null>(null);
+  /** It may leave this till meanwhile (removed by the owner on another device): then nothing is open, and Back is the page's own again. */
+  const opened = keptHere.some((b) => b.id === openedId && b.state === 'refused') ? openedId : null;
   const notAgain = (bill: StoredBill) => {
     setTwin(null);
     setError(t(`sameSale.${twinWords(bill).kept}`, { token: bill.token }));
