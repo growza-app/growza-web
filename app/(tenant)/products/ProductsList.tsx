@@ -760,7 +760,11 @@ export function ProductsList({
     }
     const open = openNow.current;
     // `owed` still: the question's delete was lost after this read was sent, and the next one is about it.
-    if (!open.lost || owed.current) return;
+    if (!open.lost || owed.current) {
+      // A question opened while this read was on its way has new numbers under it: no yes until they can be read.
+      if (open.deleting || open.deletingCategory) readFirst.lookAgain();
+      return;
+    }
     // It is gone: nothing is left to ask. Still there: the same question, with the numbers as they are now.
     const product = now.products.find((p) => p.id === open.deleting?.id) ?? null;
     const category = now.categories.find((c) => c.id === open.deletingCategory?.id) ?? null;
