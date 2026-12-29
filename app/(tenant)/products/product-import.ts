@@ -565,10 +565,6 @@ export function refusedAsThere(body: unknown, drafts: readonly ProductDraft[]): 
   return named.length > 0 ? named : null;
 }
 
-/** Code review 2026-12-29 — the file's rows as they are read: its cells by field, before anything of the shelf is known. What makes it the same file. */
-export const rowsAsRead = (rows: readonly (readonly string[])[], map: ColumnMap): string[][] =>
-  rows.map((r) => FIELDS.map(({ key }) => (map[key] >= 0 ? (r[map[key]] ?? '').trim() : '')));
-
 /**
  * The file's rows as drafts. A row with a negative number is NOT imported — it starts skipped, with the reason, and
  * is listed after the import; the owner can include it and fix the number. A product named twice starts skipped for

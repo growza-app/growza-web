@@ -12,7 +12,7 @@ import { ImportProductColumns } from './ImportProductColumns';
 import { ImportProductReview } from './ImportProductReview';
 import { mayChangeShelf } from './throw-away-words';
 import { afterSend, bodyPrint, deviceStorage, keepFileSend, newFileSend, openFileSend, type FileSend } from './import-once';
-import { buildDrafts, fieldsRead, hiddenColumns, matchHeaders, MATCHER_VERSION, notOffered, rematch, rowsAsRead, sampleFor, toRemembered, turnedToShelf, type ColumnMap, type ProductDraft, type TurnedRow } from './product-import';
+import { buildDrafts, fieldsRead, hiddenColumns, matchHeaders, MATCHER_VERSION, notOffered, rematch, sampleFor, toRemembered, turnedToShelf, type ColumnMap, type ProductDraft, type TurnedRow } from './product-import';
 
 /**
  * Owner, 2026-10-18 — load the shelf from a spreadsheet: pick the file, confirm which column is which, check every
@@ -110,7 +110,7 @@ export function ImportProducts({
   const sent = useRef<FileSend>(newFileSend());
   // QA 2026-12-29 — … and a RELOAD, or a closed tab, does not lose it either: it is kept in the device's storage while an id is held
   // (10 minutes), so the same file sent again gets the saved answer, and is not counted twice. `fileId` is what makes it the same
-  // file: its rows as read. It is looked for when the columns are matched.
+  // file: its own headings and rows, whatever columns are matched. It is looked for when the columns are matched.
   const [fileId, setFileId] = useState('');
   // It is let go when the person leaves "Import finished", not when the answer comes: a page that is being reloaded still gets the
   // answer, and nobody sees it. (A reload does not run this; closing the dialog, or going to the labels, does.)
@@ -258,7 +258,7 @@ export function ImportProducts({
               const built = buildDrafts(rows, map, shelfNow, sizes);
               live.current = { ...live.current, drafts: built };
               setDrafts(built);
-              const id = bodyPrint(JSON.stringify([branchId, rowsAsRead(rows, map)]));
+              const id = bodyPrint(JSON.stringify([branchId, headers, rows]));
               setFileId(id);
               openFileSend(sent.current, deviceStorage(), branchId, id);
               setStep('review');

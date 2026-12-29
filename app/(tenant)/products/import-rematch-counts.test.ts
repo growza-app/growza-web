@@ -143,10 +143,11 @@ describe('(b) the request id lives with the file, and a lost answer is not "noth
     expect(second.key).not.toBe(first.key);
     afterSend(file, 'saved');
     expect(file).toEqual(newFileSend());
-    // "Already saved with other numbers": whatever is sent next is not what was saved, so the shelf is read first.
-    planSend(file, 'A');
+    // "Already saved with other numbers": until the shelf was read, the same file goes under the same id, and nothing under a new one.
+    const third = planSend(file, 'A') as { send: true; key: string };
     afterSend(file, 'savedBefore');
-    expect(planSend(file, 'A')).toEqual({ send: false });
+    expect(planSend(file, 'A')).toEqual(third);
+    expect(planSend(file, 'B')).toEqual({ send: false });
   });
 
   it('the dialog keeps the id, the review sends by it, and a lost answer says the file may be saved', () => {

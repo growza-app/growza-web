@@ -183,7 +183,7 @@ describe('2 — "still being saved" does not hold the file for ever, and does no
     expect(planSend(file, 'the file, counts added')).toEqual(first);
   });
 
-  it('still running: wait, the id stays. Done ("already saved"): the id is let go and the shelf is read first. Failed: saved, and over', () => {
+  it('still running: wait, the id stays. Done ("already saved"): the shelf is read, then the id is let go. Failed: saved, and over', () => {
     const file = newFileSend();
     const first = planSend(file, 'the file, counts added') as { send: true; key: string };
     afterSend(file, 'stillSaving');
@@ -194,8 +194,11 @@ describe('2 — "still being saved" does not hold the file for ever, and does no
     at(40_000);
     planSend(file, 'changed rows');
     afterSend(file, sendOutcome(new ApiError(409, 'This was already saved. Look at the count before you send it again.', 'x', undefined, undefined, { code: 'already_saved' })));
-    expect(file).toMatchObject({ key: null, saving: false, unsure: true });
+    // Kept as "not sure" until the shelf was read (that read can fail), and only then let go.
+    expect(file).toMatchObject({ key: first.key, saving: false, unsure: true });
     expect(planSend(file, 'changed rows')).toEqual({ send: false });
+    afterSend(file, 'refused');
+    expect(file).toEqual(newFileSend());
 
     const other = newFileSend();
     planSend(other, 'the file');

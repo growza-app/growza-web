@@ -127,7 +127,7 @@ export function ImportProductReview({
    * draw this review again, and its own id was lost with it, so a saved import was sent again as a new one.
    */
   sent?: FileSend;
-  /** Code review 2026-12-29 — the print of the file's rows as read: the same file is known by it, whatever its items are by now. */
+  /** Code review 2026-12-29 — the print of the file's headings and rows: the same file is known by it, whatever its items are by now. */
   fileId?: string;
   /** QA 2026-12-29 — told after each change of `sent`, so the dialog keeps it over a reload or a closed tab (the device's storage). */
   onSentChange?: () => void;
@@ -152,7 +152,7 @@ export function ImportProductReview({
   const [error, setError] = useState<string | null>(null);
   // Code review 2026-12-29, tenth pass — what to press with Import, kept apart from what happened: it is not said while Import is off.
   const [errorNext, setErrorNext] = useState<string | null>(null);
-  const say = (text: string, next: string | null = null) => {
+  const say = (text: string | null, next: string | null = null) => {
     setError(text);
     setErrorNext(next);
   };
@@ -243,6 +243,12 @@ export function ImportProductReview({
         return next;
       }),
     );
+
+  const chooseStock = (on: boolean) => {
+    // "The counts in the file will not be added" was said of the other choice.
+    if (on !== addStock && (error === t('importMaySaved') || error === t('importWasSaved'))) say(null);
+    setAddStock(on);
+  };
 
   const reveal = (index: number) => {
     setHeld(null);
@@ -397,10 +403,10 @@ export function ImportProductReview({
       {stockChoice && (
         <>
           <div className="rv-chips" role="group" aria-label={t('stockModeLabel')}>
-            <button type="button" className="rv-chip" aria-pressed={!addStock} onClick={() => setAddStock(false)}>
+            <button type="button" className="rv-chip" aria-pressed={!addStock} onClick={() => chooseStock(false)}>
               {t('stockModeLeave')}
             </button>
-            <button type="button" className="rv-chip" aria-pressed={addStock} onClick={() => setAddStock(true)}>
+            <button type="button" className="rv-chip" aria-pressed={addStock} onClick={() => chooseStock(true)}>
               {t('stockModeAdd')}
             </button>
           </div>

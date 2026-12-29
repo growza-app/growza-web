@@ -12,7 +12,7 @@ import { ImportProductDone } from './ImportProductDone';
 import { ImportProductReview } from './ImportProductReview';
 import { ApiError } from '../lib/api';
 import { afterSend, bodyPrint, keepFileSend, newFileSend, openFileSend, planSend, readFileSend, savedNotSeen, sendOutcome, sentBefore, setAside, type FileSend } from './import-once';
-import { answeredRows, buildDrafts, codeHolder, countDrafts, differingCell, matchExisting, problemField, rematch, reviewProblems, rowsAsRead, stockToAdd, suggest, toItems, turnedToShelf, type ProductDraft } from './product-import';
+import { answeredRows, buildDrafts, codeHolder, countDrafts, differingCell, matchExisting, problemField, rematch, reviewProblems, stockToAdd, suggest, toItems, turnedToShelf, type ProductDraft } from './product-import';
 import { drawnCells } from './review-cells';
 
 /**
@@ -158,7 +158,7 @@ describe('3 — what stops a second count outlives the tab, and the answer nobod
   const football = product({ id: 'f', name: 'Football', stock: 10 });
   const stick = product({ id: 's', name: 'Hockey Stick', stock: 6, priceMinor: '89900' });
   const items = (rows: string[][], shelfNow: Product[]) => JSON.stringify({ branchId: 'loc', items: toItems(buildDrafts(rows, map, shelfNow), true) });
-  const idOf = (rows: string[][]) => bodyPrint(JSON.stringify(rowsAsRead(rows, map)));
+  const idOf = (rows: string[][]) => bodyPrint(JSON.stringify(['loc', PLAIN, rows]));
   const open = (s: ReturnType<typeof store>, rows: string[][], file = newFileSend()) => {
     openFileSend(file, s, 'loc', idOf(rows), T0 + 1_000);
     return file;
@@ -196,8 +196,8 @@ describe('3 — what stops a second count outlives the tab, and the answer nobod
     expect(open(s, FILE).key).toBe(key);
   });
 
-  it('the dialog prints the rows as read, and the review sends and asks by that print', () => {
-    expect(src('./ImportProducts.tsx')).toMatch(/const id = bodyPrint\(JSON\.stringify\(\[branchId, rowsAsRead\(rows, map\)\]\)\);\s*setFileId\(id\);\s*openFileSend\(sent\.current, deviceStorage\(\), branchId, id\);/);
+  it('the dialog prints the file’s own headings and rows, not the matched cells, and the review sends and asks by that print', () => {
+    expect(src('./ImportProducts.tsx')).toMatch(/const id = bodyPrint\(JSON\.stringify\(\[branchId, headers, rows\]\)\);\s*setFileId\(id\);\s*openFileSend\(sent\.current, deviceStorage\(\), branchId, id\);/);
     expect(src('./ImportProductReview.tsx')).toContain('planSend(slot, bodyOf(items), Date.now(), fileId)');
     expect(src('./ImportProductReview.tsx')).toContain('savedNotSeen(slot, bodyOf(items), fileId)');
   });
@@ -217,6 +217,27 @@ describe('3 — what stops a second count outlives the tab, and the answer nobod
     planSend(fresh, 'rows', T0);
     afterSend(fresh, sendOutcome(new ApiError(status, 'x', 'x')));
     expect(fresh).toEqual(newFileSend());
+  });
+
+  it('"already saved", and the shelf could not be read: the id stays "not sure" until it is, in memory and on the device', () => {
+    const { s, key } = savedAndClosed();
+    const now = items(FILE, [{ ...football, stock: 14 }, stick]);
+    const file = open(s, FILE);
+    planSend(file, now, T0 + 1_000, idOf(FILE));
+    afterSend(file, sendOutcome(new ApiError(409, 'x', 'x', undefined, undefined, { code: 'already_saved' })));
+    keepFileSend(s, 'loc', file);
+    expect(file).toMatchObject({ key, unsure: true, saving: false });
+    expect(planSend(open(s, FILE), now, T0 + 1_000, idOf(FILE))).toEqual({ send: true, key, changed: true });
+    // Read, and told: it is over.
+    afterSend(file, 'refused');
+    keepFileSend(s, 'loc', file);
+    expect(s.kept.size).toBe(0);
+  });
+
+  it('"the counts in the file will not be added" goes when the other choice is made', () => {
+    const screen = src('./ImportProductReview.tsx');
+    expect(screen).toContain("if (on !== addStock && (error === t('importMaySaved') || error === t('importWasSaved'))) say(null);");
+    expect(screen.match(/onClick=\{\(\) => chooseStock\((true|false)\)\}/g)).toHaveLength(2);
   });
 
   it('a row that is refused still ends it: the API looked, and wrote nothing', () => {

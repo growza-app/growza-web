@@ -28,7 +28,7 @@ export interface FileSend {
    */
   answered: boolean;
   /**
-   * Code review 2026-12-29 — the print of the FILE, its rows as they were read, before they are compared with the shelf. `body` is
+   * Code review 2026-12-29 — the print of the FILE, its headings and rows as they were read, whatever columns are matched. `body` is
    * the print of what was sent, and the same file makes another body once it is saved (its new product is on the shelf, and is a
    * correction): the file was not known again, and its counts were added twice.
    */
@@ -81,7 +81,7 @@ export type SendOutcome = 'saved' | 'refused' | 'turnedAway' | 'noAnswer' | 'sav
  * "already saved" when it is done (the shelf is read, the counts left); and when the first one failed, the id is free and these
  * rows are saved. Sending nothing left the screen saying "still being saved" for 10 minutes after the first import was done.
  *
- * Code review 2026-12-29 — the same for the same FILE (`fileId`, the print of its rows as read) after a send nobody saw the end of,
+ * Code review 2026-12-29 — the same for the same FILE (`fileId`, the print of its headings and rows) after a send nobody saw the end of,
  * whatever its items are by now: its id is the only thing that can tell whether it was saved.
  */
 export function planSend(file: FileSend, rows: string, now: number = Date.now(), fileId: string = bodyPrint(rows)): { send: true; key: string; changed?: true } | { send: false } {
@@ -148,14 +148,20 @@ export function afterSend(file: FileSend, outcome: SendOutcome): void {
   // Code review 2026-12-29 — the first send was saved and its answer lost, the second was "too many requests": the id was dropped, and
   // the third counted the file twice. What is not sure stays not sure.
   if (outcome === 'turnedAway' && file.unsure) return;
+  // Code review 2026-12-29 — "already saved": the id was let go before the shelf was read. That read failed, the dialog was closed, and
+  // the same file went in under a new id. It is let go (`refused`) once the shelf was read and the person is told.
+  if (outcome === 'savedBefore') {
+    file.unsure = true;
+    file.saving = false;
+    return;
+  }
   file.key = null;
   file.body = null;
   file.file = null;
   file.since = null;
   file.saving = false;
   file.answered = false;
-  // "Already saved with other numbers": whatever goes next is not what was saved, so the shelf is read first.
-  file.unsure = outcome === 'savedBefore';
+  file.unsure = false;
 }
 
 /** The shelf was read and the person told that an earlier import may be saved: what they send next is a new one. */
