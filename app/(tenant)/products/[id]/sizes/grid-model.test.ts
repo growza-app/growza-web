@@ -764,3 +764,43 @@ describe('a price typed on a row whose size is off sale', () => {
     expect(anyStocked(next, baseline)).toBe(false);
   });
 });
+
+/** Review, 29 Dec 2026 — back in the app, theirs goes under mine: what my Save would then put over theirs must be a clash, or it is lost in silence. */
+describe('a list, a name or a cost both people changed', () => {
+  const list = (values: string[], name = 'Size', costMinor: string | null = null): ProductSizes => ({
+    product: { id: 'p1', name: 'Shirt', priceMinor: '45000', costMinor: '20000' },
+    axes: [{ name, values }],
+    variants: ['30', '32', '34'].map((o) => size({ option1: o, stock: 5, costMinor })),
+    version: 'v2',
+  });
+  const { state, baseline } = stateOf(list(['30', '32', '34']));
+  const mine = (values: string[], name = 'Size'): GridState => ({ ...state, axes: [{ name, values }] });
+  const kinds = (s: GridState, now: ProductSizes) => putOnTop(s, baseline, now).clashes.map((c) => c.kind);
+
+  it('both put the list in another order', () => {
+    expect(kinds(mine(['32', '30', '34']), list(['34', '30', '32']))).toEqual(['other']);
+    // Mine only grew: it still goes over their order.
+    expect(kinds(mine(['30', '32', '34', '36']), list(['34', '30', '32']))).toEqual(['other']);
+    expect(kinds(mine(['32', '30', '34']), list(['32', '30', '34']))).toEqual([]);
+    expect(kinds(mine(['32', '30', '34']), list(['30', '32', '34', '36']))).toEqual([]);
+    expect(kinds(mine(['30', '32', '34']), list(['34', '30', '32']))).toEqual([]);
+  });
+
+  it('both gave the option another name', () => {
+    expect(kinds(mine(['30', '32', '34'], 'Waist'), list(['30', '32', '34'], 'Inches'))).toEqual(['other']);
+    expect(kinds(mine(['30', '32', '34'], 'Waist'), list(['30', '32', '34'], 'Waist'))).toEqual([]);
+  });
+
+  it('both typed another cost', () => {
+    const cost = setCostText(state, baseline, '30', '210');
+    expect(kinds(cost, list(['30', '32', '34'], 'Size', '22000'))).toEqual(['other']);
+    expect(kinds(cost, list(['30', '32', '34'], 'Size', '21000'))).toEqual([]);
+    expect(kinds(cost, list(['30', '32', '34']))).toEqual([]);
+  });
+
+  it('a second option the other person took away, with nothing typed in it, is not left open and empty', () => {
+    const two: ProductSizes = { ...list(['30', '32', '34']), axes: [{ name: 'Size', values: ['30', '32', '34'] }, { name: 'Colour', values: ['Navy'] }], variants: ['30', '32', '34'].map((o) => size({ option1: o, option2: 'Navy', stock: 5 })) };
+    const was = stateOf(two);
+    expect(putOnTop(was.state, was.baseline, list(['30', '32', '34'])).state.axes).toHaveLength(1);
+  });
+});

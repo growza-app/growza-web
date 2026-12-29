@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { api } from '../lib/api';
 import { announceLiveTick } from '../lib/live-signal';
+import { renewSession } from '../lib/renew-session';
 import { useVisibleInterval, type VisibleReason } from './useVisibleInterval';
 
 /**
@@ -89,6 +90,8 @@ export function decideTick(input: { tick: number; version: string | null; baseli
 
 /** A version check that has not answered by then is treated as failed, so it cannot hold the poll shut. */
 const VERSION_TIMEOUT_MS = 8_000;
+/** How long a return to the tab waits for the session before the page is read anyway. */
+const SESSION_WAIT_MS = 4_000;
 
 export function LiveRefresh({ initialVersion = null }: { initialVersion?: string | null }) {
   const router = useRouter();
@@ -123,6 +126,12 @@ export function LiveRefresh({ initialVersion = null }: { initialVersion?: string
   useVisibleInterval(async (reason: VisibleReason) => {
     if (reason === 'visible') {
       tick.current = 0;
+      generation.current += 1;
+      const back = generation.current;
+      // Review, 29 Dec 2026 — away for more than an hour, the session has run out: read before it was renewed, the page was replaced and
+      // what was typed in it was gone. With no network the page stays as it is.
+      const answered = await Promise.race([renewSession(), new Promise<true>((done) => setTimeout(() => done(true), SESSION_WAIT_MS))]);
+      if (!answered || back !== generation.current) return;
       generation.current += 1;
       router.refresh();
       return;

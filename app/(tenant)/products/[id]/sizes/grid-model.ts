@@ -425,8 +425,9 @@ export function withoutFilled(state: GridState, baseline: Baseline): GridState {
   return { ...state, counts: Object.fromEntries(Object.entries(state.counts).filter(([key, count]) => count !== '0' || sizes.has(key))) };
 }
 
-/** Something the owner changed that somebody else changed meanwhile, and what it is now. `stays`: a value taken out here that is in use now; `gone`: one the other person took out. */
-export type Clash = { key: string; label: string } & ({ kind: 'count'; count: number } | { kind: 'off' } | { kind: 'stays' } | { kind: 'gone' } | { kind: 'price'; priceMinor: string | null });
+/** Something the owner changed that somebody else changed meanwhile, and what it is now. `stays`: a value taken out here that is in use now; `gone`: one the other person took out;
+ * `other`: their order of a list, their name for an option or their cost, which the next save goes over. */
+export type Clash = { key: string; label: string } & ({ kind: 'count'; count: number } | { kind: 'off' } | { kind: 'stays' } | { kind: 'gone' } | { kind: 'other' } | { kind: 'price'; priceMinor: string | null });
 
 const sameValues = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
 
@@ -477,7 +478,15 @@ export function putOnTop(state: GridState, baseline: Baseline, current: ProductS
     const used = new Set(current.variants.map((s) => norm((i === 0 ? s.option1 : s.option2) ?? '')));
     const values = mergeValues(mine?.values ?? [], was?.values ?? [], now?.values ?? [], touched, used);
     // An option with no value yet stays only where the owner opened it to type in.
-    if (values.length > 0 || mine) axes.push({ name: (mine && mine.name !== was?.name ? mine.name : (now ?? mine)?.name) ?? '', values });
+    if (values.length > 0 || i === 0 || (mine && mine.values.length === 0)) axes.push({ name: (mine && mine.name !== was?.name ? mine.name : (now ?? mine)?.name) ?? '', values });
+    const shown = axes[i];
+    if (shown && was && now) {
+      /** The values all three lists have, in this one's order. */
+      const order = (list: readonly string[]) => list.map(norm).filter((v) => [was.values, now.values, shown.values].every((l) => l.some((x) => norm(x) === v)));
+      const theirOrder = order(now.values);
+      const orderLost = !sameValues(theirOrder, order(was.values)) && !sameValues(theirOrder, order(shown.values));
+      if (orderLost || (now.name !== was.name && now.name !== shown.name)) clashes.push({ key: `option:${i}`, label: shown.name, kind: 'other' });
+    }
     for (const v of was?.values ?? []) {
       const has = (list?: SizeAxis) => list?.values.some((x) => norm(x) === norm(v)) ?? false;
       if (has(mine) && !has(now)) clashes.push({ key: i === 0 ? cellKey(v, null) : cellKey('', v), label: v, kind: 'gone' });
@@ -509,6 +518,22 @@ export function putOnTop(state: GridState, baseline: Baseline, current: ProductS
     const moved = current.variants.find((s) => rowKey(s.option1) === row && (wasById.get(s.id)?.priceMinor ?? null) !== s.priceMinor);
     if (moved && next.priceEdited[row]) clashes.push({ key: row, label: moved.option1, kind: 'price', priceMinor: moved.priceMinor });
   }
-  for (const row of Object.keys(state.costEdited)) next = setCostText(next, fresh.baseline, row, state.costs[row] ?? '');
+  for (const row of Object.keys(state.costEdited)) {
+    next = setCostText(next, fresh.baseline, row, state.costs[row] ?? '');
+    const moved = current.variants.find((s) => rowKey(s.option1) === row && (wasById.get(s.id)?.costMinor ?? null) !== (s.costMinor ?? null));
+    if (moved && next.costEdited[row]) clashes.push({ key: `cost:${row}`, label: moved.option1, kind: 'other' });
+  }
   return { state: next, baseline: fresh.baseline, clashes };
+}
+
+/** The clashes said before, after the page was read once more: one whose box still differs stays, with its note beside it. */
+export function withEarlier(earlier: readonly Clash[], next: { state: GridState; baseline: Baseline; clashes: Clash[] }): Clash[] {
+  const sizes = existingByKey(next.baseline, next.state);
+  const still = (c: Clash): boolean => {
+    const typed = next.state.counts[c.key] ?? '';
+    if (c.kind === 'count') return sizes.get(c.key)?.stock === c.count && readNewCount(typed) !== c.count;
+    if (c.kind === 'off') return sizes.get(c.key)?.active === false && typed.trim() !== '';
+    return true;
+  };
+  return [...earlier.filter((c) => still(c) && !next.clashes.some((n) => n.key === c.key)), ...next.clashes];
 }

@@ -27,7 +27,9 @@ export function useFreshSizes(sizes: ProductSizes, busy: boolean, take: (now: Pr
     const at = saves.current;
     api.productSizes(sizes.product.id).then(
       (now) => {
-        if (at === saves.current) setAsked(now);
+        if (at !== saves.current) return;
+        setMissed(false);
+        setAsked(now);
       },
       () => {
         if (at === saves.current) setMissed(true);

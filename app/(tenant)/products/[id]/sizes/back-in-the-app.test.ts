@@ -113,6 +113,48 @@ describe('the grid', () => {
     expect(s.alert()).toBe('Size 32 is now 3. Size 30 is now 2. Look again before you save.');
   });
 
+  const listed = (version: string, name: string, order: string[], extra: Partial<Size> = {}): ProductSizes => ({ ...shirt(version, { '30': 9, '32': 5, '34': 1 }), axes: [{ name, values: order }], variants: ['30', '32', '34'].map((o) => size(o, { stock: 9, ...extra })) });
+  const KEPT = 'Someone changed these sizes while you were editing. What you typed is kept. Look again before you save.';
+  const optionName = (s: ReturnType<typeof open>, value: string) => (s.page.all('input').find((n) => n.props.value === 'Size')!.props.onChange as (e: object) => void)({ target: { value } });
+
+  it('an option both renamed is said before Save goes over the other name; a name only one changed is not', async () => {
+    const s = open(SizesGrid, listed('v1', 'Size', ['30', '32', '34']));
+    optionName(s, 'Waist');
+    await s.back(listed('v2', 'Inches', ['30', '32', '34']));
+    expect(s.alert()).toBe(KEPT);
+    expect(s.page.all('input').some((n) => n.props.value === 'Waist')).toBe(true);
+
+    const one = open(SizesGrid, listed('v1', 'Size', ['30', '32', '34']));
+    one.type(n30, '8');
+    await one.back(listed('v2', 'Inches', ['30', '32', '34']));
+    expect(one.alert()).toBe('');
+    expect(one.page.all('input').some((n) => n.props.value === 'Inches')).toBe(true);
+  });
+
+  it('a second option just opened, still empty, stays open with the text in its box', async () => {
+    const s = open(SizesGrid, shirt('v1', { '30': 9, '32': 5 }));
+    await s.page.press(en.products.sizes.addSecond);
+    const colour = () => s.page.all('input').find((n) => n.props.id === 'szg-add-1');
+    (colour()!.props.onChange as (e: object) => void)({ target: { value: 'Navy' } });
+    await s.back(shirt('v2', { '30': 7, '32': 5 }));
+    expect(colour()?.props.value).toBe('Navy');
+    expect(s.value(n30)).toBe('7');
+  });
+
+  it('"Now 7" beside a box stays on the next refresh, while the box is not 7', async () => {
+    const s = open(SizesGrid, shirt('v1', { '30': 9, '32': 5 }));
+    s.type(n30, '8');
+    await s.back(shirt('v1', { '30': 7, '32': 5 }));
+    s.type(n32, '6');
+    expect(s.page.words()).toContain('Now 7');
+    await s.back(shirt('v1', { '30': 7, '32': 5, '34': 1 }));
+    expect(s.page.words()).toContain('Now 7');
+    s.type(n30, '7');
+    await s.back(shirt('v1', { '30': 4, '32': 5, '34': 1 }));
+    expect(s.value(n30)).toBe('4');
+    expect(s.page.words()).not.toContain('Now 7');
+  });
+
   it('after a save: the counts typed next stay, and a page read before the save does not bring the old number back', async () => {
     const s = open(SizesGrid, shirt('v1', { '30': 9, '32': 5 }));
     s.type(n30, '8');
@@ -234,6 +276,9 @@ describe('the page read again while the screen is open', () => {
     expect(reads).toHaveBeenCalledTimes(2);
     expect(s.value(n32)).toBe('6');
     expect(s.page.words()).toContain(NOT_READ);
+    await s.again(() => Promise.resolve(retail), () => Promise.resolve({ ...saved }));
+    expect(s.value(n32)).toBe('6');
+    expect(s.page.words()).not.toContain(NOT_READ);
   });
 
   it('only /me cannot be read: Portions stay Portions, and the grid stays the grid', async () => {

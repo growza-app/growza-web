@@ -40,6 +40,7 @@ import {
   SIZE_PRESET_GROUPS,
   toRequest,
   willRetire,
+  withEarlier,
   withoutFilled,
   type Baseline,
   type Clash,
@@ -197,11 +198,12 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
 
   /** "Size 30 is now 20. Look again before you save." — three sizes by name at most, so it is read. */
   const clashWords = (all: readonly Clash[], left: boolean): string => {
-    if (all.length === 0) return t('changedKept');
+    const named = all.filter((c) => c.kind !== 'other');
+    if (named.length === 0) return t('changedKept');
     // The sizes somebody took out are said together, first.
-    const gone = all.filter((c) => c.kind === 'gone');
-    const rest = all.filter((c) => c.kind !== 'gone').slice(0, 3);
-    const more = all.length - Math.min(gone.length, 3) - rest.length;
+    const gone = named.filter((c) => c.kind === 'gone');
+    const rest = named.filter((c) => c.kind !== 'gone').slice(0, 3);
+    const more = named.length - Math.min(gone.length, 3) - rest.length;
     const each = rest.map((c) => {
       if (c.kind === 'off') return t('offNow', { name: c.label });
       if (c.kind === 'stays') return t('staysNow', { name: c.label });
@@ -212,7 +214,7 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
       gone.length > 0
         ? t('goneNow', { name: gone.slice(0, 3).map((c) => c.label).join(', ') })
         : '';
-    return [goneWords, ...each, more > 0 ? t('moreNow', { count: more }) : '', left ? t('lookAgain') : ''].filter(Boolean).join(' ');
+    return [goneWords, ...each, more > 0 ? t('moreNow', { count: more }) : '', named.length < all.length ? t('changedKept') : left ? t('lookAgain') : ''].filter(Boolean).join(' ');
   };
 
   /** The page was read again: what is there now goes under what is typed, as after a refused save. */
@@ -221,13 +223,15 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
     if (JSON.stringify([now.axes, now.variants]) === JSON.stringify([baseline.axes, baseline.sizes])) return;
     const mine = counted ? state : withoutFilled(state, baseline);
     const edited = isDirty(mine, baseline);
-    const next = edited ? putOnTop(mine, baseline, now) : { ...initialState(now), clashes: [] };
-    // What is said above Save and not answered yet is still said.
-    const all = edited && error ? [...clashes.filter((c) => !next.clashes.some((n) => n.key === c.key)), ...next.clashes] : next.clashes;
+    const next = putOnTop(mine, baseline, now);
+    // Nothing typed here, so nothing of theirs is gone over.
+    if (!edited) next.clashes = [];
+    const all = edited ? withEarlier(clashes, next) : [];
     setState(counted ? next.state : fillUncounted(next.state, next.baseline));
     setBaseline(next.baseline);
     setClashes(all);
-    if (next.clashes.length > 0) setError(clashWords(all, isDirty(next.state, next.baseline)));
+    // What is said above Save and not answered yet is still said.
+    if (next.clashes.length > 0) setError(clashWords(error ? all : next.clashes, isDirty(next.state, next.baseline)));
   }, notRead);
 
   const save = async () => {
