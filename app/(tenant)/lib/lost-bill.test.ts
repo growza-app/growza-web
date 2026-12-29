@@ -178,7 +178,7 @@ describe('7 — words', () => {
     expect(words('hi').offline.notKept).not.toMatch(/कतार|सर्विस/);
   });
   it('a table’s payment names the table, on the paid screen; its receipt has no "Token 0"', () => {
-    expect(pos).toContain("(tk.tokenNo > 0 ? nv.token(tk.tokenNo) : tk.tokenLabel)");
+    expect(pos).toContain("calledBy(tk, nv.token, (name) => t('tableNamed', { name }))");
     expect(pos).toContain('tokenNo: tokenOnBill(countedShelf, billNo, tk.tokenNo || null),');
   });
 });
