@@ -36,6 +36,8 @@ import { leftToSell } from '../../lib/till-expiry';
 /** Retail QA, 25 Dec 2026 — the last scan seed applied to the search box (its `n`), across the grid being drawn again. */
 let seedApplied = 0;
 
+const NO_PRODUCTS: Product[] = [];
+
 export function DeskServiceGrid({
   services,
   countOf,
@@ -47,7 +49,7 @@ export function DeskServiceGrid({
   packageCountOf = () => 0,
   onLessPackage,
   onPickPackage,
-  products = [],
+  products: shelf,
   productCountOf = () => 0,
   onMoreProduct,
   onLessProduct,
@@ -127,6 +129,8 @@ export function DeskServiceGrid({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [productsOnly]);
+  /** QA 2026-12-29 — absent where products are not sold (a booking, a package): the tab said the shelf was empty. */
+  const products = shelf ?? NO_PRODUCTS;
   const [tab, setTab] = useState<'services' | 'packages' | 'products'>(productsOnly ? 'products' : (initialTab ?? 'services'));
   /** Owner, 2026-10-14 — a category chip row under the search, as the phone's sheet has: '' is All. */
   const [kind, setKind] = useState('');
@@ -268,10 +272,12 @@ export function DeskServiceGrid({
           <button type="button" role="tab" aria-selected={tab === 'packages'} className={`pf-chip ${tab === 'packages' ? 'pf-chip-on' : ''}`} onClick={() => setTab('packages')}>
             {t('desk.packages', { n: packages.length })}
           </button>
-          <button type="button" role="tab" aria-selected={tab === 'products'} className={`pf-chip ${tab === 'products' ? 'pf-chip-on' : ''}`} onClick={() => setTab('products')}>
-            {t(counted ? 'desk.products' : 'desk.menu')}
-            <span className="pf-wide-kind-n">{products.length}</span>
-          </button>
+          {shelf ? (
+            <button type="button" role="tab" aria-selected={tab === 'products'} className={`pf-chip ${tab === 'products' ? 'pf-chip-on' : ''}`} onClick={() => setTab('products')}>
+              {t(counted ? 'desk.products' : 'desk.menu')}
+              <span className="pf-wide-kind-n">{products.length}</span>
+            </button>
+          ) : null}
         </div>
       ) : null}
       <div className={`pf-wide-tools${productsOnly ? ' pos-wide-tools' : ''}`}>

@@ -244,11 +244,12 @@ describe('9 — Hold keeps the coupon, and what the offers came to when the bill
 describe('10 — "Paid two ways" with more than the bill typed', () => {
   it.each([['the till', till, 't'], ['the open order', pos, 'tPay']] as const)('%s: the keypad stays, and says so', (_where, src, t) => {
     const el = src.slice(src.lastIndexOf('<Keypad', src.indexOf("split.howMuch'")), src.indexOf('/>', src.indexOf("split.howMuch'")));
-    expect(el).toContain(`problem={splitOver ? ${t}('split.overBill', { amount: money(splitTyped), due: money(dueMinor) }) : null}`);
+    expect(el).toContain(`problem={splitOver ? ${t}('split.overBill', { amount: money(splitTyped), due: money(dueMinor) }) : splitZero ? ${t}('split.zero') : null}`);
     const done = el.slice(el.indexOf('onDone={() => {'));
-    expect(done.indexOf('if (splitOver) return;')).toBeGreaterThan(0);
-    expect(done.indexOf('if (splitOver) return;')).toBeLessThan(done.indexOf('setSplitKeypad(null);'));
+    expect(done.indexOf('if (splitOver || splitZero) return;')).toBeGreaterThan(0);
+    expect(done.indexOf('if (splitOver || splitZero) return;')).toBeLessThan(done.indexOf('setSplitKeypad(null);'));
     expect(src).toContain('const splitOver = splitTyped > dueMinor;');
+    expect(src).toContain("const splitZero = splitAmount !== '' && splitTyped <= 0;");
   });
   it('exactly the bill: one way, and the wide till waits for Complete sale', () => {
     expect(till).toMatch(/if \(minor === dueMinor\) \{\s*setFirstWay\(null\);[^{}]*if \(productsOnly && wide\) setSelectedMode\(mode\);\s*else void pay\(mode\);\s*return;/);
@@ -336,6 +337,8 @@ describe('15 — the next customer never gets the last one’s coupon', () => {
   it('a new bill has none: Clear all, Hold, Next customer and another branch take it off', () => {
     expect(fn('dropCoupon')).toMatch(/setCouponCode\(null\);\s*setCouponLost\(null\);\s*billOffers\.resume\(\);/);
     for (const name of ['clearBill', 'holdBill', 'nextCustomer']) expect(fn(name), name).toContain('dropCoupon();');
+    // Nor the customer; a token's, a booking's and a table's guest stays.
+    expect(fn('clearBill')).toContain("if (!token && !visit && !atTable) setClient({ kind: 'none' });");
     const from = till.indexOf('parkLost.current(heldKeyOf(branchWas.current));');
     expect(till.slice(from, till.indexOf('}, [location, token]);', from))).toContain('dropCoupon();');
   });

@@ -1330,6 +1330,9 @@ export function PayFlow({
     setLines([]);
     setOverride(null);
     clearSplit();
+    // QA 2026-12-29 — nor the customer: the next one's bill, and its points, went to the last one. A token's, a booking's and a
+    // table's guest is not the bill's to drop.
+    if (!token && !visit && !atTable) setClient({ kind: 'none' });
     // The next bill of the same client asks for their points itself: this one's answer may be one it was sent with.
     askPointsAgain();
     dropCoupon();
@@ -2790,16 +2793,18 @@ export function PayFlow({
   const splitTyped = Math.round((Number(splitAmount) || 0) * 100);
   /** QA 2026-12-29 — ₹4000 typed for a ₹999 bill was saved as ₹999, with no question. */
   const splitOver = splitTyped > dueMinor;
+  /** A typed 0 closed the keypad and went back to one way, with no word. An empty one is only closed. */
+  const splitZero = splitAmount !== '' && splitTyped <= 0;
   const splitKeypadEl =
     splitKeypad !== null ? (
       <Keypad
         title={t('split.howMuch', { mode: modeWord(splitKeypad) })}
         value={splitAmount}
         hint={t('split.restHint')}
-        problem={splitOver ? t('split.overBill', { amount: money(splitTyped), due: money(dueMinor) }) : null}
+        problem={splitOver ? t('split.overBill', { amount: money(splitTyped), due: money(dueMinor) }) : splitZero ? t('split.zero') : null}
         onChange={setSplitAmount}
         onDone={() => {
-          if (splitOver) return;
+          if (splitOver || splitZero) return;
           const minor = splitTyped;
           const mode = splitKeypad;
           setSplitKeypad(null);
