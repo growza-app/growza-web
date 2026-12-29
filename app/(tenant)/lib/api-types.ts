@@ -1206,6 +1206,8 @@ export interface VisitProductLine {
   barcode?: string | null;
   /** The product was deleted since the sale: a return of this line puts nothing back on the shelf. Absent from an older API. */
   productGone?: boolean;
+  /** Jira GRW-798 — of the units not returned yet, how many a return can put on the count. Absent from an older API: all of them. */
+  goesBackQty?: number;
   /** Jira GRW-747 — chosen with add-ons ("+ Hot, Raita"): one more of it needs its choices, so Pickup's Edit sends it to Add items. */
   hasAddons?: boolean;
 }
@@ -2092,6 +2094,8 @@ export interface OrderDetail {
     barcode: string | null;
     /** The product was deleted since the sale: a return of this line puts nothing back on the shelf. Absent from an older API. */
     productGone?: boolean;
+    /** Jira GRW-798 — of the units not returned yet, how many a return can put on the count. Absent from an older API: all of them. */
+    goesBackQty?: number;
     /**
      * Jira GRW-784 — the batches this line took, in the order taken ("Batch B-221 × 6"), from the bill's own copy. Only for the
      * owner and a manager, and only on a line of a product with "Has an expiry date"; absent otherwise (and from an older API).

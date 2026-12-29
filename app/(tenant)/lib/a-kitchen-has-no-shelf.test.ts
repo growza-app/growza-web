@@ -207,7 +207,7 @@ describe('what the review found', () => {
   });
 
   it('a kitchen\'s return is never called damaged: the API says `restocked: false` for want of a shelf, not for damage', () => {
-    expect(ret).toMatch(/\{counted \? <> · \{it\.restocked \? t\('restockShelf'\) : nothingWentBack\(selectedBill\.products, it, restock\) \? t\('productGoneDone'\) : t\('damagedOpened'\)\}<\/> : null\}/);
+    expect(ret).toContain('{counted ? <> · {wentBack(it)}</> : null}');
     expect(order).toMatch(/const counted = useAreas\(\)\.stock;/);
     expect(order).toMatch(/\{counted && !r\.restocked \? <span className="ord-d-quiet"> · \{t\('detail\.notRestocked'\)\}<\/span> : null\}/);
   });

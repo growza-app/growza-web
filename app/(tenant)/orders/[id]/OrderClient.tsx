@@ -309,6 +309,7 @@ export function OrderClient({
             sku: l.sku,
             barcode: l.barcode,
             productGone: l.productGone,
+            goesBackQty: l.goesBackQty,
           })),
           productsPaidMinor: order.lines.reduce((n, l) => n + Number(l.paidMinor), 0),
           totalMinor: order.totalMinor!,
