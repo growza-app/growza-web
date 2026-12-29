@@ -59,6 +59,16 @@ const TX_LIMIT_MS = 5_000;
 const LOW_SPACE_BYTES = 5 * 1024 * 1024;
 const DAY_MS = 86_400_000;
 
+const DEVICE_KEY = 'growza.till.device';
+/** This browser's till id. Made once; it names the till, it authorises nothing. */
+export function deviceKey(): string | null {
+  const had = readLocal(DEVICE_KEY);
+  if (had) return had;
+  const made = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : null;
+  if (!made || !writeLocal(DEVICE_KEY, made)) return null;
+  return made;
+}
+
 export function readLocal(key: string): string | null {
   try {
     return window.localStorage.getItem(key);
@@ -350,7 +360,7 @@ export async function keep(bill: NewBill): Promise<KeepResult> {
 /* ---------------------------------------------------------------- read, and what becomes of a bill */
 
 /** `key`: the store has it. `given`: and so has the server. */
-type DamagedRow = Damaged & { key?: number; sendAs?: string; given?: true };
+type DamagedRow = Damaged & { key?: number; sendAs?: string; given?: true; tries?: number; nextAt?: number };
 
 /** The store as it was last read: shown on when it cannot be read now. */
 let last = { bills: [] as StoredBill[], damaged: [] as DamagedRow[], notices: [] as RenumberedOrder[], gone: new Set<string>() };
@@ -503,7 +513,7 @@ export const markSent = (id: string, answer: unknown, notice?: RenumberedOrder):
 export const markRefused = (id: string, reason: string, code?: string, savedAs?: string): Promise<void> =>
   mark(id, { state: 'refused', reason, ...(code ? { code } : {}), ...(savedAs ? { savedAs } : {}) });
 /** Retry one the server refused: back in line. `next` (Jira GRW-797): the server failed on it, and it is sent again then. */
-export const markWaiting = (id: string, next?: { tries: number; nextAt: number; reason?: string }): Promise<void> => mark(id, { state: 'waiting', ...next });
+export const markWaiting = (id: string, next?: { tries: number; nextAt: number; reason?: string; code?: string }): Promise<void> => mark(id, { state: 'waiting', ...next });
 
 /**
  * L3 (owner, 2026-11-17) — an order the server refused for good (Retry only brings the same answer) is taken off this
@@ -529,24 +539,25 @@ export async function removeRefused(id: string): Promise<boolean> {
 
 /**
  * Jira GRW-798 (FR-7) — the damaged records the server does not have yet, each under an id of its own that is stored first: given twice, it is
- * one there. One that does not say its branch stays here: nobody can say whose it is.
+ * one there. One that does not say its branch stays here: nobody can say whose it is. `due`: not one that waits for its next try.
  */
-export async function damagedToGive(ofThem: (d: { tenantId: string | null; branch: string }) => boolean): Promise<Array<{ key: number; sendAs: string; raw: string; branch: string }>> {
+export async function damagedToGive(ofThem: (d: { tenantId: string | null; branch: string }) => boolean, due: (nextAt?: number) => boolean): Promise<Array<{ key: number; sendAs: string; raw: string; branch: string; tries: number }>> {
   return run(['damaged'], 'readwrite', async (tx) => {
-    const out: Array<{ key: number; sendAs: string; raw: string; branch: string }> = [];
+    const out: Array<{ key: number; sendAs: string; raw: string; branch: string; tries: number }> = [];
     for (const d of await all<DamagedRow & { key: number }>(tx, 'damaged')) {
-      if (d.given || !d.branch || !ofThem({ tenantId: businessOf(d), branch: d.branch })) continue;
+      if (d.given || !d.branch || !due(d.nextAt) || !ofThem({ tenantId: businessOf(d), branch: d.branch })) continue;
       const sendAs = d.sendAs ?? crypto.randomUUID();
       if (!d.sendAs) await put(tx, 'damaged', { ...d, sendAs });
-      out.push({ key: d.key, sendAs, raw: d.raw, branch: d.branch });
+      out.push({ key: d.key, sendAs, raw: d.raw, branch: d.branch, tries: d.tries ?? 0 });
     }
     return out;
   }).catch(() => []);
 }
-export async function markGiven(key: number): Promise<void> {
+/** The server has it; or, with `next`, does not yet. */
+export async function markGiven(key: number, next?: { tries: number; nextAt: number }): Promise<void> {
   await run(['damaged'], 'readwrite', async (tx) => {
     const had = await get<DamagedRow>(tx, 'damaged', key);
-    if (had) await put(tx, 'damaged', { ...had, given: true });
+    if (had) await put(tx, 'damaged', { ...had, ...(next ?? { given: true as const }) });
   }).catch(() => undefined);
   announce();
 }

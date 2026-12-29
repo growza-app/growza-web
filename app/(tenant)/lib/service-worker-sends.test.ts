@@ -66,7 +66,7 @@ beforeEach(async () => {
   [asked, posted, bodies, told, windows, lockTaken] = [[], [], [], [], [], false];
   session = signedIn();
   answer = (key) => ({ status: 201, body: { appointmentId: `sale-${key}`, tokenNo: null, offlineToken: key === 'b' ? 'A07' : null } });
-  for (const [i, id] of ['a', 'b'].entries()) await store.keep(aBill(id, { takenAt: `2026-12-29T10:0${i}:00.000Z` }));
+  for (const [i, id] of ['a', 'b'].entries()) await store.keep(aBill(id, { takenAt: `2026-12-29T10:0${i}:00.000Z`, ...(id === 'b' ? { lines: aBill(id).lines.map((l) => ({ ...l, offers: [{ offerId: 'o1', kind: 'bogo' as const, offMinor: 0 }] })) } : {}) }));
   await allow();
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -96,6 +96,7 @@ describe('the browser sends the kept bills with the app closed', () => {
     await sync();
     expect(bodies).toEqual(page);
     expect(bodies[0]).toMatchObject({ offline: { bill: { totalMinor: 24_000, lines: [{ name: 'Cricket Bat' }] } } });
+    expect(bodies[1]).toMatchObject({ offline: { bill: { lines: [{ name: 'Cricket Bat', offers: [{ offerId: 'o1', kind: 'bogo', offMinor: 0 }] }] } } });
   });
 
   it('the app is behind another one: it sends', async () => {

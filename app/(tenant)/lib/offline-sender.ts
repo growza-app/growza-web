@@ -3,7 +3,7 @@ import { api, ApiError } from './api';
 import { rememberGstOf } from './gst-on-top';
 import { formatTokenNo } from '../pos/pos-helpers';
 import { ofBusiness, type StoredBill } from './offline-bill-check';
-import { announce, catchUp, damagedToGive, heldUntil, holdLease, holdUntil, letGoLease, list, markGiven, markRefused, markSent, markWaiting, stillWaiting } from './offline-bills';
+import { announce, catchUp, damagedToGive, deviceKey, heldUntil, holdLease, holdUntil, letGoLease, list, markGiven, markRefused, markSent, markWaiting, stillWaiting } from './offline-bills';
 
 /**
  * Jira GRW-797 — sends the bills this device keeps, from whatever page is open: one sender at a time on the device, one request at a
@@ -68,13 +68,13 @@ export function whatNow(e: unknown): 'refused' | 'later' | 'stop' {
   return saysWhy(e) ? 'refused' : 'later';
 }
 
+/** Further ahead than the longest wait: the clock was wrong when it was written. */
+const isDue = (nextAt: number | undefined, now: number): boolean => nextAt === undefined || nextAt <= now || nextAt > now + nextTryMs(RETRY_MS.length);
+
 /** What is to be sent now, in order: never tried, by the time it was taken; then those that failed, by their next try. `all`: "Send now". */
 export function dueNow(bills: readonly StoredBill[], who: Sender, now: number, all = false): StoredBill[] {
-  const longest = nextTryMs(RETRY_MS.length);
-  // Further ahead than the longest wait: the clock was wrong when it was written.
-  const waits = (b: StoredBill) => !all && b.nextAt !== undefined && b.nextAt > now && b.nextAt <= now + longest;
   return bills
-    .filter((b) => b.state === 'waiting' && !b.newer && maySend(b, who) && !waits(b))
+    .filter((b) => b.state === 'waiting' && !b.newer && maySend(b, who) && (all || isDue(b.nextAt, now)))
     .sort((a, b) => Number(Boolean(a.tries)) - Number(Boolean(b.tries)) || (a.nextAt ?? 0) - (b.nextAt ?? 0) || a.takenAt.localeCompare(b.takenAt));
 }
 
@@ -235,23 +235,27 @@ async function round(sender: Sender, now: boolean, mine: () => Promise<boolean>)
         if (!maySend(bill, who)) continue;
       }
       if (what === 'later') {
-        const tries = (bill.tries ?? 0) + 1;
-        await markWaiting(id, { tries, nextAt: Date.now() + Math.max(nextTryMs(tries), e instanceof ApiError ? (e.retryAfterMs ?? 0) : 0), ...(e instanceof ApiError && e.status < 500 ? { reason: e.message } : {}) });
+        await markWaiting(id, { ...waitAfter(bill.tries, e), ...(e instanceof ApiError && e.status < 500 ? { reason: e.message } : {}) });
       } else {
         const { code, message, body } = e as ApiError;
         const { savedAs, cannotBeSaved, why } = (body ?? {}) as { savedAs?: unknown; cannotBeSaved?: unknown; why?: unknown };
         // Jira GRW-798 (FR-7) — no later try can save it: the owner is told of the money, and has the bill whole. No connection: all of it again.
         if (cannotBeSaved === true) {
           const { location, offline } = bill.body;
-          const given = { key: id, location, token: bill.token, totalMinor: bill.totalMinor, takenAt: bill.takenAt, deviceKey: offline?.deviceKey, reason: typeof why === 'string' ? why : 'invalid', bill: bill.body };
+          const given = { key: id, location, token: bill.token, totalMinor: bill.totalMinor, takenAt: bill.takenAt, deviceKey: offline?.deviceKey ?? deviceKey(), ...(offline?.takenBy ? { takenBy: offline.takenBy } : {}), reason: typeof why === 'string' ? why : 'invalid', bill: bill.body };
           const no = await giveOver(given);
-          if (no) return halt(no.said);
+          if (no) {
+            const { said } = no;
+            if (!aboutUs(said)) await markWaiting(id, { ...waitAfter(bill.tries, said), ...(said instanceof ApiError && said.code && said.status < 500 ? { reason: said.message, code: said.code } : {}) });
+            if (whatNow(said) === 'stop') return halt(said);
+            continue;
+          }
         }
         await markRefused(id, message, code, typeof savedAs === 'string' ? savedAs : undefined);
       }
     }
   }
-  const damaged = await damagedToGive((d) => maySend(d, who));
+  const damaged = await damagedToGive((d) => maySend(d, who), (nextAt) => now || isDue(nextAt, Date.now()));
   if (damaged.length > 0) {
     if (!(await mine())) return;
     try {
@@ -260,23 +264,31 @@ async function round(sender: Sender, now: boolean, mine: () => Promise<boolean>)
       return halt(e);
     }
   }
-  for (const { key, sendAs, raw, branch } of damaged) {
+  for (const { key, sendAs, raw, branch, tries } of damaged) {
     if (who.heldTo !== null && branch !== who.heldTo) continue;
-    const no = await giveOver({ key: sendAs, location: branch, reason: 'unreadable', bill: { raw } });
-    if (no) return halt(no.said);
-    await markGiven(key);
+    const no = await giveOver({ key: sendAs, location: branch, deviceKey: deviceKey(), reason: 'unreadable', bill: { raw } });
+    if (!no || !aboutUs(no.said)) await markGiven(key, no ? waitAfter(tries, no.said) : undefined);
+    if (no && whatNow(no.said) === 'stop') return halt(no.said);
   }
   if (untold) announce('all_sent');
   untold = false;
 }
 
-/** Null: the server has it, or will not take it at any time. Else what stopped it: it is given again. */
+/** The next try of what has failed `tries` times before. */
+const waitAfter = (before: number | undefined, e: unknown): { tries: number; nextAt: number } => {
+  const tries = (before ?? 0) + 1;
+  return { tries, nextAt: Date.now() + Math.max(nextTryMs(tries), e instanceof ApiError ? (e.retryAfterMs ?? 0) : 0) };
+};
+/** Of this sign-in, or of how much it sends: nothing is written of the bill, the queue waits. */
+const aboutUs = (e: unknown): boolean => e instanceof ApiError && (e.status === 401 || e.status === 429);
+
+/** Null: the server said it has it. Anything else, a refusal too, and it does not: what it said, and the bill is given again later. */
 async function giveOver(bill: Parameters<typeof api.offlineNotSaved>[0]): Promise<{ said: unknown } | null> {
   try {
-    await api.offlineNotSaved(bill);
-    return null;
+    const done = await api.offlineNotSaved(bill);
+    return done?.kept === true ? null : { said: new NotOurAnswer('Not our answer') };
   } catch (said) {
-    return whatNow(said) === 'stop' || !(said instanceof ApiError) || said.status >= 500 ? { said } : null;
+    return { said };
   }
 }
 

@@ -2141,7 +2141,7 @@ export const api = {
   /** Who marked it, and when: the first of two who did at once. */
   checkFlag: (flagId: string) => post<{ checkedAt: string; checkedBy: string | null }>(`/api/v1/offline/needs-checking/${flagId}/checked`, {}),
   /** Jira GRW-798 (FR-7) — a kept bill that can never be saved, whole: the owner sees it under Needs checking. */
-  offlineNotSaved: (input: { key: string; location: string; token?: string; totalMinor?: number; takenAt?: string; deviceKey?: string; reason: string; bill: Record<string, unknown> }) =>
+  offlineNotSaved: (input: { key: string; location: string; token?: string; totalMinor?: number; takenAt?: string; deviceKey: string | null; takenBy?: string; reason: string; bill: Record<string, unknown> }) =>
     post<{ kept: true }>('/api/v1/offline/not-saved', input),
   /** Jira GRW-716 — this till's letter at its branch, so it can keep billing if the internet drops. */
   registerTill: (location: string, deviceKey: string) => post<{ letter: string }>('/api/v1/till-devices', { location, deviceKey }),

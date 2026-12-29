@@ -292,7 +292,7 @@ const inStore = (db, stores, mode, work) =>
 /** Jira GRW-798 — with what the customer's paper says, as `toSend` in `offline-bill-check.ts`: a test holds the two together. */
 function toSend({ body, lines, gst, offers, totalMinor }) {
   if (!Array.isArray(lines) || !gst || !offers || !body.offline) return body;
-  const named = lines.map((l) => ({ name: l.name?.trim().slice(0, 300) || 'Item', ...(l.size?.trim() ? { size: l.size.trim().slice(0, 200) } : {}) }));
+  const named = lines.map((l) => ({ name: l.name?.trim().slice(0, 300) || 'Item', ...(l.size?.trim() ? { size: l.size.trim().slice(0, 200) } : {}), ...(l.offers ? { offers: l.offers } : {}) }));
   return { ...body, offline: { ...body.offline, bill: { totalMinor, offMinor: offers.offMinor, taxMinor: gst.onTop ? gst.taxMinor : 0, taxOnTop: gst.onTop, lines: named } } };
 }
 

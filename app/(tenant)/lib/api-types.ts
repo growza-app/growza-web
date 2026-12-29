@@ -3636,6 +3636,8 @@ export interface BillOffersQuote {
   coupon: { code: string | null; name: string; offMinor: number } | null;
   couponRefusal: string | null;
   kept: 'coupon' | 'discount' | null;
+  /** Jira GRW-798 — by line of a bill not yet rung up, in its order: what each is given, and by which offer. */
+  lineOffers?: Array<Array<{ offerId: string | null; kind: 'bogo' | 'coupon'; offMinor: number }>>;
   billMinor: number;
   dueMinor: number;
   /** Jira GRW-736 — the business adds GST on top: `taxMinor` is it, on the bill after its offers, discount and points; `dueMinor` includes it. */

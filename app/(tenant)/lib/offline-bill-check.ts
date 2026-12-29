@@ -9,7 +9,15 @@ export interface OfflineOrderBody {
   [key: string]: unknown;
   idempotencyKey: string;
   location: string;
-  offline: { deviceKey: string; tokenNo: number; takenAt: string; bill?: PaperOfBill };
+  /** `takenBy`: the login that took it; another may send it. */
+  offline: { deviceKey: string; tokenNo: number; takenAt: string; takenBy?: string; bill?: PaperOfBill };
+}
+
+/** What one line was given, and by which offer, as the server's quote said it: a return needs to know which line was free. */
+export interface LineOffer {
+  offerId: string | null;
+  kind: 'bogo' | 'coupon';
+  offMinor: number;
 }
 
 /** Jira GRW-798 — what the customer's paper says: the server saves this, and puts what it makes of the bill beside it. */
@@ -20,7 +28,7 @@ export interface PaperOfBill {
   taxMinor: number;
   taxOnTop: boolean;
   /** As the body's `products`, in their order: a product deleted since is saved by its name. */
-  lines: Array<{ name: string; size?: string }>;
+  lines: Array<{ name: string; size?: string; offers?: LineOffer[] }>;
 }
 
 /** FR-10 — a kept bill, whole. Stored as JSON text, so an app update never reshapes one that waits (BR-2). */
@@ -35,7 +43,7 @@ export interface KeptBill {
   /** The branch's own day: what the token counts by. */
   day: string;
   takenAt: string;
-  lines: Array<{ productId: string; variantId?: string; addons?: string[]; name: string; size?: string; qty: number; listMinor: number; paidMinor: number }>;
+  lines: Array<{ productId: string; variantId?: string; addons?: string[]; name: string; size?: string; qty: number; listMinor: number; paidMinor: number; offers?: LineOffer[] }>;
   /** Below 0: a total the desk typed up. */
   discountMinor: number;
   offers: { offMinor: number; couponCode?: string };
@@ -133,7 +141,7 @@ export function sameBill(kept: string, bill: NewBill): boolean {
 export function toSend(kept: KeptBill): OfflineOrderBody {
   if (!Array.isArray(kept.lines) || !kept.gst || !kept.offers || !kept.body.offline) return kept.body;
   const { gst, offers, totalMinor } = kept;
-  const lines = kept.lines.map((l) => ({ name: l.name?.trim().slice(0, 300) || 'Item', ...(l.size?.trim() ? { size: l.size.trim().slice(0, 200) } : {}) }));
+  const lines = kept.lines.map((l) => ({ name: l.name?.trim().slice(0, 300) || 'Item', ...(l.size?.trim() ? { size: l.size.trim().slice(0, 200) } : {}), ...(l.offers ? { offers: l.offers } : {}) }));
   const bill = { totalMinor, offMinor: offers.offMinor, taxMinor: gst.onTop ? gst.taxMinor : 0, taxOnTop: gst.onTop, lines };
   return { ...kept.body, offline: { ...kept.body.offline, bill } };
 }

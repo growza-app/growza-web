@@ -92,6 +92,8 @@ export function useBillOffers(ask: OffersAsk, again = 0) {
     couponRefusal: fresh?.couponRefusal ?? null,
     kept: fresh?.kept ?? null,
     couponKept,
+    /** Jira GRW-798 — by line, kept with a bill that cannot be sent now. */
+    lineOffers: fresh?.lineOffers,
     /** What the offers the server will apply take off: the buy-get offers, and the coupon when it is kept. */
     offersMinor: bogoMinor + (couponKept ? (fresh?.coupon?.offMinor ?? 0) : 0),
     /**

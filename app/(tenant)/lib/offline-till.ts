@@ -4,7 +4,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { AnswerTooLateError } from './answer-limit';
 import { api, ApiError } from './api';
 import type { StoredBill } from './offline-bill-check';
-import { allowBackground, askToLast, catchUp, dismissNotice, health, list, markWaiting, readLocal, removeRefused, tidy, watch, writeLocal, type BillList } from './offline-bills';
+import { allowBackground, askToLast, catchUp, deviceKey, dismissNotice, health, list, markWaiting, readLocal, removeRefused, tidy, watch, writeLocal, type BillList } from './offline-bills';
 import { maySend, nextLook, onSending, RESEND_MS, sendingNow, sendKept, type Sender, type Sending } from './offline-sender';
 import { KEPT_SENT_EVENT } from './orders-changed';
 
@@ -25,17 +25,8 @@ import { KEPT_SENT_EVENT } from './orders-changed';
  * offline, never that it breaks.
  */
 
-const DEVICE_KEY = 'growza.till.device';
+export { deviceKey };
 const letterKey = (branch: string) => `growza.till.letter.${branch}`;
-
-/** This browser's till id. Made once; it names the till, it authorises nothing. */
-export function deviceKey(): string | null {
-  const had = readLocal(DEVICE_KEY);
-  if (had) return had;
-  const made = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : null;
-  if (!made || !writeLocal(DEVICE_KEY, made)) return null;
-  return made;
-}
 
 export function tillLetter(branch: string): string | null {
   const l = readLocal(letterKey(branch));
