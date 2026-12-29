@@ -90,15 +90,51 @@ export function newSizeGrid(
  */
 export const countKey = (option1: string, option2: string | null): string => `${norm(option1)}\u0000${option2 === null ? '' : norm(option2)}`;
 
+/** The most the API takes for a product's count or its warn line (`ProductBody.stock` / `lowStockAt`: 1,000,000). */
+export const MAX_COUNT = 1_000_000;
+
+/** What was typed, without the spaces round it and with Hindi digits as 0–9. */
+const asTypedCount = (text: string): string => text.trim().replace(/[\u0966-\u096F]/g, (d) => String(d.charCodeAt(0) - 0x0966));
+
 /**
  * A typed count as a number: blank is 0 ("none yet"), a whole number from 0 is itself (Hindi digits "१०" read as 10),
  * anything else ("1O", "2.5") is null — the form refuses it beside the box rather than saving 0 (code review).
  */
 export function readNewCount(text: string): number | null {
-  const typed = text.trim().replace(/[\u0966-\u096F]/g, (d) => String(d.charCodeAt(0) - 0x0966));
+  const typed = asTypedCount(text);
   if (typed === '') return 0;
-  return /^\d+$/.test(typed) && Number(typed) <= 1_000_000 ? Number(typed) : null;
+  return /^\d+$/.test(typed) && Number(typed) <= MAX_COUNT ? Number(typed) : null;
 }
+
+/**
+ * QA, 29 Dec 2026 — "2.5" in Opening count saved as 2 and said nothing. Why a typed count is refused, so the box can say
+ * it: `notWhole` for anything that is not digits only ("2.5", "-3", "1e3", "abc"), `tooLarge` for a whole number past
+ * what the API takes. Null when `readNewCount` reads it (blank included: no count).
+ */
+export function countProblem(text: string): 'notWhole' | 'tooLarge' | null {
+  if (readNewCount(text) !== null) return null;
+  return /^\d+$/.test(asTypedCount(text)) ? 'tooLarge' : 'notWhole';
+}
+
+/**
+ * Code review, 29 Dec 2026 — does Save make sizes? The one condition for the add form: with sizes each size has its own count
+ * box and the Opening count box is gone; without, the Opening count box is shown, checked and sent. It is the very test
+ * Save sends its size grid on, so text with no size in it (a lone "," in "Other size") makes none and hides nothing.
+ */
+export function makesSizes(sizes: readonly string[], colours: readonly string[], sizeTyped: string, colourTyped: string): boolean {
+  return newSizeGrid(addTypedSizes(sizes, sizeTyped), addTyped(colours, colourTyped)) !== null;
+}
+
+/**
+ * The count a new product is made with: 0 when it has sizes (each size carries its own), else what the Opening count box
+ * reads. Null for a count the box refuses ("2.5"): nothing is sent — never 0 in its place.
+ */
+export function openingCount(stock: string, hasSizes: boolean): number | null {
+  return hasSizes ? 0 : readNewCount(stock);
+}
+
+/** "Warn me at" as its box shows a saved number: 0 is off, an empty box. One text for the box and for what is kept for the next product. */
+export const lowAtText = (lowStockAt: number): string => (lowStockAt > 0 ? String(lowStockAt) : '');
 
 /** The count typed for a size, 0 when blank or not a count (Save is held back while any box is not a count). */
 export function countOf(counts: Readonly<Record<string, string>>, option1: string, option2: string | null): number {
