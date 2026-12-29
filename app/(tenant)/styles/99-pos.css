@@ -2229,8 +2229,19 @@
   background: var(--slate-soft);
   color: inherit;
 }
+.otb-line.is-help {
+  background: var(--danger-soft);
+  color: var(--danger-deep);
+}
 .otb-icon {
   flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+}
+.otb-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 .otb-failed {
   display: grid;

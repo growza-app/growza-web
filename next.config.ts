@@ -48,6 +48,8 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.dirname(fileURLToPath(import.meta.url)),
   env: {
     API_URL: API_ORIGIN,
+    // Jira GRW-796 — written on each bill a till keeps offline: which build kept it. The commit, from the deploy (Dockerfile).
+    APP_VERSION: process.env.APP_VERSION ?? 'dev',
   },
   // Hide the Next.js dev-tools indicator (the floating "N" button) — it sits in
   // the bottom-left corner and overlaps the mobile tab bar's first tab. Dev-only

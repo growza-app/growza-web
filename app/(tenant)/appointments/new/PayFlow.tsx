@@ -84,7 +84,8 @@ import { changedWords } from '../../lib/sent-again';
 import { useSalesMenu } from '../../lib/use-sales-menu';
 import { hasOrderQueue } from '../../lib/areas';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { hasLastWord, keepOfflineOrder, lostAfter, neverArrived, noAnswer, type LostSend, nextOfflineCount, offlineTokenOf, tillLetter, deviceKey, useAnsweredAs, useOfflineOrders, useOfflineTill, useOnline, type AnsweredSale, type OfflineOrderBody } from '../../lib/offline-till';
+import { hasLastWord, lostAfter, neverArrived, noAnswer, type LostSend, tillLetter, deviceKey, useAnsweredAs, useOfflineOrders, useOfflineTill, useOnline, type AnsweredSale } from '../../lib/offline-till';
+import { keep } from '../../lib/offline-bills';
 import { OfflineTillBar } from '../../components/OfflineTillBar';
 import { DiscountSheet } from './DiscountSheet';
 import { freeBillBlock, isFreeBill, shownPercent } from './bill-discount';
@@ -108,6 +109,18 @@ import { paidOnBill } from './paid-amount';
  * call the full form makes for a sale with no chair (GRW-293) or for a token (GRW-403), so nothing here invents a
  * second way of recording money.
  */
+
+const inWholeView = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: 'nearest' });
+
+/**
+ * Jira GRW-796 — the device could not keep the bill: it stays open, and the till says so. A TypeError, as the failed connection
+ * that led here is: whether the bill may be saved already is judged by that (`lostAfter`).
+ */
+class BillNotKept extends TypeError {
+  constructor(readonly words: 'writeFailed' | 'keepFailed') {
+    super(words);
+  }
+}
 
 /** The sale, once the API has it. Kept whole so the done screen never re-reads state that moved on. */
 interface Sale {
@@ -1656,8 +1669,11 @@ export function PayFlow({
     }).format(at);
   };
 
+  /** Jira GRW-796 — one save at a time, also of two taps in the same moment: `saving` is this render's. */
+  const paying = useRef(false);
   /** The save itself, once what is owed is known. */
   const completePay = async (mode: PaymentMode, pending: boolean) => {
+    if (paying.current) return;
     const knownOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
     const amounts = spread(baseAmounts.map((priceMinor) => ({ priceMinor })), totalMinor);
     // Jira GRW-648 — how many points this bill spends: all the till offered, or none.
@@ -1721,6 +1737,7 @@ export function PayFlow({
         paidBy: t('offline.paidBy', { ways: paidWords }),
       };
     };
+    paying.current = true;
     try {
       /*
        * Two writes, chosen by what is being paid for — the whole reason this screen can serve both.
@@ -1815,14 +1832,36 @@ export function PayFlow({
              */
             const tillAt = location && !token && !atTable && !pending && !fromApp && legs.length === 0 && redeemPoints === 0 ? location : null;
             const letter = tillAt ? tillLetter(tillAt) : null;
-            const keepOffline = () => {
+            // Jira GRW-796 — null: not a bill this till can keep. A bill it can, and could not store, stays open (`BillNotKept`).
+            const keepOffline = async () => {
               const device = deviceKey();
               if (!tillAt || !letter || !device) return null;
               const takenAt = new Date();
-              const n = nextOfflineCount(tillAt, new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(takenAt));
-              const offlineToken = offlineTokenOf(letter, n);
-              const body: OfflineOrderBody = { ...common, noStylist: true, location: tillAt, idempotencyKey: attemptKey, offline: { deviceKey: device, tokenNo: n, takenAt: takenAt.toISOString() } };
-              if (!keepOfflineOrder({ id: attemptKey, branch: tillAt, token: offlineToken, takenAt: takenAt.toISOString(), totalMinor: dueMinor, body })) return null;
+              const kept = await keep({
+                id: attemptKey, tenantId: session?.tenantId ?? null, branch: tillAt, letter, takenAt: takenAt.toISOString(),
+                day: new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(takenAt),
+                lines: productLines.map((p) => {
+                  const key = productLineKey(p.productId, p.variantId, p.addons);
+                  const { name, size } = splitSized(lines.find((l) => lineKey(l) === key)?.name ?? '', Boolean(p.variantId));
+                  return {
+                    productId: p.productId, ...(p.variantId ? { variantId: p.variantId } : {}), ...(p.addons ? { addons: p.addons } : {}), name, ...(size ? { size } : {}),
+                    qty: p.qty, listMinor: p.drawnMinor ?? p.paidMinor, paidMinor: p.paidMinor,
+                  };
+                }),
+                discountMinor: listMinor - totalMinor,
+                offers: { offMinor: totalMinor - afterOffersMinor, ...(common.couponCode ? { couponCode: common.couponCode } : {}) },
+                gst: { onTop: taxOnTopNow, taxMinor: billOffers.taxMinor, quoted: billOffers.quoted },
+                totalMinor: dueMinor,
+                payments: ways,
+                // Security 2026-12-29 — a customer on file is their id: no name or phone is left on the device.
+                customer: client.kind === 'none' ? {} : client.kind === 'existing' ? { id: client.id } : { ...(client.name ? { name: client.name } : {}), ...(client.phone ? { phone: client.phone } : {}) },
+                bodyFor: (tokenNo) => ({ ...common, noStylist: true, location: tillAt, idempotencyKey: attemptKey, offline: { deviceKey: device, tokenNo, takenAt: takenAt.toISOString() } }),
+              });
+              // Kept before as another bill (on Hold, opened in two tabs): refused, as the server would, in words of its own. It is not in
+              // the menu yet, and rung up again it is sold twice. The way on, a new bill, is beside it.
+              if (!kept.ok && kept.why === 'changed') throw new ApiError(409, t('offline.keptAlready', { token: kept.token }), 'idempotency_key_in_use');
+              if (!kept.ok) throw new BillNotKept(kept.why === 'write_failed' ? 'writeFailed' : 'keepFailed');
+              const offlineToken = kept.token;
               // Jira GRW-730 — the slip printed offline names whoever is at this till, as the server's would.
               // QA 2026-12-29 — a shop has no kitchen: no slip, and its paid screen says "Print bill", as online.
               const kot: KitchenTicketDto | undefined = hasOrderQueue(areas)
@@ -1830,7 +1869,7 @@ export function PayFlow({
                 : undefined;
               return { appointmentId: attemptKey, tokenNo: null, offlineToken, legs: [], schedulableId: null, startAt: takenAt.toISOString(), rewards: undefined, kot };
             };
-            const kept = tillAt && letter && knownOffline ? keepOffline() : null;
+            const kept = tillAt && letter && knownOffline ? await keepOffline() : null;
             const r =
               kept ??
               (await guard((confirmed) =>
@@ -1839,8 +1878,8 @@ export function PayFlow({
                     ? { ...common, schedulableId: stylistId, ...(confirmed ? { confirmLargeAmount: true } : {}) }
                     : { ...common, noStylist: true, ...(confirmed ? { confirmLargeAmount: true } : {}) },
                 ),
-              ).catch((e: unknown) => {
-                const held = neverArrived(e) ? keepOffline() : null;
+              ).catch(async (e: unknown) => {
+                const held = neverArrived(e) ? await keepOffline() : null;
                 if (held) return held;
                 throw e;
               }));
@@ -2096,10 +2135,11 @@ export function PayFlow({
         // Jira GRW-716 — no internet, and this is not an order the till can keep (the Queue, a table, points, a service):
         // said plainly, so the counter knows to take it as a paid counter order or wait for the connection.
         // Review 2026-12-29 — only when the till knew it before it sent. A send with no answer may be saved: `lost` says so.
-        setError(expired ? t(expired.held ? 'expiry.atSaveHeld' : 'expiry.atSave') : sizeRefused ? (refusedLine ? ts('refused', { name: refusedLine }) : ts('changed')) : knownOffline && e instanceof TypeError ? notKept : e instanceof ApiError && !noAnswer(e) && !refusal ? e.message : null);
+        setError(expired ? t(expired.held ? 'expiry.atSaveHeld' : 'expiry.atSave') : sizeRefused ? (refusedLine ? ts('refused', { name: refusedLine }) : ts('changed')) : e instanceof BillNotKept ? t(`offline.${e.words}`) : knownOffline && e instanceof TypeError ? notKept : e instanceof ApiError && !noAnswer(e) && !refusal ? e.message : null);
         if (e instanceof ApiError && e.field === 'products') void api.products(location).then(setProducts).catch(() => {});
       }
     } finally {
+      paying.current = false;
       setSaving(null);
     }
   };
@@ -2445,7 +2485,7 @@ export function PayFlow({
    */
   const keptId = sale?.savedAs ? sale.appointmentId : null;
   const keptItem = useOfflineOrders().find((i) => i.id === keptId);
-  const keptRefused = keptItem?.state === 'failed';
+  const keptRefused = keptItem?.state === 'refused';
   const answered = useAnsweredAs(keptId);
   const wasRefused = useRef(false);
   useEffect(() => {
@@ -2481,7 +2521,8 @@ export function PayFlow({
   /** Why the bill was not taken, and — QA 2026-12-29 — beside a refusal that stands for this bill, the way on: a new bill, or today's bookings. */
   const errorBox = (tray = false) =>
     error ? (
-      <div role="alert" className={tray ? 'pf-error pf-error-tray' : 'pf-error'}>
+      // GRW-796, QA (F4) — on the wide till the words were half behind the payment block: a new refusal is scrolled into view whole.
+      <div role="alert" key={error} ref={tray ? undefined : inWholeView} className={tray ? 'pf-error pf-error-tray' : 'pf-error'}>
         {error}
         <RestoreCustomer refused={deletedGuest} shown={reason} finishes={!refusedPending} />
         {visit ? (

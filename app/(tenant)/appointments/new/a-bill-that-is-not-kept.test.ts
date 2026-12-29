@@ -1,0 +1,57 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { ApiError } from '../../lib/api';
+import { hasLastWord } from '../../lib/offline-till';
+import { changedWords } from '../../lib/sent-again';
+
+/**
+ * Jira GRW-796 (AC-2, FR-3) — a bill the device could not keep stays open and is never shown as done. The store's own answer is in
+ * offline-bills.test; here is what the till does with it. Pinned in the source, like the other till rules.
+ */
+describe('the till and the device’s answer', () => {
+  const src = readFileSync(resolve(__dirname, 'PayFlow.tsx'), 'utf8');
+  const save = src.slice(src.indexOf('  const completePay = async ('), src.indexOf('  // … and is let go when the quote takes too long'));
+
+  it('waits for the answer, both when it knows there is no internet and when the send did not arrive', () => {
+    expect(save).toContain('const kept = tillAt && letter && knownOffline ? await keepOffline() : null;');
+    expect(save).toContain('const held = neverArrived(e) ? await keepOffline() : null;');
+  });
+
+  it('not kept: it throws, so the bill is not sent on, not cleared, and nothing is printed; the kitchen slip and the receipt come after', () => {
+    const not = save.indexOf("if (!kept.ok) throw new BillNotKept(kept.why === 'write_failed' ? 'writeFailed' : 'keepFailed');");
+    expect(not).toBeGreaterThan(0);
+    for (const after of ['const kot: KitchenTicketDto', 'setLost(null);', 'printer.autoKot(', 'const receipt = offlineToken', 'setSale({', "setStep('done');"]) expect(save.indexOf(after), after).toBeGreaterThan(not);
+    expect(save).toContain('e instanceof BillNotKept ? t(`offline.${e.words}`)');
+    // A TypeError, so that "may already be saved" is said only when a send really left the till (`lostAfter`).
+    expect(src).toContain('class BillNotKept extends TypeError {');
+  });
+
+  it('a bill kept already and changed since (on Hold in two tabs): its own words, with its token and what to do, never "ring it up again"', () => {
+    expect(save).toContain("if (!kept.ok && kept.why === 'changed') throw new ApiError(409, t('offline.keptAlready', { token: kept.token }), 'idempotency_key_in_use');");
+    // With no `sent`, the till shows these words themselves, and "Clear and start a new bill" beside them.
+    const e = new ApiError(409, 'kept as A05', 'idempotency_key_in_use');
+    expect([changedWords(e, (k) => k, 'Orders'), hasLastWord(e)]).toEqual(['kept as A05', true]);
+    for (const [lang, never] of [['en', /look for it|menu|(?<!Do not )ring it up again/i], ['hi', /में देखें|मेन्यू/]] as const) {
+      const words = (JSON.parse(readFileSync(resolve(__dirname, `../../../../messages/${lang}.json`), 'utf8')) as { payFlow: { offline: Record<string, string> } }).payFlow.offline.keptAlready;
+      expect(words).toContain('{token}');
+      expect(words).not.toMatch(never);
+    }
+  });
+
+  it('security — a customer on file is kept as their id, with no name or phone; one typed now, as typed', () => {
+    expect(save).toContain("customer: client.kind === 'none' ? {} : client.kind === 'existing' ? { id: client.id } : { ...(client.name");
+  });
+
+  it('a second tap in the same moment does nothing, and the till is free again whatever happens', () => {
+    expect(save).toMatch(/pending: boolean\) => \{\s*if \(paying\.current\) return;/);
+    expect(save).toMatch(/paying\.current = true;\s*try \{/);
+    expect(save).toMatch(/\} finally \{\s*paying\.current = false;\s*setSaving\(null\);\s*\}/);
+  });
+
+  it('the bill’s money is written as the screen worked it out', () => {
+    for (const figure of ['discountMinor: listMinor - totalMinor,', 'offers: { offMinor: totalMinor - afterOffersMinor,', 'gst: { onTop: taxOnTopNow, taxMinor: billOffers.taxMinor, quoted: billOffers.quoted },', 'totalMinor: dueMinor,', 'payments: ways,', 'listMinor: p.drawnMinor ?? p.paidMinor, paidMinor: p.paidMinor,']) {
+      expect(save).toContain(figure);
+    }
+  });
+});

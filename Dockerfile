@@ -52,6 +52,9 @@ COPY . .
 # name docker-compose.prod.yml gives the API.
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV API_URL=http://api:3001
+# Baked in too: the commit this image is, written on each bill a till keeps offline (Jira GRW-796).
+ARG APP_VERSION=dev
+ENV APP_VERSION=$APP_VERSION
 RUN npm run build
 
 # ---- runtime: the standalone server and nothing else ----

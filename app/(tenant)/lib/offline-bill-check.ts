@@ -1,0 +1,155 @@
+import type { PaymentMode } from './api-types';
+
+/**
+ * Jira GRW-796 — what a bill kept on this device looks like, whether one may be kept, and whether one can still be read.
+ * Plain functions: `offline-bills.ts` is the only file that opens the store.
+ */
+
+export interface OfflineOrderBody {
+  [key: string]: unknown;
+  idempotencyKey: string;
+  location: string;
+  offline: { deviceKey: string; tokenNo: number; takenAt: string };
+}
+
+/** FR-10 — a kept bill, whole. Stored as JSON text, so an app update never reshapes one that waits (BR-2). */
+export interface KeptBill {
+  v: 1;
+  /** The dashboard's build that kept it. */
+  app: string;
+  tenantId: string | null;
+  branch: string;
+  letter: string;
+  tokenNo: number;
+  /** The branch's own day: what the token counts by. */
+  day: string;
+  takenAt: string;
+  lines: Array<{ productId: string; variantId?: string; addons?: string[]; name: string; size?: string; qty: number; listMinor: number; paidMinor: number }>;
+  /** Below 0: a total the desk typed up. */
+  discountMinor: number;
+  offers: { offMinor: number; couponCode?: string };
+  /** `quoted` — the server had worked out this bill's offers and GST; without it a shop that adds GST on top has none here. */
+  gst: { onTop: boolean; taxMinor: number; quoted: boolean };
+  totalMinor: number;
+  payments: Array<{ mode: PaymentMode; amountMinor: number }>;
+  /** A customer on file: the id alone. A new one, as typed: the server makes them from it. */
+  customer: { id?: string; name?: string; phone?: string };
+  /** What is sent to the server. */
+  body: OfflineOrderBody;
+}
+
+/** A bill to keep. Its token is given in the store, with the bill; `bodyFor` writes it into what is sent. */
+export type NewBill = Omit<KeptBill, 'v' | 'app' | 'tokenNo' | 'body'> & { id: string; bodyFor: (tokenNo: number) => OfflineOrderBody };
+
+/** The bill as the store holds it: a few columns to list it by, and the bill itself as text. */
+export interface BillRow {
+  id: string;
+  tenantId: string | null;
+  branch: string;
+  /** Null for a bill moved from the old store: it did not say. */
+  day: string | null;
+  tokenNo: number | null;
+  token: string;
+  takenAt: string;
+  totalMinor: number;
+  state: 'waiting' | 'refused';
+  /** Why the server refused it, in its own words; shown beside Retry. */
+  reason?: string;
+  /** And its code: `idempotency_key_in_use` — an earlier version of this bill is saved, so Retry can never send it. */
+  code?: string;
+  /** The write that put it here, new each time the till says of it that it is kept: a failed write is taken back by this. */
+  write?: string;
+  json: string;
+}
+
+export type StoredBill = Omit<BillRow, 'json'> & {
+  body: OfflineOrderBody;
+  /** Kept by a newer app than this one: shown and counted, never sent by this one. */
+  newer: boolean;
+};
+
+export const TOKEN_MAX = 9999;
+const MAX_LINES = 30;
+const MAX_PAYMENTS = 4;
+
+/** "A12": the letter and the count, two digits at least — the server writes the same. */
+export const offlineTokenOf = (letter: string, n: number): string => `${letter}${String(n).padStart(2, '0')}`;
+
+const money = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0;
+const text = (s: unknown): s is string => typeof s === 'string' && s !== '';
+
+/** Why this bill may not be kept — a code, never what is on the bill — or null when it may. */
+export function problemOf(b: NewBill): 'id' | 'lines' | 'payments' | 'amount' | 'total' | 'paid' | null {
+  if (![b.id, b.branch, b.day].every(text) || Number.isNaN(Date.parse(b.takenAt)) || !/^[A-Z]{1,2}$/.test(b.letter)) return 'id';
+  if (b.lines.length < 1 || b.lines.length > MAX_LINES || b.lines.some((l) => !text(l.productId) || !Number.isInteger(l.qty) || l.qty < 1)) return 'lines';
+  if (b.payments.length < 1 || b.payments.length > MAX_PAYMENTS) return 'payments';
+  const amounts = [b.totalMinor, b.offers.offMinor, b.gst.taxMinor, ...b.lines.flatMap((l) => [l.listMinor, l.paidMinor]), ...b.payments.map((p) => p.amountMinor)];
+  if (!amounts.every(money) || !Number.isInteger(b.discountMinor)) return 'amount';
+  const lines = b.lines.reduce((n, l) => n + l.listMinor, 0);
+  if (lines - b.discountMinor - b.offers.offMinor + (b.gst.onTop ? b.gst.taxMinor : 0) !== b.totalMinor) return 'total';
+  return b.payments.reduce((n, p) => n + p.amountMinor, 0) === b.totalMinor ? null : 'paid';
+}
+
+/** Two tries of one bill: the same but for the moment and the token. */
+export function sameBill(kept: string, bill: NewBill): boolean {
+  const { offline: _then, ...was } = (JSON.parse(kept) as KeptBill).body;
+  const { offline: _now, ...now } = bill.bodyFor(0);
+  return JSON.stringify(was) === JSON.stringify(now);
+}
+
+/** A row of the store as a bill, or null when it cannot be read (FR-9). */
+export function readRow(row: unknown): StoredBill | null {
+  const r = row as BillRow | null;
+  if (!r || ![r.id, r.branch, r.token, r.takenAt, r.json].every(text) || !Number.isFinite(r.totalMinor)) return null;
+  if (r.state !== 'waiting' && r.state !== 'refused') return null;
+  try {
+    const { json, ...rest } = r;
+    const kept = JSON.parse(json) as { v?: number; body?: OfflineOrderBody } | null;
+    const newer = (kept?.v ?? 0) > 1;
+    if (!newer && (!kept?.body || typeof kept.body !== 'object')) return null;
+    return { ...rest, body: kept!.body!, newer };
+  } catch {
+    return null;
+  }
+}
+
+export interface Damaged {
+  raw: string;
+  branch: string | null;
+}
+
+/**
+ * FR-6 · FR-9 — the old store's one text, taken apart: each bill a row of its own, its text as it was; what cannot be read is
+ * set aside by itself, so one bad entry never empties the list.
+ */
+export function readOldBills(raw: string): { rows: BillRow[]; damaged: Damaged[] } {
+  let all: unknown;
+  try {
+    all = JSON.parse(raw);
+  } catch {
+    all = null;
+  }
+  if (!Array.isArray(all)) return { rows: [], damaged: [{ raw, branch: null }] };
+  const rows: BillRow[] = [];
+  const damaged: Damaged[] = [];
+  for (const entry of all as unknown[]) {
+    const e = (entry ?? {}) as Record<string, unknown> & { body?: Partial<OfflineOrderBody> };
+    const row = {
+      id: e.id,
+      tenantId: null,
+      branch: e.branch,
+      day: null,
+      tokenNo: e.body?.offline?.tokenNo ?? null,
+      token: e.token,
+      takenAt: e.takenAt,
+      totalMinor: e.totalMinor,
+      state: e.state === 'failed' ? 'refused' : 'waiting',
+      ...(typeof e.reason === 'string' ? { reason: e.reason } : {}),
+      ...(typeof e.code === 'string' ? { code: e.code } : {}),
+      json: JSON.stringify(entry),
+    } as BillRow;
+    if (readRow(row)) rows.push(row);
+    else damaged.push({ raw: JSON.stringify(entry), branch: typeof e.branch === 'string' ? e.branch : null });
+  }
+  return { rows, damaged };
+}

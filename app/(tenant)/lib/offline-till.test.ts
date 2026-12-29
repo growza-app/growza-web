@@ -5,6 +5,8 @@ import type { Appointment } from './api-types';
 import { buildDailyTokens, tokenNumbersOf } from '../pos/pos-helpers';
 import { orderNumber } from './order-number';
 import { billTicket, kotTicket } from './print/ticket';
+import type { BillRow } from './offline-bill-check';
+import { aBill, anOldBill, offlineDevice } from './test-support/offline-device';
 
 /**
  * Jira GRW-716 — the till keeps billing when the internet drops. The store keeps an order on the device under its till's
@@ -25,47 +27,26 @@ vi.mock('./api', async () => {
   return { ApiError, api: { recordCounterSale: (...a: unknown[]) => recordCounterSale(...a), registerTill: vi.fn() } };
 });
 
-function fakeStorage() {
-  const m = new Map<string, string>();
-  return {
-    getItem: (k: string) => m.get(k) ?? null,
-    setItem: (k: string, v: string) => void m.set(k, v),
-    removeItem: (k: string) => void m.delete(k),
-    keys: () => [...m.keys()],
-  };
-}
-let storage = fakeStorage();
+let device: ReturnType<typeof offlineDevice>;
+let storage: ReturnType<typeof offlineDevice>['storage'];
 
 beforeEach(() => {
   vi.resetModules();
-  storage = fakeStorage();
-  vi.stubGlobal('window', { localStorage: storage });
+  device = offlineDevice();
+  storage = device.storage;
   recordCounterSale.mockReset();
 });
 afterEach(() => vi.unstubAllGlobals());
 
 const load = () => import('./offline-till');
-const item = (id: string, branch = 'mg', takenAt = '2026-11-16T10:00:00.000Z') => ({
-  id,
-  branch,
-  token: 'A01',
-  takenAt,
-  totalMinor: 24_000,
-  body: { idempotencyKey: id, location: branch, offline: { deviceKey: 'dev', tokenNo: 1, takenAt } },
-});
+/** Kept on this device as the till does it (Jira GRW-796: `offline-bills.ts`), and what the device holds. */
+const keep = async (id: string, branch = 'mg', takenAt = '2026-11-16T10:00:00.000Z') => expect(await (await import('./offline-bills')).keep(aBill(id, { branch, takenAt }))).toMatchObject({ ok: true });
+const holds = () => device.idb.rows<BillRow>('bills').map(({ id, state }) => `${id} ${state}`);
 
 describe('BR-03 — the till’s own tokens', () => {
   it('"A01", "A12", "B07": the letter and the count, two digits at least', async () => {
-    const { offlineTokenOf } = await load();
+    const { offlineTokenOf } = await import('./offline-bill-check');
     expect([offlineTokenOf('A', 1), offlineTokenOf('A', 12), offlineTokenOf('B', 7), offlineTokenOf('C', 123), offlineTokenOf('AB', 3)]).toEqual(['A01', 'A12', 'B07', 'C123', 'AB03']);
-  });
-
-  it('counts per branch per day, and survives a reload', async () => {
-    const { nextOfflineCount } = await load();
-    expect([nextOfflineCount('mg', '2026-11-16'), nextOfflineCount('mg', '2026-11-16'), nextOfflineCount('airport', '2026-11-16'), nextOfflineCount('mg', '2026-11-17')]).toEqual([1, 2, 1, 1]);
-    vi.resetModules();
-    const again = await load();
-    expect(again.nextOfflineCount('mg', '2026-11-16')).toBe(3);
   });
 
   it('a letter that is not one letter is not trusted', async () => {
@@ -119,89 +100,70 @@ describe('only what never reached the server is taken offline', () => {
 describe('AC-02 · AC-03 · BR-05 — sent when back, once, and nothing left behind', () => {
   it('sends oldest first, each with its own id; the storage is empty after', async () => {
     const store = await load();
-    store.keepOfflineOrder(item('b', 'mg', '2026-11-16T10:05:00.000Z'));
-    store.keepOfflineOrder(item('a', 'mg', '2026-11-16T10:00:00.000Z'));
+    await keep('b', 'mg', '2026-11-16T10:05:00.000Z');
+    await keep('a', 'mg', '2026-11-16T10:00:00.000Z');
     recordCounterSale.mockResolvedValue({});
     await store.sendOfflineOrders(['mg']);
     expect(recordCounterSale.mock.calls.map((c) => (c[0] as { idempotencyKey: string }).idempotencyKey)).toEqual(['a', 'b']);
-    expect(storage.keys()).not.toContain('growza.till.offline.v1');
-  });
-
-  it('keeping the same order twice keeps it once', async () => {
-    const store = await load();
-    store.keepOfflineOrder(item('a'));
-    store.keepOfflineOrder(item('a'));
-    expect(JSON.parse(storage.getItem('growza.till.offline.v1')!)).toHaveLength(1);
+    expect(holds()).toEqual([]);
   });
 
   it('the connection drops halfway: what was sent is gone, the rest waits, and a later send finishes it', async () => {
     const store = await load();
-    store.keepOfflineOrder(item('a', 'mg', '2026-11-16T10:00:00.000Z'));
-    store.keepOfflineOrder(item('b', 'mg', '2026-11-16T10:01:00.000Z'));
+    await keep('a', 'mg', '2026-11-16T10:00:00.000Z');
+    await keep('b', 'mg', '2026-11-16T10:01:00.000Z');
     recordCounterSale.mockResolvedValueOnce({}).mockRejectedValueOnce(new TypeError('Failed to fetch'));
     await store.sendOfflineOrders(['mg']);
-    const left = JSON.parse(storage.getItem('growza.till.offline.v1')!) as Array<{ id: string; state: string }>;
-    expect(left).toEqual([expect.objectContaining({ id: 'b', state: 'waiting' })]);
+    expect(holds()).toEqual(['b waiting']);
     recordCounterSale.mockResolvedValue({});
     await store.sendOfflineOrders(['mg']);
-    expect(storage.getItem('growza.till.offline.v1')).toBeNull();
+    expect(holds()).toEqual([]);
   });
 
   it('a refusal keeps the order, marked with the server’s reason — never dropped; Retry sends it again', async () => {
     const store = await load();
     const { ApiError } = await import('./api');
-    store.keepOfflineOrder(item('a'));
+    await keep('a');
     recordCounterSale.mockRejectedValueOnce(new ApiError(409, 'This till was not set up for billing offline at this branch.'));
     await store.sendOfflineOrders(['mg']);
-    const [kept] = JSON.parse(storage.getItem('growza.till.offline.v1')!) as Array<{ state: string; reason: string }>;
-    expect(kept).toMatchObject({ state: 'failed', reason: 'This till was not set up for billing offline at this branch.' });
+    expect(device.idb.rows('bills')[0]).toMatchObject({ state: 'refused', reason: 'This till was not set up for billing offline at this branch.' });
     recordCounterSale.mockResolvedValue({});
-    store.retryOfflineOrder('a', ['mg']);
-    await vi.waitFor(() => expect(storage.getItem('growza.till.offline.v1')).toBeNull());
+    await store.retryOfflineOrder('a', ['mg']);
+    expect(holds()).toEqual([]);
   });
 
   it('signed out while offline (401): it waits for the next sign-in, it is not marked failed', async () => {
     const store = await load();
     const { ApiError } = await import('./api');
-    store.keepOfflineOrder(item('a'));
+    await keep('a');
     recordCounterSale.mockRejectedValueOnce(new ApiError(401, 'Sign in'));
     await store.sendOfflineOrders(['mg']);
-    expect(JSON.parse(storage.getItem('growza.till.offline.v1')!)[0].state).toBe('waiting');
+    expect(holds()).toEqual(['a waiting']);
   });
 
   it('nobody answered in time: it waits and is sent again, it is not marked failed', async () => {
     const store = await load();
-    store.keepOfflineOrder(item('a'));
+    await keep('a');
     recordCounterSale.mockRejectedValueOnce(new Error('No answer in time'));
     await store.sendOfflineOrders(['mg']);
-    expect(JSON.parse(storage.getItem('growza.till.offline.v1')!)[0].state).toBe('waiting');
+    expect(holds()).toEqual(['a waiting']);
   });
 
   it('only this session’s branches are sent: another business’s waiting order on a shared phone stays where it is', async () => {
     const store = await load();
-    store.keepOfflineOrder(item('a', 'other-business-branch'));
+    await keep('a', 'other-business-branch');
     recordCounterSale.mockResolvedValue({});
     await store.sendOfflineOrders(['mg']);
     expect(recordCounterSale).not.toHaveBeenCalled();
-    expect(JSON.parse(storage.getItem('growza.till.offline.v1')!)).toHaveLength(1);
+    expect(holds()).toEqual(['a waiting']);
   });
 
-  it('storage blocked (a private window): the order is not taken, and nothing breaks', async () => {
-    vi.stubGlobal('window', {
-      localStorage: {
-        getItem: () => {
-          throw new Error('blocked');
-        },
-        setItem: () => {
-          throw new Error('blocked');
-        },
-        removeItem: () => {
-          throw new Error('blocked');
-        },
-      },
-    });
+  it('storage blocked (a private window): no letter, so nothing is taken offline, and nothing breaks', async () => {
+    const blocked = () => {
+      throw new Error('blocked');
+    };
+    vi.stubGlobal('window', { localStorage: { getItem: blocked, setItem: blocked, removeItem: blocked } });
     const store = await load();
-    expect(store.keepOfflineOrder(item('a'))).toBe(false);
     expect(store.tillLetter('mg')).toBeNull();
     expect(store.deviceKey()).toBeNull();
   });
@@ -219,46 +181,44 @@ const row = (id: string, startAt: string, extra: Partial<Appointment>): Appointm
 describe('the loopholes (owner, 2026-11-17)', () => {
   it('L2 — the server already had it as #12: the till says "A01 is #12" until OK is tapped', async () => {
     const m = await load();
-    m.keepOfflineOrder(item('o1'));
+    await keep('o1');
     recordCounterSale.mockResolvedValueOnce({ appointmentId: 'sale-1', tokenNo: 12, offlineToken: null });
     await m.sendOfflineOrders(['mg']);
-    const notices = JSON.parse(storage.getItem('growza.till.renumbered.v1')!);
-    expect(notices).toEqual([{ id: 'o1', branch: 'mg', was: 'A01', now: '#12', saleId: 'sale-1' }]);
-    m.dismissRenumbered('o1');
-    expect(storage.getItem('growza.till.renumbered.v1')).toBeNull();
+    expect(device.idb.rows('notices')).toEqual([{ id: 'o1', branch: 'mg', was: 'A01', now: '#12', saleId: 'sale-1' }]);
+    await m.dismissRenumbered('o1');
+    expect(device.idb.rows('notices')).toEqual([]);
   });
 
   it('L2 — sent and recorded as A01: no notice', async () => {
     const m = await load();
-    m.keepOfflineOrder(item('o2'));
+    await keep('o2');
     recordCounterSale.mockResolvedValueOnce({ appointmentId: 'sale-2', tokenNo: null, offlineToken: 'A01' });
     await m.sendOfflineOrders(['mg']);
-    expect(storage.getItem('growza.till.renumbered.v1')).toBeNull();
+    expect(device.idb.rows('notices')).toEqual([]);
   });
 
   it('L3 — a refused order can be removed; one still waiting to send never can', async () => {
     const m = await load();
-    m.keepOfflineOrder(item('o3', 'mg', '2026-11-16T09:00:00.000Z'));
-    m.keepOfflineOrder(item('o4', 'other'));
+    await keep('o3', 'mg', '2026-11-16T09:00:00.000Z');
+    await keep('o4', 'other');
     const { ApiError } = await import('./api');
     recordCounterSale.mockRejectedValueOnce(new ApiError(400, 'That price changed'));
     await m.sendOfflineOrders(['mg']);
-    m.removeOfflineOrder('o4');
-    m.removeOfflineOrder('o3');
-    const left = JSON.parse(storage.getItem('growza.till.offline.v1')!) as Array<{ id: string }>;
-    expect(left.map((i) => i.id)).toEqual(['o4']);
+    await m.removeOfflineOrder('o4');
+    await m.removeOfflineOrder('o3');
+    expect(holds()).toEqual(['o4 waiting']);
   });
 
   // Review 2026-12-29 — its key already holds a sale (saved, its answer lost, then changed and kept offline): "bill it again" sold it twice.
   it('refused as changed: the order keeps that code, and the bar offers no Retry, says it is saved already, and asks so before Remove', async () => {
     const m = await load();
     const { ApiError } = await import('./api');
-    m.keepOfflineOrder(item('o5'));
+    await keep('o5');
     recordCounterSale.mockRejectedValueOnce(new ApiError(409, 'Then clear this bill and reload the page.', 'idempotency_key_in_use'));
     await m.sendOfflineOrders(['mg']);
-    expect(JSON.parse(storage.getItem('growza.till.offline.v1')!)[0]).toMatchObject({ state: 'failed', code: 'idempotency_key_in_use' });
+    expect(device.idb.rows('bills')[0]).toMatchObject({ state: 'refused', code: 'idempotency_key_in_use' });
     const bar = readFileSync(path.join(__dirname, '../components/OfflineTillBar.tsx'), 'utf8');
-    expect(bar).toContain("const savedBefore = (i: OfflineItem) => i.code === 'idempotency_key_in_use';");
+    expect(bar).toContain("const savedBefore = (i: StoredBill) => i.code === 'idempotency_key_in_use';");
     expect(bar).toContain("{savedBefore(i) ? t('changedSaved', { menu: salesMenu }) : (i.reason ?? t('failedUnknown'))}");
     expect(bar).toMatch(/\{savedBefore\(i\) \? null : \(\s*<button [^\n]*retryOfflineOrder/);
     expect(bar).toMatch(/savedBefore\(removing\)\s*\? t\('removeSavedBody', \{ menu: salesMenu \}\)\s*: t\('removeBody'/);
@@ -276,6 +236,146 @@ describe('the loopholes (owner, 2026-11-17)', () => {
     expect(src).toMatch(/if \(!waiting\) return;\s*const ask = \(e: BeforeUnloadEvent\)/);
     const bar = readFileSync(path.join(__dirname, '../components/OfflineTillBar.tsx'), 'utf8');
     expect(bar).toContain("{waiting > 0 ? <span className=\"otb-keep\">{t('keepBrowser')}</span> : null}");
+  });
+});
+
+describe('Jira GRW-796 — what is sent from the store', () => {
+  it('AC-6 — 4 good bills and 1 damaged: the 4 are sent, the other is counted', async () => {
+    const m = await load();
+    storage.setItem('growza.till.offline.v1', JSON.stringify([1, 2, { id: 'bad', branch: 'mg' }, 3, 4].map((n) => (typeof n === 'number' ? anOldBill(`g${n}`, n) : n))));
+    const store = await import('./offline-bills');
+    await store.moveOldBills();
+    recordCounterSale.mockResolvedValue({ appointmentId: 's', tokenNo: null });
+    await m.sendOfflineOrders(['mg']);
+    expect(recordCounterSale.mock.calls.map((c) => c[0])).toEqual([1, 2, 3, 4].map((n) => anOldBill(`g${n}`, n).body));
+    expect(await store.list()).toMatchObject({ bills: [], damaged: [{ branch: 'mg' }] });
+  });
+
+  it('a bill kept by a newer app waits: this one does not know how to send it', async () => {
+    const m = await load();
+    await keep('a');
+    device.idb.poke('bills', { ...device.idb.rows<BillRow>('bills')[0]!, json: '{"v":2,"body":{}}' });
+    await m.sendOfflineOrders(['mg']);
+    expect(recordCounterSale).not.toHaveBeenCalled();
+    expect(holds()).toEqual(['a waiting']);
+  });
+
+  const asked = () => recordCounterSale.mock.calls.map((c) => (c[0] as { idempotencyKey: string }).idempotencyKey);
+  const three = async () => {
+    for (const [i, id] of ['a', 'b', 'c'].entries()) await keep(id, 'mg', `2026-11-16T10:0${i}:00.000Z`);
+  };
+  const listed = async () => (await (await import('./offline-bills')).list()).bills.map((b) => `${b.id} ${b.state}`);
+  const OLD = 'growza.till.offline.v1';
+
+  it.each([
+    ['nothing new is taken: the phone is full', () => (device.idb.faults.put = '*'), []],
+    ['nothing at all is written', () => (device.idb.faults.commit = true), ['a waiting', 'b waiting', 'c waiting']],
+  ])('three bills, and %s: all three are sent, once each, and are not listed', async (_name, fail, left) => {
+    const m = await load();
+    await three();
+    recordCounterSale.mockImplementation(async (b: { idempotencyKey: string }) => ({ appointmentId: `s-${b.idempotencyKey}`, tokenNo: 7, offlineToken: null }));
+    fail();
+    await m.sendOfflineOrders(['mg']);
+    await m.sendOfflineOrders(['mg']);
+    expect(asked()).toEqual(['a', 'b', 'c']);
+    expect(holds()).toEqual(left);
+    expect(await listed()).toEqual([]);
+    const store = await import('./offline-bills');
+    expect((await store.list()).notices.map((n) => n.id)).toEqual(['a', 'b', 'c']);
+    Object.assign(device.idb.faults, { put: null, commit: false });
+    await m.sendOfflineOrders(['mg']);
+    expect(asked()).toHaveLength(3);
+    expect(holds()).toEqual([]);
+    expect(device.idb.rows('gone')).toHaveLength(3);
+    expect((await store.list()).again).toBe(false);
+  });
+
+  it('the first is refused and the phone cannot write it down: the others are sent, it is shown as refused, and is not sent again', async () => {
+    const m = await load();
+    const { ApiError } = await import('./api');
+    await three();
+    recordCounterSale.mockRejectedValueOnce(new ApiError(400, 'That price changed')).mockResolvedValue({});
+    device.idb.faults.put = '*';
+    await m.sendOfflineOrders(['mg']);
+    await m.sendOfflineOrders(['mg']);
+    expect(asked()).toEqual(['a', 'b', 'c']);
+    expect(await listed()).toEqual(['a refused']);
+    // Remove needs the store: it says so, and the order stays.
+    expect(await m.removeOfflineOrder('a')).toBe(false);
+    expect(await listed()).toEqual(['a refused']);
+    // Retry goes by this tab.
+    await m.retryOfflineOrder('a', ['mg']);
+    expect(asked()).toEqual(['a', 'b', 'c', 'a']);
+    expect(await listed()).toEqual([]);
+  });
+
+  it('Remove, once the phone has space: gone', async () => {
+    const m = await load();
+    const { ApiError } = await import('./api');
+    await keep('a');
+    recordCounterSale.mockRejectedValueOnce(new ApiError(400, 'That price changed'));
+    await m.sendOfflineOrders(['mg']);
+    device.idb.faults.commit = true;
+    expect(await m.removeOfflineOrder('a')).toBe(false);
+    device.idb.faults.commit = false;
+    expect(await m.removeOfflineOrder('a')).toBe(true);
+    expect(await listed()).toEqual([]);
+  });
+
+  describe.each([
+    ['the phone is full', () => (device.idb.faults.put = '*')],
+    ['the store is blocked', () => (device.idb.faults.open = 'blocked')],
+  ])('the old list cannot be moved: %s', (_name, fail) => {
+    const old = [anOldBill('o1', 1), { id: 'bad', branch: 'mg' }, anOldBill('o2', 2), anOldBill('o3', 3)];
+    beforeEach(() => {
+      storage.setItem(OLD, JSON.stringify(old));
+      fail();
+    });
+
+    it('its bills are sent from there, once; the one refused stays with its reason, the one that cannot be read is kept', async () => {
+      const m = await load();
+      const { ApiError } = await import('./api');
+      recordCounterSale.mockResolvedValueOnce({ appointmentId: 's' }).mockRejectedValueOnce(new ApiError(400, 'That price changed')).mockResolvedValue({ appointmentId: 's' });
+      await m.sendOfflineOrders(['mg']);
+      await m.sendOfflineOrders(['mg']);
+      expect(asked()).toEqual(['o1', 'o2', 'o3']);
+      expect(await listed()).toEqual(['o2 refused']);
+      expect(JSON.parse(storage.getItem(OLD)!)).toEqual([{ id: 'bad', branch: 'mg' }, { ...anOldBill('o2', 2), state: 'failed', reason: 'That price changed' }]);
+    });
+
+    it('sent, written again by an older tab, and then the move works: not one comes back or is sent twice', async () => {
+      const m = await load();
+      recordCounterSale.mockResolvedValue({ appointmentId: 's' });
+      await m.sendOfflineOrders(['mg']);
+      storage.setItem(OLD, JSON.stringify(old));
+      await m.sendOfflineOrders(['mg']);
+      Object.assign(device.idb.faults, { put: null, open: null });
+      await m.sendOfflineOrders(['mg']);
+      storage.setItem(OLD, JSON.stringify(old));
+      await m.sendOfflineOrders(['mg']);
+      expect(asked()).toEqual(['o1', 'o2', 'o3']);
+      expect(await listed()).toEqual([]);
+      expect(holds()).toEqual([]);
+      expect(storage.getItem(OLD)).toBeNull();
+      expect(device.idb.rows('damaged')).toHaveLength(1);
+    });
+  });
+
+  it.each([
+    ['sent by another tab', { drop: true }],
+    ['refused in another tab', { state: 'refused' }],
+  ])('%s while an earlier one was being sent: it is read again, and not sent', async (_name, now) => {
+    const m = await load();
+    await three();
+    recordCounterSale.mockImplementationOnce(async () => {
+      const b = device.idb.rows<BillRow>('bills').find((r) => r.id === 'b')!;
+      if ('drop' in now) device.idb.disk.tables.get('bills')!.rows.delete(JSON.stringify(['b']));
+      else device.idb.poke('bills', { ...b, ...now });
+      return {};
+    });
+    recordCounterSale.mockResolvedValue({});
+    await m.sendOfflineOrders(['mg']);
+    expect(asked()).toEqual(['a', 'c']);
   });
 });
 
@@ -346,5 +446,23 @@ describe('UX — plain words, both languages', () => {
       expect(String(en.payFlow.offline[k])).not.toMatch(/\bKOT\b|sync|idempoten/i);
     }
     expect(en.payFlow.offline.offlineWaiting).toContain('waiting to send');
+  });
+  it('Jira GRW-796 — the three texts of the story, word for word', () => {
+    expect([en, hi].map((m) => [m.payFlow.offline.writeFailed, m.payFlow.offline.lowSpace, m.payFlow.offline.mayClear])).toEqual([
+      ['This phone could not save the bill. Do not close this page. Connect to the internet, or free some space and tap again.', 'This phone is almost full. Free some space so bills can be kept.', 'Your browser may clear waiting bills. Add Growza to the home screen.'],
+      ['इस फ़ोन में बिल सेव नहीं हुआ। यह पेज बंद मत करें। इंटरनेट चालू करें, या थोड़ी जगह खाली करके फिर दबाएँ।', 'फ़ोन में जगह कम है। बिल रखने के लिए थोड़ी जगह खाली करें।', 'ब्राउज़र रुके हुए बिल हटा सकता है। Growza को होम स्क्रीन पर जोड़ें।'],
+    ]);
+  });
+  it('Jira GRW-796 — the bar: the total that waits, how many need help, and each state in words beside its icon', () => {
+    const bar = readFileSync(path.join(__dirname, '../components/OfflineTillBar.tsx'), 'utf8');
+    expect(bar).toContain("t('offlineWaiting', { n: waiting, total: formatMoney(");
+    expect(bar).toContain('const needHelp = failed.length + damaged;');
+    // Old bills that could not be moved, and a Remove that failed, are said.
+    expect(bar).toContain("till.problem ? t('storageProblem') : till.unmoved ? t('unmoved') : null,");
+    expect(bar).toMatch(/\{notRemoved === i\.id \? \(\s*<span className="otb-failed-why" role="alert">\s*\{t\('removeFailed'\)\}/);
+    expect(bar).toContain('void removeOfflineOrder(id).then((gone) => setNotRemoved(gone ? null : id));');
+    // Only while a bill waits; and a till online with nothing to say draws nothing, as before.
+    expect(bar).toContain("waiting > 0 && till.mayClear ? t('mayClear') : null,");
+    expect(bar).toContain('if (online && waiting === 0 && needHelp === 0 && renamed.length === 0 && warnings.length === 0) return null;');
   });
 });
