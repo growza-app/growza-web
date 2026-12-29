@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Product, Size } from '../lib/api-types';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { NextIntlClientProvider } from 'next-intl';
+import type { Product, Size, StockMovement } from '../lib/api-types';
+import { StockHistoryList } from './StockHistory';
 import { addBody, clampRemove, countBody, readCount, removeBody, shownCount, SIZE_REMOVE_KINDS, sizesOnSale, splitAnswer, undoBody, withSize } from './size-stock';
 import { badNewCount, countKey, countOf, countRows, inSizeOrder, newSizeGrid, NEW_SIZE_SETS, readNewCount, sizeChoicesFor, sizeKindFor } from './new-sizes';
 import { rememberSheet, takeSheet } from './shelf-fresh';
+import { shelfWorthMinor } from './ProductsList';
 import { SIZE_PRESET_GROUPS } from './[id]/sizes/grid-model';
 
 const read = (p: string) => readFileSync(join(__dirname, p), 'utf8');
@@ -119,6 +124,8 @@ describe('Back from the Sizes page opens the product again (owner, 26 Dec 2026)'
   it('the list opens that product on its Stock tab when it comes back', () => {
     expect(list).toContain('const back = takeSheet();');
     expect(list).toContain("if (from) openDish(from, 'stock');");
+    // Also on the first list of a page load: a Sizes page opened by its address, then "Open its stock" (QA, 29 Dec 2026).
+    expect(list.indexOf('const back = takeSheet();')).toBeLessThan(list.indexOf('if (firstShelfOfLoad()) return;'));
     expect(sheet).toContain("initialPart === 'stock' && counted && product ? 'stock'");
   });
 });
@@ -147,8 +154,10 @@ describe('counts typed on Add a product (owner, 26 Dec 2026)', () => {
   });
 
   it('QA 2026-12-29: a long size name wraps beside its count, so + stays inside the card at 344px', () => {
-    // `.pss-size` alone does not shrink: "Extra long 46 inch" pushed + to the edge of the screen and the form slid sideways.
-    expect(css).toMatch(/\.prd-new-counts \.pss-size \{[^}]*flex: 0 1 auto;/);
+    // A `.pss-size` that did not shrink: "Extra long 46 inch" pushed + to the edge of the screen and the form slid sideways.
+    expect(css).toMatch(/\.pss-size \{[^}]*flex: 0 1 auto;/);
+    // The Stock tab has words between the name and the buttons: they keep their width ("9 left" was 12px beside a long name).
+    expect(css).toMatch(/\.pss-count \{[^}]*flex: 1 1 auto;[^}]*min-width: min-content;/);
     expect(css).toMatch(/\.pss-size \{[^}]*overflow-wrap: anywhere;/);
     expect(css).toMatch(/\.prd-new-counts-group \{[^}]*overflow-wrap: anywhere;/);
   });
@@ -277,4 +286,59 @@ describe('the usual supplier comes after Price & stock (owner, 26 Dec 2026)', ()
     expect(field).toBeGreaterThan(sheet.indexOf("t(counted ? 'secPricing' : 'secPricingUncounted')"));
     expect(field).toBeLessThan(sheet.indexOf("{counted ? t('secCodes') : t('secGst')}"));
   });
+});
+
+/** QA, 29 Dec 2026 — Kit Bag, Small ₹1,000 x 1 and Large ₹3,000 x 2, raised "Worth at selling price" by ₹3,000; it is ₹7,000. */
+describe('Worth at selling price', () => {
+  const bag = { active: true, stock: 3, priceMinor: '100000', sizesWorthMinor: '700000' };
+  const ball = { active: true, stock: 4, priceMinor: '5000', sizesWorthMinor: null };
+
+  it('counts each size at its own price, and a product with no sizes at the product’s', () => {
+    expect(shelfWorthMinor([bag, ball])).toBe(720_000);
+    expect(shelfWorthMinor([{ ...bag, active: false }])).toBe(0);
+  });
+
+  it('a style whose total is 0 because one size is below zero still has the size that is there', () => {
+    expect(shelfWorthMinor([{ ...bag, stock: 0 }])).toBe(700_000);
+  });
+
+  it('a size’s price saved on the product sheet reaches the list: the product is read again after its sizes are saved', () => {
+    const sizePrices = sheet.slice(sheet.indexOf('await api.updateSize('), sheet.indexOf('onSaved(saved,'));
+    expect(sizePrices).toContain('saved = await readAgain(saved);');
+    // Some sizes saved, one failed: closing the sheet must not give the list the product as it was before.
+    expect(sizePrices).toContain('setPending(await readAgain(saved));');
+  });
+
+  it('an API a deploy behind sends no worth: the product’s price, as before', () => {
+    expect(shelfWorthMinor([{ active: true, stock: 3, priceMinor: '100000' }])).toBe(300_000);
+  });
+});
+
+/** QA, 29 Dec 2026 — the Stock tab of a product with sizes had no History, though every movement is recorded with who and which size. */
+describe('the history of a product with sizes', () => {
+  const move = (over: Partial<StockMovement>): StockMovement => ({ id: 'm1', kind: 'received', qty: 3, stockAfter: 12, note: null, byName: 'Meera', visitKey: null, createdAt: '2026-12-29T10:00:00Z', ...over });
+  const draw = (rows: StockMovement[], locale: 'en' | 'hi' = 'en') =>
+    renderToStaticMarkup(createElement(NextIntlClientProvider, { locale, messages: locale === 'en' ? en : hi, timeZone: 'Asia/Kolkata' } as never, createElement(StockHistoryList, { rows })));
+
+  it('each line says its size, what happened, who and the count after', () => {
+    const html = draw([move({ variantId: 'v1', variantLabel: '30 / Navy' })]);
+    expect(html).toContain('<span class="prd-ledger-size">30 / Navy</span>');
+    expect(html).toContain('Meera');
+    expect(html).toContain('+3');
+    expect(draw([move({ variantLabel: '30' })], 'hi')).toContain('<span class="prd-ledger-size">30</span>');
+  });
+
+  it('a product without sizes reads as before', () => {
+    expect(draw([move({})])).not.toContain('prd-ledger-size');
+  });
+
+  it('is on the Stock tab of both, from one component', () => {
+    const sized = sheet.slice(sheet.indexOf("part === 'stock' && product && sizeCount > 0"), sheet.indexOf('<StockPanel'));
+    expect(sized).toContain('<StockHistory productId={product.id} stamp={product} />');
+    expect(read('StockPanel.tsx')).toContain('<StockHistory productId={product.id} stamp={historyStamp} />');
+  });
+});
+
+it('"Set up sizes" does not touch the last size card (QA, 29 Dec 2026)', () => {
+  expect(css).toMatch(/\.pss \+ \.prd-sizes-open \{\s*margin-top: var\(--sp-4\);/);
 });

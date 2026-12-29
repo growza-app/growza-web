@@ -9,6 +9,7 @@ import { wholeRupees } from './ProductsList';
  * pinned on the source, as the rest of this folder does (no component renderer here).
  */
 const panel = readFileSync(new URL('./StockPanel.tsx', import.meta.url), 'utf8');
+const history = readFileSync(new URL('./StockHistory.tsx', import.meta.url), 'utf8');
 const list = readFileSync(new URL('./ProductsList.tsx', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../styles/96-products.css', import.meta.url), 'utf8');
 
@@ -50,13 +51,13 @@ describe('the Add / Remove stock form', () => {
 
 describe('the history', () => {
   it('keeps red for a loss: a sale is neutral', () => {
-    expect(panel).toContain("m.qty > 0 ? 'prd-ledger-in' : m.kind === 'damaged' ? 'prd-ledger-loss' : 'prd-ledger-out'");
+    expect(history).toContain("m.qty > 0 ? 'prd-ledger-in' : m.kind === 'damaged' ? 'prd-ledger-loss' : 'prd-ledger-out'");
     expect(css).toMatch(/\.prd-ledger-out \{\s*color: var\(--text\);/);
     expect(css).toMatch(/\.prd-ledger-loss \{\s*color: var\(--danger\);/);
   });
 
   it('says the hour the Hindi way', () => {
-    expect(panel).toContain("...(locale === 'hi' ? { dayPeriod: 'short' as const } : {}),");
+    expect(history).toContain("...(locale === 'hi' ? { dayPeriod: 'short' as const } : {}),");
   });
 });
 

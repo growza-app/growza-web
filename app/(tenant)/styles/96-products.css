@@ -705,6 +705,17 @@
   font-weight: 600;
 }
 
+/* A product with sizes: which one, before what happened. A long name wraps. */
+.prd-ledger-size {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.prd-ledger-size + .prd-ledger-kind {
+  flex: none;
+  font-weight: 400;
+}
+
 .prd-ledger-note {
   font-weight: 400;
   color: var(--muted);

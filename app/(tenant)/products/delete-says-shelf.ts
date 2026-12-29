@@ -1,3 +1,4 @@
+import { NOT_RENEWED } from '../lib/session-renewal';
 import type { Product, ProductCategory, ShelfShown, Size } from '../lib/api-types';
 import { sizeLabel } from '../lib/till-sizes';
 
@@ -191,9 +192,11 @@ export function whoDeleted(gone: readonly string[], unsure: ReadonlySet<string>)
 }
 
 /**
- * Review, 29 Dec 2026 — a delete that got no answer: no connection, or a 5xx. It may have gone through.
+ * Review, 29 Dec 2026 — a delete that got no answer: no connection, or a 5xx. It may have gone through. Not the
+ * browser's own 503 for a session that could not be renewed: that delete was refused before anything was done.
  */
 export const noAnswer = (err: unknown): boolean => {
+  if ((err as { code?: unknown } | null)?.code === NOT_RENEWED) return false;
   const status = (err as { status?: unknown } | null)?.status;
   return typeof status !== 'number' || status < 400 || status >= 500;
 };

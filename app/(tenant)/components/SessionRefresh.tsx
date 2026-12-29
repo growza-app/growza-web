@@ -1,5 +1,6 @@
 'use client';
 
+import { renewSession } from '../lib/renew-session';
 import { useVisibleInterval } from './useVisibleInterval';
 
 /**
@@ -20,7 +21,7 @@ const REFRESH_INTERVAL_MS = 15 * 60_000;
 
 export function SessionRefresh() {
   useVisibleInterval(() => {
-    void fetch('/api/v1/auth/refresh', { method: 'POST' });
+    void renewSession();
   }, REFRESH_INTERVAL_MS);
 
   return null;

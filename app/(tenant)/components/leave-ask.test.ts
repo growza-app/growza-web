@@ -1,0 +1,303 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import en from '../../../messages/en.json';
+import { run } from '../lib/run-component';
+
+/**
+ * Review, 29 Dec 2026 — "Discard your changes?" run for real (`LeaveAsk`, `ConfirmDialog`, the header's `BackButton`) against a history
+ * that behaves like Chrome's: `back()` and `forward()` are answered later, and the phone's Back jumps over the entries of a page that
+ * added one with no tap or key since the last Back (chromium: docs/history_manipulation_intervention.md). And like Next's: a
+ * `router.refresh()` writes the entry's state again and drops what was not its own (app-router.js, HistoryUpdater).
+ */
+const SIZES = '/products/p1/sizes';
+interface Entry {
+  path: string;
+  state: Record<string, unknown> | null;
+  skipped?: boolean;
+  key: number;
+}
+let keys = 0;
+function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
+  let entries: Entry[] = paths.map((path) => ({ path, state: { __NA: true }, key: ++keys }));
+  let at = entries.length - 1;
+  let touched = false;
+  const kept = new Map<string, string>();
+  const heard = new Map<string, Set<(e: unknown) => void>>();
+  const on = (type: string, fn: (e: unknown) => void) => void (heard.get(type) ?? heard.set(type, new Set()).get(type)!).add(fn);
+  const off = (type: string, fn: (e: unknown) => void) => void heard.get(type)?.delete(fn);
+  const fire = (type: string, e: unknown = {}) => [...(heard.get(type) ?? [])].forEach((fn) => fn(e));
+  const step = (by: number) => {
+    if (!entries[at + by]) return;
+    at += by;
+    fire('popstate');
+  };
+  const push = (path: string, state: Entry['state']) => {
+    if (!touched) entries.forEach((e) => (e.skipped = true));
+    entries = [...entries.slice(0, at + 1), { path, state: { __NA: true, ...state }, key: ++keys }];
+    at += 1;
+  };
+  const history = {
+    scrollRestoration: 'auto',
+    get state() {
+      return entries[at]!.state;
+    },
+    get length() {
+      return entries.length;
+    },
+    pushState: (state: Entry['state']) => push(entries[at]!.path, state),
+    replaceState: (state: Entry['state']) => void (entries[at]!.state = { __NA: true, ...state }),
+    back: () => void setTimeout(() => step(-1), 0),
+    forward: () => void setTimeout(() => step(1), 0),
+  };
+  vi.stubGlobal('window', {
+    history,
+    location: { get href() {
+      return `http://shop.localhost${entries[at]!.path}`;
+    } },
+    ...(opts.navigationApi === false ? {} : { navigation: { get canGoBack() {
+      return at > 0;
+    }, get currentEntry() {
+      return { key: String(entries[at]!.key) };
+    } } }),
+    sessionStorage: { getItem: (name: string) => kept.get(name) ?? null, setItem: (name: string, value: string) => void kept.set(name, value) },
+    addEventListener: on,
+    removeEventListener: off,
+    setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+  });
+  vi.stubGlobal('document', { addEventListener: on, removeEventListener: off });
+  return {
+    history,
+    path: () => entries[at]!.path,
+    /** A tap or a key: what the browser asks for before an entry counts. */
+    touch: () => {
+      touched = true;
+      entries.forEach((e) => (e.skipped = false));
+    },
+    /** The phone's own Back. */
+    pressBack: () => {
+      let to = at - 1;
+      while (to > 0 && entries[to]!.skipped) to -= 1;
+      touched = false;
+      if (to >= 0) step(to - at);
+    },
+    go: (path: string) => push(path, null),
+    /** Back in the app after a while (`LiveRefresh`): the router reads the page again. */
+    refresh: () => void (entries[at]!.state = { __NA: true }),
+    /** The entries stay, the page is a new one. */
+    reload: () => heard.clear(),
+  };
+}
+
+let b: ReturnType<typeof browser>;
+vi.mock('react', async (real) => (await import('../lib/run-component')).withHooks(await real()));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ back: () => b.history.back(), push: (path: string) => b.go(path) }) }));
+vi.mock('next-intl', async (real) => {
+  const intl = await real<typeof import('next-intl')>();
+  return { ...intl, useTranslations: (namespace: string) => intl.createTranslator({ locale: 'en', messages: en, namespace: namespace as never }) };
+});
+vi.mock('../../shared/a11y/useDialog', () => ({ useDialog: () => {} }));
+
+// The mocked hooks are made once, before a "reload" gives the page's own files again.
+await import('./LeaveAsk');
+
+const QUESTION = 'Discard your changes?';
+/** The page as the browser has just loaded it. */
+async function load() {
+  vi.resetModules();
+  const { LeaveAsk } = await import('./LeaveAsk');
+  const { ConfirmDialog } = await import('./ConfirmDialog');
+  const { BackButton } = await import('./BackButton');
+  const props = { when: false };
+  const page = run(LeaveAsk, props, { inside: [ConfirmDialog] });
+  await page.settle();
+  const becomes = async (when: boolean) => {
+    b.touch();
+    props.when = when;
+    await page.settle();
+  };
+  return {
+    type: () => becomes(true),
+    saved: () => becomes(false),
+    refresh: async () => {
+      b.refresh();
+      await page.settle();
+    },
+    asked: () => page.words().includes(QUESTION),
+    back: async () => {
+      b.pressBack();
+      await page.settle();
+    },
+    press: async (name: string) => {
+      b.touch();
+      await page.press(name);
+    },
+    arrow: async () => {
+      b.touch();
+      await run(BackButton, {}).press('Back');
+      await page.settle();
+    },
+  };
+}
+
+beforeEach(() => {
+  b = browser(['/', '/products', SIZES]);
+});
+
+describe('Back with typed changes', () => {
+  it('asks; Back again is Keep editing; and so on, with no tap between them', async () => {
+    const page = await load();
+    await page.type();
+    for (const asked of [true, false, true, false]) {
+      await page.back();
+      expect(b.path()).toBe(SIZES);
+      expect(page.asked()).toBe(asked);
+    }
+  });
+
+  it('Keep editing keeps the page guarded, and Discard goes to the page before', async () => {
+    const page = await load();
+    await page.type();
+    await page.back();
+    await page.press('Keep editing');
+    expect(page.asked()).toBe(false);
+    await page.back();
+    expect(page.asked()).toBe(true);
+    await page.press('Discard');
+    expect(b.path()).toBe('/products');
+    expect(page.asked()).toBe(false);
+  });
+
+  it('nothing typed, or typed and saved: Back leaves at once', async () => {
+    const page = await load();
+    await page.type();
+    await page.saved();
+    await page.back();
+    expect(b.path()).toBe('/products');
+  });
+});
+
+it('a question the save has answered does not come back by itself with the next digit', async () => {
+  const page = await load();
+  await page.type();
+  await page.back();
+  expect(page.asked()).toBe(true);
+  await page.saved();
+  expect(page.asked()).toBe(false);
+  await page.type();
+  expect(page.asked()).toBe(false);
+});
+
+describe('after a reload with typed changes', () => {
+  const reloaded = async () => {
+    await (await load()).type();
+    b.reload();
+    return load();
+  };
+  it('nothing typed again: one Back leaves', async () => {
+    const page = await reloaded();
+    await page.back();
+    expect(b.path()).toBe('/products');
+  });
+  it('typed again: Back asks and Discard leaves', async () => {
+    const page = await reloaded();
+    await page.type();
+    await page.back();
+    expect(page.asked()).toBe(true);
+    await page.press('Discard');
+    expect(b.path()).toBe('/products');
+  });
+});
+
+describe('opened in a new tab, with nothing behind it', () => {
+  beforeEach(() => {
+    b = browser([SIZES]);
+  });
+  it('the header arrow goes Home after a save', async () => {
+    const page = await load();
+    await page.type();
+    await page.saved();
+    await page.arrow();
+    expect(b.path()).toBe('/');
+  });
+  it('the arrow asks while something is typed, and Discard goes Home', async () => {
+    const page = await load();
+    await page.type();
+    await page.arrow();
+    expect(page.asked()).toBe(true);
+    await page.press('Discard');
+    expect(b.path()).toBe('/');
+  });
+  it('Discard goes Home after a reload too, and in a browser that cannot say what is behind', async () => {
+    b = browser([SIZES], { navigationApi: false });
+    await (await load()).type();
+    b.reload();
+    const page = await load();
+    await page.type();
+    await page.back();
+    await page.press('Discard');
+    expect(b.path()).toBe('/');
+  });
+});
+
+it('with a page behind it, the header arrow goes there after a save', async () => {
+  const page = await load();
+  await page.type();
+  await page.saved();
+  await page.arrow();
+  expect(b.path()).toBe('/products');
+});
+
+describe.each([true, false])('the app was left and opened again, so the page was read again (Navigation API: %s)', (navigationApi) => {
+  beforeEach(() => {
+    b = browser(['/', '/products', SIZES], { navigationApi });
+  });
+  it('Back still asks, Back again is Keep editing, and Discard leaves', async () => {
+    const page = await load();
+    await page.type();
+    await page.refresh();
+    for (const asked of [true, false, true]) {
+      await page.back();
+      expect(page.asked()).toBe(asked);
+      await page.refresh();
+    }
+    await page.press('Discard');
+    expect(b.path()).toBe('/products');
+  });
+  it('after a save one Back leaves', async () => {
+    const page = await load();
+    await page.type();
+    await page.refresh();
+    await page.saved();
+    await page.back();
+    expect(b.path()).toBe('/products');
+  });
+  it('after a reload one Back leaves', async () => {
+    const page = await load();
+    await page.type();
+    await page.refresh();
+    b.reload();
+    await (await load()).back();
+    expect(b.path()).toBe('/products');
+  });
+});
+
+describe('a new tab in a browser that cannot say what is behind', () => {
+  beforeEach(() => {
+    b = browser([SIZES], { navigationApi: false });
+  });
+  it('the header arrow goes Home after a save, and after a reload of the saved page', async () => {
+    const page = await load();
+    await page.type();
+    await page.saved();
+    b.reload();
+    await (await load()).arrow();
+    expect(b.path()).toBe('/');
+  });
+  it('the arrow still asks while something is typed, and Discard goes Home', async () => {
+    const page = await load();
+    await page.type();
+    await page.arrow();
+    expect(page.asked()).toBe(true);
+    await page.press('Discard');
+    expect(b.path()).toBe('/');
+  });
+});

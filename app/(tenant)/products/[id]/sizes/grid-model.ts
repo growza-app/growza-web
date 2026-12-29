@@ -1,6 +1,6 @@
-import type { ProductSizes, Size, SizeAxis, SizeGridCell } from '../../../lib/api-types';
+import type { ProductSizes, Size, SizeAxis, SizeGridCell, SizeSeen } from '../../../lib/api-types';
 import { sizeLabel } from '../../../lib/till-sizes';
-import { countProblem, readNewCount } from '../../typed-count';
+import { countProblem, plainDigits, readNewCount } from '../../typed-count';
 
 /**
  * Jira GRW-598 — the sizes grid, as plain data and pure functions.
@@ -11,9 +11,10 @@ import { countProblem, readNewCount } from '../../typed-count';
  *
  * The rules that matter, in the owner's words:
  * - **A blank cell is a size you do not stock.** A zero is a size you stock and have none of. They are different.
- * - **A size you blank is retired**, not deleted: it keeps its count and its history.
+ * - **A size you blank is retired**, not deleted: it keeps its count and its history. Its box stays blank, so its pieces are in
+ *   no total here, as in Stock and on the till; any number typed in it, its old one too, puts it back on sale.
  * - **Only what you changed is sent.** A count you did not touch is not sent, so a sale made while the screen was
- *   open is not undone by a stale number.
+ *   open is not undone by a stale number. A count you did change goes with the one the screen showed (`seen`).
  * - **The order you type is the order everywhere.**
  */
 
@@ -135,6 +136,8 @@ export function moveValue(values: readonly string[], index: number, by: -1 | 1):
 }
 
 const rupees = (minor: string | null): string => (minor === null ? '' : String(Number(minor) / 100));
+/** What a price or cost box holds, in paise; null when blank (the product's own). */
+const paise = (text: string | undefined): number | null => ((text ?? '').trim() === '' ? null : Math.round(Number(text) * 100));
 
 /** A price or a cost: both are typed per row, and both mean "the product's own" when blank. */
 export type RowMoney = 'priceMinor' | 'costMinor';
@@ -152,11 +155,14 @@ function rowFigures(sizes: readonly Size[], field: RowMoney): Record<string, str
   return out;
 }
 
+/** What a size's box shows: its count, or blank while it is off sale. */
+const shownCount = (s: Size): string => (s.active ? String(s.stock) : '');
+
 /** The grid for a product as the server has it. A product with no sizes starts with one empty option. */
 export function initialState(sizes: ProductSizes | null): { state: GridState; baseline: Baseline } {
   const axes: GridAxis[] = sizes && sizes.axes.length > 0 ? sizes.axes.map((a) => ({ name: a.name, values: [...a.values] })) : [{ name: DEFAULT_AXIS_NAMES[0], values: [] }];
   const counts: Record<string, string> = {};
-  for (const v of sizes?.variants ?? []) counts[cellKey(v.option1, v.option2)] = String(v.stock);
+  for (const v of sizes?.variants ?? []) counts[cellKey(v.option1, v.option2)] = shownCount(v);
   // A row's price (and cost) is shown when all its sizes share one; when they differ it is left blank (and not sent unless typed over).
   const prices = rowFigures(sizes?.variants ?? [], 'priceMinor');
   const costs = rowFigures(sizes?.variants ?? [], 'costMinor');
@@ -180,6 +186,11 @@ export function layout(state: GridState): { rows: string[]; columns: Array<strin
 function existingByKey(baseline: Baseline, state?: GridState): Map<string, Size> {
   const firstCol = state && (state.axes[1]?.values.length ?? 0) > 0 ? state.axes[1]!.values[0]! : null;
   return new Map(baseline.sizes.map((s) => [cellKey(s.option1, s.option2 ?? firstCol), s]));
+}
+
+/** The sizes that are off sale and whose box is still blank, by cell key: the screen says so and offers to sell each again. */
+export function offSale(state: GridState, baseline: Baseline): Map<string, Size> {
+  return new Map([...existingByKey(baseline, state)].filter(([key, s]) => !s.active && (state.counts[key] ?? '').trim() === ''));
 }
 
 export type CellIssue = 'count' | 'price' | 'cost';
@@ -212,15 +223,14 @@ export function problems(state: GridState): GridProblem[] {
 }
 
 /**
- * True when the save would carry at least one size: a style with no sizes stocked is not a style. Asked of the request
- * itself, so an untouched retired size's old count does not make a blank grid look stocked.
+ * True when the save would carry at least one size: a style with no sizes stocked is not a style.
  */
 export function anyStocked(state: GridState, baseline: Baseline): boolean {
-  return toRequest(state, baseline).cells.length > 0;
+  return toRequest(state, baseline).cells.some((c) => c.active !== false);
 }
 
-/** What may be typed in a price box. */
-export const cleanPrice = (text: string): string => text.replace(/[^\d.]/g, '').slice(0, 10);
+/** What a price box keeps: "₹1,200" and "१२००" are 1200. A minus or a letter stays, to be refused (QA, 29 Dec 2026 — "-5" was saved as ₹5). */
+export const cleanPrice = (text: string): string => plainDigits(text).replace(/[₹,\s]/g, '').slice(0, 10);
 
 /** Whether a row's sizes loaded with different figures (a price, or a cost). */
 export function rowMixed(baseline: Baseline, row: string, field: RowMoney): boolean {
@@ -233,7 +243,8 @@ function setRowText(state: GridState, baseline: Baseline, row: string, text: str
   const [values, editedKey] = field === 'priceMinor' ? (['prices', 'priceEdited'] as const) : (['costs', 'costEdited'] as const);
   const edited = { ...state[editedKey] };
   const loaded = rowFigures(baseline.sizes.filter((s) => rowKey(s.option1) === key), field)[key] ?? '';
-  if (!rowMixed(baseline, row, field) && text.trim() === loaded) delete edited[key];
+  // "210.50" is the 210.5 it had. One that cannot be saved ("12.") is an edit until it is a price.
+  if (!rowMixed(baseline, row, field) && priceOk(text) && paise(text) === paise(loaded)) delete edited[key];
   else edited[key] = true;
   return { ...state, [values]: { ...state[values], [key]: text }, [editedKey]: edited };
 }
@@ -297,7 +308,7 @@ export function removeSecondAxis(state: GridState, baseline?: Baseline): GridSta
   const counts = Object.fromEntries(Object.entries(state.counts).filter(([key]) => (key.split(GAP)[1] ?? '') === ''));
   if (baseline && baseline.axes.length === 1) {
     for (const s of baseline.sizes) {
-      if (s.option2 === null) counts[cellKey(s.option1, null)] = String(s.stock);
+      if (s.option2 === null) counts[cellKey(s.option1, null)] = shownCount(s);
     }
   }
   return { ...state, axes: state.axes.slice(0, 1), counts };
@@ -323,44 +334,51 @@ function requestAxes(state: GridState): SizeAxis[] {
   return state.axes.filter((a) => a.values.length > 0).map((a) => ({ name: a.name.trim() || DEFAULT_AXIS_NAMES[state.axes.indexOf(a)] || DEFAULT_AXIS_NAMES[0], values: a.values }));
 }
 
+/** What a save sends of a row's price and cost: only what was typed there, in paise; blank clears it to the product's own. */
+function rowMoney(state: GridState, row: string): Pick<SizeGridCell, RowMoney> {
+  const key = rowKey(row);
+  return { ...(state.priceEdited[key] ? { priceMinor: paise(state.prices[key]) } : {}), ...(state.costEdited[key] ? { costMinor: paise(state.costs[key]) } : {}) };
+}
+
 /**
  * The one request. A cell is sent for every size that is stocked (so it stays on the shelf); its COUNT only if it is
- * new or the owner changed it, and its PRICE (or COST) only if the owner typed into that box on its row. A retired size the owner did not
- * touch is left out, which keeps it retired; a size on the shelf with a blank cell is left out, which retires it.
+ * new or the owner changed it, and its PRICE (or COST) only if the owner typed into that box on its row. A retired size's box is blank
+ * until a number is typed: left out, it stays retired; sent, it is on sale again. A size on the shelf with a blank cell is left out,
+ * which retires it. A price typed on the row of a size that is off goes with `active: false`, so it is saved and the size stays off. `seen` is the count the screen showed for every size whose count or sale this save changes.
  */
-export function toRequest(state: GridState, baseline: Baseline): { axes: SizeAxis[]; cells: SizeGridCell[]; version?: string } {
+export function toRequest(state: GridState, baseline: Baseline): { axes: SizeAxis[]; cells: SizeGridCell[]; version?: string; seen?: SizeSeen[] } {
   const byKey = existingByKey(baseline, state);
   const { rows, columns } = layout(state);
   const cells: SizeGridCell[] = [];
+  const seen: SizeSeen[] = willRetire(state, baseline).map((s) => ({ variantId: s.id, stock: s.stock }));
   for (const row of rows) {
     for (const col of columns) {
       const key = cellKey(row, col);
       const typed = (state.counts[key] ?? '').trim();
-      if (typed === '') continue;
       const was = byKey.get(key);
+      const money = rowMoney(state, row);
+      if (typed === '') {
+        // Off sale, or put off by this save: a price typed on its row is saved with it, and it stays off.
+        if (was && Object.keys(money).length > 0) cells.push({ option1: row, ...(col !== null ? { option2: col } : {}), active: false, ...money });
+        continue;
+      }
       // Save is off while a count is refused (`problems`); were one sent, it is not a number, so the server refuses the save.
       const count = readNewCount(typed) ?? Number.NaN;
-      // A retired size comes back only when the owner changed its count; left alone it stays retired.
-      if (was && !was.active && count === was.stock) continue;
+      if (was && (!was.active || count !== was.stock)) seen.push({ variantId: was.id, stock: was.stock });
       const cell: SizeGridCell = { option1: row, ...(col !== null ? { option2: col } : {}) };
       if (!was || count !== was.stock) cell.stock = count;
-      if (state.priceEdited[rowKey(row)]) {
-        const p = (state.prices[rowKey(row)] ?? '').trim();
-        cell.priceMinor = p === '' ? null : Math.round(Number(p) * 100);
-      }
-      if (state.costEdited[rowKey(row)]) {
-        const c = (state.costs[rowKey(row)] ?? '').trim();
-        cell.costMinor = c === '' ? null : Math.round(Number(c) * 100);
-      }
-      cells.push(cell);
+      cells.push({ ...cell, ...money });
     }
   }
-  return { axes: requestAxes(state), cells, ...(baseline.version ? { version: baseline.version } : {}) };
+  return { axes: requestAxes(state), cells, ...(baseline.version ? { version: baseline.version } : {}), ...(seen.length > 0 ? { seen } : {}) };
 }
+
+/** A name is saved without the spaces around it. */
+const sameName = (a: string, b: string): boolean => a.trim() === b.trim();
 
 /** Whether anything differs from what the server has — the Save bar lights only for a real change. */
 export function isDirty(state: GridState, baseline: Baseline): boolean {
-  const same = (a: GridAxis[], b: SizeAxis[]) => a.length === b.length && a.every((x, i) => x.name === b[i]!.name && x.values.length === b[i]!.values.length && x.values.every((v, j) => v === b[i]!.values[j]));
+  const same = (a: GridAxis[], b: SizeAxis[]) => a.length === b.length && a.every((x, i) => sameName(x.name, b[i]!.name) && x.values.length === b[i]!.values.length && x.values.every((v, j) => v === b[i]!.values[j]));
   const current = state.axes.filter((a) => a.values.length > 0);
   if (!same(current, baseline.axes)) return true;
   if (Object.keys(state.priceEdited).length > 0 || Object.keys(state.costEdited).length > 0) return true;
@@ -374,7 +392,7 @@ export function isDirty(state: GridState, baseline: Baseline): boolean {
       const typed = (state.counts[key] ?? '').trim();
       const was = byKey.get(key);
       if (typed !== '') stocked.add(key);
-      if (typed !== '' && (!was || readNewCount(typed) !== was.stock)) return true;
+      if (typed !== '' && (!was || !was.active || readNewCount(typed) !== was.stock)) return true;
     }
   }
   return baseline.sizes.some((s) => s.active && !stocked.has(cellKey(s.option1, s.option2 ?? firstCol)));
@@ -388,18 +406,160 @@ export function lockedValues(baseline: Baseline, axisIndex: 0 | 1): Set<string> 
 /**
  * A business that does not count what it sells has no count to type, so every size on the screen is one it sells. The
  * model still reads a blank box as "not sold" (that is retail's rule), so a portion with no box of its own gets "0" —
- * the same count every dish's sizes already carry — and is saved like any other. A count already loaded is left alone.
+ * the same count every dish's sizes already carry — and is saved like any other. A count already loaded is left alone, and so is a
+ * size off sale (`baseline` says which): filled in, it would go back on the menu by itself.
  */
-export function fillUncounted(state: GridState): GridState {
+export function fillUncounted(state: GridState, baseline?: Baseline): GridState {
   const { rows, columns } = layout(state);
+  const off = baseline ? offSale(state, baseline) : null;
   let counts: Record<string, string> | null = null;
   for (const row of rows) {
     for (const col of columns) {
       const key = cellKey(row, col);
-      if ((state.counts[key] ?? '').trim() !== '') continue;
+      if ((state.counts[key] ?? '').trim() !== '' || off?.has(key)) continue;
       counts ??= { ...state.counts };
       counts[key] = '0';
     }
   }
   return counts ? { ...state, counts } : state;
+}
+
+/** The same without the counts `fillUncounted` put in for a value with no size yet: what is left is what was typed. */
+export function withoutFilled(state: GridState, baseline: Baseline): GridState {
+  const sizes = existingByKey(baseline, state);
+  return { ...state, counts: Object.fromEntries(Object.entries(state.counts).filter(([key, count]) => count !== '0' || sizes.has(key))) };
+}
+
+/** Something the owner changed that somebody else changed meanwhile, and what it is now. `stays`: a value taken out here that is in use now; `gone`: one the other person took out;
+ * `other`: their order of a list, their name for an option or their cost, which the next save goes over. */
+export type Clash = { key: string; label: string } & ({ kind: 'count'; count: number } | { kind: 'off' } | { kind: 'stays' } | { kind: 'gone' } | { kind: 'other' } | { kind: 'price'; priceMinor: string | null });
+
+const sameValues = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
+/** The values every one of the lists has, in the first one's order. */
+const sharedOrder = (list: readonly string[], ...others: ReadonlyArray<readonly string[]>): string[] => list.map(norm).filter((v) => others.every((l) => l.some((x) => norm(x) === v)));
+
+/**
+ * One option's values with both people's changes, in the owner's own order if they changed the list. A value the other person took out
+ * goes, unless something is typed in it here (`touched`); one the owner took out stays out, unless a size holds it now (`used`).
+ */
+function mergeValues(mine: readonly string[], was: readonly string[], now: readonly string[], touched: ReadonlySet<string>, used: ReadonlySet<string>): string[] {
+  const [inMine, inWas, inNow] = [mine, was, now].map((list) => new Set(list.map(norm)));
+  if (!sameValues(mine, was)) {
+    const kept = mine.filter((v) => !inWas!.has(norm(v)) || inNow!.has(norm(v)) || touched.has(norm(v)));
+    return [...kept, ...now.filter((v) => !inMine!.has(norm(v)) && (!inWas!.has(norm(v)) || used.has(norm(v))))];
+  }
+  const values = [...now];
+  mine.forEach((v, at) => {
+    if (inNow!.has(norm(v)) || !touched.has(norm(v))) return;
+    // Back in its own place: after the value it stood behind.
+    values.splice(at === 0 ? 0 : values.findIndex((x) => norm(x) === norm(mine[at - 1]!)) + 1 || values.length, 0, v);
+  });
+  return values;
+}
+
+/**
+ * QA, 29 Dec 2026 — a save refused because the sizes changed meanwhile. The grid is put on top of what is there now: a box the owner
+ * did not touch shows the new number, and everything they typed stays typed. `clashes` are the boxes both people changed, for the
+ * screen to name; the next save is made from the new numbers, so it goes through on purpose. Nothing the owner did is left out without
+ * being in `clashes`: with none, and nothing left to save, what they asked for is what is there.
+ */
+export function putOnTop(state: GridState, baseline: Baseline, current: ProductSizes): { state: GridState; baseline: Baseline; clashes: Clash[] } {
+  const fresh = initialState(current);
+  const same = (a: string, b: string): boolean => (a.trim() === '' || b.trim() === '' ? a.trim() === b.trim() : readNewCount(a) === readNewCount(b));
+  const wasByKey = existingByKey(baseline, state);
+  const { rows, columns } = layout(state);
+  /** Every box whose number the owner changed. */
+  const typedIn = rows.flatMap((row) =>
+    columns.flatMap((col) => {
+      const typed = state.counts[cellKey(row, col)] ?? '';
+      const was = wasByKey.get(cellKey(row, col));
+      return same(typed, was ? shownCount(was) : '') ? [] : [{ row, col, typed, was }];
+    }),
+  );
+  const clashes: Clash[] = [];
+  const axes: GridAxis[] = [];
+  for (let i = 0; i < Math.max(state.axes.length, current.axes.length); i++) {
+    const [mine, was, now] = [state.axes[i], baseline.axes[i], current.axes[i]];
+    const touched = new Set(typedIn.map((c) => norm((i === 0 ? c.row : c.col) ?? '')));
+    if (i === 0) for (const row of [...Object.keys(state.priceEdited), ...Object.keys(state.costEdited)]) touched.add(row);
+    const used = new Set(current.variants.map((s) => norm((i === 0 ? s.option1 : s.option2) ?? '')));
+    const values = mergeValues(mine?.values ?? [], was?.values ?? [], now?.values ?? [], touched, used);
+    // The name typed here, or theirs. A new option's own "Size" or "Colour" was typed by nobody, and theirs typed here too is no change.
+    const typedName = mine !== undefined && !sameName(mine.name, was?.name ?? DEFAULT_AXIS_NAMES[i]!) && !(now && sameName(mine.name, now.name));
+    // An option with no value yet stays only where the owner opened it to type in.
+    if (values.length > 0 || i === 0 || (mine && mine.values.length === 0)) axes.push({ name: (typedName ? mine : (now ?? mine))?.name ?? '', values });
+    const shown = axes[i];
+    if (shown && now) {
+      const lists = [now.values, shown.values, ...(was ? [was.values] : [])];
+      const [theirs, ours, before] = [now.values, shown.values, was?.values].map((list) => list && sharedOrder(list, ...lists));
+      if (!sameValues(theirs!, ours!) && !(before && sameValues(theirs!, before))) clashes.push({ key: `order:${i}`, label: shown.name, kind: 'other' });
+      if (typedName && !(was && sameName(now.name, was.name))) clashes.push({ key: `name:${i}`, label: shown.name, kind: 'other' });
+    }
+    for (const v of was?.values ?? []) {
+      const has = (list?: SizeAxis) => list?.values.some((x) => norm(x) === norm(v)) ?? false;
+      if (has(mine) && !has(now)) clashes.push({ key: i === 0 ? cellKey(v, null) : cellKey('', v), label: v, kind: 'gone' });
+    }
+    for (const v of values) {
+      const tookOut = was?.values.some((x) => norm(x) === norm(v)) && !mine?.values.some((x) => norm(x) === norm(v));
+      if (tookOut) clashes.push({ key: i === 0 ? cellKey(v, null) : cellKey('', v), label: v, kind: 'stays' });
+    }
+  }
+  const base: GridState = { ...fresh.state, axes };
+  const nowByKey = existingByKey(fresh.baseline, base);
+  const nowKeys = new Map([...nowByKey].map(([key, s]) => [s.id, key]));
+  const counts: Record<string, string> = Object.fromEntries([...nowByKey].map(([key, s]) => [key, shownCount(s)]));
+  const firstCol = layout(base).columns[0] ?? null;
+
+  for (const { row, col, typed, was } of typedIn) {
+    const key = (was && nowKeys.get(was.id)) ?? cellKey(row, col ?? firstCol);
+    counts[key] = typed;
+    const now = nowByKey.get(key);
+    if (!now || same(typed, shownCount(now)) || (was && was.stock === now.stock && was.active === now.active)) continue;
+    const label = cellLabel(now.option1, now.option2);
+    clashes.push(now.active || was?.active === false ? { key, label, kind: 'count', count: now.stock } : { key, label, kind: 'off' });
+  }
+
+  let next: GridState = { ...base, counts };
+  const wasById = new Map(baseline.sizes.map((s) => [s.id, s]));
+  for (const row of Object.keys(state.priceEdited)) {
+    next = setPriceText(next, fresh.baseline, row, state.prices[row] ?? '');
+    const moved = current.variants.find((s) => rowKey(s.option1) === row && (wasById.get(s.id)?.priceMinor ?? null) !== s.priceMinor);
+    if (moved && next.priceEdited[row]) clashes.push({ key: row, label: moved.option1, kind: 'price', priceMinor: moved.priceMinor });
+  }
+  for (const row of Object.keys(state.costEdited)) {
+    next = setCostText(next, fresh.baseline, row, state.costs[row] ?? '');
+    const moved = current.variants.find((s) => rowKey(s.option1) === row && (wasById.get(s.id)?.costMinor ?? null) !== (s.costMinor ?? null));
+    if (moved && next.costEdited[row]) clashes.push({ key: `cost:${row}`, label: moved.option1, kind: 'other' });
+  }
+  return { state: next, baseline: fresh.baseline, clashes };
+}
+
+/** The clashes said before, after the page was read once more: one still so stays, with its note beside it. */
+export function withEarlier(earlier: readonly Clash[], next: { state: GridState; baseline: Baseline; clashes: Clash[] }): Clash[] {
+  const { state, baseline } = next;
+  const sizes = existingByKey(baseline, state);
+  const lists = (list: readonly string[] | undefined, v: string) => list?.some((x) => norm(x) === norm(v)) ?? false;
+  const still = (c: Clash): boolean => {
+    const typed = state.counts[c.key] ?? '';
+    const axis = c.key.startsWith(GAP) ? 1 : 0;
+    switch (c.kind) {
+      case 'count':
+        return sizes.get(c.key)?.stock === c.count && readNewCount(typed) !== c.count;
+      case 'off':
+        return sizes.get(c.key)?.active === false && typed.trim() !== '';
+      case 'price':
+        return state.priceEdited[c.key] === true;
+      case 'gone':
+        return !lists(baseline.axes[axis]?.values, c.label);
+      case 'stays':
+        return lists(baseline.axes[axis]?.values, c.label) && lists(state.axes[axis]?.values, c.label);
+      case 'other': {
+        if (c.key.startsWith('cost:')) return state.costEdited[c.key.slice(5)] === true;
+        const [here, theirs] = [state.axes, baseline.axes].map((axes) => axes[Number(c.key.slice(-1))]);
+        if (!here || !theirs) return false;
+        return c.key.startsWith('name:') ? !sameName(here.name, theirs.name) : !sameValues(sharedOrder(here.values, theirs.values), sharedOrder(theirs.values, here.values));
+      }
+    }
+  };
+  return [...earlier.filter((c) => still(c) && !next.clashes.some((n) => n.key === c.key)), ...next.clashes];
 }
