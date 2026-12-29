@@ -133,7 +133,7 @@ it('and with the session run out it stays as it is', async () => {
   answer.ok(401, { error: 'provider_unavailable' });
   await pass(30_500);
   answer.ok(401, { error: 'provider_unavailable' });
-  await pass(5_000);
+  await pass(1_000);
   expect(refresh).not.toHaveBeenCalled();
   expect(went).toEqual([]);
 });

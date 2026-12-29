@@ -113,7 +113,7 @@ describe('the other two background costs', () => {
 
   it('a return to the tab redraws unconditionally, and is told apart from a tick', () => {
     expect(read('useVisibleInterval.ts')).toMatch(/callbackRef\.current\('visible'\)/);
-    expect(read('LiveRefresh.tsx')).toMatch(/const readPage = async \(\) => \{[\s\S]*?router\.refresh\(\);[\s\S]*if \(reason === 'visible' \|\| owed\.current\) return readPage\(\);/);
+    expect(read('LiveRefresh.tsx')).toMatch(/const readPage = async \(\) => \{[\s\S]*?router\.refresh\(\);[\s\S]*if \(reason === 'visible'\) return readPage\(\);/);
   });
 });
 
