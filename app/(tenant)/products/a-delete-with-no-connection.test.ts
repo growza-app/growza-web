@@ -37,7 +37,7 @@ const product = (i: number, categoryId: string | null = null): Product =>
   ({ id: `p${i}`, name: `Flask ${i}`, priceMinor: '100', currency: 'INR', stock: 2, stockAllSizes: 2, costMinor: '50', active: true, categoryId, categoryName: categoryId && 'Bottles', variantCount: 0, shelfKey: (i + 1).toString(16).padStart(12, '0'), sold: 0, sku: null, barcode: null }) as unknown as Product;
 
 /** `ok`; `late`: it is deleted, and the answer is lost; `never`: the request does not arrive; `changed`: refused, the shelf holds other pieces. The reads fail while `offline`. */
-type How = 'ok' | 'late' | 'never' | 'changed';
+type How = 'ok' | 'late' | 'never' | 'changed' | 'refused';
 let shop: { products: Product[]; categories: ProductCategory[] };
 let next: How[];
 let offline: boolean;
@@ -71,6 +71,7 @@ const answer = async (input: string, init: RequestInit = {}): Promise<Response> 
     deletes.push(ids);
     if (heldDelete) await heldDelete;
     if (how === 'never') throw lost();
+    if (how === 'refused') return json({ error: 'Not allowed here' }, 403);
     if (how === 'changed') return json({ error: 'Changed', code: url.pathname.includes('product-categories') ? 'category_changed' : 'product_changed' }, 409);
     if (url.pathname.includes('product-categories')) {
       if (!shop.categories.some((c) => c.id === id)) return json({ error: 'Category not found' }, 404);
@@ -135,6 +136,12 @@ const said = (screen: Screen) => screen.all('div').filter((n) => /^banner|bulk-c
 const shelf = (n: number, categoryId: string | null = null) => Array.from({ length: n }, (_, i) => product(i, categoryId));
 const bottles = (count: number) => [{ id: 'c1', name: 'Bottles', count, sort: 0 } as unknown as ProductCategory];
 
+/** A question that was asked again takes no yes for a second (use-read-first.ts). */
+const readIt = async (screen: Screen) => {
+  await new Promise((done) => setTimeout(done, 1050));
+  await screen.settle();
+};
+
 /** Filters, and the trash of the category. */
 const askCategory = async (screen: Screen, count: number) => {
   if (screen.all(ProductCategoriesDropdown).length === 0) (screen.all('button').find((n) => String(n.props.className).startsWith('prd-filter-btn'))!.props.onClick as () => void)();
@@ -152,7 +159,7 @@ describe('no connection: the page is not asked for again, so what the screen say
     await screen.press('Delete all 150 shown');
     [next, offline] = [['ok', 'never'], true];
     await screen.press('Yes, delete 150');
-    expect(said(screen)).toContain("100 items deleted. That didn't work.");
+    expect(said(screen)).toContain('100 items deleted. We got no answer. These may already be deleted.');
     expect(refresh).not.toHaveBeenCalled();
     screen.button('Yes, delete 50');
     expect(screen.all('input').some((n) => n.props.value === '7')).toBe(true);
@@ -255,9 +262,10 @@ describe('deleted by this person, and the answer was lost: the next try does not
     const screen = open(shelf(2));
     await editDelete(screen);
     await screen.press('Delete Flask 0');
-    next = ['late'];
+    [next, down] = [['late'], true];
     await screen.press('Delete permanently');
-    expect(said(screen)).toContain("That didn't work.");
+    expect(said(screen)).toContain(t('deleteNoAnswer'));
+    down = false;
     await screen.press('Delete permanently');
     expect(said(screen)).toBe('Deleted Flask 0.');
     expect(deletes).toEqual([['p0'], ['p0']]);
@@ -268,8 +276,9 @@ describe('deleted by this person, and the answer was lost: the next try does not
     await editDelete(screen);
     (screen.all('select')[0]!.props.onChange as (e: object) => void)({ target: { value: 'c1' } });
     await screen.press('Delete Bottles and its 3 items');
-    next = ['late'];
+    [next, down] = [['late'], true];
     await screen.press('Yes, delete 3');
+    down = false;
     await screen.press('Yes, delete 3');
     expect(said(screen)).toBe('Deleted Bottles and its 3 items.');
   });
@@ -278,15 +287,17 @@ describe('deleted by this person, and the answer was lost: the next try does not
     const screen = open([...shelf(3, 'c1'), product(9)], bottles(3));
     await screen.press(/^Flask 9/);
     (screen.all(ProductSheet)[0]!.props.onDelete as (p: Product) => void)(product(9));
-    next = ['late'];
+    [next, down] = [['late'], true];
     await screen.press('Delete permanently');
+    down = false;
     await screen.press('Delete permanently');
     expect(screen.words()).toContain('Deleted Flask 9.');
     expect(screen.words()).not.toContain('Somebody');
 
     await askCategory(screen, 3);
-    next = ['late'];
+    [next, down] = [['late'], true];
     await screen.press('Delete Bottles & 3 items');
+    down = false;
     await screen.press('Delete Bottles & 3 items');
     expect(screen.words()).toContain('Deleted Bottles and its 3 items.');
     expect(screen.words()).not.toContain('Somebody');
@@ -295,9 +306,10 @@ describe('deleted by this person, and the answer was lost: the next try does not
   it('"Delete category only", and the answer was lost: its items are still there, and it does not say they went', async () => {
     const screen = open(shelf(3, 'c1'), bottles(3));
     await askCategory(screen, 3);
-    next = ['never', 'late'];
+    [next, down] = [['never', 'late'], true];
     await screen.press('Delete Bottles & 3 items');
     await screen.press('Delete category only (keep 3 items)');
+    down = false;
     await screen.press('Delete category only (keep 3 items)');
     expect(screen.words()).toContain('Deleted the category Bottles.');
     expect(screen.words()).not.toContain('its 3 items.');
@@ -338,6 +350,7 @@ describe('on the Stock list, a refusal that reads the list again settles what wa
     await askProduct(screen, 0);
     next = ['never', 'changed'];
     await screen.press('Delete permanently');
+    await readIt(screen);
     await screen.press('Delete permanently');
     expect(screen.words()).toContain(t('changedLookAgain'));
     await screen.press('Cancel');
@@ -369,6 +382,7 @@ describe('on the Stock list, a refusal that reads the list again settles what wa
     await askCategory(screen, 2);
     next = ['never', 'changed'];
     await screen.press('Delete Bottles & 2 items');
+    await readIt(screen);
     await screen.press('Delete Bottles & 2 items');
     expect(screen.words()).toContain(t('categories.changedLookAgain'));
     await screen.press('Cancel');
@@ -552,13 +566,15 @@ describe('a delete with no answer, and the person does not try again: the list i
     expect(screen.all('input').some((n) => n.props.value === '7')).toBe(true);
   });
 
-  it('the connection comes back while a question is open: nothing moves under it until it is closed', async () => {
+  it('the connection comes back while another question is open: nothing moves under it until it is closed', async () => {
     const screen = open(shelf(4));
-    await editDelete(screen);
-    await screen.press('Delete Flask 0');
+    await askProduct(screen, 0);
     await lose(screen, 'Delete permanently');
+    await screen.press('Cancel');
+    await askProduct(screen, 1);
     await connectionBack(screen);
-    expect(said(screen)).toContain('Delete Flask 0?');
+    expect(screen.words()).toContain('Delete Flask 1?');
+    expect(has(screen, 0)).toBe(true);
     await screen.press('Cancel');
     expect(said(screen)).toBe('Deleted Flask 0.');
   });
@@ -605,9 +621,9 @@ describe('a delete with no answer, and the person does not try again: the list i
     const screen = open(shelf(3));
     await askProduct(screen, 0);
     next = ['late'];
-    await screen.press('Delete permanently');
     const { held, go } = hold<'ok'>();
     heldReads = [held];
+    await screen.press('Delete permanently');
     await screen.press('Cancel');
     (screen.all(ProductSheet)[0]!.props.onDelete as (p: Product) => void)(product(0));
     await screen.settle();
@@ -622,16 +638,15 @@ describe('a delete with no answer, and the person does not try again: the list i
     const screen = open(shelf(3));
     await askProduct(screen, 0);
     next = ['never', 'late'];
-    await screen.press('Delete permanently');
     const { held, go } = hold<'ok'>();
     heldReads = [held];
+    await screen.press('Delete permanently');
     await screen.press('Cancel');
     await askProduct(screen, 1);
     await screen.press('Delete permanently');
+    expect(screen.words()).toContain(t('deleteNoAnswer'));
     go('ok');
     await screen.settle();
-    expect(has(screen, 1)).toBe(true);
-    await screen.press('Cancel');
     expect(said(screen)).toBe('Deleted Flask 1.');
   });
 });
@@ -723,8 +738,8 @@ describe('that read, and the rest of the screen', () => {
     expect(screen.words()).toContain('S:2');
     await askProduct(screen, 0);
     next = ['never'];
-    await screen.press('Delete permanently');
     shop.products = shop.products.map((p, i) => (i === 0 ? { ...p, stock: 5, stockAllSizes: 5 } : p));
+    await screen.press('Delete permanently');
     await screen.press('Cancel');
     expect((screen.all(ProductSheet)[0]!.props.product as Product).stock).toBe(5);
     expect(screen.words()).toContain('S:5');
@@ -749,14 +764,13 @@ describe('that read, and the rest of the screen', () => {
     }
   });
 
-  it('no "Try again" on the line of an open question: its yes is that', async () => {
+  it('"Try again" is on the line of an open question too', async () => {
     const screen = open(shelf(3));
     await editDelete(screen);
     await screen.press('Delete all 3 shown');
     offline = true;
     await screen.press('Yes, delete 3');
-    expect(said(screen)).toContain(old);
-    expect(said(screen)).not.toContain(again);
+    expect(said(screen)).toContain(old + again);
   });
 
   it('the connection comes back while a read of "Edit / Delete" is on its way, and that read fails: it is read once more', async () => {
@@ -764,9 +778,9 @@ describe('that read, and the rest of the screen', () => {
     await editDelete(screen);
     await screen.press('Delete Flask 0');
     next = ['late'];
-    await screen.press('Delete permanently');
     const { held, go } = hold<'lost'>();
     heldReads = [held];
+    await screen.press('Delete permanently');
     await screen.press('Cancel');
     await connectionBack(screen);
     go('lost');
@@ -964,8 +978,8 @@ describe('that read, and the rest of the screen', () => {
     (screen.all(ProductSheet)[0]!.props.onDelete as (p: Product) => void)(product(0));
     await screen.settle();
     next = ['never'];
-    await screen.press('Delete permanently');
     nowLeft(6);
+    await screen.press('Delete permanently');
     await screen.press('Cancel');
     expect(inSheet()).toContain('6');
   });
@@ -1004,10 +1018,10 @@ describe('that read, and the rest of the screen', () => {
     heldReads = [held];
     down = false;
     await screen.press(again);
-    expect(screen.button(again).props.disabled).toBe(true);
+    expect(screen.button(again).props['aria-disabled']).toBe(true);
     go('lost');
     await screen.settle();
-    expect(screen.button(again).props.disabled).toBe(false);
+    expect(screen.button(again).props['aria-disabled']).toBe(false);
     await screen.press(again);
     expect(said(screen)).toBe('Deleted Flask 0.');
   });
@@ -1066,4 +1080,144 @@ describe('that read, and the rest of the screen', () => {
       expect((screen.all(ProductSheet)[0]!.props.product as Product).stock).toBe(1);
     }
   });
+});
+
+/**
+ * Black-box QA, 29 Dec 2026 — the server deleted it, the answer was lost, and the open question said "That didn't work. Please try again."
+ * for good, also with the connection back. It now says that it may be deleted, reads the list by itself, and closes or asks again.
+ */
+describe('a delete with no answer, and its question still open', () => {
+  const again = t('sizesList.retry');
+  type Ask = { opens: (screen: Screen) => Promise<void>; yes: string; gone: string; words: string };
+  const asks: Record<string, Ask> = {
+    'the product sheet': {
+      opens: async (screen) => {
+        await screen.press(/^Flask 0/);
+        (screen.all(ProductSheet)[0]!.props.onDelete as (p: Product) => void)(shop.products[0]!);
+        await screen.settle();
+      },
+      yes: 'Delete permanently',
+      gone: 'Deleted Flask 0.',
+      words: t('deleteNoAnswer'),
+    },
+    'the row trash': {
+      opens: async (screen) => {
+        await editDelete(screen);
+        await screen.press('Delete Flask 0');
+      },
+      yes: 'Delete permanently',
+      gone: 'Deleted Flask 0.',
+      words: t('deleteNoAnswer'),
+    },
+    'a category of the list': { opens: (screen) => askCategory(screen, 3), yes: 'Delete Bottles & 3 items', gone: 'Deleted Bottles and its 3 items.', words: t('deleteNoAnswer') },
+    'a category of "Edit / Delete"': {
+      opens: async (screen) => {
+        await editDelete(screen);
+        (screen.all('select')[0]!.props.onChange as (e: object) => void)({ target: { value: 'c1' } });
+        await screen.press('Delete Bottles and its 3 items');
+      },
+      yes: 'Yes, delete 3',
+      gone: 'Deleted Bottles and its 3 items.',
+      words: t('deleteNoAnswer'),
+    },
+    'Delete all shown': {
+      opens: async (screen) => {
+        await editDelete(screen);
+        await screen.press('Delete all 3 shown');
+      },
+      yes: 'Yes, delete 3',
+      gone: '3 items deleted.',
+      words: t('deleteNoAnswerMany'),
+    },
+  };
+  const isOpen = (screen: Screen) => screen.all(ConfirmDialog).length > 0 || screen.all('div').some((n) => n.props.className === 'bulk-confirm-bar');
+
+  for (const [name, { opens, yes, gone, words }] of Object.entries(asks)) {
+    const start = async () => {
+      const screen = open(shelf(3, 'c1'), bottles(3));
+      await opens(screen);
+      return screen;
+    };
+
+    it(`${name}: no connection — it may be deleted, and "Try again"; the connection back closes it and says it is`, async () => {
+      const screen = await start();
+      [next, offline] = [['late'], true];
+      await screen.press(yes);
+      expect(screen.words()).toContain(words);
+      expect(screen.words()).not.toContain("That didn't work.");
+      screen.button(again);
+      expect(isOpen(screen)).toBe(true);
+      await connectionBack(screen);
+      expect(isOpen(screen)).toBe(false);
+      expect(said(screen)).toBe(gone);
+      expect(deletes).toHaveLength(1);
+    });
+
+    it(`${name}: the answer alone is lost — read at once`, async () => {
+      const screen = await start();
+      next = ['late'];
+      await screen.press(yes);
+      expect(isOpen(screen)).toBe(false);
+      expect(said(screen)).toBe(gone);
+    });
+
+    it(`${name}: a 502 for all — "Try again" reads; it never arrived and 9 are left now, so it asks again and takes no yes for a second`, async () => {
+      const screen = await start();
+      [next, down] = [['never'], true];
+      await screen.press(yes);
+      expect(screen.words()).toContain(words);
+      down = false;
+      shop.products = shop.products.map((p, i) => (i === 0 ? { ...p, stock: 9, stockAllSizes: 9 } : p));
+      await screen.press(again);
+      expect(isOpen(screen)).toBe(true);
+      expect(screen.words()).toContain("That didn't work. Please try again.");
+      expect(screen.words()).not.toContain(words);
+      expect(screen.words()).toContain(`${yes === 'Delete permanently' ? 9 : 13} on the shelf`);
+      await screen.press(yes);
+      expect(deletes).toHaveLength(1);
+      await readIt(screen);
+      await screen.press(yes);
+      expect(said(screen)).toBe(gone);
+    });
+
+    it(`${name}: a plain refusal keeps its own words`, async () => {
+      const screen = await start();
+      next = ['refused'];
+      await screen.press(yes);
+      expect(screen.words()).toContain('Not allowed here');
+      expect(screen.words()).not.toContain(words);
+    });
+  }
+
+  it('Cancel while that read is on its way: the question stays closed, and the list says what happened', async () => {
+    for (const name of ['the product sheet', 'the row trash', 'Delete all shown']) {
+      const { opens, yes, gone } = asks[name]!;
+      const screen = open(shelf(3, 'c1'), bottles(3));
+      await opens(screen);
+      const { held, go } = hold<'ok'>();
+      [next, offline] = [['late'], true];
+      await screen.press(yes);
+      [offline, heldReads] = [false, [held]];
+      await connectionBack(screen);
+      expect(isOpen(screen), name).toBe(true);
+      await screen.press('Cancel');
+      expect(isOpen(screen), name).toBe(false);
+      go('ok');
+      await screen.settle();
+      expect(isOpen(screen), name).toBe(false);
+      expect(said(screen), name).toContain(gone);
+    }
+  });
+
+  it('250 shown, the first hundred gone, the second lost: 50 are left, and it asks about those', async () => {
+    const screen = open(shelf(250));
+    await editDelete(screen);
+    await screen.press('Delete all 250 shown');
+    [next, offline] = [['ok', 'late'], true];
+    await screen.press('Yes, delete 250');
+    expect(said(screen)).toContain('100 items deleted. We got no answer.');
+    await connectionBack(screen);
+    expect(said(screen)).toContain("200 items deleted. That didn't work. Please try again.");
+    screen.button('Yes, delete 50');
+  }, 60_000);
 });

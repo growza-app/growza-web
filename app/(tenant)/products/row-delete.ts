@@ -34,7 +34,7 @@ export function createRowDelete<P extends { id: string }>(opts: {
   isChanged: (err: unknown) => boolean;
   lookAgain: (product: P, err: unknown) => Promise<{ product: P; error: string } | null>;
   errorWords: (err: unknown) => string;
-}): { ask: (product: P) => void; cancel: () => void; confirm: () => Promise<void> } {
+}): { ask: (product: P) => void; again: (product: P, error: string | null) => void; cancel: () => void; confirm: () => Promise<void> } {
   let state: RowDeleteState<P> = ROW_DELETE_IDLE;
   const set = (next: RowDeleteState<P>) => {
     state = next;
@@ -44,6 +44,11 @@ export function createRowDelete<P extends { id: string }>(opts: {
     ask(product) {
       if (state.busy) return;
       set({ asking: product, busy: false, error: null });
+    },
+    // The list was read while the question is open: the same question, on the product as it is now.
+    again(product, error) {
+      if (state.busy || state.asking?.id !== product.id) return;
+      set({ asking: product, busy: false, error });
     },
     cancel() {
       if (state.busy || state.asking === null) return;

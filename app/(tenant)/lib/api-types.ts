@@ -629,9 +629,11 @@ export interface ProductSizes {
 /**
  * What a delete question showed, sent with its delete: the pieces, and which sizes and products hold them (`shelfKey`, blind QA,
  * 29 Dec 2026: S 5 and M 4 shown, S 6 and M 3 now is a change too). An API from before the key goes by the pieces alone.
+ * `worthMinor` (black-box QA, the same day): what they were bought for, 0 where no cost is known; not there where the line has no word of cost.
  */
 export interface ShelfShown {
   pieces: number;
+  worthMinor?: number;
   shelfKey?: string;
 }
 
