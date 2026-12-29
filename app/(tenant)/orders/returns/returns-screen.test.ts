@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { returnReasonKey } from '../../lib/return-reasons';
+import { returnReasonKey, returnReasonShown, returnReasonWords } from '../../lib/return-reasons';
 
 /**
  * Jira GRW-635 — a return says why, pinned at the source.
@@ -29,7 +29,7 @@ describe('an undelivered parcel is not a customer return (BR-02)', () => {
 
   it('on the order, an undelivered parcel is named as that and carries no customer reason', () => {
     expect(order).toContain("r.kind === 'undelivered' ? t('detail.undelivered') : t('detail.customerReturn')");
-    expect(order).toContain("r.kind === 'customer' ? <span");
+    expect(order).toContain("r.kind === 'customer' && why.key ? <span");
   });
 });
 
@@ -120,5 +120,75 @@ describe('Owner, 2026-11-28 — the Returns report says what came back and what 
       for (const k of ['givenBack', 'listTitle', 'whyTitle', 'fromBill', 'byShort', 'modeOther', 'noItems', 'undeliveredShort']) expect(r[k], `${lang}.${k}`).toBeTruthy();
     }
     expect((messages('en').refunds as Record<string, string>).title).toBe('Online refunds');
+  });
+});
+
+describe('Bug 2026-12-29 — the words typed in the "Reason" box are shown on the return’s own row', () => {
+  it('typed words with no reason picked stand alone, not under "No reason given"', () => {
+    expect(returnReasonShown({ reasonCode: null, reasonText: null, note: 'Wrong size' })).toEqual({ key: null, words: 'Wrong size' });
+    expect(returnReasonShown({ reasonCode: null, reasonText: null, note: '  Wrong size  ' })).toEqual({ key: null, words: 'Wrong size' });
+    // "Something else" keeps its name, as it always read, and its words are said once (the sheet sends them as the note and as the reason's text).
+    expect(returnReasonShown({ reasonCode: 'other', reasonText: 'Gift, already had one', note: 'Gift, already had one' })).toEqual({ key: 'other', words: 'Gift, already had one' });
+    // An older API sends no note, and a marketplace's reason nobody could place: "Something else · the words", unchanged.
+    expect(returnReasonShown({ reasonCode: 'other', reasonText: 'Gift, already had one' })).toEqual({ key: 'other', words: 'Gift, already had one' });
+  });
+
+  it('a reason picked from the list keeps its name, and the typed words follow it', () => {
+    expect(returnReasonShown({ reasonCode: 'faulty', reasonText: null, note: 'Collar stitching open' })).toEqual({ key: 'faulty', words: 'Collar stitching open' });
+  });
+
+  it('with no typed words it is as it was: the picked reason, else "no reason given"', () => {
+    expect(returnReasonShown({ reasonCode: 'size', reasonText: null, note: null })).toEqual({ key: 'size', words: null });
+    expect(returnReasonShown({ reasonCode: null, reasonText: null, note: null })).toEqual({ key: 'not_said', words: null });
+    expect(returnReasonShown({ reasonCode: null, reasonText: null, note: '   ' })).toEqual({ key: 'not_said', words: null });
+    // An older API (no `note` at all), and a marketplace's words for a reason it placed: the reason's name alone, as before.
+    expect(returnReasonShown({ reasonCode: null, reasonText: null })).toEqual({ key: 'not_said', words: null });
+    expect(returnReasonShown({ reasonCode: 'size', reasonText: 'Size too small' })).toEqual({ key: 'size', words: null });
+    expect(returnReasonShown({ reasonCode: 'a_newer_reason', reasonText: null, note: null })).toEqual({ key: 'other', words: null });
+    expect(returnReasonWords({ reasonCode: 'other', reasonText: '  ' })).toBeNull();
+  });
+
+  it('the bill draws them: "Sent back · Wrong size", the reason’s name only when there is one to say', () => {
+    expect(order).toContain('(order.returns ?? []).map((r) => ({ r, why: returnReasonShown(r) })).map(({ r, why }) => (');
+    expect(order).toContain("{r.kind === 'customer' && why.key ? <span className=\"ord-d-quiet\"> · {t(`returnReasons.${why.key}`)}</span> : null}");
+    expect(order).toContain('{why.words ? <span className="ord-d-quiet"> · {why.words}</span> : null}');
+  });
+
+  it('the Returns list draws them on the row; "Why" below still groups by the reason', () => {
+    expect(client).toContain('(data.recent ?? []).map((r) => ({ r, why: returnReasonShown(r) })).map(({ r, why }) => (');
+    // QA 2026-12-29 — a reason only picked ("Wrong item", no words) is said too; "no reason given" is still left out.
+    expect(client).toContain("{why.words || why.key !== 'not_said' ? <p className=\"srp-hint ret-why\">{t('reasonShort', { reason: [why.key ? tr(why.key) : null, why.words].filter(Boolean).join(' · ') })}</p> : null}");
+  });
+
+  it('"Something else" needs words, so its box is not called optional (QA 2026-12-29)', () => {
+    expect(sheet).toContain("{t(reasonCode === 'other' ? 'reasonNeeded' : 'reasonLabel')}");
+    for (const [lang, word] of [['en', 'Reason (needed)'], ['hi', 'वजह (ज़रूरी)']] as const) {
+      const sales = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../../../messages', `${lang}.json`), 'utf8')).sales as { returnSheet: Record<string, string> };
+      expect(sales.returnSheet.reasonNeeded, lang).toBe(word);
+    }
+  });
+
+  it('the Returns list still groups "Why" by the reason, with the row’s words above its bill', () => {
+    expect(client).toContain('<h2 className="srp-name">{tr(returnReasonKey(b.reason))}</h2>');
+    // On the row, above the bill it came from.
+    expect(client.indexOf("t('reasonShort'")).toBeGreaterThan(client.indexOf('(data.recent ?? []).map('));
+    expect(client.indexOf("t('reasonShort'")).toBeLessThan(client.indexOf("t('fromBill'"));
+  });
+
+  it('the words are drawn as text, never as markup', () => {
+    for (const src of [order, client]) expect(src).not.toContain('dangerouslySetInnerHTML');
+    for (const lang of ['en', 'hi'] as const) {
+      const word = (messages(lang).returns as Record<string, string>).reasonShort!;
+      expect(word, lang).toContain('{reason}');
+      // A plain message: no tag for the words to be read into.
+      expect(word, lang).not.toMatch(/[<>]/);
+    }
+    expect((messages('en').returns as Record<string, string>).reasonShort).toBe('Reason: {reason}');
+    expect((messages('hi').returns as Record<string, string>).reasonShort).toBe('कारण: {reason}');
+  });
+
+  it('the sheet still sends what was typed, picked reason or not, and the box still stops at 200', () => {
+    expect(sheet).toContain('reason: reason.trim() || undefined,');
+    expect(sheet).toContain('maxLength={200}');
   });
 });

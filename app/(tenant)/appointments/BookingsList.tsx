@@ -12,7 +12,8 @@ import { CorrectBookingSheet } from '../components/CorrectBookingSheet';
 import { Pagination, PAGE_SIZE } from '../components/Pagination';
 import { useBranch } from '../components/BranchProvider';
 import { useLabels } from '../components/LabelsProvider';
-import { useMayUse } from '../components/SessionProvider';
+import { useMayUse, useSeesCost } from '../components/SessionProvider';
+import { historySumsShown } from '../lib/customer-spend';
 import { GiveToStaffSheet } from '../components/home/GiveToStaffSheet';
 import { Avatar, avatarKey } from '../components/home/parts';
 import { SHOW_STEP } from '../components/home/use-visible-rows';
@@ -116,6 +117,7 @@ export function BookingsList({
   earnings,
   canReschedule = true,
   loadFailed = false,
+  loadRefused,
 }: {
   appointments: Appointment[];
   /** The full roster, for the mobile staff-filter chips (GRW-46) and the desktop staff select (GRW-47) — not just staff with a booking today, so picking one can honestly show "0 bookings" for someone rather than making them disappear. */
@@ -169,6 +171,8 @@ export function BookingsList({
    * false, so a caller that does not know stays on the old behaviour.
    */
   loadFailed?: boolean;
+  /** Code review, 29 Dec 2026 — the API's own sentence when it refused the dates asked for (more than a year, for a desk). */
+  loadRefused?: string;
   /**
    * Jira GRW-307 — Search sends you here for one booking. The sheet opens on it
    * the moment the page lands, so a tap on a search result is one tap to the
@@ -554,6 +558,10 @@ export function BookingsList({
   const multiDay = useMemo(() => new Set(filtered.map((b) => dayKeyOf(b.startAt))).size > 1, [filtered, dayKeyOf]);
 
   const anyPricesShown = !viewerIsStaff || bookings.some(pricesShown);
+  // Re-review, 29 Dec 2026 — over one customer's history, or a list searched down to one customer, the two sums under the
+  // figures are that customer's spend (lib/customer-spend.ts).
+  const seesSpend = useSeesCost();
+  const sumsShown = anyPricesShown && historySumsShown(seesSpend, Boolean(customerId) || q !== '');
   const countInCancelled = inView.filter((b) => b.status === 'cancelled' && !b.movedTo).length;
   // QA 2026-10-23 — a booking moved to another time is history ("Now at 12:30"), listed but not a booking of its own: the
   // total read 5 over tiles that added to 4, because the moved one was counted once in it and nowhere else.
@@ -1215,7 +1223,7 @@ export function BookingsList({
              * needs to know the number above is not their business.
              */
             <div className="banner">
-              <strong>{te('bookingsUnavailable')}</strong> {te('bookingsUnavailableHelp')}
+              {loadRefused ? <strong>{loadRefused}</strong> : <><strong>{te('bookingsUnavailable')}</strong> {te('bookingsUnavailableHelp')}</>}
             </div>
           ) : (
             <div className="empty">{emptyMessage}</div>
@@ -1662,7 +1670,7 @@ export function BookingsList({
               <div className="bk-cmd-stat-val">{bookingCount}</div>
               <div className="bk-cmd-stat-sub">
                 <span>
-                  {anyPricesShown
+                  {sumsShown
                     ? t('kpiScheduledSub', { amount: formatMoney(String(scheduledMinor)) })
                     : `${countIn('confirmed')} ${ts('confirmed').toLowerCase()} · ${countIn('completed')} ${ts('done').toLowerCase()}`}
                 </span>
@@ -1708,7 +1716,7 @@ export function BookingsList({
               <div className="bk-cmd-stat-val">{countIn('completed')}</div>
               <div className="bk-cmd-stat-sub">
                 <span>
-                  {anyPricesShown
+                  {sumsShown
                     ? t('kpiCollectedSub', { amount: formatMoney(String(collectedMinor)) })
                     : t('bookingCount', { count: countIn('completed') })}
                 </span>

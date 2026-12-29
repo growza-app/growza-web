@@ -1,5 +1,8 @@
 import { labelledTitle, TITLE_FALLBACK } from '../lib/page-title';
 import { api, type CustomerSort, type CustomerStatusFilter, type SortDirection } from '../lib/api';
+import { seesCost, type MemberRole } from '../lib/nav-policy';
+import { areasOf } from '../lib/areas';
+import { orderForViewer } from '../lib/customer-spend';
 import { PageHeader } from '../components/PageHeader';
 import { CustomersClient } from './CustomersClient';
 import { getLocale, getTranslations } from 'next-intl/server';
@@ -33,11 +36,20 @@ export default async function CustomersPage({
   const SORTS = new Set(['recent', 'spent', 'visits', 'name']);
   const status: CustomerStatusFilter =
     params.status && STATUSES.has(params.status) ? (params.status as CustomerStatusFilter) : 'all';
-  const sort: CustomerSort = params.sort && SORTS.has(params.sort) ? (params.sort as CustomerSort) : 'recent';
+  const askedSort: CustomerSort = params.sort && SORTS.has(params.sort) ? (params.sort as CustomerSort) : 'recent';
   // `dir` travels with `sort` or not at all. A link carrying the column but
   // not the order would restore a different list than the one the sender was
   // looking at — sorting by name would come back descending.
-  const direction: SortDirection = params.dir === 'asc' ? 'asc' : 'desc';
+  const askedDirection: SortDirection = params.dir === 'asc' ? 'asc' : 'desc';
+  /*
+   * Re-review, 29 Dec 2026 — the first page is asked for here, on the server, before the screen can say who is looking. A link
+   * with `?sort=spent` (Home's and Reports' cards write one) would have an API from before the fix hand a desk its first page
+   * biggest spender first. So the order is settled here by the same rule the screen uses (`orderForViewer`). `/me` is memoised
+   * per render and the guard above has already read it; a session that cannot say who it is reads as the owner, as everywhere.
+   */
+  const viewer = await api.me().catch(() => null);
+  const seesSpend = viewer ? seesCost((viewer.member?.role as MemberRole | undefined) ?? null, viewer.reportTabs, areasOf(viewer)) : true;
+  const { sort, direction } = orderForViewer(askedSort, askedDirection, seesSpend);
 
   const nouns = await getTranslations('nouns');
   const locale = await getLocale();
