@@ -9259,7 +9259,6 @@
     "intro": "These bills were taken with no internet. The money is in and they are saved. Check what does not match.",
     "none": "No bills need checking.",
     "noneHint": "Bills taken with no internet come here when something on them does not match.",
-    "listLabel": "Bills to check",
     "loading": "Loading bills to check",
     "loadError": "We could not load the bills. Try again.",
     "retry": "Try again",
@@ -9339,6 +9338,10 @@
       "unknown": "This bill was saved at {saved}. We do not know the amount the till had.",
       "savedItems": "Saved: {items}",
       "tillItems": "The till had: {items}"
-    }
+    },
+    "flaggedTitle": "Saved, but check them",
+    "checkedTitle": "Checked bills",
+    "notSavedIntro": "These bills were taken with no internet, and we could not save them. They are not in your sales. If the customer paid, bill it again.",
+    "savedAsIntro": "These bills are in your sales, but the till had something else. Compare the two."
   }
 }

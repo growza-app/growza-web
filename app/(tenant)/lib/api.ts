@@ -2156,8 +2156,8 @@ export const api = {
       savedAs?: string;
     }>('/api/v1/counter-sales', input, kept),
   /** Jira GRW-798 — bills taken offline that need checking, of one branch or all this sign-in sees. */
-  needsChecking: (location?: string | null, after: { bills?: string; notSaved?: string; removed?: string } = {}) => {
-    const q = new URLSearchParams({ ...(location ? { location } : {}), ...(after.bills ? { billsAfter: after.bills } : {}), ...(after.notSaved ? { notSavedAfter: after.notSaved } : {}), ...(after.removed ? { removedAfter: after.removed } : {}) }).toString();
+  needsChecking: (location?: string | null, after: { bills?: string; notSaved?: string; removed?: string; checked?: string } = {}) => {
+    const q = new URLSearchParams({ ...(location ? { location } : {}), ...(after.bills ? { billsAfter: after.bills } : {}), ...(after.notSaved ? { notSavedAfter: after.notSaved } : {}), ...(after.removed ? { removedAfter: after.removed } : {}), ...(after.checked ? { checkedAfter: after.checked } : {}) }).toString();
     return get<NeedsChecking>(`/api/v1/offline/needs-checking${q ? `?${q}` : ''}`);
   },
   /** Who marked it, and when: the first of two who did at once. */

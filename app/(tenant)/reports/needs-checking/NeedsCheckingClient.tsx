@@ -24,7 +24,7 @@ export function NeedsCheckingClient() {
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [notMarked, setNotMarked] = useState<string | null>(null);
-  const [loadingMore, setLoadingMore] = useState<'bills' | 'notSaved' | 'removed' | null>(null);
+  const [loadingMore, setLoadingMore] = useState<keyof NeedsChecking['more'] | null>(null);
   const [removing, setRemoving] = useState<{ bill: NeedsChecking['notSaved'][number]; busy: boolean; error: string | null } | null>(null);
   const online = useOnline();
   const locale = useLocale();
@@ -47,7 +47,7 @@ export function NeedsCheckingClient() {
   }, [load]);
   useKeptSent(() => void load());
 
-  const more = async (list: 'bills' | 'notSaved' | 'removed') => {
+  const more = async (list: keyof NeedsChecking['more']) => {
     const after = data?.more[list];
     if (!after || loadingMore) return;
     const mine = seq.current;
@@ -56,7 +56,7 @@ export function NeedsCheckingClient() {
     try {
       const page = await api.needsChecking(branch, { [list]: after });
       // Read again from the start meanwhile: this page is of the list before.
-      if (mine === seq.current) setData((now) => now && { count: page.count, bills: [...now.bills, ...page.bills], notSaved: [...now.notSaved, ...page.notSaved], removed: [...(now.removed ?? []), ...(page.removed ?? [])], more: { ...now.more, [list]: page.more[list] } });
+      if (mine === seq.current) setData((now) => now && { count: page.count, bills: [...now.bills, ...page.bills], notSaved: [...now.notSaved, ...page.notSaved], removed: [...(now.removed ?? []), ...(page.removed ?? [])], checked: [...(now.checked ?? []), ...(page.checked ?? [])], more: { ...now.more, [list]: page.more[list] } });
     } catch {
       if (mine === seq.current) setNotMarked(t('loadError'));
     } finally {

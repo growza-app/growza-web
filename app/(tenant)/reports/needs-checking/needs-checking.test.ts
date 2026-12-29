@@ -88,6 +88,12 @@ describe('FR-5 — one card per bill', () => {
     expect(draw(of([flag('branch_closed')]), { shop: false })).toContain('href="/sales?filter=products&amp;date=2026-12-28&amp;to=2026-12-28"');
   });
 
+  it('and only while something of it can be returned', () => {
+    const h = (returnable: boolean) => draw({ ...of([]), bills: [{ ...bill([flag('branch_closed')]), returnable }] });
+    expect(h(true)).toContain('Return this bill');
+    expect(h(false)).not.toContain('Return this bill');
+  });
+
   it('who took it, and who sent it when that is another; a bill that does not say who took it says who sent it', () => {
     const said = (more: object, lang: 'en' | 'hi' = 'en') => words(draw({ ...of([]), bills: [{ ...bill([flag('branch_closed')]), ...more }] }, { lang }));
     expect(said({})).toContain('Taken by Sunita');
@@ -162,6 +168,52 @@ describe('saved, and the till had it differently', () => {
     const h = draw(of([], { bills: [], notSaved: [unsaved, { ...twice().notSaved[0]!, id: 'u2' }], more: { bills: null, notSaved: 'u2' } }));
     expect(words(h)).toMatch(/Not saved .*Saved with a difference/);
     expect(h.match(/Show more/g)).toHaveLength(1);
+  });
+});
+
+// Blind QA, 29 Dec 2026 — "The money is in and they are saved" stood above bills that are not saved.
+describe('each group has its own words, and they are true of it', () => {
+  const differs = { ...unsaved, id: 'u2', totalMinor: 80_000, saved: { totalMinor: 50_000, lines: [] } };
+  const SAVED = { en: 'The money is in and they are saved.', hi: 'पैसे मिल चुके हैं और बिल सेव हैं।' };
+  const NOT = { en: 'we could not save them. They are not in your sales.', hi: 'सेव नहीं हो सके। ये आपकी बिक्री में नहीं हैं।' };
+  const DIFFERS = { en: 'These bills are in your sales, but the till had something else.', hi: 'ये बिल आपकी बिक्री में हैं, पर काउंटर पर कुछ और था।' };
+  it.each(['en', 'hi'] as const)('%s', (lang) => {
+    const only = (more: Partial<NeedsChecking>) => {
+      const h = words(draw(of([], { bills: [], ...more }), { lang }));
+      return [SAVED, NOT, DIFFERS].map((w) => h.includes(w[lang]));
+    };
+    expect(only({ notSaved: [unsaved] })).toEqual([false, true, false]);
+    expect(only({ notSaved: [differs] })).toEqual([false, false, true]);
+    expect(only({ bills: [bill([flag('branch_closed')])] })).toEqual([true, false, false]);
+    const all = words(draw(of([flag('branch_closed')], { notSaved: [unsaved, differs] }), { lang }));
+    const at = [NOT, DIFFERS, SAVED].map((w) => all.indexOf(w[lang]));
+    expect(at[0]).toBeGreaterThan(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+});
+
+describe('what was checked, for the owner', () => {
+  const checked = { id: 'c1', saleId: 's1', token: 'A05', branch: 'MG Road', totalMinor: 90_000, takenBy: 'Sunita', code: 'price_differs', detail: { soldMinor: 90_000, listMinor: 100_000, items: [{ name: 'Bat' }] }, checkedBy: 'Asha', checkedAt: '2026-12-29T05:30:00.000Z' };
+  const none = { ...of([]), count: 0, bills: [] };
+  it('the bill, its amount, why, who and when, in both languages; also when nothing is to be checked; nothing to do there', () => {
+    const h = draw({ ...none, checked: [checked] });
+    expect(words(h)).toContain('No bills need checking.');
+    expect(words(h).replace(/ \. /g, '. ')).toMatch(/Checked bills .*₹900 A05 Bat. Sold at ₹900. The list price is ₹1,000. .*Checked by Asha, 29 Dec.* · Taken by Sunita · MG Road/);
+    expect(h).toMatch(/<details class="nc-removed"><summary>Checked bills/);
+    expect(h).not.toMatch(/<button|danger|rose/);
+    expect(words(draw({ ...none, checked: [checked] }, { lang: 'hi' }))).toMatch(/जाँचे हुए बिल .*₹900 में बिका।.*Asha ने देखा, 29/);
+  });
+  it('one saved differently: both amounts', () => {
+    const h = (totalMinor: number | null, lang: 'en' | 'hi' = 'en') => words(draw({ ...none, checked: [{ ...checked, totalMinor: 50_000, code: 'saved_differently', detail: { totalMinor, savedMinor: 50_000 } }] }, { lang }));
+    expect(h(80_000)).toContain('This bill was saved at ₹500. The till had ₹800.');
+    expect(h(50_000)).toContain('This bill was saved with other items.');
+    expect(h(null)).toContain('We do not know the amount the till had.');
+    expect(h(80_000, 'hi')).toContain('काउंटर पर ₹800 था।');
+  });
+  it('none, or a manager, or an older API: no such part; more than a page: "Show more"', () => {
+    expect(draw(none)).not.toContain('Checked bills');
+    expect(draw({ ...none, checked: [] })).not.toContain('Checked bills');
+    expect(draw({ ...none, checked: [checked], more: { bills: null, notSaved: null, checked: 'c1' } })).toContain('Show more');
   });
 });
 

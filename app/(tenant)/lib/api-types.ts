@@ -4207,13 +4207,17 @@ export interface BillToCheck {
   sentBy: string | null;
   /** This manager took or sent it, or nobody says who took it: the owner marks it. */
   own: boolean;
+  /** Something of it has not come back yet; absent from an older API. */
+  returnable?: boolean;
   flags: FlagToCheck[];
 }
 /** `count` is of all of them; each list is one page, and `more` is what to ask the next one with. */
 export interface NeedsChecking {
   count: number;
   bills: BillToCheck[];
-  more: { bills: string | null; notSaved: string | null; removed?: string | null };
+  more: { bills: string | null; notSaved: string | null; removed?: string | null; checked?: string | null };
+  /** What was marked, one entry a mark: as `removed`. `saved_differently` has both amounts in its detail. */
+  checked?: Array<Omit<FlagToCheck, 'checkedAt'> & { checkedAt: string; saleId: string; token: string | null; branch: string; totalMinor: number; takenBy: string | null }>;
   /** Of the last 90 days, for the owner; in no count. */
   removed?: Array<{
     id: string;
