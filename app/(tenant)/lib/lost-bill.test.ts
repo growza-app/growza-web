@@ -2,6 +2,7 @@ import { pushDigit } from '../appointments/new/Keypad';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { aBill, offlineDevice } from './test-support/offline-device';
 
 /**
  * QA 2026-12-29 (black box) — seven faults of a bill whose answer was lost, and of the screens beside it. One block each.
@@ -132,8 +133,7 @@ describe('6 — the paid screen of a bill kept on this device follows it once it
   beforeEach(() => {
     vi.resetModules();
     vi.doMock('./api', () => ({ ApiError: class extends Error { constructor(public status: number, m: string, public code?: string) { super(m); } }, api: { recordCounterSale } }));
-    const m = new Map<string, string>();
-    vi.stubGlobal('window', { localStorage: { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) } });
+    offlineDevice();
     recordCounterSale.mockReset();
   });
   afterEach(() => {
@@ -142,7 +142,7 @@ describe('6 — the paid screen of a bill kept on this device follows it once it
   });
   const keep = async () => {
     const store = await import('./offline-till');
-    store.keepOfflineOrder({ id: 'k1', branch: 'mg', token: 'A05', takenAt: '2026-12-29T10:00:00.000Z', totalMinor: 24_000, body: { idempotencyKey: 'k1', location: 'mg', offline: { deviceKey: 'd', tokenNo: 5, takenAt: '2026-12-29T10:00:00.000Z' } } });
+    expect(await (await import('./offline-bills')).keep(aBill('k1'))).toMatchObject({ ok: true });
     return store;
   };
 

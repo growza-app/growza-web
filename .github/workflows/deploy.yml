@@ -249,6 +249,8 @@ jobs:
           platforms: linux/arm64
           push: true
           provenance: false
+          build-args: |
+            APP_VERSION=${{ needs.gate.outputs.sha }}
           # The npm token for @growza-app/shared, as the build secret the
           # Dockerfile mounts (`--mount=type=secret,id=npm_token`), so it never
           # lands in an image layer.

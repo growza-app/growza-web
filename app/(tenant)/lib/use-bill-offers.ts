@@ -67,6 +67,8 @@ export function useBillOffers(ask: OffersAsk, again = 0) {
   const checking = key !== null && (answer === null || answer.key !== key);
   return {
     checking,
+    /** Jira GRW-796 — the server has worked this very bill out. False with no internet: its GST on top and its offers are not known. */
+    quoted: fresh !== null,
     /** QA 2026-12-29 — that answer is taking too long: the till stops waiting, says so, and asks again when told to. */
     late: useTooLong(checking ? `${tries}:${key}` : null),
     askAgain: () => {

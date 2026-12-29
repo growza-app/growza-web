@@ -57,6 +57,12 @@ describe('deploy.yml — the dashboard only', () => {
     expect(workflow).toMatch(new RegExp(`${id}=\\$\\{\\{ secrets\\.GITHUB_TOKEN \\}\\}`));
   });
 
+  it('Jira GRW-796 — builds the commit into the dashboard, for the bills a till keeps offline', () => {
+    expect(steps).toMatch(/build-args: \|\s*APP_VERSION=\$\{\{ needs\.gate\.outputs\.sha \}\}/);
+    expect(dockerfile).toMatch(/ARG APP_VERSION=dev\nENV APP_VERSION=\$APP_VERSION\nRUN npm run build/);
+    expect(readFileSync(path.join(root, 'next.config.ts'), 'utf8')).toContain("APP_VERSION: process.env.APP_VERSION ?? 'dev',");
+  });
+
   it('AC-02 — stops on a missing image before the box is touched', () => {
     const check = workflow.indexOf('describe-images --repository-name growza-web');
     const ssm = workflow.indexOf('aws ssm send-command');
