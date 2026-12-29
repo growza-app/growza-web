@@ -1,4 +1,5 @@
-import type { Appointment } from '../../lib/api-types';
+import type { Appointment, Service } from '../../lib/api-types';
+import type { QueueEntry } from '../../lib/home-types';
 import type { BillLine } from './BillCard';
 
 /**
@@ -16,6 +17,23 @@ export function bookedLines(legs: readonly Appointment[], packageWord: string): 
     seen.set(`${id}|${line.serviceId}`, copy);
     return { ...line, pkg: { id, key: `${id}#booked${copy}`, title: a.offerTitle ?? packageWord, priceMinor: Number(a.comboPriceMinor) } };
   });
+}
+
+/**
+ * QA 2026-12-29 — a waiting token's services as the lines of its bill, its package as one: its name, at the price it was issued
+ * at. The package's own services come once each; one more of them is beside it. Not whole on today's menu: plain services.
+ */
+export function tokenLines(token: QueueEntry, services: readonly Service[], packageWord: string): BillLine[] {
+  const byId = new Map(services.map((s) => [s.id, s]));
+  const lines = token.serviceIds.flatMap((id): BillLine[] => {
+    const s = byId.get(id);
+    return s ? [{ serviceId: s.id, name: s.name, priceMinor: Number(s.priceMinor ?? 0) }] : [];
+  });
+  const own = new Set(token.offerServiceIds ?? []);
+  if (!token.offerId || token.comboPriceMinor == null || own.size === 0) return lines;
+  if (![...own].every((id) => lines.some((l) => l.serviceId === id))) return lines;
+  const pkg = { id: token.offerId, key: `${token.offerId}#token`, title: token.offerTitle ?? packageWord, priceMinor: Number(token.comboPriceMinor) };
+  return lines.map((l) => (own.delete(l.serviceId) ? { ...l, pkg } : l));
 }
 
 /** The booked leg each line pays (null: not of the booking — a service, package or product added here), and the legs nobody claimed. */

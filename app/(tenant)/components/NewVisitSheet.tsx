@@ -941,12 +941,19 @@ export function NewVisitSheet({
   useEffect(() => {
     if (!paysToken || tokenPrefilled.current || !services || offers === null) return;
     tokenPrefilled.current = true;
-    const combo = paysToken.offerId ? combos.find((o) => o.id === paysToken.offerId) : undefined;
-    if (combo) {
+    const items = paysToken.serviceIds.map((id) => serviceById.get(id)).filter((sv): sv is Service => Boolean(sv));
+    // QA 2026-12-29 — the package as it was when the token was issued: its price may have moved since, or it may be stopped.
+    const combo =
+      paysToken.offerId && paysToken.offerServiceIds?.length && paysToken.comboPriceMinor
+        ? { id: paysToken.offerId, title: paysToken.offerTitle ?? nv.combo, comboPriceMinor: paysToken.comboPriceMinor, serviceIds: paysToken.offerServiceIds }
+        : combos.find((o) => o.id === paysToken.offerId);
+    if (combo && combo.serviceIds.every((id) => items.some((sv) => sv.id === id))) {
       applyCombo(combo);
+      // What was picked beside it: each of the package's own services is in it once.
+      const own = new Set(combo.serviceIds);
+      setExtras(items.filter((sv) => !own.delete(sv.id)).map(toItem));
       return;
     }
-    const items = paysToken.serviceIds.map((id) => serviceById.get(id)).filter((sv): sv is Service => Boolean(sv));
     if (items.length > 0) setPicked(items.map(toItem));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paysToken, services, offers]);
@@ -970,7 +977,7 @@ export function NewVisitSheet({
     setServiceTerm('');
   };
 
-  const applyCombo = (offer: Offer) => {
+  const applyCombo = (offer: Pick<Offer, 'id' | 'title' | 'comboPriceMinor' | 'serviceIds'>) => {
     const items = offer.serviceIds
       .map((id) => serviceById.get(id))
       .filter((s): s is Service => Boolean(s))

@@ -44,7 +44,7 @@ import { guestFromPhoneBook, hasPhoneBook, type PhoneBookOutcome } from '../../l
 import { Keypad } from './Keypad';
 import { ServiceSheet } from '../../components/ServiceSheet';
 import { BillCard, BillRows, lineKey, lineMinor, type BillLine as Line } from './BillCard';
-import { bookedLines, payBooked } from './booked-lines';
+import { bookedLines, payBooked, tokenLines } from './booked-lines';
 import { joinRow, offersOnBill, priceRow, rowPiece, spread, worthMinor } from './row-price';
 import { PosBillRows } from './PosBillRows';
 import { DeskServiceGrid } from './DeskServiceGrid';
@@ -789,8 +789,7 @@ export function PayFlow({
   useEffect(() => {
     if (!token || tokenFilled.current || !services) return;
     tokenFilled.current = true;
-    const byId = new Map(services.map((s) => [s.id, s]));
-    setLines(token.serviceIds.map((id) => byId.get(id)).filter((s): s is Service => Boolean(s)).map(toLine));
+    setLines(tokenLines(token, services, nv.combo));
   }, [token, services]);
 
   const toLine = (s: Service): Line => ({ serviceId: s.id, name: s.name, priceMinor: Number(s.priceMinor ?? 0) });

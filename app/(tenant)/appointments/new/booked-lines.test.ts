@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Appointment } from '../../lib/api-types';
-import { bookedLines, payBooked } from './booked-lines';
+import type { Service } from '../../lib/api-types';
+import type { QueueEntry } from '../../lib/home-types';
+import { bookedLines, payBooked, tokenLines } from './booked-lines';
 import { spread, worthMinor } from './row-price';
 import type { BillLine } from './BillCard';
 
@@ -84,5 +86,33 @@ describe('PayFlow', () => {
   });
   it('a desk may add a package to a booked visit', () => {
     expect(flow).not.toContain('if (wide && !visit) {');
+  });
+});
+
+/** QA 2026-12-29 — a waiting token issued with the package was charged ₹2,100 too: its package was dropped. */
+describe('a waiting token’s lines on the payment screen', () => {
+  const menu = [{ id: 'hair', name: 'Hair Spa', priceMinor: '90000' }, { id: 'facial', name: 'Fruit Facial', priceMinor: '120000' }] as unknown as Service[];
+  const token = (serviceIds: string[], more: object = {}) =>
+    ({ id: 'q1', serviceIds, offerId: 'o1', offerTitle: 'Glow package', comboPriceMinor: '180000', offerServiceIds: ['hair', 'facial'], ...more }) as unknown as QueueEntry;
+
+  it('its package is one package, by its name, at the price it was issued at; a service beside it is its own row', () => {
+    const lines = tokenLines(token(['hair', 'facial', 'hair']), menu, 'Package');
+    expect(lines.map((l) => l.pkg?.title)).toEqual(['Glow package', 'Glow package', undefined]);
+    expect(lines[0]!.pkg).toEqual({ id: 'o1', key: lines[1]!.pkg!.key, title: 'Glow package', priceMinor: 180_000 });
+    expect(total(lines)).toBe(270_000);
+  });
+  it('a token with no package, or with a service of it no longer on the menu, is its services at their own prices', () => {
+    const none = { offerId: null, offerTitle: null, comboPriceMinor: null, offerServiceIds: null };
+    expect(total(tokenLines(token(['hair', 'facial'], none), menu, 'Package'))).toBe(210_000);
+    expect(tokenLines(token(['hair', 'facial']), [menu[0]!], 'Package')).toEqual([{ serviceId: 'hair', name: 'Hair Spa', priceMinor: 90_000 }]);
+  });
+  it('an API that does not say the price yet leaves the services as they were', () => {
+    expect(total(tokenLines(token(['hair', 'facial'], { comboPriceMinor: undefined, offerServiceIds: undefined }), menu, 'Package'))).toBe(210_000);
+  });
+  it('is what both payment screens read', () => {
+    expect(flow).toContain('setLines(tokenLines(token, services, nv.combo));');
+    const form = readFileSync(resolve(__dirname, '../../components/NewVisitSheet.tsx'), 'utf8');
+    expect(form).toContain('comboPriceMinor: paysToken.comboPriceMinor');
+    expect(form).toContain('serviceIds: paysToken.offerServiceIds');
   });
 });
