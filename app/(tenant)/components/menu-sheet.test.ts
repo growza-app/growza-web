@@ -51,7 +51,7 @@ describe('the menu button sits in the header row', () => {
   });
 
   it('Back steps through history and goes Home when there is none', () => {
-    expect(code('BackButton.tsx')).toMatch(/window\.history\.length > 1 \? router\.back\(\) : router\.push\('\/'\)/);
+    expect(code('BackButton.tsx')).toMatch(/pageBehind\(\) \? router\.back\(\) : router\.push\('\/'\)/);
   });
 
   it('it says what it opens and whether it is open', () => {

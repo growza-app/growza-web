@@ -229,7 +229,9 @@ describe('a kitchen gets portions, not clothes sizes (stock not counted)', () =>
 /** QA, 29 Dec 2026 — typed counts, then Back, a bottom tab or a menu link: the page closed with no question and the counts were gone. */
 describe('leaving with typed changes asks first', () => {
   it('while there is something to save, in the words the product sheet already asks with', () => {
-    expect(grid).toContain('<LeaveAsk when={dirty} />');
+    expect(grid).toContain('<LeaveAsk when={typed} />');
+    // Review, 29 Dec 2026 — a size still in the "Add to Size" box is typed too; a count the page filled in by itself is not.
+    expect(grid).toContain('const typed = isDirty(counted ? state : withoutFilled(state, baseline), baseline) || state.axes.some((_, i) => drafts[i]!.trim() !== \'\');');
     const ask = read('app/(tenant)/components/LeaveAsk.tsx');
     expect(ask).toContain('<ConfirmDialog');
     // The product sheet's own question, word for word.

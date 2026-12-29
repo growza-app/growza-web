@@ -40,6 +40,7 @@ import {
   SIZE_PRESET_GROUPS,
   toRequest,
   willRetire,
+  withoutFilled,
   type Baseline,
   type Clash,
   type GridState,
@@ -115,6 +116,8 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
 
   const { rows, columns } = layout(state);
   const dirty = isDirty(state, baseline);
+  /** What leaving would lose: a size still in the "Add to Size" box too, but not a count the page filled in by itself. */
+  const typed = isDirty(counted ? state : withoutFilled(state, baseline), baseline) || state.axes.some((_, i) => drafts[i]!.trim() !== '');
   // 0222 — each size's own cost, for whoever may see costs: the API sends the style's cost only to them. A kitchen's
   // food cost comes from its recipes, so the column is a counted shop's.
   const seesCost = counted && sizes.product.costMinor !== undefined;
@@ -504,7 +507,7 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
 
   return (
     <div className="szg-page">
-      <LeaveAsk when={dirty} />
+      <LeaveAsk when={typed} />
       {summary}
 
       <div className="szg-options-grid">

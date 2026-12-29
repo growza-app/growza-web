@@ -1,6 +1,6 @@
 import type { ProductSizes, Size, SizeAxis, SizeGridCell, SizeSeen } from '../../../lib/api-types';
 import { sizeLabel } from '../../../lib/till-sizes';
-import { countProblem, readNewCount } from '../../typed-count';
+import { countProblem, plainDigits, readNewCount } from '../../typed-count';
 
 /**
  * Jira GRW-598 — the sizes grid, as plain data and pure functions.
@@ -227,8 +227,8 @@ export function anyStocked(state: GridState, baseline: Baseline): boolean {
   return toRequest(state, baseline).cells.some((c) => c.active !== false);
 }
 
-/** What a price box keeps: "₹1,200" is 1200. A minus or a letter stays, to be refused (QA, 29 Dec 2026 — "-5" was saved as ₹5). */
-export const cleanPrice = (text: string): string => text.replace(/[₹,\s]/g, '').slice(0, 10);
+/** What a price box keeps: "₹1,200" and "१२००" are 1200. A minus or a letter stays, to be refused (QA, 29 Dec 2026 — "-5" was saved as ₹5). */
+export const cleanPrice = (text: string): string => plainDigits(text).replace(/[₹,\s]/g, '').slice(0, 10);
 
 /** Whether a row's sizes loaded with different figures (a price, or a cost). */
 export function rowMixed(baseline: Baseline, row: string, field: RowMoney): boolean {
@@ -417,6 +417,12 @@ export function fillUncounted(state: GridState, baseline?: Baseline): GridState 
     }
   }
   return counts ? { ...state, counts } : state;
+}
+
+/** The same without the counts `fillUncounted` put in for a value with no size yet: what is left is what was typed. */
+export function withoutFilled(state: GridState, baseline: Baseline): GridState {
+  const sizes = existingByKey(baseline, state);
+  return { ...state, counts: Object.fromEntries(Object.entries(state.counts).filter(([key, count]) => count !== '0' || sizes.has(key))) };
 }
 
 /** Something the owner changed that somebody else changed meanwhile, and what it is now. `stays`: a value taken out here that is in use now; `gone`: one the other person took out. */

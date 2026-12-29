@@ -6,8 +6,10 @@
 /** The most the API takes for a product's count or its warn line (`ProductBody.stock` / `lowStockAt`: 1,000,000). */
 export const MAX_COUNT = 1_000_000;
 
+/** Hindi digits (०–९) as 0–9. */
+export const plainDigits = (text: string): string => text.replace(/[\u0966-\u096F]/g, (d) => String(d.charCodeAt(0) - 0x0966));
 /** What was typed, without the spaces round it and with Hindi digits as 0–9. */
-const asTypedCount = (text: string): string => text.trim().replace(/[\u0966-\u096F]/g, (d) => String(d.charCodeAt(0) - 0x0966));
+const asTypedCount = (text: string): string => plainDigits(text.trim());
 
 /**
  * A typed count as a number: blank is 0 ("none yet"), a whole number from 0 is itself (Hindi digits "१०" read as 10),

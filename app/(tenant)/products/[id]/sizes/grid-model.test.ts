@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProductSizes, Size } from '../../../lib/api-types';
-import { addAxisValues, addSecondAxis, addValues, anyStocked, cellKey, countOk, fillUncounted, initialState, isDirty, layout, lockedValues, moveValue, offSale, parseValues, priceOk, problems, putOnTop, removeSecondAxis, removeValue, rowKey, secondOptionBlocked, setCostText, setPriceText, toRequest, willRetire, type GridState } from './grid-model';
+import { addAxisValues, addSecondAxis, addValues, anyStocked, cellKey, countOk, fillUncounted, initialState, isDirty, layout, lockedValues, moveValue, offSale, parseValues, priceOk, problems, putOnTop, removeSecondAxis, removeValue, rowKey, secondOptionBlocked, setCostText, setPriceText, toRequest, willRetire, withoutFilled, type GridState } from './grid-model';
 
 /**
  * Jira GRW-598 — the sizes grid's rules, without a browser.
@@ -489,6 +489,16 @@ describe('a business that does not count what it sells (a kitchen): names and pr
     const filled = fillUncounted(loaded.state);
     expect(filled).toBe(loaded.state);
     expect(isDirty(filled, loaded.baseline)).toBe(false);
+  });
+
+  it('a value with no size yet is filled in as the page opens: nobody typed it, so leaving asks nothing (review, 29 Dec 2026)', () => {
+    const { state, baseline } = stateOf({ ...dish([size({ option1: 'Half', priceMinor: '20000' })]), axes: [{ name: 'Size', values: ['Half', 'Full'] }] });
+    const filled = fillUncounted(state, baseline);
+    expect(isDirty(filled, baseline)).toBe(true);
+    expect(isDirty(withoutFilled(filled, baseline), baseline)).toBe(false);
+    for (const typed of [setPriceText(filled, baseline, rowKey('Half'), '210'), addAxisValues(filled, 0, 'Quarter').state, removeValue(filled, 0, 'Half')]) {
+      expect(isDirty(withoutFilled(typed, baseline), baseline)).toBe(true);
+    }
   });
 
   it('a price change alone sends the price and no count', () => {

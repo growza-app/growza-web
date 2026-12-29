@@ -3,27 +3,39 @@
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { useBackCloses } from '../lib/back-closes';
+import { backCloser, onSheetEntry, pageBehind } from '../lib/back-closes';
 import { leavingLink } from '../lib/leaving-link';
 import { ConfirmDialog } from './ConfirmDialog';
+
+/** Once for each load of the page: is this the entry it had added before a reload? */
+let looked = false;
 
 /**
  * QA, 29 Dec 2026 — counts typed on Set up sizes were gone after Back, a bottom tab or a menu link, with no question. While `when` (the
  * page has something to save), leaving asks first, in the product sheet's own words.
  *
- * Back is caught as an open sheet catches it (`useBackCloses`): one history entry at this address, which Back takes off. A link is stopped
+ * Back is caught as an open sheet catches it (`backCloser`): one history entry at this address. It stays while the question is open, so
+ * Back then is Keep editing (review, 29 Dec 2026: a second Back left, and the counts were gone). A link is stopped
  * before the router sees it and, on Discard, clicked again, so whatever else that link does still happens.
  */
 export function LeaveAsk({ when }: { when: boolean }) {
   const t = useTranslations('products.form');
   const router = useRouter();
   const [asked, setAsked] = useState<'back' | HTMLAnchorElement | null>(null);
-  const [left, setLeft] = useState(false);
   const passing = useRef(false);
   /** Discard was chosen: the browser does not ask a second time. */
   const going = useRef(false);
-  /** The pages behind this one, counted before an entry is added: with none, Back goes Home as the header's arrow does. */
-  const [pages] = useState(() => (typeof window === 'undefined' ? 0 : window.history.length));
+  /** The pages up to this one, counted before an entry is added, for a browser that cannot say what is behind: with none, Discard goes Home. */
+  const pages = useRef(0);
+  const guard = useRef<ReturnType<typeof backCloser> | null>(null);
+
+  useEffect(() => {
+    const stale = !looked && onSheetEntry(window.history);
+    looked = true;
+    pages.current = window.history.length - (stale ? 1 : 0);
+    // Reloaded with typed changes: they are gone, and a Back that only took this entry off would do nothing.
+    if (stale) window.history.back();
+  }, []);
 
   // The added entry comes off after a save: the page must not jump to where it was when the first number was typed.
   useEffect(() => {
@@ -35,7 +47,17 @@ export function LeaveAsk({ when }: { when: boolean }) {
       }, 500);
     };
   }, [when]);
-  const { leave } = useBackCloses(() => setAsked('back'), when && asked !== 'back' && !left);
+  useEffect(() => {
+    if (!when) return;
+    const back = () => setAsked((open) => (open ? null : 'back'));
+    const held = backCloser(window.history, window, () => void back(), true);
+    guard.current = held;
+    return () => {
+      held.dispose();
+      // Saved meanwhile: the question is answered, and must not come back with the next digit.
+      setAsked(null);
+    };
+  }, [when]);
 
   useEffect(() => {
     if (!when) return;
@@ -66,14 +88,13 @@ export function LeaveAsk({ when }: { when: boolean }) {
     const to = asked;
     going.current = true;
     setAsked(null);
+    if (!to) return;
+    await guard.current?.leave();
     if (to === 'back') {
-      setLeft(true);
-      if (pages > 1) router.back();
+      if (pageBehind(pages.current)) router.back();
       else router.push('/');
       return;
     }
-    if (!to) return;
-    await leave();
     // The menu the link was in may have closed meanwhile.
     if (!to.isConnected) return router.push(to.href);
     passing.current = true;

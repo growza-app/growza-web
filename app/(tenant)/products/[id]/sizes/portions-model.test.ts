@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ProductSizes, Size } from '../../../lib/api-types';
 import { fromDashboard } from '../../../lib/dashboard-root';
-import { cleanPrice } from './grid-model';
+import { cleanPrice, priceOk } from './grid-model';
 import { addPreset, firstProblem, portionsChanged, portionsFrom, portionsOnTop, portionsRequest, priceProblem, type PortionRow } from './portions-model';
 
 /**
@@ -149,6 +149,13 @@ describe('a price that cannot be one is refused beside its box', () => {
   it('the box keeps a minus; only the sign of rupees, commas and spaces go', () => {
     expect(cleanPrice('-5')).toBe('-5');
     expect(cleanPrice('₹ 1,200.50')).toBe('1200.50');
+  });
+
+  it('Hindi digits are a price, as they are a count (review, 29 Dec 2026)', () => {
+    expect(cleanPrice('२५०')).toBe('250');
+    expect(cleanPrice('₹१,२००.५०')).toBe('1200.50');
+    expect(priceProblem(cleanPrice('२५०'))).toBeNull();
+    expect(priceOk(cleanPrice('२५०'))).toBe(true);
   });
 
   it('Save stops on the first one, and a price ending in a dot is that price', () => {
