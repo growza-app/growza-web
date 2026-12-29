@@ -601,6 +601,8 @@ export function ProductsList({
   const saved = (p: Product, opts?: { next?: boolean }) => {
     setRows((prev) => {
       const at = prev.findIndex((x) => x.id === p.id);
+      // A late answer about a product deleted meanwhile does not put it back: only the form of a new one adds a row.
+      if (at < 0 && editing !== 'new') return prev;
       const next = at >= 0 ? prev.map((x) => (x.id === p.id ? p : x)) : [...prev, p];
       return [...next].sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
     });
@@ -618,7 +620,12 @@ export function ProductsList({
     router.refresh();
   };
   /** Code review, 2026-12-29 — a throw-away on the Expired list: the shelf behind it is read again, so All · Low · Out are right on the way back. */
-  const rereadShelf = () => void readShelfAgain(true);
+  const rereadShelf = () => {
+    if (!owed.current) return void readShelfAgain(true);
+    // A read is owed for a lost delete: that one says "Deleted …". One already on its way is older than the throw-away, and does not settle it.
+    reads.current.lost = reads.current.sent;
+    readIfOwed.current();
+  };
   /**
    * Owner, 2026-10-18 — a file landed: read the shelf again (a hundred products arrived at once) and say what happened.
    * The dialog stays open on its own report; closing it is the owner's.

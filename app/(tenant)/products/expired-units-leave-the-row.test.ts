@@ -58,7 +58,7 @@ describe('every way a batch leaves the shelf or changes its date uses it', () =>
   it('an answer that comes late neither closes a new product’s form nor covers a newer save', () => {
     const list = src('./ProductsList.tsx');
     expect(list).toContain("cur === 'new' && editing === 'new' ? p : cur");
-    expect(list).toContain('const rereadShelf = () => void readShelfAgain(true);');
+    expect(list).toMatch(/const rereadShelf = \(\) => \{\s*if \(!owed\.current\) return void readShelfAgain\(true\);/);
     expect(list).toMatch(/if \(unlessChanged && \(rowsRef\.current !== asked \|\| [^\n]*return readShelfAgain\(true\);[\s\S]*?setRows\(nextRows\);\s*setEditing\(/);
   });
 });
