@@ -3,7 +3,7 @@
 import AppLink from '../../shared/AppLink';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
-import { addTyped, addTypedSizes, countKey, countRows, enterAction, has, MANY_SIZES, newCountsBad, newSizeGrid, NEW_SIZE_CHOICES, readNewCount, sizeChoicesFor, sizeKindFor, toggleSize, toggleValue } from './new-sizes';
+import { addTyped, addTypedSizes, badNewCount, countKey, countProblem, countRows, enterAction, has, lowAtText, makesSizes, MANY_SIZES, MAX_COUNT, newSizeGrid, NEW_SIZE_CHOICES, openingCount, readNewCount, sizeChoicesFor, sizeKindFor, toggleSize, toggleValue } from './new-sizes';
 import { COLOUR_PRESETS } from './[id]/sizes/grid-model';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../lib/api';
@@ -32,7 +32,7 @@ import { SalesPanel } from './SalesPanel';
 import { RecipePanel } from './RecipePanel';
 import { SizeStockRows } from './SizeStockRows';
 import { rememberSheet } from './shelf-fresh';
-import { stockTone } from './ProductsList';
+import { notForSaleWords, stockTone } from './stock-tone';
 import { ShareOnWhatsAppButton } from '../components/ShareOnWhatsApp';
 import { productShareItem } from '../lib/share-on-whatsapp';
 
@@ -98,6 +98,8 @@ export function ProductSheet({
   const [allSizesShown, setAllSizesShown] = useState(false);
   /** Owner, 26 Dec 2026 — each picked size's count, typed on this form (keyed by `countKey`). */
   const [newCounts, setNewCounts] = useState<Record<string, string>>({});
+  /** Goes up when the stock by date changed, so the size rows above it are read again. */
+  const [batchesChanged, setBatchesChanged] = useState(0);
   const [colourTyped, setColourTyped] = useState('');
   // Jira GRW-712 — an item's add-on groups (Extras, Spice), on their own page like its sizes.
   const addonsOn = useAddonsOn();
@@ -193,7 +195,7 @@ export function ProductSheet({
   const [marginText, setMarginText] = useState<string | null>(null);
   /** Blind QA, 25 Dec 2026 — 100% or more on the sell price is no price at all; it was taken without a word, the price left stale. */
   const marginBad = marginText !== null && marginText.trim() !== '' && !(Number(marginText) >= 0 && Number(marginText) <= MAX_MARGIN);
-  const [lowAt, setLowAt] = useState(product && product.lowStockAt > 0 ? String(product.lowStockAt) : '');
+  const [lowAt, setLowAt] = useState(product ? lowAtText(product.lowStockAt) : '');
   const [categoryId, setCategoryId] = useState<string>(product?.categoryId ?? '');
   /** Jira GRW-574 (0119) — the business's own code, and what a scanner reads off the pack. */
   const [sku, setSku] = useState(product?.sku ?? '');
@@ -300,18 +302,34 @@ export function ProductSheet({
     }
   };
   // QA 2026-10-23 — a minus sign greyed Save out and said nothing; the sheet says why, where it is.
-  const belowZero = [price, cost, product ? '' : stock].some((v) => v.trim() !== '' && Number(v) < 0);
+  const belowZero = [price, cost].some((v) => v.trim() !== '' && Number(v) < 0);
+  /**
+   * Does Save make sizes? One condition (`makesSizes`, the test Save sends its size grid on) for which count boxes show, which
+   * are checked and what is sent. Code review, 29 Dec 2026 — it was "any text in Other size": a lone "," hid the Opening
+   * count box unchecked, made no size, and "2.5" in that box went out as 0 with no word.
+   */
+  const picked = !product && makesSizes(newSizes, newColours, sizeTyped, colourTyped);
+  /**
+   * QA, 29 Dec 2026 — "2.5" in Opening count saved as 2, and "7.9" as 7, with no word. The count and the warn line are whole
+   * numbers (the API takes nothing else): a box that holds anything else says so beside it, and nothing is saved. Only a box
+   * that is on the screen can hold Save back — a product with sizes has no Opening count box.
+   */
+  const stockProblem = !product && counted && openingCount(stock, picked) === null ? countProblem(stock) : null;
+  const lowProblem = counted ? countProblem(lowAt) : null;
+  const lowAtNow = readNewCount(lowAt) ?? 0;
+  const countWords = (why: 'notWhole' | 'tooLarge') => (why === 'notWhole' ? tp('ledger.wholeOnly') : t('countTooLarge', { max: MAX_COUNT }));
   /** Code review, 26 Dec 2026 — "1O" or "2.5" in a size's count box held Save back with no word and then saved 0. */
-  const countsBad = !product && newCountsBad(newCounts, newSizes, newColours);
+  const sizeBad = !product ? badNewCount(newCounts, newSizes, newColours) : null;
+  const countsBad = sizeBad !== null;
   const baseCostNow = seesCost && cost.trim() !== '' && Number.isFinite(Number(cost)) ? Math.round(Number(cost) * 100) : null;
   const sizeEdit = product ? sizeChanges(priceLines, typedPrice, typedCost, Math.round(rupees * 100), baseCostNow) : { changes: [], bad: false };
   const valid =
-    name.trim().length > 0 && price.trim() !== '' && Number.isFinite(rupees) && rupees >= 0 && (costRupees === null || (Number.isFinite(costRupees) && costRupees >= 0)) && (!product ? stock.trim() === '' || (Number.isFinite(Number(stock)) && Number(stock) >= 0) : true) && !barcodeBad && !countsBad && !sizeEdit.bad;
+    name.trim().length > 0 && price.trim() !== '' && Number.isFinite(rupees) && rupees >= 0 && (costRupees === null || (Number.isFinite(costRupees) && costRupees >= 0)) && !stockProblem && !lowProblem && !barcodeBad && !countsBad && !sizeEdit.bad;
   const dirty = target
     ? name.trim() !== target.name ||
       Math.round(rupees * 100) !== Number(target.priceMinor) ||
       (costRupees === null ? null : Math.round(costRupees * 100)) !== (target.costMinor == null ? null : Number(target.costMinor)) ||
-      (lowAt.trim() === '' ? 0 : Math.max(0, Math.trunc(Number(lowAt)) || 0)) !== target.lowStockAt ||
+      lowAtNow !== target.lowStockAt ||
       (categoryId || null) !== target.categoryId ||
       (sku.trim() || null) !== (target.sku ?? null) ||
       (barcode.trim() || null) !== (target.barcode ?? null) ||
@@ -351,13 +369,15 @@ export function ProductSheet({
               ? t('barcodeSpaces')
               : marginBad
                 ? t('marginTooHigh', { max: MAX_MARGIN })
-                : !product && stock.trim() !== '' && !Number.isFinite(Number(stock))
-                  ? t('needWholeCount')
-                  : countsBad
-                    ? t('newCountsBad')
-                    : sizeEdit.bad
-                      ? t('sizePriceBad')
-                      : null;
+                : stockProblem
+                  ? t('countFieldWhy', { field: t('stock'), why: countWords(stockProblem) })
+                  : lowProblem
+                    ? t('countFieldWhy', { field: t('lowAt'), why: countWords(lowProblem) })
+                    : sizeBad
+                      ? t('countFieldWhy', { field: sizeBad.label, why: countWords(sizeBad.why) })
+                      : sizeEdit.bad
+                        ? t('sizePriceBad')
+                        : null;
   useEffect(() => {
     if (dirty && justSaved) setJustSaved(false);
   }, [dirty, justSaved]);
@@ -380,7 +400,7 @@ export function ProductSheet({
         name: name.trim(),
         priceMinor: Math.round(rupees * 100),
         ...(seesCost ? { costMinor: costRupees === null ? null : Math.round(costRupees * 100) } : {}),
-        lowStockAt: lowAt.trim() === '' ? 0 : Math.max(0, Math.trunc(Number(lowAt)) || 0),
+        lowStockAt: lowAtNow,
         categoryId: categoryId || null,
         sku: sku.trim() || null,
         barcode: barcode.trim() || null,
@@ -391,11 +411,18 @@ export function ProductSheet({
       };
       // A size typed in "Other size" without its Add still counts (UX review: it was dropped and saved with no sizes).
       const grid = !target ? newSizeGrid(addTypedSizes(newSizes, sizeTyped), addTyped(newColours, colourTyped), newCounts) : null;
+      // The check above and this send read one rule (`openingCount`): a count the box refuses is never sent as 0. Only a create
+      // sends it: a second Save after a photo failed updates the product just made, and must not stop on a box the sizes hid.
+      const opening = target ? 0 : openingCount(stock, grid !== null);
+      if (opening === null) {
+        setError(t('countFieldWhy', { field: t('stock'), why: countWords(countProblem(stock) ?? 'notWhole') }));
+        return;
+      }
       let saved = target
         ? await api.updateProduct(target.id, body)
         : await api.createProduct(branchId, {
             ...body,
-            stock: grid ? 0 : Math.max(0, Math.trunc(Number(stock)) || 0),
+            stock: grid ? 0 : opening,
           });
       if (grid) {
         // Owner, 26 Dec 2026 — the counts were typed here, so nothing opens after Save. Only when the sizes could not be
@@ -454,7 +481,7 @@ export function ProductSheet({
       setPrice(String(Number(saved.priceMinor) / 100));
       setCost(saved.costMinor != null ? String(Number(saved.costMinor) / 100) : '');
       setSavedCost(String(saved.costMinor ?? ''));
-      setLowAt(saved.lowStockAt > 0 ? String(saved.lowStockAt) : '');
+      setLowAt(lowAtText(saved.lowStockAt));
       setCategoryId(saved.categoryId ?? '');
       setSku(saved.sku ?? '');
       setBarcode(saved.barcode ?? '');
@@ -488,7 +515,9 @@ export function ProductSheet({
         setImageUrl(null);
         setJustSaved(false);
         setAddedNote(t('addedNext', { name: saved.name }));
-        keptForNext.current = { lowAt: lowAt.trim(), brand: brand.trim(), hsn: hsn.trim() };
+        // Code review, 29 Dec 2026 — the text the box now shows ("12"), not what was typed ("१२", "012"): an untouched next
+        // product asked "Discard this product?" on Cancel.
+        keptForNext.current = { lowAt: lowAtText(saved.lowStockAt), brand: brand.trim(), hsn: hsn.trim() };
         window.setTimeout(() => document.getElementById('prd-name')?.focus(), 0);
         return;
       }
@@ -531,8 +560,6 @@ export function ProductSheet({
   };
 
   const title = product ? t('titleEdit', { product: nouns.product }) : t('titleAdd', { product: nouns.product });
-  /** The opening count and the low-stock line: first in the section for a new product, after the prices when editing. */
-  const picked = !product && (newSizes.length + newColours.length > 0 || sizeTyped.trim() !== '' || colourTyped.trim() !== '');
   const newCountRows = useMemo(() => (picked ? countRows(newSizes, newColours) : []), [picked, newSizes, newColours]);
   /** Grouped under each colour ("Black", then its sizes), so 9 sizes × 2 colours read as two short lists, not 18 rows. */
   const newCountGroups = useMemo(() => {
@@ -692,6 +719,7 @@ export function ProductSheet({
         ) : null}
       </div>
     ) : null;
+  /** The opening count and the low-stock line: first in the section for a new product, after the prices when editing. */
   const stockBlock = counted ? (
     <div className={!product ? 'prd-field-grid-2' : 'prd-field-stack'}>
       {picked ? (
@@ -709,8 +737,8 @@ export function ProductSheet({
                   const key = countKey(r.option1, r.option2);
                   const label = r.option2 === null ? r.option1 : `${r.option1} / ${r.option2}`;
                   const typed = newCounts[key] ?? '';
-                  const read = readNewCount(typed);
-                  const n = read ?? 0;
+                  const n = readNewCount(typed) ?? 0;
+                  const problem = countProblem(typed);
                   const errId = `prd-new-count-err-${key.replace(/[^A-Za-z0-9]/g, '_')}`;
                   const set = (v: string) => setNewCounts((c) => ({ ...c, [key]: v }));
                   return (
@@ -729,8 +757,8 @@ export function ProductSheet({
                             value={typed}
                             placeholder="0"
                             aria-label={t('newCountOf', { name: label })}
-                            aria-invalid={read === null ? true : undefined}
-                            aria-describedby={read === null ? errId : undefined}
+                            aria-invalid={problem ? true : undefined}
+                            aria-describedby={problem ? errId : undefined}
                             disabled={busy}
                             onChange={(e) => set(e.target.value)}
                           />
@@ -739,9 +767,9 @@ export function ProductSheet({
                           </button>
                         </span>
                       </div>
-                      {read === null ? (
+                      {problem ? (
                         <span id={errId} className="field-error" role="alert">
-                          {t('newCountBad')}
+                          {countWords(problem)}
                         </span>
                       ) : null}
                     </li>
@@ -759,7 +787,24 @@ export function ProductSheet({
           <label className="prd-field-label" htmlFor="prd-stock">
             {t('stock')}
           </label>
-          <input id="prd-stock" className="prd-input" type="number" inputMode="numeric" min={0} step={1} value={stock} aria-describedby="prd-stock-hint" onChange={(e) => setStock(e.target.value)} />
+          {/* QA, 29 Dec 2026 — a text box with the number keys, as the count boxes beside it: a number box hands back "" for
+              "abc" in some browsers, so letters read as an empty box and saved with no count. */}
+          <input
+            id="prd-stock"
+            className={`prd-input ${stockProblem ? 'field-invalid' : ''}`}
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            value={stock}
+            aria-invalid={stockProblem ? true : undefined}
+            aria-describedby={stockProblem ? 'prd-stock-bad prd-stock-hint' : 'prd-stock-hint'}
+            onChange={(e) => setStock(e.target.value)}
+          />
+          {stockProblem ? (
+            <span id="prd-stock-bad" className="field-error" role="alert">
+              {countWords(stockProblem)}
+            </span>
+          ) : null}
           {/* Retail QA, 25 Dec 2026 — each hint under its own box: this one sat under "Warn me at". */}
           <span id="prd-stock-hint" className="field-hint">
             {t('stockHint')}
@@ -772,16 +817,21 @@ export function ProductSheet({
         </label>
         <input
           id="prd-low"
-          className="prd-input"
-          type="number"
+          className={`prd-input ${lowProblem ? 'field-invalid' : ''}`}
+          type="text"
           inputMode="numeric"
-          min={0}
-          step={1}
+          autoComplete="off"
           value={lowAt}
           placeholder={t('lowAtOff')}
-          aria-describedby="prd-low-hint"
+          aria-invalid={lowProblem ? true : undefined}
+          aria-describedby={lowProblem ? 'prd-low-bad prd-low-hint' : 'prd-low-hint'}
           onChange={(e) => setLowAt(e.target.value)}
         />
+        {lowProblem ? (
+          <span id="prd-low-bad" className="field-error" role="alert">
+            {countWords(lowProblem)}
+          </span>
+        ) : null}
         <span id="prd-low-hint" className="field-hint">
           {t('lowAtHint')}
         </span>
@@ -982,6 +1032,7 @@ export function ProductSheet({
                 stockTone(product) === 'ok' ? null : (
                   <span className={`prd-pill prd-pill-${stockTone(product)}`}>
                     {stockTone(product) === 'out' ? tp('outOfStock') : tp('lowStock', { n: product.stock })}
+                    {notForSaleWords(product, tp) ? ` · ${notForSaleWords(product, tp)}` : null}
                   </span>
                 )
               ) : (
@@ -1044,7 +1095,7 @@ export function ProductSheet({
         // The count of a product with sizes lives on each size; the style has no count of its own to move.
         // Owner, 26 Dec 2026 — every size's count, changed here with + and −; the Sizes page is for setting sizes up.
         <div className="sheet-body">
-          <SizeStockRows product={product} onChanged={onSaved} />
+          <SizeStockRows product={product} onChanged={onSaved} reread={batchesChanged} />
           {sizesOn ? (
             <AppLink className="btn prd-sizes-open" href={`/products/${product.id}/sizes`} onClick={() => rememberSheet(product.id)}>
               {ts('stockOnSizesOpen')}
@@ -1052,7 +1103,14 @@ export function ProductSheet({
           ) : null}
           <MoveSizesEntry product={product} onChanged={onSaved} />
           {/* Owner, 27 Dec 2026 — the stock by date stays here; the "Has an expiry date" switch is on Details. */}
-          <ExpiryPanel product={product} onChanged={onSaved} part="dates" />
+          <ExpiryPanel
+            product={product}
+            onChanged={(p) => {
+              onSaved(p);
+              setBatchesChanged((n) => n + 1);
+            }}
+            part="dates"
+          />
         </div>
       ) : counted && part === 'stock' && product ? (
         <StockPanel

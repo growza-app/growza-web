@@ -12,7 +12,9 @@ const SHOP: Areas = { bookings: false, services: false, shop: true, stock: true 
 
 describe('the laptop Needs attention rows', () => {
   it('draw Running low only for someone who opens Stock, and never fall back to Products', () => {
-    expect(src).toContain('if (data?.running.counted && data.running.total > 0 && can(\'/stock\')) {');
+    expect(src).toContain('if (isKitchen && data?.running.counted && data.running.total > 0 && can(\'/stock\')) {');
+    // A shop's rows carry no door for a role that cannot open Stock, and a row with no door is not drawn (QA 2026-12-29).
+    expect(src).toContain('if (r.n === 0 || r.href === null) continue;');
     expect(src).not.toContain(": '/products',");
   });
 

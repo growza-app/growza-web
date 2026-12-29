@@ -962,7 +962,7 @@ export function ReturnProductSheet({
                 </div>
 
                 <label className="sls-ret-reason-field">
-                  <span className="sls-ret-field-title">{t('reasonLabel')}</span>
+                  <span className="sls-ret-field-title">{t(reasonCode === 'other' ? 'reasonNeeded' : 'reasonLabel')}</span>
                   <textarea
                     className="sls-ret-reason-textarea"
                     placeholder={t('reasonPlaceholder')}

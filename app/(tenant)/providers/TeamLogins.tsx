@@ -8,6 +8,7 @@ import { PhoneField } from '../components/PhoneField';
 import { useDialog } from '../../shared/a11y/useDialog';
 import { copyToClipboard } from '../lib/copy-to-clipboard';
 import { toStoredPhone } from '../lib/phone';
+import { inviteBody } from './invite-body';
 import { usePhoneProblem } from '../lib/use-phone-problem';
 import { IconClose, IconWhatsApp } from '../components/icons';
 import { waDigits } from '../components/BookingSheet';
@@ -187,14 +188,7 @@ export function InviteSheet({
       const invite = await api.createTeamInvite(
         jointOwner
           ? { phone: e164, name: name.trim(), jointOwner: true }
-          : {
-              phone: e164,
-              role,
-              providerId: role === 'staff' ? providerId : null,
-              locationId: role === 'receptionist' && multiBranch ? locationId : null,
-              name: (role === 'receptionist' || role === 'manager') && name.trim() ? name.trim() : null,
-              ...(roles ? { tenantRoleId } : {}),
-            },
+          : inviteBody({ phone: e164, role, providerId, locationId, multiBranch, name, ...(roles ? { tenantRoleId } : {}) }),
       );
       // The normalised number, not what was typed — it is the one the invite is actually for, and the one they
       // will sign in with.

@@ -141,8 +141,8 @@ describe('what the till sends and collects', () => {
   });
 
   it('records what the customer handed over, which is not the legs plus the products any more', () => {
-    // Jira GRW-735 — and when offers came off, likewise.
-    expect(flow).toMatch(/paidMinor: redeemPoints > 0 \|\| \(offersHere && billOffers\.offersMinor > 0\) \? dueMinor :/);
+    // Jira GRW-735 — and when offers came off, likewise. The rule itself is paid-amount.ts, with its own tests.
+    expect(flow).toMatch(/paidMinor: paidOnBill\(\{[^}]*pointsUsed: redeemPoints > 0,\s*offersTaken: offersHere && billOffers\.offersMinor > 0,/);
   });
 });
 

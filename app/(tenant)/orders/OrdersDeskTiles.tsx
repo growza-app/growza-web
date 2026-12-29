@@ -56,7 +56,7 @@ export function OrdersDeskTiles() {
   if (!wide || !home) return null;
 
   const money = (minor: number) => formatMoney(minor, 'INR', locale);
-  const modes = (home.today.byPaymentMode ?? []).filter((m) => m.revenueMinor > 0);
+  const modes = (home.today.byPaymentMode ?? []).filter((m) => m.revenueMinor !== 0);
   const topReason = returns?.byReason.reduce<ReturnsReportPage['byReason'][number] | null>((top, r) => (!top || r.returns > top.returns ? r : top), null);
   // A reason this build has no word for is shown as the data spells it.
   const reasonWord = (key: string) => {

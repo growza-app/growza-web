@@ -1,5 +1,6 @@
 import type { ProductSizes, Size, SizeAxis, SizeGridCell } from '../../../lib/api-types';
 import { sizeLabel } from '../../../lib/till-sizes';
+import { countProblem, readNewCount } from '../../typed-count';
 
 /**
  * Jira GRW-598 — the sizes grid, as plain data and pure functions.
@@ -190,8 +191,8 @@ export interface GridProblem {
   label: string;
 }
 
-/** A count is blank (not stocked) or a whole number from 0 up. */
-export const countOk = (text: string): boolean => text.trim() === '' || /^\d{1,7}$/.test(text.trim());
+/** A count is blank (not stocked) or what "Add a product" takes: a whole number from 0 to 1,000,000 (QA, 29 Dec 2026). */
+export const countOk = (text: string): boolean => countProblem(text) === null;
 /** A price is blank (the product's own) or a number from 0 up, to the paisa. */
 export const priceOk = (text: string): boolean => text.trim() === '' || (/^\d+(\.\d{1,2})?$/.test(text.trim()) && Number(text) <= 1_000_000);
 
@@ -217,9 +218,6 @@ export function problems(state: GridState): GridProblem[] {
 export function anyStocked(state: GridState, baseline: Baseline): boolean {
   return toRequest(state, baseline).cells.length > 0;
 }
-
-/** What may be typed in a count box: digits, and a point so a decimal is SEEN (and refused) instead of quietly becoming a bigger number. */
-export const cleanCount = (text: string): string => text.replace(/[^\d.]/g, '').slice(0, 8);
 
 /** What may be typed in a price box. */
 export const cleanPrice = (text: string): string => text.replace(/[^\d.]/g, '').slice(0, 10);
@@ -340,7 +338,8 @@ export function toRequest(state: GridState, baseline: Baseline): { axes: SizeAxi
       const typed = (state.counts[key] ?? '').trim();
       if (typed === '') continue;
       const was = byKey.get(key);
-      const count = Number(typed);
+      // Save is off while a count is refused (`problems`); were one sent, it is not a number, so the server refuses the save.
+      const count = readNewCount(typed) ?? Number.NaN;
       // A retired size comes back only when the owner changed its count; left alone it stays retired.
       if (was && !was.active && count === was.stock) continue;
       const cell: SizeGridCell = { option1: row, ...(col !== null ? { option2: col } : {}) };
@@ -375,7 +374,7 @@ export function isDirty(state: GridState, baseline: Baseline): boolean {
       const typed = (state.counts[key] ?? '').trim();
       const was = byKey.get(key);
       if (typed !== '') stocked.add(key);
-      if (typed !== '' && (!was || Number(typed) !== was.stock)) return true;
+      if (typed !== '' && (!was || readNewCount(typed) !== was.stock)) return true;
     }
   }
   return baseline.sizes.some((s) => s.active && !stocked.has(cellKey(s.option1, s.option2 ?? firstCol)));

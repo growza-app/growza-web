@@ -14,7 +14,8 @@ import { productMatchable } from '../lib/product-match';
 import { ProductCategoriesDropdown } from './DeskProductCategories';
 import { CountSizesSheet, sizesCountedLine } from './CountSizesSheet';
 import { anySizeCounted, anySizeInvalid, changedSizes, draftOf, isSizedProduct, restorable, sizeGap, sizeLines, sizesOf } from './count-sizes';
-import { matchesCategories, shelfWorthMinor, stockTone } from './ProductsList';
+import { matchesCategories, shelfWorthMinor } from './ProductsList';
+import { stockTone } from './stock-tone';
 
 /**
  * Jira GRW-574 (part 4 · 0123) — count a branch's shelf in one pass.

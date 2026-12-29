@@ -282,7 +282,10 @@ describe('the branch Home shows', () => {
 
   it('a failed read of the picked branch is an error, never the last branch\'s figures', () => {
     expect(owner).toMatch(/\{data && \(dataIsForBranch \|\| !failed\) \? <MoneyHero/);
-    expect(owner).toMatch(/failed && !dataIsForBranch \? <CardError t=\{t\} \/> : <AttentionList/);
+    // The products are a read of their own: they stay, the overview's rows do not (code review, 29 Dec 2026).
+    expect(owner).toContain('const attentionFailed = failed && !dataIsForBranch;');
+    expect(owner).toContain('{attentionFailed ? <CardError t={t} /> : null}');
+    expect(owner).toContain('...(attentionFailed ? [] : attention),');
   });
 });
 

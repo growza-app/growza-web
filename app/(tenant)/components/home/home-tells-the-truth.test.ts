@@ -36,7 +36,8 @@ describe('the owner Home shows only what was counted', () => {
 
   it('reads shelf stock only for stock alerts, never as a sales figure', () => {
     expect(home).not.toMatch(/pr\.sold \?\? 0\) \* Number\(pr\.priceMinor/);
-    expect(home).toMatch(/const out = list\.filter\(\(pr\) => pr\.stock <= 0\);/);
+    // By the Stock list's own rule (code review, 2026-12-29), so the alert's number is what its link opens.
+    expect(home).toContain('productLines(shelf, { branch, branches: branchContext.branches }, t)');
   });
 
   it('has no Start that only one browser tab knows about', () => {
@@ -56,9 +57,8 @@ describe('the owner Home shows only what was counted', () => {
     expect(home).toMatch(/rst-pill is-primary" href="\/appointments\/new\?mode=now"/);
   });
 
-  it('makes the desk-only reads only where the desk Home is drawn', () => {
-    expect(home).toMatch(/const DESK_QUERY = '\(min-width: 1101px\)'/);
-    expect(home).toMatch(/if \(!branchContext\.ready \|\| !deskHome\) return;/);
+  it('reads the products for whoever may open them, on the phone as well: its attention list says them (QA, 29 Dec 2026)', () => {
+    expect(home).toMatch(/if \(!branchContext\.ready \|\| !seesProducts\) return;/);
   });
 });
 

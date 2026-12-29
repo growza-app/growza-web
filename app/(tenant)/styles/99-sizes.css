@@ -285,6 +285,13 @@
   height: 0.85rem;
 }
 
+/* QA, 29 Dec 2026 — a size of one long word breaks inside its chip instead of widening a 344px page. */
+.szg-val-chip-text,
+.szg-preset-chip {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* Colour swatch dots using rgb() so no raw hex is ever used. */
 .szg-swatch {
   display: inline-block;
@@ -534,6 +541,15 @@
   background: var(--danger-soft);
 }
 
+/* QA, 29 Dec 2026 — why a count is refused, under its box: it wraps, so one word of it does not push a 344px grid sideways. */
+.szg-count-error {
+  display: block;
+  min-width: 8rem;
+  max-width: 12rem;
+  margin-inline: auto;
+  white-space: normal;
+}
+
 .szg-foot-row th,
 .szg-foot-row td {
   border-bottom: 0;
@@ -624,8 +640,14 @@
     padding: var(--sp-1);
   }
 
-  .szg-corner,
-  .szg-rowhead {
+  /* QA, 29 Dec 2026 — 44px for a thumb: the Quick add chips were 36. */
+  .szg-preset-chip {
+    min-height: 2.75rem;
+  }
+
+  /* Two classes, to win over the nowrap of `.szg-table th`: with one, a long size name never wrapped. */
+  .szg-table .szg-corner,
+  .szg-table .szg-rowhead {
     min-width: 4.5rem;
     white-space: normal;
     overflow-wrap: anywhere;

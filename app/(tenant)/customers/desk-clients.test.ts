@@ -32,7 +32,8 @@ describe('Clients on a desk', () => {
     expect(client).toContain("onClick={() => pickBand(on ? 'all' : s)}");
     expect(client).toMatch(/className=\{`cust-desk-band \$\{on \? 'is-on' : ''\}`\}\s*aria-pressed=\{on\}/);
     // A drifted band opens highest-spend-first, as the phone's cards do.
-    expect(client).toMatch(/const pickBand = \(s: CustomerStatusFilter\) => \{\s*setStatus\(s\);[\s\S]*?setSort\(s === 'all' \|\| s === 'active' \? 'recent' : 'spent'\);/);
+    // Owner, 29 Dec 2026 — biggest spender first for whoever sees the spend (`callListSort`, lib/customer-spend.ts).
+    expect(client).toMatch(/const pickBand = \(s: CustomerStatusFilter\) => \{\s*setStatus\(s\);[\s\S]*?setSort\(s === 'all' \|\| s === 'active' \? 'recent' : callListSort\(seesSpend\)\);/);
   });
 
   /** Owner, 13 Nov 2026 — the figures open their own lists on a laptop too. */

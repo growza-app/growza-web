@@ -1832,7 +1832,7 @@ button.shp-hero-pill {
 .rst-kpi-refund {
   display: inline-block;
   margin-top: var(--sp-2);
-  color: var(--amber-ink);
+  color: #fff;
   font-size: var(--fs-2);
   font-weight: 600;
   text-decoration: none;
