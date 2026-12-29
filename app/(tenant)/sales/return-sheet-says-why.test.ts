@@ -34,8 +34,15 @@ const bill = {
 describe('a refused return says why where the person is looking', () => {
   it('each refusal is brought into view, the same one a second time too', async () => {
     const answers = ['This bill has changed.', 'This bill has changed.'];
-    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error: answers.shift() }), { status: 400, headers: { 'content-type': 'application/json' } }));
+    const json = (body: object, status: number) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    vi.stubGlobal('fetch', async (url: unknown) =>
+      String(url).endsWith('/returns/quote')
+        ? json({ refundMinor: 45000, taxRefundMinor: 0, items: [{ productId: 'a', name: 'SG batting gloves', qty: 1, refundMinor: 45000, taxMinor: 0 }] }, 200)
+        : json({ error: answers.shift() }, 400),
+    );
     const sheet = run(ReturnProductSheet, { bills: [bill], initialBill: bill, timezone: 'Asia/Kolkata', todayISO: '2026-12-29', returnWindowDays: 7, onClose: () => {}, onReturned: () => {} } as Parameters<typeof ReturnProductSheet>[0]);
+    // The refund is asked a moment after the pieces are picked.
+    await new Promise((done) => setTimeout(done, 300));
     await sheet.press(/^Continue/);
     const why = () => sheet.all('div').find((n) => n.props.className === 'sls-ret-error');
     expect(why()).toBeUndefined();

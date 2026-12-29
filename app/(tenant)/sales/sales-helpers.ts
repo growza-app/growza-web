@@ -91,6 +91,14 @@ export function nothingWentBack(products: readonly VisitProductLine[], item: { p
   return restock || products.some((p) => p.productGone && lineReturnId(p) === item.productId);
 }
 
+/** QA, 2026-12-29 — a line somebody bought: the GST added on top and the service charge are money on the bill, never an item to return or count. */
+export function isItemLine(p: { kind?: string }): boolean {
+  return (p.kind ?? 'item') === 'item';
+}
+export function itemLines<T extends { kind?: string }>(lines: readonly T[]): T[] {
+  return lines.filter(isItemLine);
+}
+
 /** Remaining returnable units on a `visit_product` line (`qty - returnedQty`). */
 export function lineRemainingQty(p: VisitProductLine): number {
   const sold = Math.max(0, Number(p.qty || 0));

@@ -16,7 +16,7 @@ import { billOff, linesAreAsDrawn, orderLineAmounts, pointsSpentOn } from '../..
 import { ReturnProductSheet, type ReturnableSaleBill } from '../../sales/ReturnProductSheet';
 import { KNOWN_STATES } from '../../lib/orders-filter';
 import { useAreas, useSession, useWritable } from '../../components/SessionProvider';
-import { computeReturnWindow } from '../../sales/sales-helpers';
+import { computeReturnWindow, isItemLine, itemLines } from '../../sales/sales-helpers';
 import { returnReasonShown } from '../../lib/return-reasons';
 import { intlLocale } from '../../lib/format';
 import { SwapSizeSheet } from './SwapSizeSheet';
@@ -289,8 +289,8 @@ export function OrderClient({
           clientName: nameOrNumber(order.client?.name ?? order.buyer?.name, order.client?.phone, t('list.noName')),
           clientPhone: null,
           billNo: order.billNo ?? null,
-          // Jira GRW-724 — the service charge is not a dish to bring back: it is refunded in proportion with the dishes that are.
-          products: order.lines.filter((l) => l.kind !== 'service_charge').map((l) => ({
+          // Jira GRW-724 — the service charge is not a dish to bring back, nor is the GST added on top: each goes back with the dishes that do.
+          products: itemLines(order.lines).filter((l) => !l.cancelReason).map((l) => ({
             id: l.id,
             productId: l.productId,
             // A sized line is named by its own id (lineReturnId), which needs the size here: without it a sized line was named by its
@@ -306,6 +306,7 @@ export function OrderClient({
             barcode: l.barcode,
             productGone: l.productGone,
           })),
+          productsPaidMinor: order.lines.reduce((n, l) => n + Number(l.paidMinor), 0),
           totalMinor: order.totalMinor!,
           paymentModes: order.payments?.map((p) => p.mode),
         }
@@ -452,12 +453,14 @@ export function OrderClient({
                   <li key={l.id}>
                     <span className="ord-d-line-name">
                       {l.name}
-                      {l.returnedQty - l.swappedQty > 0 ? <span className="ord-d-quiet"> · {t('detail.cameBack', { count: l.returnedQty - l.swappedQty })}</span> : null}
+                      {/* QA, 2026-12-29 — taken off before it was paid for: it read "× 3 ₹0", a dish sold for nothing. */}
+                      {l.cancelReason ? <span className="ord-d-quiet"> · {t('detail.takenOff', { reason: l.cancelReason })}</span> : null}
+                      {isItemLine(l) && l.returnedQty - l.swappedQty > 0 ? <span className="ord-d-quiet"> · {t('detail.cameBack', { count: l.returnedQty - l.swappedQty })}</span> : null}
                       {l.swappedQty > 0 ? <span className="ord-d-quiet"> · {t('detail.swap.swapped', { count: l.swappedQty })}</span> : null}
                       {l.swappedFromId ? <span className="ord-d-quiet"> · {t('detail.swap.swappedFrom', { name: sizeIn(order.lines.find((o) => o.id === l.swappedFromId)?.name ?? '') })}</span> : null}
                     </span>
-                    <span className="ord-d-line-qty">{t('detail.times', { count: l.qty })}</span>
-                    {l.paidMinor !== undefined ? <span className="ord-d-line-amount">{money(lineAmounts[i]!)}</span> : null}
+                    <span className="ord-d-line-qty">{isItemLine(l) ? t('detail.times', { count: l.qty }) : ''}</span>
+                    {l.cancelReason ? null : l.paidMinor !== undefined ? <span className="ord-d-line-amount">{money(lineAmounts[i]!)}</span> : null}
                     {canSwap && l.swappable ? (
                       <button type="button" className="btn btn-ghost ord-d-line-swap" onClick={() => setSwapping(l.id)}>
                         {t('detail.swap.action')}
@@ -756,7 +759,8 @@ export function OrderClient({
               <li key={i}>
                 <span>
                   {h.kind === 'status_change'
-                    ? t('detail.movedTo', { state: stateWord(h.to ?? '') })
+                    ? // Something done to the order that moved it nowhere (a dish taken off, a table changed) read "Unknown · by Asha".
+                      h.to ? t('detail.movedTo', { state: stateWord(h.to) }) : t('detail.orderChanged')
                     : h.kind === 'client_attached'
                       ? t('detail.clientAttached', { customer: nouns.customer })
                       : h.kind === 'exchange'

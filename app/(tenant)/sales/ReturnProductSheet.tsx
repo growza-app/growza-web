@@ -43,7 +43,7 @@ import {
   findBillByRef,
   findProductLineByCode,
   formatBillRef,
-  lineRefundMinorForQty,
+  itemLines,
   lineRemainingQty,
   lineReturnId,
   nothingWentBack,
@@ -52,6 +52,8 @@ import {
   visitKeyFromGroupKey,
   type RefundMode,
 } from './sales-helpers';
+import { moneyWorkedOutHere } from './return-money';
+import { useReturnQuote } from './use-return-quote';
 
 export interface ReturnableSaleBill {
   key: string;
@@ -66,10 +68,15 @@ export interface ReturnableSaleBill {
   /** Owner, 2026-12-02 — the bill's own number ("SSH/2026-27/0042"): what a shop's customer brings back. */
   billNo?: string | null;
   products: VisitProductLine[];
+  /** What was paid for the products, the GST added on top and the service charge with them. Absent: the products' own. */
+  productsPaidMinor?: number;
   totalMinor: number;
   /** How the bill was paid, for the refund's default. */
   paymentModes?: string[];
 }
+
+/** QA, 2026-12-29 — "GST" and the service charge stood among the products, and could be returned alone. Only what was bought is offered. */
+const withItemsOnly = (b: ReturnableSaleBill): ReturnableSaleBill => ({ ...b, products: itemLines(b.products) });
 
 function buildInitialQtyMap(bill: ReturnableSaleBill | null, scannedCode?: string): Record<string, number> {
   if (!bill) return {};
@@ -77,7 +84,7 @@ function buildInitialQtyMap(bill: ReturnableSaleBill | null, scannedCode?: strin
     const matched = findProductLineByCode(bill.products, scannedCode);
     if (matched && lineRemainingQty(matched) > 0) return { [lineReturnId(matched)]: 1 };
   }
-  const returnable = bill.products.filter((p) => lineRemainingQty(p) > 0);
+  const returnable = itemLines(bill.products).filter((p) => lineRemainingQty(p) > 0);
   if (returnable.length === 1 && lineRemainingQty(returnable[0]!) === 1) {
     return { [lineReturnId(returnable[0]!)]: 1 };
   }
@@ -119,11 +126,11 @@ export function ReturnProductSheet({
   const dialogRef = useRef<HTMLDivElement>(null);
   useDialog(dialogRef, { onClose });
 
-  const productBills = useMemo(() => bills.filter((b) => b.products.length > 0), [bills]);
+  const productBills = useMemo(() => bills.map(withItemsOnly).filter((b) => b.products.length > 0), [bills]);
 
   const defaultBill = useMemo(
     () =>
-      initialBill ??
+      (initialBill ? withItemsOnly(initialBill) : null) ??
       productBills.find(
         (b) =>
           computeReturnWindow(b.dayISO, todayISO, returnWindowDays).eligible &&
@@ -149,11 +156,11 @@ export function ReturnProductSheet({
   // A kitchen (`catalog.stock_counted` off) has no shelf: "Put it back" and "Damaged" are the same thing there, so
   // the choice is not offered and the API ignores it. The refund, the reason and the record are unchanged.
   const counted = useAreas().stock;
-  // Owner, 2026-12-02 — a shop's bills go by their own number, not a token (billGoesByNumber).
+  // Owner, 2026-12-02 — a shop's bills are listed by their own number, not a token (billGoesByNumber).
   const shopBills = billGoesByNumber(useAreas());
-  // 344px check 2026-12-03 — the bill that is open is named the same way as in the list: a shop's by its own number.
+  // QA, 2026-12-29 — a bill goes by the number on its paper wherever it has one: that is what the customer holds.
   const billName = (b: { key: string; billNo?: string | null }) =>
-    shopBills && b.billNo ? t('billNo', { no: b.billNo }) : t('billPrefix', { ref: formatBillRef(b.key) });
+    b.billNo ? t('billNo', { no: b.billNo }) : t('billPrefix', { ref: formatBillRef(b.key) });
   const [refundMode, setRefundMode] = useState<RefundMode>(() => defaultRefundMode(defaultBill?.paymentModes));
   const [reason, setReason] = useState('');
   // Jira GRW-635 — why it came back, from the small set. Optional at the counter, where the shopkeeper is standing in front of the customer.
@@ -327,10 +334,34 @@ export function ReturnProductSheet({
     [selectedBill],
   );
 
-  const { selectedItemsCount, totalSelectedUnits, totalRefundMinor, selectedLines } = useMemo(
+  const { selectedItemsCount, totalSelectedUnits, selectedLines } = useMemo(
     () => computeReturnSelection(selectedBill?.products ?? [], qtyByLine),
     [selectedBill, qtyByLine],
   );
+  /*
+   * QA, 2026-12-29 — what goes back is the server's figure, the one the return records: worked out here it said ₹20 for one of a
+   * buy-1-get-1 pair that gives back ₹0, and left out the GST on top and the service charge. `null` while it is asked: no figure is said.
+   */
+  const items = selectedLines.map(({ id, qty }) => ({ productId: id, qty }));
+  const quote = useReturnQuote(selectedBill ? visitKeyFromGroupKey(selectedBill.key) : null, items);
+  const money = items.length === 0 || quote.older ? moneyWorkedOutHere(selectedLines) : quote.money;
+  const say = (minor: number | undefined) => (minor === undefined ? '…' : formatMoney(String(minor)));
+  const gstWords = (minor: number) => (minor > 0 ? t('withGst', { amount: formatMoney(String(minor)) }) : null);
+  /** What is in the total besides the prices: the GST added on top, the service charge. */
+  const alsoInTotal = money ? [gstWords(money.taxMinor), money.chargeMinor > 0 ? t('withServiceCharge', { amount: formatMoney(String(money.chargeMinor)) }) : null].filter(Boolean).join(' · ') : '';
+  const whyLess = (id: string) => {
+    const row = money?.rows[id];
+    return row && row.onlyWith !== null ? t('offerKept', { free: row.free, n: row.onlyWith }) : null;
+  };
+  const quoteProblem =
+    quote.problem !== null ? (
+      <div className="sls-ret-error" role="alert">
+        <p>{quote.problem || t('quoteFailed')}</p>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={quote.askAgain}>
+          {t('tryAgain')}
+        </button>
+      </div>
+    ) : null;
 
   // QA judge, 29 Dec 2026 — a line whose product was deleted puts nothing back: the condition and the counts leave it out, and it says so.
   const comingBack = selectedLines.filter(({ line }) => !line.productGone);
@@ -370,18 +401,12 @@ export function ReturnProductSheet({
   };
 
   const submitReturn = async (acknowledgeIssuedDocument = false) => {
-    if (!selectedBill || totalSelectedUnits <= 0 || !mayReturnBill || busy) return;
+    if (!selectedBill || totalSelectedUnits <= 0 || !mayReturnBill || busy || money === null) return;
     // "Something else" is a reason only with words; every way to confirm (including "Return anyway") stops here without them.
     if (reasonCode === 'other' && !reason.trim()) return;
     setBusy(true);
     setError(null);
     try {
-      const items = selectedBill.products
-        .map((p) => ({
-          productId: lineReturnId(p),
-          qty: Math.min(lineRemainingQty(p), Math.max(0, qtyByLine[lineReturnId(p)] ?? 0)),
-        }))
-        .filter((it) => it.qty > 0);
       const overrideReturnWindow = !billWindow.eligible && viewerIsOwner;
       // One id per return as the desk has it on screen: pressing Return again (or a retry after a lost answer) sends the
       // same id and the server returns nothing more; changing a line, the condition, the way or the note makes a new one.
@@ -391,6 +416,8 @@ export function ReturnProductSheet({
       );
       const res = await api.returnSaleProducts(visitKeyFromGroupKey(selectedBill.key), {
         items,
+        // An older API has not been asked, and takes no notice of it.
+        expectedRefundMinor: money.totalMinor,
         restock,
         refundMode,
         reason: reason.trim() || undefined,
@@ -411,6 +438,11 @@ export function ReturnProductSheet({
         const number = (err.body as { documentNumber?: unknown } | undefined)?.documentNumber;
         setIssuedKind(issuedDocKind(err.body));
         setIssuedDocument(typeof number === 'string' ? number : '');
+      } else if (err instanceof ApiError && err.code === 'refund_changed') {
+        // Somebody else returned a piece of this bill since: nothing was recorded, and the new figure is confirmed again.
+        quote.askAgain();
+        setIssuedDocument(null);
+        setError(t('refundChanged'));
       } else {
         setError(err instanceof ApiError ? err.message : tc('sheet.saveFailed'));
       }
@@ -418,6 +450,12 @@ export function ReturnProductSheet({
       setBusy(false);
     }
   };
+
+  // What the items recorded do not come to is the service charge's; an older API does not say what each took with it.
+  const doneChargeMinor =
+    completedResult && completedResult.items.every((it) => it.taxMinor !== undefined)
+      ? completedResult.refundMinor - completedResult.items.reduce((n, it) => n + it.refundMinor + (it.taxMinor ?? 0), 0)
+      : 0;
 
   const goBackFromHeader = () => {
     if (step === 2) {
@@ -551,10 +589,9 @@ export function ReturnProductSheet({
                     const win = computeReturnWindow(b.dayISO, todayISO, returnWindowDays);
                     const remUnits = b.products.reduce((s, p) => s + lineRemainingQty(p), 0);
                     const totalUnits = b.products.reduce((s, p) => s + Number(p.qty || 0), 0);
-                    const prdPaidMinor = b.products.reduce((s, p) => s + Number(p.paidMinor || 0), 0);
+                    const prdPaidMinor = b.productsPaidMinor ?? b.products.reduce((s, p) => s + Number(p.paidMinor || 0), 0);
                     const disabled = (!win.eligible && !viewerIsOwner) || remUnits <= 0;
                     const active = selectedBill?.key === b.key;
-                    const billRef = formatBillRef(b.key);
                     return (
                       <button
                         key={b.key}
@@ -577,7 +614,9 @@ export function ReturnProductSheet({
                           ) : null}
                           <strong className="sls-ret-bill-client">{b.clientName}</strong>
                           <span className="sls-ret-bill-when">
-                            #{billRef} · {formatBillWhen(b)}
+                            {/* A shop's card is already headed by the bill's number. */}
+                            {shopBills && b.billNo ? '' : `${b.billNo ? billName(b) : `#${formatBillRef(b.key)}`} · `}
+                            {formatBillWhen(b)}
                           </span>
                           <span className="sls-ret-bill-count">{t('itemsCount', { n: totalUnits })}</span>
                         </div>
@@ -666,6 +705,15 @@ export function ReturnProductSheet({
                       </div>
                     ) : null}
 
+                    {selectedLines.map(({ line, id }) =>
+                      whyLess(id) ? (
+                        <div key={id} className="sls-ret-scan-notice" role="status">
+                          {line.name}: {whyLess(id)}
+                        </div>
+                      ) : null,
+                    )}
+                    {quoteProblem}
+
                     {scanNotice ? (
                       <div className="sls-ret-scan-notice" role="status">
                         {scanNotice}
@@ -708,7 +756,7 @@ export function ReturnProductSheet({
                             const remaining = lineRemainingQty(p);
                             const alreadyRet = Number(p.returnedQty || 0);
                             const selectedQty = Math.min(remaining, Math.max(0, qtyByLine[id] ?? 0));
-                            const lineRefund = lineRefundMinorForQty(p, selectedQty);
+                            const lineRefund = selectedQty > 0 ? money?.rows[id]?.minor : 0;
                             const skuOrCode = p.sku ?? p.barcode ?? '—';
                             const canPickRow = mayReturnBill && remaining > 0 && !busy;
                             return (
@@ -792,7 +840,7 @@ export function ReturnProductSheet({
                                   )}
                                 </td>
                                 <td data-label={t('colRefundAmount')} className="is-right">
-                                  <strong className="sls-ret-line-refund">{formatMoney(String(lineRefund))}</strong>
+                                  <strong className="sls-ret-line-refund">{say(lineRefund)}</strong>
                                 </td>
                               </tr>
                             );
@@ -807,7 +855,8 @@ export function ReturnProductSheet({
                       <span className="sls-ret-foot-label">
                         {t('itemsSelectedSummary', { items: selectedItemsCount })}
                       </span>
-                      <strong className="sls-ret-foot-amount">{formatMoney(String(totalRefundMinor))}</strong>
+                      <strong className="sls-ret-foot-amount">{say(money?.totalMinor)}</strong>
+                      {alsoInTotal ? <span className="sls-ret-foot-label">{alsoInTotal}</span> : null}
                     </div>
                     <div className="sls-ret-foot-btns">
                       <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
@@ -849,7 +898,7 @@ export function ReturnProductSheet({
               <div className="sls-ret-review-sec sls-ret-review-items-sec">
                 <h3 className="sls-ret-review-heading">{t('itemsBeingReturned', { n: selectedLines.length })}</h3>
                 <div className="sls-ret-review-items-list">
-                  {selectedLines.map(({ line, id, qty, unitMinor, refundMinor }) => (
+                  {selectedLines.map(({ line, id, qty, unitMinor }) => (
                     <div key={id} className="sls-ret-review-item">
                       <span className="sls-ret-prd-thumb is-lg" aria-hidden="true">
                         <IconProducts />
@@ -860,11 +909,13 @@ export function ReturnProductSheet({
                           <span>{t('skuLabel', { sku: line.sku ?? line.barcode ?? '' })}</span>
                         ) : null}
                         <span>{t('eachPrice', { price: formatMoney(String(unitMinor)) })}</span>
+                        {gstWords(money?.rows[id]?.taxMinor ?? 0) ? <span>{gstWords(money?.rows[id]?.taxMinor ?? 0)}</span> : null}
+                        {whyLess(id) ? <span className="sls-ret-gone-note">{whyLess(id)}</span> : null}
                         {counted && line.productGone ? <span className="sls-ret-gone-note">{t('productGone')}</span> : null}
                       </div>
                       <div className="sls-ret-review-item-right">
                         <span>{t('qtyShort', { n: qty })}</span>
-                        <strong>{formatMoney(String(refundMinor))}</strong>
+                        <strong>{say(money?.rows[id]?.minor)}</strong>
                       </div>
                     </div>
                   ))}
@@ -873,7 +924,8 @@ export function ReturnProductSheet({
 
               <div className="sls-ret-review-total">
                 <span>{t('totalRefundLabel')}</span>
-                <strong>{formatMoney(String(totalRefundMinor))}</strong>
+                <strong>{say(money?.totalMinor)}</strong>
+                {alsoInTotal ? <span>{alsoInTotal}</span> : null}
               </div>
             </div>
 
@@ -1004,6 +1056,7 @@ export function ReturnProductSheet({
                   </div>
                 ) : null}
 
+                {quoteProblem}
                 {error ? (
                   <div className="sls-ret-error" role="alert" ref={errorRef}>
                     {error}
@@ -1029,13 +1082,13 @@ export function ReturnProductSheet({
                   <button
                     type="button"
                     className="btn"
-                    disabled={totalSelectedUnits <= 0 || !mayReturnBill || busy || (reasonCode === 'other' && !reason.trim()) || needsWriteOffReason}
+                    disabled={totalSelectedUnits <= 0 || !mayReturnBill || busy || money === null || (reasonCode === 'other' && !reason.trim()) || needsWriteOffReason}
                     onClick={() => void submitReturn()}
                   >
                     {busy
                       ? t('saving')
-                      : totalRefundMinor > 0
-                        ? t('confirmWithAmount', { amount: formatMoney(String(totalRefundMinor)) })
+                      : money !== null && money.totalMinor > 0
+                        ? t('confirmWithAmount', { amount: formatMoney(String(money.totalMinor)) })
                         : t('confirm')}
                   </button>
                 </div>
@@ -1055,7 +1108,7 @@ export function ReturnProductSheet({
                 <div>
                   <h3 className="sls-ret-done-title">{t('doneTitle')}</h3>
                   <p className="sls-ret-done-sub">
-                    {t('doneRef', { ref: formatBillRef(completedResult.visitKey) })} · {selectedBill.clientName} ·{' '}
+                    {selectedBill.billNo ? billName(selectedBill) : t('doneRef', { ref: formatBillRef(completedResult.visitKey) })} · {selectedBill.clientName} ·{' '}
                     {t(`refundModes.${completedResult.refundMode}`)}
                   </p>
                 </div>
@@ -1074,9 +1127,17 @@ export function ReturnProductSheet({
                         {counted ? <> · {it.restocked ? t('restockShelf') : nothingWentBack(selectedBill.products, it, restock) ? t('productGoneDone') : t('damagedOpened')}</> : null}
                       </span>
                     </div>
-                    <strong>{formatMoney(String(it.refundMinor))}</strong>
+                    <strong>{formatMoney(String(it.refundMinor + (it.taxMinor ?? 0)))}</strong>
                   </div>
                 ))}
+                {doneChargeMinor > 0 ? (
+                  <div className="sls-ret-done-item">
+                    <div>
+                      <strong>{t('serviceCharge')}</strong>
+                    </div>
+                    <strong>{formatMoney(String(doneChargeMinor))}</strong>
+                  </div>
+                ) : null}
               </div>
               {completedResult.items.some((it) => it.sizeRemoved) ? (
                 <p className="sls-ret-reason-count" role="status">

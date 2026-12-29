@@ -524,6 +524,7 @@ function QueueTokenPayScreen({
           ownerOnlyFree={!isOwner}
           listMinor={foodMinor}
           current={billOff.offMinor > 0 ? billOff : null}
+          askFor={offers.taxOnTop ? (discountMinor) => ({ saleId: token.id, couponCode, discountMinor, redeemMinor: redeemMinorAsked }) : undefined}
           onApply={(offMinor, pct) => {
             setBillOff({ offMinor, pct });
             setDiscountOpen(false);

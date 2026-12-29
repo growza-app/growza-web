@@ -4034,7 +4034,9 @@
       "reasonLabel": "Reason (needed)",
       "reasonHint": "Why is the whole bill free? 3 to 200 letters. It is kept on the bill.",
       "remove": "Remove discount",
-      "apply": "Apply"
+      "apply": "Apply",
+      "previewPlusGst": "−{off} · Total {total} + GST",
+      "billIsPlusGst": "The bill is {bill} + GST"
     },
     "from": {
       "completeShort": "Complete order",
@@ -4316,7 +4318,9 @@
     "nameLabel": "Name",
     "saveName": "Save",
     "cancelName": "Cancel",
-    "nameNotSaved": "Name not saved. Try again."
+    "nameNotSaved": "Name not saved. Try again.",
+    "withGst": "with GST",
+    "plusGst": "+ GST"
   },
   "help": {
     "title": "Help",
@@ -6617,7 +6621,14 @@
       "dineIn": "Dine-in",
       "takeaway": "Takeaway",
       "tokenNo": "Token #{n}",
-      "billNo": "Bill {no}"
+      "billNo": "Bill {no}",
+      "withGst": "with {amount} GST",
+      "withServiceCharge": "with {amount} service charge",
+      "serviceCharge": "Service charge",
+      "offerKept": "{free, plural, one {The free one stays only with} other {The free ones stay only with}} {n, plural, =2 {two} =3 {three} other {#}}, so less goes back.",
+      "quoteFailed": "Could not work out the refund.",
+      "tryAgain": "Try again",
+      "refundChanged": "The refund changed: something on this bill was returned just now. Check the new amount and confirm again."
     }
   },
   "orders": {
@@ -6842,7 +6853,9 @@
       "placedApp": "Taken from {channel}",
       "offline": "Taken while the till was offline.",
       "offlineLate": "Taken while the till was offline, and sent more than a day later. Check it.",
-      "appOrderRef": "order {ref}"
+      "appOrderRef": "order {ref}",
+      "takenOff": "Taken off: {reason}",
+      "orderChanged": "Order changed"
     },
     "import": {
       "title": "Import orders",
@@ -6969,7 +6982,8 @@
       "reasonShort": "Reason: {reason}",
       "modeOther": "Other",
       "noItems": "Return",
-      "undeliveredShort": "came back undelivered"
+      "undeliveredShort": "came back undelivered",
+      "fromBillNo": "Bill {no} · sold {date}"
     },
     "returnsLink": "Returns",
     "bringIn": {

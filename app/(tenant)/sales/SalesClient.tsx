@@ -41,6 +41,7 @@ import {
   findProductLineByCode,
   lineNetPaidMinor,
   lineRefundMinorForQty,
+  itemLines,
   lineRemainingQty,
   lineReturnId,
   MAX_SALES_DATE_YEARS,
@@ -183,6 +184,8 @@ export interface SaleRow {
   paymentModes: string[];
   servicesMinor: number;
   productsMinor: number;
+  /** What was paid for the products before anything came back, the GST added on top and the service charge with them. */
+  productsPaidMinor: number;
   returnedMinor: number;
   totalMinor: number;
 }
@@ -208,12 +211,15 @@ export function buildSaleRows(appointments: readonly Appointment[], timezone: st
       continue;
     }
     const completedLegs = g.appointments.filter((a) => a.status === 'completed');
-    const products = g.products ?? [];
-    if (completedLegs.length === 0 && products.length === 0) continue;
+    // QA, 2026-12-29 — the GST added on top and the service charge are in the money, and never among the products sold or counted.
+    const charged = g.products ?? [];
+    const products = itemLines(charged);
+    if (completedLegs.length === 0 && charged.length === 0) continue;
 
     const { totalMinor: servicesMinor } = completedLegs.length > 0 ? bookingBill(completedLegs) : { totalMinor: 0 };
-    const productsMinor = products.reduce((sum, p) => sum + lineNetPaidMinor(p), 0);
-    const returnedMinor = products.reduce((sum, p) => sum + Math.max(0, Number(p.returnedMinor || 0)), 0);
+    const productsMinor = charged.reduce((sum, p) => sum + lineNetPaidMinor(p), 0);
+    const productsPaidMinor = charged.reduce((sum, p) => sum + Math.max(0, Number(p.paidMinor || 0)), 0);
+    const returnedMinor = charged.reduce((sum, p) => sum + Math.max(0, Number(p.returnedMinor || 0)), 0);
     const totalMinor = servicesMinor + productsMinor;
     const productUnits = products.reduce((sum, p) => sum + lineRemainingQty(p), 0);
     const returnedUnits = products.reduce((sum, p) => sum + Math.max(0, Number(p.returnedQty || 0)), 0);
@@ -258,6 +264,7 @@ export function buildSaleRows(appointments: readonly Appointment[], timezone: st
       paymentModes,
       servicesMinor,
       productsMinor,
+      productsPaidMinor,
       returnedMinor,
       totalMinor,
     });

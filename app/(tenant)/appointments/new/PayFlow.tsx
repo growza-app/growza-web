@@ -901,20 +901,22 @@ export function PayFlow({
   const offersHere = Boolean(productsOnly && location && !fromApp && !atTable && !addingTo && !token && !visit && lines.length > 0 && lines.every((l) => l.product && !l.pkg));
   const couponOn = couponCode !== null && couponLost === null;
   const onBill = offersOnBill(baseAmounts, totalMinor, couponOn);
-  const offersAsk = offersHere
-    ? {
-        location: location!,
-        products: groupProductLines(lines, onBill.amounts).map((p) => ({ productId: p.productId, qty: p.qty, paidMinor: p.paidMinor })),
-        couponCode: couponOn ? couponCode : null,
-        discountMinor: onBill.discountMinor,
-        customerId: client.kind === 'existing' ? client.id : null,
-        // L2 — a new guest's number, typed here: a per-guest coupon can be counted against them, so it is quoted (else refused, with the reason).
-        ...(client.kind === 'named' && client.phone ? { customerPhone: client.phone } : {}),
-        redeemMinor: pointsAsked,
-        orderType: tablesHere && orderTab === 'dine_in' ? ('dine_in' as const) : ('takeaway' as const),
-      }
-    : null;
-  const billOffers = useBillOffers(offersAsk);
+  /** The question about this bill at a total of `atMinor`: the one it has, or the one a discount being typed would give it. */
+  const offersAskAt = (atMinor: number) => {
+    const at = offersOnBill(baseAmounts, atMinor, couponOn);
+    return {
+      location: location!,
+      products: groupProductLines(lines, at.amounts).map((p) => ({ productId: p.productId, qty: p.qty, paidMinor: p.paidMinor })),
+      couponCode: couponOn ? couponCode : null,
+      discountMinor: at.discountMinor,
+      customerId: client.kind === 'existing' ? client.id : null,
+      // L2 — a new guest's number, typed here: a per-guest coupon can be counted against them, so it is quoted (else refused, with the reason).
+      ...(client.kind === 'named' && client.phone ? { customerPhone: client.phone } : {}),
+      redeemMinor: pointsAsked,
+      orderType: tablesHere && orderTab === 'dine_in' ? ('dine_in' as const) : ('takeaway' as const),
+    };
+  };
+  const billOffers = useBillOffers(offersHere ? offersAskAt(totalMinor) : null);
   useEffect(() => {
     if (!couponOn || billOffers.checking || !billOffers.coupon) return;
     if (billOffers.kept === 'discount') setCouponLost(billOffers.coupon.name);
@@ -2689,6 +2691,7 @@ export function PayFlow({
       ownerOnlyFree={!isOwner}
       listMinor={listMinor}
       current={billOffMinor > 0 ? { pct: offPct, offMinor: billOffMinor } : null}
+      askFor={billOffers.taxOnTop ? (offMinor) => offersAskAt(listMinor - offMinor) : undefined}
       onApply={(offMinor, pct) => {
         setOverride(offMinor > 0 ? listMinor - offMinor : null);
         setDiscountPct(pct);
@@ -4155,6 +4158,8 @@ export function PayFlow({
           <button type="button" className="pf-total-label pf-total-label-tap" onClick={() => setBillOpen(true)}>
             <span className="pf-total-words">
               {t('onBill', { count: lines.length })}
+              {/* QA, 2026-12-29 — the figure below is the amount to be taken, the GST added on top in it; while it is asked, GST is still to come. */}
+              {offersHere && billOffers.taxOnTopLast ? ` · ${t(taxOnTopNow ? 'withGst' : 'plusGst')}` : ''}
               {override !== null && override !== listMinor ? ` · ${t('billAddsUp', { amount: money(listMinor) })}` : ''}
               {/* A no-break space after the dot: a plain one sits at the end of an inline box and collapses away. */}
               {' · '}
@@ -4171,7 +4176,7 @@ export function PayFlow({
           onClick={() => setKeypad(rupeesText(totalMinor))}
           disabled={lines.length === 0}
         >
-          <strong className="pf-total-figure">{money(totalMinor)}</strong>
+          <strong className="pf-total-figure">{money(taxOnTopNow ? dueMinor : totalMinor)}</strong>
         </button>
         {/*
           Two things stop Next, and each says which (owner, 2026-10-10). `aria-disabled` rather than `disabled`:
@@ -4214,6 +4219,7 @@ export function PayFlow({
           lines={lines}
           listMinor={listMinor}
           totalMinor={totalMinor}
+          dueMinor={taxOnTopNow ? dueMinor : undefined}
           onLess={(serviceId) => {
             oneLess(serviceId);
             if (lines.length === 1) setBillOpen(false);

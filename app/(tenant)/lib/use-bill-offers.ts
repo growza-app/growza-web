@@ -92,6 +92,8 @@ export function useBillOffers(ask: OffersAsk, again = 0) {
     billMinor: fresh?.billMinor ?? null,
     /** Jira GRW-736 — GST added on top: what the guest pays is the server's figure, with it. */
     taxOnTop: Boolean(fresh?.taxOnTop),
+    /** And as last heard, while a changed bill is being asked about: the till can say GST is still to come on the figure it has. */
+    taxOnTopLast: Boolean(answer?.quote?.taxOnTop),
     taxMinor: fresh?.taxMinor ?? 0,
     dueMinor: fresh?.dueMinor ?? null,
     /** QA of the overnight stack (item 7) — the printed bill asks for another amount than this payment: print it again. */

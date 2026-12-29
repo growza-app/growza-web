@@ -452,8 +452,11 @@ describe('what the till asks about its offers', () => {
   it('the till asks so', () => {
     const flow = readFileSync(resolve(__dirname, 'PayFlow.tsx'), 'utf8');
     expect(flow).toContain('const onBill = offersOnBill(baseAmounts, totalMinor, couponOn);');
-    expect(flow).toContain('products: groupProductLines(lines, onBill.amounts)');
-    expect(flow).toContain('discountMinor: onBill.discountMinor,');
+    // QA, 2026-12-29 — the same question for the total it has and for a discount being typed.
+    expect(flow).toContain('useBillOffers(offersHere ? offersAskAt(totalMinor) : null)');
+    expect(flow).toContain('const at = offersOnBill(baseAmounts, atMinor, couponOn);');
+    expect(flow).toContain('products: groupProductLines(lines, at.amounts)');
+    expect(flow).toContain('discountMinor: at.discountMinor,');
     expect(flow).not.toContain('discountMinor: listMinor - totalMinor');
   });
 });

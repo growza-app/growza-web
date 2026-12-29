@@ -1192,6 +1192,24 @@ export interface VisitProductLine {
   hasAddons?: boolean;
 }
 
+/**
+ * QA, 2026-12-29 — what a return would give back, from the return's own arithmetic (`POST /sales/:id/returns/quote`). `refundMinor` of an
+ * item is before the GST added on top of it (`taxMinor`); what the items do not come to is the service charge's share.
+ */
+export interface ReturnQuote {
+  refundMinor: number;
+  taxRefundMinor: number;
+  items: Array<{
+    productId: string;
+    name: string;
+    qty: number;
+    refundMinor: number;
+    taxMinor: number;
+    /** Less than its share comes back: the pieces kept no longer make up this buy-get offer. */
+    offerKept?: { buy: number; get: number };
+  }>;
+}
+
 export interface ReturnSaleProductsResponse {
   visitKey: string;
   refundMinor: number;
@@ -1207,6 +1225,8 @@ export interface ReturnSaleProductsResponse {
     name: string;
     qty: number;
     refundMinor: number;
+    /** The GST added on top that went back with it. Absent from an older API. */
+    taxMinor?: number;
     restocked: boolean;
     stockAfter: number | null;
     /** Jira GRW-636 — the size was removed since the sale: the unit was counted on its own (retired) row, and the owner is told. */
@@ -2722,6 +2742,8 @@ export interface ReturnsReportPage {
   byMode?: Array<{ mode: string; returns: number; refundMinor: string }>;
   recent?: Array<{
     id: string; returnedAt: string; saleId: string | null; code: string | null; soldAt: string | null; customerName: string | null;
+    /** The number on the paper the customer was given; null when none was issued. Absent from an older API. */
+    billNo?: string | null;
     /** Only where there is no name, for a login that may see it (owner, 2026-12-29). */
     customerPhone?: string;
     kind: string; refundMinor: string; refundMode: string | null; by: string | null; items: Array<{ name: string; qty: number; refundMinor: string }>;
