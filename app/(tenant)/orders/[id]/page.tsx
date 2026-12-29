@@ -20,9 +20,11 @@ export const dynamic = 'force-dynamic';
  * An order that is not there — another branch's, another business's, a mistyped address — is told so in a sentence with a
  * way back, never an empty screen. A read that FAILS is a different sentence, with a retry in the client.
  */
-export default async function OrderPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function OrderPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ return?: string }> }) {
   await guardScreen('/orders');
   const { id } = await params;
+  // Jira GRW-798 — "Return this bill" on Needs checking.
+  const openReturn = (await searchParams).return === '1';
   const t = await getTranslations('orders');
 
   let order = null;
@@ -63,6 +65,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
     <OrderClient
       id={id}
       initial={order}
+      openReturn={openReturn}
       timezone={me?.tenant?.timezone ?? 'Asia/Kolkata'}
       returnWindowDays={me?.tenant?.productReturnWindowDays ?? DEFAULT_PRODUCT_RETURN_WINDOW_DAYS}
     />

@@ -971,6 +971,10 @@
       "daySummary": {
         "title": "Day summary",
         "hint": "One message in the evening: bookings done and money taken"
+      },
+      "offlineFlagged": {
+        "title": "Bills need checking",
+        "hint": "One phone sent many bills in a day that do not match"
       }
     },
     "deviceOn": "This phone will get them.",
@@ -9219,6 +9223,49 @@
       "pastKeep": "Orders that already have a commission keep it.",
       "pastYes": "Yes, use {percent}% for {n, plural, one {# order} other {# orders}}",
       "pastNo": "No, only new orders"
+    }
+  },
+  "needsChecking": {
+    "title": "Needs checking",
+    "intro": "These bills were taken with no internet. The money is in and they are saved. Check what does not match.",
+    "none": "No bills need checking.",
+    "noneHint": "Bills taken with no internet come here when something on them does not match.",
+    "listLabel": "Bills to check",
+    "loading": "Loading bills to check",
+    "loadError": "We could not load the bills. Try again.",
+    "retry": "Try again",
+    "markFailed": "That was not saved. Try again.",
+    "till": "Till {letter}",
+    "looksRight": "Looks right",
+    "count": "Count the stock",
+    "return": "Return this bill",
+    "checkedBy": "Checked by {name}, {when}",
+    "checked": "Checked, {when}",
+    "home": "{n, plural, one {# offline bill needs checking} other {# offline bills need checking}}",
+    "homeGo": "Check",
+    "notSavedTitle": "Not saved",
+    "amountUnknown": "Amount not known",
+    "notSaved": {
+      "sums": "The amounts on this bill do not add up, so it is not in your sales.",
+      "item": "A product on this bill is not known, so it is not in your sales.",
+      "unreadable": "This bill could not be read, so it is not in your sales.",
+      "other": "This bill could not be saved, so it is not in your sales."
+    },
+    "flag": {
+      "item_removed": "This product was removed after the sale.",
+      "price_differs": "Sold at {sold}. The list price is {list}.",
+      "tax_differs": "GST taken: {took}. By today’s settings it is {now}.",
+      "offer_ended": "Coupon {code} is not valid now. {off} was taken off.",
+      "offer_ended_none": "The offer on this bill is not valid now. {off} was taken off.",
+      "coupon_over_limit": "Coupon {code} was used more times than allowed. {off} was taken off.",
+      "large_amount": "This is a large amount. Check that it is right.",
+      "branch_closed": "This branch was closed after the sale.",
+      "free_bill": "This bill was free. The list price is {list}.",
+      "late": "This bill was sent late. It reached us on {received}.",
+      "late_counted": "The stock was counted before this bill was sent. Count it again.",
+      "clock_wrong": "The time on this phone was wrong. We used the time the bill reached us: {received}.",
+      "customer_missing": "The customer could not be saved on this bill.",
+      "unknown": "Something on this bill does not match. Check it."
     }
   }
 }

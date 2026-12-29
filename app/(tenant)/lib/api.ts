@@ -231,7 +231,7 @@ import type {
   ManualMovementKind,
   VisitRewards, AddonGroup, AddonGroupInput, KitchenCard, KitchenStockList, StockMaterial, MaterialUnit, DishRecipe, MaterialImportRow, MaterialImportReview,
   StockSupplier, SupplierPage, SupplierAccount, SendBack, SendBackReason, ToPayPage, ClearedBill, SupplierPaymentRow, SupplierPayMode, SupplierOrderPage, SupplierOrderDetail, SupplierOrderEdit, SupplierOrderState, DeliveryPage, DeliveryDetail, DeliveryInput, CostHistory, RememberedPack, PurchaseSummary, PurchaseDetail, PurchaseInput, WasteReason, MaterialMovement, StockCount, FinishedCount,
-  BuyList, PriceTrend, DishCost, FoodCostReportPage, StockLossReportPage, RecipeCostDish, MadeBarcodes, PriceBatch, BillEditState } from './api-types';
+  BuyList, PriceTrend, DishCost, FoodCostReportPage, StockLossReportPage, RecipeCostDish, MadeBarcodes, PriceBatch, BillEditState, NeedsChecking } from './api-types';
 import type { DaySummary, HomeOverview, HomePeriod, QueueEntry, ShopDaySummary, TokenBoard } from './home-types';
 import type { BranchSettings } from './branch-types';
 
@@ -2136,6 +2136,10 @@ export const api = {
       /** Jira GRW-797 — and the number it goes by, when it was corrected since: not a bill to ring up again. */
       savedAs?: string;
     }>('/api/v1/counter-sales', input, kept),
+  /** Jira GRW-798 — bills taken offline that need checking, of one branch or all this sign-in sees. */
+  needsChecking: (location?: string | null) => get<NeedsChecking>(`/api/v1/offline/needs-checking${location ? `?location=${encodeURIComponent(location)}` : ''}`),
+  /** Who marked it, and when: the first of two who did at once. */
+  checkFlag: (flagId: string) => post<{ checkedAt: string; checkedBy: string | null }>(`/api/v1/offline/needs-checking/${flagId}/checked`, {}),
   /** Jira GRW-798 (FR-7) — a kept bill that can never be saved, whole: the owner sees it under Needs checking. */
   offlineNotSaved: (input: { key: string; location: string; token?: string; totalMinor?: number; takenAt?: string; deviceKey?: string; reason: string; bill: Record<string, unknown> }) =>
     post<{ kept: true }>('/api/v1/offline/not-saved', input),

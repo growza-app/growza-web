@@ -6,8 +6,8 @@
  * something on. An owner who never does pays nothing for the feature existing.
  */
 
-/** The four kinds, in the order the screen lists them. Mirrors the API's `ALERT_KINDS`. */
-export const ALERT_KINDS = ['booking.new', 'booking.cancelled', 'walkin.waiting', 'day.summary'] as const;
+/** The kinds, in the order the screen lists them. Mirrors the API's `ALERT_KINDS`. */
+export const ALERT_KINDS = ['booking.new', 'booking.cancelled', 'walkin.waiting', 'day.summary', 'offline.flagged'] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 
 /**
@@ -42,6 +42,7 @@ export const ALERT_MESSAGE_KEY = {
   'booking.cancelled': 'bookingCancelled',
   'walkin.waiting': 'walkinWaiting',
   'day.summary': 'daySummary',
+  'offline.flagged': 'offlineFlagged',
 } as const satisfies Record<AlertKind, string>;
 
 /** True when the page is running as an installed app rather than in a browser tab. */

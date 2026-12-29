@@ -30,6 +30,7 @@ import { HomeOnly } from './components/HomeOnly';
 import { PaymentReceived } from './components/PaymentReceived';
 import { SetupBanner } from './components/SetupBanner';
 import { KeptBills } from './components/KeptBills';
+import { NeedsCheckingLine } from './components/NeedsCheckingLine';
 import { ToBuyNote } from './components/ToBuyNote';
 import { isLive } from './lib/go-live';
 import { isWritable } from './lib/read-only';
@@ -424,6 +425,11 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                 <ToBuyNote />
                 {/* Jira GRW-797 (BR-3) — a support session only looks: the server would refuse each bill, and the till would show them as refused. */}
                 {impersonation ? null : <KeptBills />}
+                {live ? (
+                  <HomeOnly>
+                    <NeedsCheckingLine />
+                  </HomeOnly>
+                ) : null}
               </div>
               {/*
                 * Jira GRW-192 — one `<main>`, in the shell, for every screen.

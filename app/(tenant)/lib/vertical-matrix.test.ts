@@ -71,6 +71,7 @@ const SCREENS: Readonly<Record<string, Who>> = {
   '/providers': 'diary',
   '/providers/[id]': 'diary',
   '/reports': 'both',
+  '/reports/needs-checking': 'both',
   '/reports/discounts': 'shop',
   // Owner, 2026-11-28 — a shop's Customers (a restaurant's is its Guests tab, which the address sends it to).
   '/reports/customers': 'shop',

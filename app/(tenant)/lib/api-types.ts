@@ -4172,3 +4172,40 @@ export interface BillEditState {
   isOwner: boolean;
   edits: BillEditEntry[];
 }
+
+/** Jira GRW-798 — what a bill taken offline was flagged for; `detail` holds the figures of its code. */
+export interface FlagToCheck {
+  id: string;
+  code: string;
+  detail: Record<string, unknown>;
+  checkedAt: string | null;
+  checkedBy: string | null;
+}
+export interface BillToCheck {
+  saleId: string;
+  token: string | null;
+  till: string;
+  branch: string;
+  locationId: string;
+  soldAt: string;
+  totalMinor: number;
+  cashier: string | null;
+  flags: FlagToCheck[];
+}
+/** `count` is of all of them; the lists stop at a hundred each. */
+export interface NeedsChecking {
+  count: number;
+  bills: BillToCheck[];
+  notSaved: Array<{
+    id: string;
+    key: string;
+    token: string | null;
+    branch: string | null;
+    takenAt: string | null;
+    receivedAt: string;
+    totalMinor: number | null;
+    cashier: string | null;
+    reason: string;
+    lines: Array<{ name: string; qty: number }>;
+  }>;
+}

@@ -474,6 +474,8 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
    */
   '/documents': ['DELETE /api/v1/documents/:id/share'],
   // 0127 — returning a product against a settled bill on the Sales register (/sales is gated by guardScreen('/sales')).
+  // Jira GRW-798 — the mark on a bill taken offline: the screen is the owner's and the manager's, closed whole by its guard.
+  '/reports/needs-checking': ['POST /api/v1/offline/needs-checking/:id/checked'],
   '/sales': ['POST /api/v1/sales/:visitKey/returns', 'POST /api/v1/sales/:visitKey/returns/quote'],
 };
 
@@ -647,6 +649,7 @@ describe('4 — a screen a limited role is not offered is closed at the page', (
     // Jira GRW-754 — each report screen asks about its own address: Reports in the grid, owner and manager for a fixed role.
     '/stock/channels': /await guardScreen\('\/stock\/channels'\);/,
     '/stock/sellers': /await guardScreen\('\/stock\/sellers'\);/,
+    '/reports/needs-checking': /await guardScreen\('\/reports\/needs-checking'\);/,
     '/orders/returns': /await guardScreen\('\/orders\/returns'\);/,
     '/orders/refunds': /await guardScreen\('\/orders\/refunds'\);/,
     '/stock': /<ProductsScreen[^>]*guard="\/stock"/,

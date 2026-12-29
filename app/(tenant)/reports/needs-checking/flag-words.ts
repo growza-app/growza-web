@@ -1,0 +1,54 @@
+import type { FlagToCheck } from '../../lib/api-types';
+
+/** What a flag says, as a message and its figures. Plain, so it is tested without a screen. */
+export interface FlagWords {
+  key: 'item_removed' | 'price_differs' | 'tax_differs' | 'offer_ended' | 'offer_ended_none' | 'coupon_over_limit' | 'large_amount' | 'branch_closed' | 'free_bill' | 'late' | 'late_counted' | 'clock_wrong' | 'customer_missing' | 'unknown';
+  values?: Record<string, string>;
+  /** What it is about, when it is about products. */
+  names: string[];
+  /** The stock was counted between the sale and the day it reached us: that count is wrong by this bill. */
+  count?: { name: string };
+}
+
+const list = (v: unknown): Array<Record<string, unknown>> => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null) : []);
+const text = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say: { money: (minor: number) => string; when: (iso: string) => string }): FlagWords {
+  const money = (v: unknown) => say.money(Number(v) || 0);
+  const names = list(d.items).map((i) => text(i.name)).filter(Boolean);
+  switch (code) {
+    case 'item_removed':
+      return { key: code, names };
+    case 'price_differs':
+      return { key: code, names, values: { sold: money(d.soldMinor), list: money(d.listMinor) } };
+    case 'tax_differs':
+      return { key: code, names: [], values: { took: money(d.tookMinor), now: money(d.serverMinor) } };
+    case 'offer_ended':
+      return text(d.code) ? { key: code, names: [], values: { code: text(d.code), off: money(d.offMinor) } } : { key: 'offer_ended_none', names: [], values: { off: money(d.offMinor) } };
+    case 'coupon_over_limit':
+      return { key: code, names: [], values: { code: text(d.code), off: money(d.offMinor) } };
+    case 'large_amount':
+    case 'branch_closed':
+    case 'customer_missing':
+      return { key: code, names: [] };
+    case 'free_bill':
+      return { key: code, names: [], values: { list: money(d.listMinor) } };
+    case 'clock_wrong':
+      return { key: code, names: [], values: { received: say.when(text(d.receivedAt)) } };
+    case 'late': {
+      const counted = list(d.counted).map((c) => text(c.name)).filter(Boolean);
+      return counted.length > 0
+        ? { key: 'late_counted', names: counted, count: { name: counted[0]! } }
+        : { key: code, names: [], values: { received: say.when(text(d.receivedAt)) } };
+    }
+    default:
+      // A newer server knows a flag this screen does not: the bill is still shown, and still looked at.
+      return { key: 'unknown', names: [] };
+  }
+}
+
+/** Why a bill was not saved, by the server's word for it. */
+export function notSavedWords(reason: string): 'sums' | 'item' | 'unreadable' | 'other' {
+  if (reason === 'total' || reason === 'lines' || reason === 'paid') return 'sums';
+  return reason === 'item' || reason === 'unreadable' ? reason : 'other';
+}

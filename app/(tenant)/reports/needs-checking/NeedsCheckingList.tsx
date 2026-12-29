@@ -1,0 +1,117 @@
+'use client';
+
+import { useLocale, useTranslations } from 'next-intl';
+import type { BillToCheck, FlagToCheck, NeedsChecking } from '../../lib/api-types';
+import { formatMoney, intlLocale } from '../../lib/format';
+import AppLink from '../../../shared/AppLink';
+import { flagWords, notSavedWords } from './flag-words';
+
+/**
+ * Jira GRW-798 (FR-5) — one card per bill: the amount and what does not fit first, then who, when and which till. Every flag has its own
+ * mark; a count is offered only where the shelf was counted without this sale. None of it is red: the money is in and the bill is saved.
+ */
+export function NeedsCheckingList({
+  data,
+  timezone,
+  several,
+  shop,
+  busy,
+  onMark,
+}: {
+  data: NeedsChecking;
+  timezone: string;
+  /** More than one branch is shown: each card names its own. */
+  several: boolean;
+  /** The bill opens on its order page, and the shelf at Stock; elsewhere in the register and at Products. */
+  shop: boolean;
+  /** Flags being marked now. */
+  busy: ReadonlySet<string>;
+  onMark: (flag: FlagToCheck) => void;
+}) {
+  const t = useTranslations('needsChecking');
+  const locale = useLocale();
+  const money = (minor: number) => formatMoney(minor, 'INR', locale);
+  const clock = new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: timezone });
+  const when = (iso: string | null) => (iso && !Number.isNaN(Date.parse(iso)) ? clock.format(new Date(iso)) : '');
+  const dayOf = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(iso));
+  const about = (parts: Array<string | null | undefined | false>) => parts.filter(Boolean).join(' · ');
+  const returnHref = (b: BillToCheck) => (shop ? `/orders/${b.saleId}?return=1` : `/sales?filter=products&date=${dayOf(b.soldAt)}&to=${dayOf(b.soldAt)}`);
+  const countHref = (b: BillToCheck, name: string) => `${shop ? '/stock' : '/products'}?branch=${encodeURIComponent(b.locationId)}&find=${encodeURIComponent(name)}`;
+
+  if (data.bills.length === 0 && data.notSaved.length === 0) {
+    return (
+      <div className="srp-empty" role="status">
+        <p className="srp-empty-title">{t('none')}</p>
+        <p className="srp-hint">{t('noneHint')}</p>
+      </div>
+    );
+  }
+  return (
+    <>
+      <p className="srp-hint">{t('intro')}</p>
+      {data.notSaved.length > 0 ? (
+        <section aria-labelledby="nc-not-saved">
+          <h2 id="nc-not-saved" className="nc-title">{t('notSavedTitle')}</h2>
+          <ul className="srp-list">
+            {data.notSaved.map((b) => (
+              <li key={b.id} className="srp-card nc-card">
+                <div className="srp-head">
+                  <p className="nc-amount">{b.totalMinor === null ? t('amountUnknown') : money(b.totalMinor)}</p>
+                  {b.token ? <p className="nc-token">{b.token}</p> : null}
+                </div>
+                <p className="nc-what">{t(`notSaved.${notSavedWords(b.reason)}`)}</p>
+                {b.lines.length > 0 ? <p className="srp-hint">{b.lines.map((l) => (l.qty > 1 ? `${l.name} × ${l.qty}` : l.name)).join(', ')}</p> : null}
+                <p className="srp-hint">{about([when(b.takenAt ?? b.receivedAt), b.cashier, several && b.branch])}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {data.bills.length > 0 ? (
+        <ul className="srp-list" aria-label={t('listLabel')}>
+          {data.bills.map((b) => (
+            <li key={b.saleId} className="srp-card nc-card">
+              <div className="srp-head">
+                <p className="nc-amount">{money(b.totalMinor)}</p>
+                <p className="nc-token">{b.token ?? t('till', { letter: b.till })}</p>
+              </div>
+              <ul className="nc-flags">
+                {b.flags.map((f) => {
+                  const words = flagWords(f, { money, when });
+                  return (
+                    <li key={f.id} className={`nc-flag${f.checkedAt ? ' is-checked' : ''}`}>
+                      <p className="nc-what">
+                        {words.names.length > 0 ? <strong>{words.names.join(', ')}. </strong> : null}
+                        {t(`flag.${words.key}`, words.values)}
+                      </p>
+                      {f.checkedAt ? (
+                        <p className="srp-hint">{f.checkedBy ? t('checkedBy', { name: f.checkedBy, when: when(f.checkedAt) }) : t('checked', { when: when(f.checkedAt) })}</p>
+                      ) : (
+                        <div className="nc-actions">
+                          {words.count ? (
+                            <AppLink className="btn nc-btn" href={countHref(b, words.count.name)}>
+                              {t('count')}
+                            </AppLink>
+                          ) : null}
+                          <button type="button" className={`btn${words.count ? ' btn-ghost' : ''} nc-btn`} disabled={busy.has(f.id)} onClick={() => onMark(f)}>
+                            {t('looksRight')}
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="nc-foot">
+                <p className="srp-hint">{about([when(b.soldAt), t('till', { letter: b.till }), b.cashier, several && b.branch])}</p>
+                <AppLink className="btn btn-ghost nc-btn" href={returnHref(b)}>
+                  {t('return')}
+                </AppLink>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </>
+  );
+}
