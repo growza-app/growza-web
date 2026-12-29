@@ -15,7 +15,7 @@ describe('#3 — a manager refunds the way the bill was paid, and says why a uni
     expect(sheet).toContain("const offeredRefundModes = viewerIsOwner || paidWays.length === 0 ? REFUND_MODES : REFUND_MODES.filter((m) => paidWays.includes(m));");
     expect(sheet).toContain('{offeredRefundModes.map((m) => (');
     expect(sheet).toContain('const needsWriteOffReason = !viewerIsOwner && counted && !restock && reasonCode === null;');
-    expect(sheet).toMatch(/disabled=\{totalSelectedUnits <= 0 \|\| !mayReturnBill \|\| busy \|\| \(reasonCode === 'other' && !reason\.trim\(\)\) \|\| needsWriteOffReason\}/);
+    expect(sheet).toMatch(/disabled=\{totalSelectedUnits <= 0 \|\| !mayReturnBill \|\| busy \|\| money === null \|\| \(reasonCode === 'other' && !reason\.trim\(\)\) \|\| needsWriteOffReason\}/);
     expect(en.sales.returnSheet.whyWriteOffNeeds).toBeTruthy();
     expect(hi.sales.returnSheet.whyWriteOffNeeds).toBeTruthy();
   });

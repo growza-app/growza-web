@@ -60,6 +60,7 @@ export function BillCard({
   lines,
   listMinor,
   totalMinor,
+  dueMinor,
   onLess,
   onClose,
   onPrice,
@@ -75,6 +76,8 @@ export function BillCard({
   listMinor: number;
   /** What is being taken — the list price, or the figure typed over it. */
   totalMinor: number;
+  /** QA, 2026-12-29 — what will be taken, when GST is added on top of the total. Absent: the total is. */
+  dueMinor?: number;
   /** The row's key: a service id, or a package id (which takes every leg off). */
   onLess: (key: string) => void;
   onClose: () => void;
@@ -98,7 +101,7 @@ export function BillCard({
             {nv.close}
           </button>
         </div>
-        <BillRows lines={lines} listMinor={listMinor} totalMinor={totalMinor} onLess={onLess} onPrice={onPrice} offLabel={offLabel} noteFor={noteFor} />
+        <BillRows lines={lines} listMinor={listMinor} totalMinor={totalMinor} dueMinor={dueMinor} onLess={onLess} onPrice={onPrice} offLabel={offLabel} noteFor={noteFor} />
       </div>
     </div>
   );
@@ -112,6 +115,7 @@ export function BillRows({
   lines,
   listMinor,
   totalMinor,
+  dueMinor,
   onLess,
   onPrice,
   offLabel,
@@ -121,6 +125,7 @@ export function BillRows({
   lines: readonly BillLine[];
   listMinor: number;
   totalMinor: number;
+  dueMinor?: number;
   onLess: (key: string) => void;
   onPrice?: (key: string) => void;
   /** Jira GRW-785 — the message under a row whose next unit is past its date. */
@@ -199,6 +204,14 @@ export function BillRows({
             <dt>{t('total')}</dt>
             <dd>{money(totalMinor)}</dd>
           </div>
+          {dueMinor !== undefined ? (
+            <div className="pf-bill-total">
+              <dt>
+                {t('toPay')} · {t('withGst')}
+              </dt>
+              <dd>{money(dueMinor)}</dd>
+            </div>
+          ) : null}
         </dl>
     </>
   );

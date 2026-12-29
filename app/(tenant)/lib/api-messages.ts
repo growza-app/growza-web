@@ -841,6 +841,9 @@ function localiseStockMessage(message: string): string | null {
  * name or number in it, so it is matched as a shape and the name is kept as typed.
  */
 const TABLE_MESSAGES: Array<[RegExp, (m: RegExpExecArray) => string]> = [
+  // QA, 2026-12-29 — a return of a piece another screen returned first.
+  [/^(.+) has already been returned in full$/s, (m) => `${m[1]} पूरा वापस हो चुका है`],
+  [/^Only (\d+) of (.+) can still be returned on this bill$/s, (m) => `इस बिल पर ${m[2]} में से अब सिर्फ़ ${m[1]} वापस हो सकता है`],
   // Retail hardening 2026-11-28 — one size of a product on two rows of a delivery file.
   // Jira GRW-775 FR-04 — a Supplier column that would make too many new suppliers.
   // Jira GRW-776 — a delivery line refused by name, and a delivery whose stock was already sold.

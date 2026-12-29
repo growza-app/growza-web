@@ -4037,7 +4037,9 @@
       "reasonLabel": "वजह (ज़रूरी)",
       "reasonHint": "पूरा बिल मुफ़्त क्यों है? 3 से 200 अक्षर। यह बिल पर रखी जाती है।",
       "remove": "छूट हटाएँ",
-      "apply": "लागू करें"
+      "apply": "लागू करें",
+      "previewPlusGst": "−{off} · कुल {total} + GST",
+      "billIsPlusGst": "बिल {bill} + GST का है"
     },
     "from": {
       "completeShort": "ऑर्डर पूरा करें",
@@ -4086,6 +4088,7 @@
     "soundOn": "आवाज़ चालू",
     "soundOff": "आवाज़ बंद",
     "keypadTitle": "कुल रकम",
+    "keypadTitleNoGst": "GST से पहले की कुल रकम",
     "keypadDone": "ठीक है",
     "keypadClear": "साफ़ करें",
     "keypadEmpty": "कुछ नहीं लिखा",
@@ -4320,7 +4323,9 @@
     "nameLabel": "नाम",
     "saveName": "सहेजें",
     "cancelName": "रद्द करें",
-    "nameNotSaved": "नाम सहेजा नहीं गया। फिर कोशिश करें।"
+    "nameNotSaved": "नाम सहेजा नहीं गया। फिर कोशिश करें।",
+    "withGst": "GST मिलाकर",
+    "plusGst": "+ GST"
   },
   "help": {
     "title": "मदद",
@@ -6263,6 +6268,7 @@
     "takeOffDish": "कोई डिश हटाएँ",
     "doneTakingOff": "डिश हटाना पूरा",
     "serviceChargeRow": "सर्विस चार्ज {rate}%",
+    "serviceChargeOnBill": "सर्विस चार्ज ({rate}%)",
     "serviceChargeHint": "सिर्फ़ मेहमान की हाँ पर",
     "serviceChargeAddShort": "जोड़ें",
     "takenOff": "हटाया: {reason}",
@@ -6644,7 +6650,17 @@
       "dineIn": "यहीं खाना",
       "takeaway": "पैक करके",
       "tokenNo": "टोकन #{n}",
-      "billNo": "बिल {no}"
+      "billNo": "बिल {no}",
+      "withGst": "{amount} GST मिलाकर",
+      "withServiceCharge": "{amount} सर्विस चार्ज मिलाकर",
+      "serviceCharge": "सर्विस चार्ज",
+      "offerKept": "{free, plural, one {मुफ़्त वाला} other {मुफ़्त वाले}} {n, plural, =2 {दो} =3 {तीन} other {#}} रखने पर ही {free, plural, one {मिलता है} other {मिलते हैं}}, इसलिए कम पैसे वापस होंगे।",
+      "quoteFailed": "रिफ़ंड की रकम पता नहीं चल पाई।",
+      "tryAgain": "फिर कोशिश करें",
+      "refundChanged": "रिफ़ंड की रकम बदल गई: इस बिल का कुछ सामान अभी-अभी वापस हुआ है। नई रकम देखें और फिर पक्का करें।",
+      "allBackNow": "इस बिल का सब सामान पहले ही वापस हो चुका है। लौटाने को कुछ नहीं बचा, आप इसे बंद कर सकते हैं।",
+      "someBackNow": "इस बिल का कुछ सामान दूसरी स्क्रीन पर वापस हो चुका है। नीचे बिल अभी जैसा है वैसा दिख रहा है। देखें कि क्या वापस आ रहा है, फिर आगे बढ़ें।",
+      "openBillAgain": "इस बिल का कुछ सामान दूसरी स्क्रीन पर वापस हो चुका है। इसे बंद करें और बिल फिर से खोलें।"
     }
   },
   "orders": {
@@ -6869,7 +6885,9 @@
       "placedApp": "{channel} से ऑर्डर आया",
       "offline": "काउंटर पर इंटरनेट नहीं था, तब लिया गया।",
       "offlineLate": "काउंटर पर इंटरनेट नहीं था, तब लिया गया, और एक दिन से ज़्यादा देर से भेजा गया। इसे जाँच लें।",
-      "appOrderRef": "ऑर्डर {ref}"
+      "appOrderRef": "ऑर्डर {ref}",
+      "takenOff": "हटाया: {reason}",
+      "orderChanged": "ऑर्डर में बदलाव हुआ"
     },
     "import": {
       "title": "ऑर्डर इम्पोर्ट करें",
@@ -6996,7 +7014,8 @@
       "reasonShort": "कारण: {reason}",
       "modeOther": "अन्य",
       "noItems": "वापसी",
-      "undeliveredShort": "बिना पहुँचे लौटा"
+      "undeliveredShort": "बिना पहुँचे लौटा",
+      "fromBillNo": "बिल {no} · {date} को बिका"
     },
     "returnsLink": "वापसी रिपोर्ट",
     "bringIn": {

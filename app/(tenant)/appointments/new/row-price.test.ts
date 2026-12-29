@@ -304,7 +304,7 @@ describe('the till uses the rule everywhere a row is priced or grows', () => {
   });
 
   it('says "one" on every product row of two or more, and on a service row that is all one price, in both languages and in plain words', () => {
-    expect((flow.match(/title=\{keypadFor \? t\(keypadFor\.one \? 'desk\.priceForOne' : 'desk\.priceFor', \{ name: keypadFor\.name \}\) : t\('keypadTitle'\)\}/g) ?? []).length).toBe(2);
+    expect((flow.match(/title=\{keypadFor \? t\(keypadFor\.one \? 'desk\.priceForOne' : 'desk\.priceFor', \{ name: keypadFor\.name \}\) : t\(offersHere && billOffers\.taxOnTopLast \? 'keypadTitleNoGst' : 'keypadTitle'\)\}/g) ?? []).length).toBe(2);
     expect(card).toMatch(/aria-label=\{t\(r\.count > 1 && \(r\.even \|\| r\.first\.product\) \? 'desk\.priceForOne' : 'desk\.priceFor', \{ name: r\.name \}\)\}/);
     expect(pos).toMatch(/aria-label=\{t\(r\.count > 1 && \(r\.even \|\| r\.line\.product\) \? 'desk\.priceForOne' : 'desk\.priceFor', \{ name: r\.name \}\)\}/);
     expect(en.payFlow.desk.priceForOne).toBe('Price for one {name}');
@@ -452,8 +452,11 @@ describe('what the till asks about its offers', () => {
   it('the till asks so', () => {
     const flow = readFileSync(resolve(__dirname, 'PayFlow.tsx'), 'utf8');
     expect(flow).toContain('const onBill = offersOnBill(baseAmounts, totalMinor, couponOn);');
-    expect(flow).toContain('products: groupProductLines(lines, onBill.amounts)');
-    expect(flow).toContain('discountMinor: onBill.discountMinor,');
+    // QA, 2026-12-29 — the same question for the total it has and for a discount being typed.
+    expect(flow).toContain('useBillOffers(offersHere ? offersAskAt(totalMinor) : null)');
+    expect(flow).toContain('const at = offersOnBill(baseAmounts, atMinor, couponOn);');
+    expect(flow).toContain('products: groupProductLines(lines, at.amounts)');
+    expect(flow).toContain('discountMinor: at.discountMinor,');
     expect(flow).not.toContain('discountMinor: listMinor - totalMinor');
   });
 });

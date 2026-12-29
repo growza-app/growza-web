@@ -221,6 +221,7 @@ import type {
   Size,
   SizeAxis,
   SizeGridCell,
+  ReturnQuote,
   SizeSeen,
   ReturnSaleProductsResponse,
   StockMovement,
@@ -1684,6 +1685,10 @@ export const api = {
     },
   ) => post<{ beforeMinor: number; afterMinor: number; discountMinor: number; replayed: boolean }>(`/api/v1/sales/${encodeURIComponent(saleId)}/edit`, body),
 
+  /** QA, 2026-12-29 — what that return would give back: asked before it is made, writes nothing. */
+  quoteReturn: (visitKey: string, items: Array<{ productId: string; qty: number }>) =>
+    post<ReturnQuote>(`/api/v1/sales/${encodeURIComponent(visitKey)}/returns/quote`, { items }),
+
   /** 0127 — return one or more products against a settled bill within the business's return window. */
   returnSaleProducts: (
     visitKey: string,
@@ -1702,6 +1707,8 @@ export const api = {
       acknowledgeIssuedDocument?: boolean;
       /** An owner may accept a return after the business's return window has ended. */
       overrideReturnWindow?: boolean;
+      /** The sum the desk was shown: another one is refused (`refund_changed`), never recorded. */
+      expectedRefundMinor?: number;
     },
   ) => post<ReturnSaleProductsResponse>(`/api/v1/sales/${encodeURIComponent(visitKey)}/returns`, body),
 
