@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import en from '../../../messages/en.json';
 import hi from '../../../messages/hi.json';
-import { addTyped, addTypedSizes, countProblem, lowAtText, makesSizes, MAX_COUNT, newSizeGrid, openingCount, readNewCount } from './new-sizes';
+import { addTyped, addTypedSizes, badNewCount, countKey, countProblem, lowAtText, makesSizes, MAX_COUNT, newSizeGrid, openingCount, readNewCount } from './new-sizes';
 
 /**
  * QA, 29 Dec 2026 — Stock › + › Add a product: "2.5" in Opening count saved with no word and the list said "2 left"; "7.9"
@@ -100,6 +100,32 @@ describe('Add a product: Opening count and Warn me at', () => {
       expect(m.products.form.lowAt).toBeTruthy();
     }
     expect(hi.products.form.countTooLarge).not.toBe(en.products.form.countTooLarge);
+  });
+});
+
+/**
+ * QA, 29 Dec 2026 — "How many of each?": 99999999999 said "Type a whole number, like 10", and the product's own box says "Type a
+ * number up to 1,000,000". One rule, one set of words.
+ */
+describe('Add a product: each size’s count is refused in the words of Opening count', () => {
+  const counts = (text: string) => ({ [countKey('7', null)]: text });
+
+  it('the first refused size, and why', () => {
+    expect(badNewCount(counts('99999999999'), ['6', '7'], [])).toEqual({ label: '7', why: 'tooLarge' });
+    expect(badNewCount(counts('2.5'), ['6', '7'], [])).toEqual({ label: '7', why: 'notWhole' });
+    expect(badNewCount({ [countKey('7', 'Red')]: '-3' }, ['7'], ['Red'])).toEqual({ label: '7 / Red', why: 'notWhole' });
+    expect(badNewCount(counts('5'), ['6', '7'], [])).toBeNull();
+    // A bad box for a size taken off again is not on the screen.
+    expect(badNewCount(counts('2.5'), ['6'], [])).toBeNull();
+  });
+
+  it('the words are beside the box, and beside Save with the size’s name', () => {
+    expect(sheet).toMatch(/<span id=\{errId\} className="field-error" role="alert">\s*\{countWords\(problem\)\}/);
+    expect(sheet).toContain("t('countFieldWhy', { field: sizeBad.label, why: countWords(sizeBad.why) })");
+    for (const m of [en, hi]) {
+      expect(m.products.form).not.toHaveProperty('newCountBad');
+      expect(m.products.form).not.toHaveProperty('newCountsBad');
+    }
   });
 });
 
