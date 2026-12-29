@@ -1,6 +1,7 @@
 import type { Appointment, VisitPaymentLine, VisitProductLine } from './api';
 import { splitByList } from './checkout-lines';
 import { billOff } from './order-discount';
+import { isNumberAlone, nameOrNumber } from './name-or-number';
 
 /** The `status` message group's keys — the label is looked up where the chip is shown. */
 export type StatusKey = 'done' | 'didNotCome' | 'cancelled' | 'moved' | 'reminded' | 'walkIn' | 'confirmed';
@@ -25,6 +26,8 @@ export function statusChip(appt: Pick<Appointment, 'status'> & Partial<Pick<Appo
 }
 
 export function initials(name: string | null): string {
+  // Owner, 2026-12-29 — a customer shown by their number: "#", as the till's own bar shows them, not two of its digits.
+  if (isNumberAlone(name)) return '#';
   /*
    * Letters and digits only, in any script. "Simran (test)" read "S(" — the
    * bracket was the first character of the second word. `\p{L}` keeps a
@@ -110,6 +113,10 @@ export interface BookingGroup {
    */
   customerName?: string | null;
   customerPhone?: string | null;
+  /** The number to show where there is no name (`Appointment.customerNumber`). */
+  customerNumber?: string;
+  /** There is a customer, whose number this login is not sent (`Appointment.guestOnFile`). */
+  guestOnFile?: boolean;
   /** Every service in the booking, in order — e.g. ["Haircut", "Facial", "De-Tan"]. */
   serviceNames: string[];
   /** Distinct providers across the legs (a combo may split staff). */
@@ -189,6 +196,8 @@ export function groupBookings(appointments: Appointment[]): BookingGroup[] {
       // client the viewer is not allowed to see.
       ...('customerName' in first ? { customerName: first.customerName } : {}),
       ...('customerPhone' in first ? { customerPhone: first.customerPhone } : {}),
+      ...(first.customerNumber ? { customerNumber: first.customerNumber } : {}),
+      ...(first.guestOnFile ? { guestOnFile: true } : {}),
       serviceNames: sorted.map((a) => a.serviceName),
       providerNames: [...new Set(sorted.map((a) => a.providerName).filter((n): n is string => !!n))],
       status: groupStatus(sorted),
@@ -217,15 +226,16 @@ export function groupBookings(appointments: Appointment[]): BookingGroup[] {
  *
  *   withheld  the salon does not let staff see who the client is → show
  *             nothing, because a placeholder reads as a fault in the product
- *   no name   a walk-in nobody took a name for → "No name", which is true
+ *   no name   the number, where this person may see it (owner, 2026-12-29); with neither, `noName` — the screen's
+ *             own translated "No name", which is true
  *   named     the name
  *
  * Absence of the KEY is what separates the first from the second, so this
  * takes the whole booking rather than `booking.customerName`.
  */
-export function clientNameLabel(booking: { customerName?: string | null }): string | null {
+export function clientNameLabel(booking: { customerName?: string | null; customerNumber?: string }, noName: string): string | null {
   if (!('customerName' in booking)) return null;
-  return booking.customerName ?? 'No name';
+  return nameOrNumber(booking.customerName, booking.customerNumber, noName);
 }
 
 

@@ -17,6 +17,7 @@ import { editedBy, isDiscountEdit, isPaidByEdit } from '../lib/edit-bill';
 import { useLabel } from './LabelsProvider';
 import { useNouns } from '../lib/use-nouns';
 import { useDialog } from '../../shared/a11y/useDialog';
+import { nameOrNumber } from '../lib/name-or-number';
 
 const PAYMENT_MODE_KEYS = ['cash', 'card', 'upi', 'other'] as const;
 
@@ -46,6 +47,7 @@ export function BookingSummary({
   const tn = useTranslations('nouns');
   const tfix = useTranslations('chrome.correct');
   const tEdit = useTranslations('orders.editBill');
+  const tOrders = useTranslations('orders');
   const { product } = useNouns();
   const mayCorrect = useMayUse('booking.correct');
   const [services, setServices] = useState<Service[] | null>(null);
@@ -161,7 +163,7 @@ export function BookingSummary({
         className={inline ? 'sheet sheet-inline bk-sheet-inline' : 'sheet'}
         role={inline ? 'region' : 'dialog'}
         aria-modal={inline ? undefined : 'true'}
-        aria-label={t('aria', { name: booking.customerName ?? t('fallbackName') })}
+        aria-label={t('aria', { name: nameOrNumber(booking.customerName, booking.customerNumber, t('fallbackName')) })}
         ref={dialogRef}
       >
         {!inline && <div className="sheet-grab" />}
@@ -174,7 +176,7 @@ export function BookingSummary({
             <div className="summary-title">
               {/* GRW-166 — nothing at all when the salon withholds it, and no
                   call button without a number to dial. */}
-              {clientNameLabel(booking)}
+              {clientNameLabel(booking, tOrders('list.noName'))}
               <a
                 className="call"
                 href={`tel:${dialable(booking.customerPhone ?? '')}`}
@@ -237,7 +239,8 @@ export function BookingSummary({
             <div className="summary-section-label">{t('products')}</div>
             {products.map((p, idx) => {
               const retQty = Math.max(0, Number(p.returnedQty || 0));
-              const netMinor = Math.max(0, Number(p.paidMinor || 0) - Number(p.returnedMinor || 0));
+              // QA, 2026-12-29 — what was sold; what went back is its own line below ("Refunded"), so the lines add up to the Subtotal.
+              const soldMinor = Math.max(0, Number(p.paidMinor || 0));
               return (
                 <div className="summary-row" key={`${p.productId ?? p.name}-${idx}`}>
                   <span className="summary-avatar">{p.name.slice(0, 1).toUpperCase()}</span>
@@ -251,7 +254,7 @@ export function BookingSummary({
                       ) : null}
                     </div>
                   </div>
-                  {pricesShown ? <span className="summary-price">{formatMoney(String(rung ? rung.productMinor[idx]! : netMinor))}</span> : null}
+                  {pricesShown ? <span className="summary-price">{formatMoney(String(rung ? rung.productMinor[idx]! : soldMinor))}</span> : null}
                 </div>
               );
             })}

@@ -105,6 +105,14 @@ describe('the token board', () => {
     expect(column(html, 'with_stylist')).not.toContain('Started');
   });
 
+  it('a booking that arrived for a client who is a number alone: the number for a login that may see it, "No name" for one that may not (review, 2026-12-29)', () => {
+    const arrived = { id: 'n1', tokenNo: 6, state: 'with_stylist' as const, booked: true, customerId: 'c1', customerName: null, customerPhone: '+919845012060' };
+    expect(column(boardSays([row({ ...arrived, customerNumber: '+919845012060' })]), 'with_stylist')).toContain('+91 98450 12060');
+    const withheld = boardSays([row(arrived)]);
+    expect(column(withheld, 'with_stylist')).toContain('No name');
+    expect(withheld).not.toMatch(/98450|12060/);
+  });
+
   it('names every row button with its token and client, so six "Record payment"s are not six of the same (review)', () => {
     const html = boardSays(TOKENS);
     expect(html).toContain('aria-label="Give to stylist — token 1, Simran"');

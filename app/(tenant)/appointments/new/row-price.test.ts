@@ -288,7 +288,11 @@ describe('the till uses the rule everywhere a row is priced or grows', () => {
   it('the keypad opens on what `rowPiece` says, and names its list price', () => {
     expect(flow).toMatch(/const row = rowPiece\(lines, key\);/);
     expect(flow).toMatch(/setKeypadFor\(\{ key, name: row\.name, list: row\.listMinor, one: row\.perPiece && row\.count > 1 \}\);\s*setKeypad\(row\.nowMinor === null \? '' : rupeesText\(row\.nowMinor\)\);/);
-    expect((flow.match(/hint=\{t\('listPrice', \{ amount: money\(keypadFor \? keypadFor\.list : listMinor\) \}\)\}/g) ?? []).length).toBe(2);
+    expect((flow.match(/hint=\{keypadFor \? t\('listPrice', \{ amount: money\(keypadFor\.list\) \}\) : t\('billAddsUp', \{ amount: money\(listMinor\) \}\)\}/g) ?? []).length).toBe(2);
+  });
+
+  it('what is to pay is said once a coupon, an offer, points or GST moves it off the total (QA, 2026-12-29)', () => {
+    expect(flow).toMatch(/\{dueMinor !== totalMinor \? \(\s+<p className="pf-wide-due">/);
   });
 
   it('every way a piece goes on a row joins it at the row\'s typed price: a service, a product, a size, a dish with choices', () => {

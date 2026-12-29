@@ -56,7 +56,9 @@ describe('one till settles a booking too', () => {
     expect(flow).toMatch(/const visitFilled = useRef\(false\);/);
     // The booking carries its own name and price: a catalogue rise does not change what the client was quoted.
     expect(flow).toMatch(/priceMinor: Number\(a\.priceMinor \?\? 0\),/);
-    expect(flow).toMatch(/setClient\(\{ kind: 'named', name: visit\.appointment\.customerName \?\? '' \}\);/);
+    // Review, 2026-12-29 — with their number, for a client who is a number alone, on a login that may open Clients: it said "No name".
+    expect(flow).toContain("setClient({ kind: 'named', name: visit.appointment.customerName ?? '', phone: seesClients ? (visit.appointment.customerPhone ?? null) : null });");
+    expect(flow).toContain("const seesClients = useMayUse('clients.list');");
   });
 
   it('lets one effect own the stylist, so the remembered one cannot replace the booked one', () => {
@@ -70,7 +72,7 @@ describe('one till settles a booking too', () => {
     expect(flow).toMatch(/\}, \[providerId, visit\]\);/);
     // And the prefill no longer touches it, or there would be two owners again.
     const fill = flow.slice(flow.indexOf('if (!visit || visitFilled.current) return;'));
-    expect(fill.slice(0, fill.indexOf('}, [visit]);'))).not.toMatch(/setStylistId/);
+    expect(fill.slice(0, fill.indexOf('}, [visit, seesClients]);'))).not.toMatch(/setStylistId/);
   });
 
   it('completes the booking instead of selling it again', () => {
@@ -112,7 +114,9 @@ describe('one till settles a booking too', () => {
   it("sends the receipt to the booking's own number", () => {
     // A booking's client is held as `named` (there is no `customerId` on an Appointment), so asking `client`
     // for a phone gives nothing — and the done screen's WhatsApp box came up empty for Paul, who has one.
-    expect(flow).toMatch(/phone: token\?\.customerPhone \?\? visit\?\.appointment\.customerPhone \?\? \(client\.kind === 'existing' \? client\.phone : null\)/);
+    // Re-review, 2026-12-29 — a `named` client now gives its own number too where it has one (a number typed with no name on a
+    // shop's or a kitchen's bill); a booking's `named` client has it only on a login that may open Clients, so the booking's own number still comes first.
+    expect(flow).toMatch(/phone: token\?\.customerPhone \?\? visit\?\.appointment\.customerPhone \?\? \(client\.kind !== 'none' \? \(client\.phone \?\? null\) : null\)/);
   });
 
   it('opens the settled booking from "Fix a mistake", not the list it is somewhere in', () => {

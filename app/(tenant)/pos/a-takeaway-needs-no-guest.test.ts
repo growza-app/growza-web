@@ -45,7 +45,7 @@ describe('FR-02 · BR-02 — a name without a number stays on the bill', () => {
   });
 
   it('a number alone is enough to save someone there (FR-03: "with or without a name")', () => {
-    expect(sheet).toContain('if (!named && stored) return onPick({ id: null, name: null, waPhone: stored });');
+    expect(sheet).toContain("if (adds === 'number' && stored) return onPick({ id: null, name: null, waPhone: stored });");
   });
 });
 
@@ -88,7 +88,7 @@ describe('Owner, 2026-11-22 — Skip in Pickup: "Who is paying?" may be skipped,
   });
 
   it('once skipped, the ways to pay, the discount and a coupon are offered', () => {
-    expect(pos).toContain('const named = !anonymous || guestSkipped || (byNameOnly && nameDraft.trim() !== \'\');');
+    expect(pos).toContain('const named = !anonymous || guestSkipped || (byNameOnly && realName(nameDraft) !== \'\');');
     expect(pos.match(/\{waitsForGuest \|\| byNameOnly \? null : \(/g)).toHaveLength(2);
   });
 

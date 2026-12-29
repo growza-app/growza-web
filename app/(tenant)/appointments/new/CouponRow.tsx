@@ -55,7 +55,7 @@ export function CouponRow({
     return (
       <div className="pf-coupon is-on" role="group" aria-label={t('coupon')}>
         <span className="pf-coupon-words">
-          {checking ? t('checking') : coupon ? (kept === 'discount' ? t('discountKept', { name: coupon.name }) : t('couponOn', { name: coupon.name })) : refusal ? localiseApiMessage(refusal, locale) : code}
+          {checking ? t('checking') : coupon ? (kept === 'discount' ? t('discountKept', { name: coupon.name }) : t('couponOn', { name: coupon.name })) : code}
         </span>
         {coupon && kept !== 'discount' && !checking ? <strong className="pf-coupon-off">−{money(coupon.offMinor)}</strong> : null}
         <button type="button" className="btn btn-ghost pf-coupon-remove" aria-label={t('remove')} disabled={disabled} onClick={onRemove}>

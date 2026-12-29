@@ -394,9 +394,21 @@ describe('Record payment in three taps', () => {
     expect(css).toMatch(/\.pf-who-search \{[\s\S]{0,520}background: var\(--surface\);/);
   });
 
-  it('will not record a sale against nobody — a name is required, a number is not', () => {
+  it('will not record a salon’s sale, or a bill with a service, against nobody — a name is required, a number is not; a shop’s bill of products needs neither', () => {
     // Owner, 2026-10-10, said twice: a salon should know who it served. The shared anonymous row is gone.
     expect(flow).not.toMatch(/WALK_IN_CLIENT|walkInClient/);
+    /*
+     * Owner, 2026-12-29 — this replaces the shop part of the 2026-11-22 rule (Jira GRW-747): at a shop a bill that has
+     * only products needs no customer name, and "Complete sale" works at once. A shop is what the session says it is
+     * (`areas.saleNeedsNoName`: stock counted and no diary by the business's own capabilities), so a salon is never
+     * one; a service on the bill still needs the name. The rule itself is
+     * `shopSaleNeedsNoName` (walk-in-sale.test.ts).
+     */
+    expect(flow).toMatch(/const shopTill = productsOnly && shopNoName;/);
+    expect(flow).toMatch(/const walkInSale = shopSaleNeedsNoName\(\{ shopTill, serviceOnBill \}\);/);
+    // Next (the phone) and a payment tile or Complete sale (the wide till) ask for a client unless the bill needs none.
+    expect(flow).toMatch(/const client_ = !token && client\.kind === 'none' && !fromApp && !guestOptional && !walkInSale;/);
+    expect(flow).toMatch(/!\(guestOptional && \(allowWithoutGuest \|\| payNowNoGuest\)\) && !walkInSale;/);
     // Owner, 2026-10-14 — a service, not just a line: a product alone cannot be rung up yet.
     // Owner, 2026-10-24 — the one exception: a delivery app's order (Swiggy, Zomato), whose guest is the app's. It is
     // kept on the order as its buyer, never as nobody.
@@ -409,10 +421,13 @@ describe('Record payment in three taps', () => {
     // Jira GRW-716 — and a guest added offline brings their number with the name.
     // Jira GRW-747 — a number with no name sends no empty name (a kitchen's guest is their number, with or without one).
     expect(flow).toMatch(/\{ \.\.\.\(named\.name \? \{ customerName: named\.name \} : \{\}\), \.\.\.\(named\.phone \? \{ customerPhone: named\.phone \} : \{\}\) \}/);
-    expect(client).toMatch(/if \(!stored\) return onPick\(\{ id: null, name: newName\.trim\(\), waPhone: null \}\);/);
+    expect(client).toMatch(/if \(!stored\) return onPick\(\{ id: null, name: realName\(newName\), waPhone: null \}\);/);
     // Save needs the name — or, at a kitchen's till (Jira GRW-747), a number alone; the number only has to be valid IF one was typed.
     expect(client).toMatch(/const problem = checkPhone\(newPhone, \{ required: false \}\);/);
-    expect(client).toMatch(/const enoughToSave = named \|\| \(nameStaysOnBill && newPhone\.length > 0 && toStoredPhone\(newPhone\) !== null\);/);
+    // Owner, 2026-12-29 — a number alone saves where the till says so (`numberAloneSaves`): a kitchen, and now a shop's bill of products.
+    expect(client).toMatch(/numberAloneSaves = nameStaysOnBill,/);
+    // By `whoIsAdded`: a name, or a number alone where the till says so (lib/a-customer-without-a-name.test.ts).
+    expect(client).toContain('const enoughToSave = adds !== null;');
     expect(client).toMatch(/disabled=\{saving \|\| !enoughToSave \|\| problem !== null\}/);
     for (const m of [enMessages, hiMessages]) {
       const w = m.payFlow as unknown as Record<string, string>;
@@ -434,7 +449,13 @@ describe('Record payment in three taps', () => {
     expect(flow).toMatch(/const badClient = Boolean\(missing\?\.client\) && !token && client\.kind === 'none' && !fromApp;/);
     expect(flow).toMatch(/const badService = Boolean\(missing\?\.service\) && !hasService;/);
     // Beside the control, not one sentence in the tray a thumb's length from the fix.
-    expect(flow).toMatch(/\{badClient \? \(\s*<p className="pf-miss" role="alert">\s*\{t\('needClient'\)\}/);
+    // Owner, 2026-12-29 — "Add a name", or "Add a name or number" where a number alone is a customer (a shop's bill of products, a kitchen).
+    expect(flow).toMatch(/\{badClient \? \(\s*<p className="pf-miss" role="alert">[\s\S]{0,200}\{t\(numberAlone \? 'needClientOrNumber' : 'needClient'\)\}/);
+    for (const file of ['en', 'hi']) {
+      const said = JSON.parse(readFileSync(new URL(`../../../../messages/${file}.json`, import.meta.url), 'utf8')) as { payFlow: { needClient: string; needClientOrNumber: string } };
+      expect(said.payFlow.needClientOrNumber).toBeTruthy();
+      expect(said.payFlow.needClientOrNumber).not.toBe(said.payFlow.needClient);
+    }
     // Owner, 2026-10-14 — with products on the bill and no service, the mark says to add a service.
     expect(flow).toMatch(/\{badService \? \(\s*<p className="pf-miss pf-miss-wide" role="alert">\s*\{lines\.length > 0 \? t\('needService'\) : t\('pickOne'\)\}/);
     expect(flow).toMatch(/className=\{`pf-who-bar \$\{badClient \? 'pf-bad' : ''\}`\}/);
@@ -501,7 +522,7 @@ describe('Record payment in three taps', () => {
     // …and it stops the moment either field is touched by hand, or filled from the phone's contacts.
     expect(client).toMatch(/ownFields\.current = true;\s*setNewName\(e\.target\.value\)/);
     expect(client).toMatch(/ownFields\.current = true;\s*setNewPhone\(digits\);/);
-    expect(client).toMatch(/ownFields\.current = true;\s*setNewName\(out\.check\.name \?\? ''\);\s*setNewPhone\(out\.check\.digits\);\s*setError\(out\.check\.error\);\s*setAdding\(true\)/);
+    expect(client).toMatch(/ownFields\.current = true;\s*setNewName\(out\.check\.name \?\? ''\);\s*setNewPhone\(out\.check\.digits\);\s*setError\(out\.check\.nameRefused && numberAloneSaves \? t\('onlyTheNumber'\) : out\.check\.error\);\s*setAdding\(true\)/);
     // Normalised by the app's own `toNationalDigits`, not a second copy of that rule living in this sheet.
     expect(client).toMatch(/if \(typedIsNumber\) setNewPhone\(toNationalDigits\(typed\)\);/);
     expect(toNationalDigits('98765 43210')).toBe('9876543210');
@@ -555,13 +576,14 @@ describe('Record payment in three taps', () => {
 
   it('keeps the client from the number given for the bill, and never from a prefilled one', () => {
     // ① still asks nobody for a name; the capture is on ③, where the client wants something for the number.
-    expect(done).toMatch(/onNumberGiven=\{givenPhone \? undefined : keepClient\}/);
+    expect(done).toMatch(/onNumberGiven=\{givenPhone \|\| guestHidden \? undefined : keepClient\}/);
     expect(done).toMatch(/api\s*\.assignClientToSale\(appointmentId, \{ phone: typed \}\)/);
     // A token's client, a BOOKING's client (2026-10-10) and a client picked on ① are already attached, so
     // their number arrives prefilled — which is what switches the capture above off. A booking whose client
     // gave no number has none to prefill, and is offered the capture like any other sale.
+    // Re-review, 2026-12-29 — and a number typed with no name on a shop's or a kitchen's bill (`kind: 'named'`): it is on the bill too.
     expect(flow).toMatch(
-      /phone: token\?\.customerPhone \?\? visit\?\.appointment\.customerPhone \?\? \(client\.kind === 'existing' \? client\.phone : null\)/,
+      /phone: token\?\.customerPhone \?\? visit\?\.appointment\.customerPhone \?\? \(client\.kind !== 'none' \? \(client\.phone \?\? null\) : null\)/,
     );
     expect(receipt).toMatch(/const \[editing, setEditing\] = useState\(!phone\)/);
     // "Change" on a client's own bill sends THIS bill elsewhere; it must never re-point their record.

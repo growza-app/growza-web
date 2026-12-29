@@ -122,3 +122,18 @@ describe('bringing a client over from another branch', () => {
     expect(code).toMatch(/nv\.bringToBranch\(branchNameOf\(listBranch \?\? undefined\) \?\? ''\)/);
   });
 });
+
+describe('a client of a closed branch who has no name (owner, 2026-12-29)', () => {
+  const pick = code.slice(code.indexOf('const pickClient = '), code.indexOf('const bringHere = '));
+
+  it('opens the add form with their number and an empty name, as a client of another branch does: nobody is saved as "No name"', () => {
+    expect(pick).toMatch(/if \(closed && !c\.name\?\.trim\(\)\) return bringHere\(c\);/);
+    expect(pick).not.toMatch(/noName|nameOrNumber/);
+    expect(code).toMatch(/const bringHere = \(c: Customer\) => \{\s*setNewName\(c\.name\?\.trim\(\) \?\? ''\);\s*setNewPhone\(fromStoredPhone\(c\.waPhone\)\);/);
+  });
+
+  it('a named one is still carried over by name and number, and a client of an open branch by their id', () => {
+    expect(pick).toMatch(/\? \{ kind: 'new', name: c\.name!\.trim\(\), phone: c\.waPhone \?\? '' \}/);
+    expect(pick).toMatch(/: \{ kind: 'existing', id: c\.id, name: c\.name, phone: c\.waPhone, locationId: c\.locationId \}/);
+  });
+});

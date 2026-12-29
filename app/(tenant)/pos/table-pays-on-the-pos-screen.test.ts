@@ -1,10 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import en from '../../../messages/en.json';
 import hi from '../../../messages/hi.json';
 import { receiptRows, rowsToText } from '../lib/receipt-text';
+import type { OrderDetail } from '../lib/api-types';
+import { isWalkInToken, tableBillToken, tokenGuest } from './PosClient';
 import { calledBy, payingFor } from './pos-helpers';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({}), useSearchParams: () => new URLSearchParams(), usePathname: () => '/pos' }));
 
 /**
  * Owner, 2026-11-17 — "these options should be as we have without table option": a table's Take payment opens the
@@ -39,6 +43,26 @@ describe('a waiter pays a table on the same screen (owner, 17 Nov)', () => {
   it('reads the bill itself, since a waiter reads no day list', () => {
     expect(pos).toContain('o = await api.order(saleId);');
     expect(pos).toContain('void settleAndCompleteToken(tableBillToken(o, tableName));');
+  });
+  // Review, 2026-12-29 — a guest who is a number alone has no name on the bill, and a waiter is not sent the number: the screen
+  // took them for a walk-in and asked for a name, and the bill then lost its customer and their points.
+  it('a table whose guest is a number alone has a guest: no name is asked for, and payment goes on', () => {
+    const bill = (client: OrderDetail['client']) => tableBillToken({ id: 's1', soldAt: '2026-12-29T10:00:00.000Z', channel: 'counter', lines: [], client } as unknown as OrderDetail, 'T5');
+    expect(isWalkInToken(bill({ id: 'c1', name: null, anonymous: false }))).toBe(false);
+    const seen = bill({ id: 'c1', name: null, anonymous: false, phone: '+919845012060' });
+    expect(isWalkInToken(seen)).toBe(false);
+    expect(seen.customerPhone).toBe('+919845012060');
+    expect(isWalkInToken(bill({ id: 'c2', name: 'Farah', anonymous: false }))).toBe(false);
+    // Nobody on it, and the branch's shared Walk-in: the waiter types a name, as before.
+    expect(isWalkInToken(bill(null))).toBe(true);
+    expect(isWalkInToken(bill({ id: 'w', name: 'Walk-in', anonymous: true }))).toBe(true);
+    expect(isWalkInToken(bill({ id: 'w', name: null, anonymous: true }))).toBe(true);
+    // Shown by the number where this login gets it, else "No name", in both languages' own words.
+    expect(tokenGuest(seen, { nobody: 'Counter guest', noName: 'No name' })).toBe('+91 98450 12060');
+    expect(tokenGuest(bill({ id: 'c1', name: null, anonymous: false }), { nobody: 'Counter guest', noName: 'No name' })).toBe('No name');
+    expect(pos).toContain('const guestLabel = tokenGuest(token, { nobody: walkInGuestLabel, noName });');
+    expect(pos).toContain('<span className="pf-who-picked-name">{guestLabel}</span>');
+    expect(pos).not.toContain('<span className="pf-who-picked-name">{token.customerName}</span>');
   });
   it('names the guest by typing, with no discount, no points, no guest list and no bill print', () => {
     expect(pos).toContain('byNameOnly={waiter}');
