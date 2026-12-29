@@ -20,11 +20,12 @@ function sameCustomer(kept: StoredBill['body'], who: { id?: string; name?: strin
  */
 export function waitingTwin(
   kept: readonly StoredBill[],
-  sale: { id: string; branch: string | null; totalMinor: number; now: number; who: { id?: string; name?: string | null; phone?: string | null } },
+  sale: { id: string; branch: string | null; totalMinor: number; now?: number; who: { id?: string; name?: string | null; phone?: string | null } },
 ): StoredBill | null {
+  const now = sale.now ?? Date.now();
   return (
     kept.find(
-      (b) => b.id !== sale.id && !b.newer && b.branch === sale.branch && b.totalMinor === sale.totalMinor && Math.abs(sale.now - Date.parse(b.takenAt)) <= TWO_HOURS_MS && sameCustomer(b.body, sale.who),
+      (b) => b.id !== sale.id && !b.newer && b.branch === sale.branch && b.totalMinor === sale.totalMinor && Math.abs(now - Date.parse(b.takenAt)) <= TWO_HOURS_MS && sameCustomer(b.body, sale.who),
     ) ?? null
   );
 }

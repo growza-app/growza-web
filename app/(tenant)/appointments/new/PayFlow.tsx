@@ -1696,7 +1696,7 @@ export function PayFlow({
   const completePay = async (mode: PaymentMode, pending: boolean) => {
     if (paying.current) return;
     // Jira GRW-798 (FR-9) — a bill that still waits here looks like this one: asked once, before any money is written down.
-    const alike = visit || pending || fromApp || newSale.current === attemptKey || client.kind === 'none' ? null : waitingTwin(keptHere, { id: attemptKey, branch: location, totalMinor: dueMinor, now: Date.now(), who: client });
+    const alike = visit || pending || fromApp || newSale.current === attemptKey || client.kind === 'none' ? null : waitingTwin(keptHere, { id: attemptKey, branch: location, totalMinor: dueMinor, who: client });
     if (alike) {
       setTwin({ bill: alike, mode });
       setSaving(null);

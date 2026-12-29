@@ -423,13 +423,13 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                   <SetupBanner setup={setup} lang={lang} />
                 )}
                 <ToBuyNote />
-                {/* Jira GRW-797 (BR-3) — a support session only looks: the server would refuse each bill, and the till would show them as refused. */}
-                {impersonation ? null : <KeptBills />}
                 {live ? (
                   <HomeOnly>
                     <NeedsCheckingLine />
                   </HomeOnly>
                 ) : null}
+                {/* Jira GRW-797 (BR-3) — a support session only looks: the server would refuse each bill, and the till would show them as refused. */}
+                {impersonation ? null : <KeptBills />}
               </div>
               {/*
                 * Jira GRW-192 — one `<main>`, in the shell, for every screen.
