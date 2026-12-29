@@ -39,6 +39,27 @@ describe('the till and the device’s answer', () => {
     }
   });
 
+  it('Jira GRW-798 (FR-9): a bill that looks like one still waiting here is asked about before anything is saved; leaving the question takes no money', () => {
+    const asks = save.indexOf('waitingTwin(keptHere,');
+    expect(asks).toBeGreaterThan(0);
+    for (const after of ['paying.current = true;', 'api.recordCounterSale(', 'await keepOffline()']) expect(save.indexOf(after), after).toBeGreaterThan(asks);
+    const dialog = src.slice(src.indexOf('const twinDialog = '), src.indexOf('const queuedPrint ='));
+    expect(dialog.slice(dialog.indexOf('onCancel='))).not.toContain('completePay');
+    expect(src.match(/\{twinDialog\}/g), 'the phone, its two payment screens and the laptop').toHaveLength(4);
+    // One that was refused does not go by itself: it is opened, with its reason and Retry.
+    expect(dialog).toContain("if (twin.bill.state === 'refused') setOpened(twin.bill.id);");
+    expect(dialog).toContain('<RefusedBillDialog');
+    // QA: it left while the question was open, so "This sale is bill F04" would leave the sale unbilled.
+    expect(src).toContain("sameSale.${here ? twinWords(bill).kept : 'gone'}");
+    // Review: it left this till meanwhile, so nothing is open and phone Back is not caught.
+    expect(src).toContain("const opened = keptHere.some((b) => b.id === openedId && b.state === 'refused') ? openedId : null;");
+  });
+
+  it('Jira GRW-798 — it keeps what each line was given and by which offer, and who took the money', () => {
+    expect(save).toContain('...(billOffers.lineOffers ? { offers: (billOffers.lineOffers[i] ?? []).map(({ offerId, kind, offMinor }) => ({ offerId, kind, offMinor })) } : {}),');
+    expect(save).toContain('takenAt: takenAt.toISOString(), ...(session?.userId ? { takenBy: session.userId } : {}) }');
+  });
+
   it('security — a customer on file is kept as their id, with no name or phone; one typed now, as typed', () => {
     expect(save).toContain("customer: client.kind === 'none' ? {} : client.kind === 'existing' ? { id: client.id } : { ...(client.name");
   });

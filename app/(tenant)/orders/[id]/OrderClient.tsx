@@ -14,6 +14,7 @@ import { DocumentAction } from '../../components/DocumentAction';
 import { PrinterButton, PrintStatusLine, useTicketPrinter } from '../../components/TicketPrinter';
 import { IconPrint } from '../../components/icons';
 import { billOff, linesAreAsDrawn, orderLineAmounts, pointsSpentOn } from '../../lib/order-discount';
+import { offlineNote } from '../../lib/offline-words';
 import { ReturnProductSheet, type ReturnableSaleBill } from '../../sales/ReturnProductSheet';
 import { KNOWN_STATES } from '../../lib/orders-filter';
 import { useAreas, useSession, useWritable } from '../../components/SessionProvider';
@@ -54,12 +55,15 @@ export function OrderClient({
   initial,
   timezone,
   returnWindowDays,
+  openReturn = false,
 }: {
   id: string;
   /** Null when the first read failed: the screen shows the retry instead of a blank page. */
   initial: OrderDetail | null;
   timezone: string;
   returnWindowDays: number;
+  /** Jira GRW-798 — opened to return something: the sheet is there at once. */
+  openReturn?: boolean;
 }) {
   const t = useTranslations('orders');
   const tTables = useTranslations('posTables');
@@ -98,7 +102,7 @@ export function OrderClient({
   const [cookedError, setCookedError] = useState<string | null>(null);
   // QA 2026-10-23 — what came back can be sold again (back on the shelf) or not (kept off it): asked with "came back", where there is a shelf.
   const [saleable, setSaleable] = useState(true);
-  const [returning, setReturning] = useState(false);
+  const [returning, setReturning] = useState(openReturn);
   // Owner, 2026-12-26 — "Edit bill": a missed discount, or the way it was paid, put right after the money is in.
   const [editingBill, setEditingBill] = useState(false);
   // Jira GRW-617 — the line whose size is being swapped.
@@ -306,6 +310,7 @@ export function OrderClient({
             sku: l.sku,
             barcode: l.barcode,
             productGone: l.productGone,
+            goesBackQty: l.goesBackQty,
           })),
           productsPaidMinor: order.lines.reduce((n, l) => n + Number(l.paidMinor), 0),
           totalMinor: order.totalMinor!,
@@ -347,8 +352,8 @@ export function OrderClient({
               {order.externalRef ? ` · ${fromApp ? t('detail.appOrderRef', { ref: order.externalRef }) : order.externalRef}` : ''}
             </span>
           </section>
-          {/* Jira GRW-716 — taken while the till was offline; BR-04 says so plainly when it reached us more than a day later. */}
-          {order.offlineToken ? <p className={`ord-offline-note${order.sentLate ? ' is-late' : ''}`}>{order.sentLate ? t('detail.offlineLate') : t('detail.offline')}</p> : null}
+          {/* Jira GRW-716 — taken while the till was offline; BR-04 says so plainly when it reached us more than a day later, or its time could not be believed. */}
+          {order.offlineToken ? <p className={`ord-offline-note${order.sentLate ? ' is-late' : ''}`}>{t(offlineNote(order))}</p> : null}
 
           {!isCounter && !fromApp ? (
             <OrderMarketplaceLine
@@ -890,7 +895,7 @@ export function OrderClient({
         />
       ) : null}
 
-      {returning && returnable ? (
+      {returning && returnable && canReturn ? (
         <ReturnProductSheet
           bills={[returnable]}
           initialBill={returnable}

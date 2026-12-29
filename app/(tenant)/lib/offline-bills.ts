@@ -1,4 +1,4 @@
-import { offlineTokenOf, problemOf, readOldBills, readRow, sameBill, TOKEN_MAX, unsaid, type BillRow, type KeptBill, type NewBill, type StoredBill } from './offline-bill-check';
+import { businessOf, offlineTokenOf, problemOf, readOldBills, readRow, sameBill, TOKEN_MAX, unsaid, type BillRow, type Damaged, type KeptBill, type NewBill, type StoredBill } from './offline-bill-check';
 
 /**
  * Jira GRW-796 — the bills this device keeps while there is no internet, one record each, in IndexedDB.
@@ -29,6 +29,8 @@ export interface RenumberedOrder {
   saleId: string;
   /** Jira GRW-797 (AC-8) — and changed on Orders since: "already saved as No. …, do not bill it again". */
   saved?: true;
+  /** Jira GRW-798 — no number: it was removed there, by whom, and has left this device. */
+  removed?: { name: string | null; owner: boolean };
 }
 
 /** `changed` — this very bill is kept already, and this one differs from it: a bill on Hold opened in two tabs. */
@@ -36,8 +38,8 @@ export type KeepResult = { ok: true; tokenNo: number; token: string } | { ok: fa
 
 export interface BillList {
   bills: StoredBill[];
-  /** Only how many, and whose: what they hold is for support (Jira GRW-798). */
-  damaged: Array<{ branch: string | null }>;
+  /** Only how many, and whose. `toGive` (Jira GRW-798): the server does not have its text yet. */
+  damaged: Array<{ branch: string | null; tenantId?: string; toGive?: true }>;
   notices: RenumberedOrder[];
   problem: 'storage' | null;
   /** The old list could not be moved: its bills are listed from there, and sent. */
@@ -58,6 +60,16 @@ const OPEN_LIMIT_MS = 3_000;
 const TX_LIMIT_MS = 5_000;
 const LOW_SPACE_BYTES = 5 * 1024 * 1024;
 const DAY_MS = 86_400_000;
+
+const DEVICE_KEY = 'growza.till.device';
+/** This browser's till id. Made once; it names the till, it authorises nothing. */
+export function deviceKey(): string | null {
+  const had = readLocal(DEVICE_KEY);
+  if (had) return had;
+  const made = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : null;
+  if (!made || !writeLocal(DEVICE_KEY, made)) return null;
+  return made;
+}
 
 export function readLocal(key: string): string | null {
   try {
@@ -349,12 +361,15 @@ export async function keep(bill: NewBill): Promise<KeepResult> {
 
 /* ---------------------------------------------------------------- read, and what becomes of a bill */
 
+/** `key`: the store has it. `given`: and so has the server. */
+type DamagedRow = Damaged & { key?: number; sendAs?: string; given?: true; tries?: number; nextAt?: number };
+
 /** The store as it was last read: shown on when it cannot be read now. */
-let last = { bills: [] as StoredBill[], damaged: [] as Array<{ branch: string | null; raw: string }>, notices: [] as RenumberedOrder[], gone: new Set<string>() };
+let last = { bills: [] as StoredBill[], damaged: [] as DamagedRow[], notices: [] as RenumberedOrder[], gone: new Set<string>() };
 
 async function readStore(): Promise<typeof last> {
   const [rows, damaged, notices, gone] = await run(['bills', 'damaged', 'notices', 'gone'], 'readonly', (tx) =>
-    Promise.all([all<BillRow>(tx, 'bills'), all<{ branch: string | null; raw: string }>(tx, 'damaged'), all<RenumberedOrder>(tx, 'notices'), all<{ id: string }>(tx, 'gone')]),
+    Promise.all([all<BillRow>(tx, 'bills'), all<DamagedRow>(tx, 'damaged'), all<RenumberedOrder>(tx, 'notices'), all<{ id: string }>(tx, 'gone')]),
   );
   const bills: StoredBill[] = [];
   for (const row of rows) {
@@ -394,7 +409,10 @@ export async function list(): Promise<BillList> {
   const said = [...owed.values()].flatMap((m) => (m.state === 'sent' && m.notice ? [m.notice] : []));
   return {
     bills: all.flatMap((b) => (tries.has(tryOf(b)) ? [] : (asAnswered(b) ?? []))),
-    damaged: [...last.damaged, ...old.damaged.filter((d) => !aside.has(d.raw))].map((d) => ({ branch: d.branch })),
+    damaged: [...last.damaged, ...old.damaged.filter((d) => !aside.has(d.raw))].map((d: DamagedRow) => {
+      const tenantId = businessOf(d);
+      return { branch: d.branch, ...(tenantId ? { tenantId } : {}), ...(!d.given && d.branch && last.damaged.includes(d) ? { toGive: true as const } : {}) };
+    }),
     notices: [...last.notices.filter((n) => !said.some((s) => s.id === n.id)), ...said],
     problem,
     unmoved: Boolean(raw) && moveFailed,
@@ -417,7 +435,7 @@ export async function stillWaiting(id: string): Promise<StoredBill | null> {
 }
 
 /** What the server, or the cashier, said of a bill. `owed` until the store has it: this tab goes by it, and does not send the bill again. */
-type Mark = { state: 'sent'; answer: unknown; notice?: RenumberedOrder } | { state: 'refused'; reason: string; code?: string; savedAs?: string } | { state: 'waiting'; tries?: number; nextAt?: number; reason?: string };
+type Mark = { state: 'sent'; answer: unknown; notice?: RenumberedOrder } | { state: 'refused'; reason: string; code?: string; savedAs?: string; givenBy?: string } | { state: 'waiting'; tries?: number; nextAt?: number; reason?: string };
 const owed = new Map<string, Mark>();
 
 /** The bill with what is owed to it; null when it is sent. */
@@ -494,23 +512,24 @@ export async function catchUp(): Promise<void> {
 
 /** The server has the bill: it leaves the device (BR-1). `notice` when it goes by another number there than on the guest's slip. */
 export const markSent = (id: string, answer: unknown, notice?: RenumberedOrder): Promise<void> => mark(id, { state: 'sent', answer, ...(notice ? { notice } : {}) });
-export const markRefused = (id: string, reason: string, code?: string, savedAs?: string): Promise<void> =>
-  mark(id, { state: 'refused', reason, ...(code ? { code } : {}), ...(savedAs ? { savedAs } : {}) });
+export const markRefused = (id: string, reason: string, code?: string, savedAs?: string, givenBy?: string): Promise<void> =>
+  mark(id, { state: 'refused', reason, ...(code ? { code } : {}), ...(savedAs ? { savedAs } : {}), ...(givenBy ? { givenBy } : {}) });
 /** Retry one the server refused: back in line. `next` (Jira GRW-797): the server failed on it, and it is sent again then. */
-export const markWaiting = (id: string, next?: { tries: number; nextAt: number; reason?: string }): Promise<void> => mark(id, { state: 'waiting', ...next });
+export const markWaiting = (id: string, next?: { tries: number; nextAt: number; reason?: string; code?: string }): Promise<void> => mark(id, { state: 'waiting', ...next });
 
 /**
  * L3 (owner, 2026-11-17) — an order the server refused for good (Retry only brings the same answer) is taken off this
  * device, so it can be billed again as it should be. Only a refused one: an order still waiting to send is never dropped.
- * False when the store did not take it: the order is still here, and may not be billed again yet.
+ * False when the store did not take it: the order is still here, and may not be billed again yet. `notice`: somebody else took it off.
  */
-export async function removeRefused(id: string): Promise<boolean> {
+export async function removeRefused(id: string, notice?: RenumberedOrder): Promise<boolean> {
   try {
-    await run(['bills', 'gone'], 'readwrite', async (tx) => {
+    await run(['bills', 'gone', 'notices'], 'readwrite', async (tx) => {
       const had = (await get<BillRow>(tx, 'bills', id)) ?? oldRow(id);
       if (!had || (owed.get(id)?.state ?? had.state) !== 'refused') return;
       await drop(tx, 'bills', id);
       await put(tx, 'gone', { id, at: Date.now() });
+      if (notice) await put(tx, 'notices', notice);
     });
   } catch {
     return false;
@@ -519,6 +538,38 @@ export async function removeRefused(id: string): Promise<boolean> {
   if (owed.get(id)?.state === 'refused') owed.delete(id);
   announce();
   return true;
+}
+
+/**
+ * Jira GRW-798 (FR-7) — the damaged records the server does not have yet, each under an id of its own that is stored first: given twice, it is
+ * one there. One that does not say its branch stays here: nobody can say whose it is. `due`: not one that waits for its next try.
+ * `given`: those the server has, to ask whether somebody removed them.
+ */
+export async function damagedToGive(ofThem: (d: { tenantId: string | null; branch: string }) => boolean, due: (nextAt?: number) => boolean, given = false): Promise<Array<{ key: number; sendAs: string; raw: string; branch: string; tries: number }>> {
+  return run(['damaged'], 'readwrite', async (tx) => {
+    const out: Array<{ key: number; sendAs: string; raw: string; branch: string; tries: number }> = [];
+    for (const d of await all<DamagedRow & { key: number }>(tx, 'damaged')) {
+      if (Boolean(d.given) !== given || !d.branch || !due(d.nextAt) || !ofThem({ tenantId: businessOf(d), branch: d.branch })) continue;
+      const sendAs = d.sendAs ?? crypto.randomUUID();
+      if (!d.sendAs) await put(tx, 'damaged', { ...d, sendAs });
+      out.push({ key: d.key, sendAs, raw: d.raw, branch: d.branch, tries: d.tries ?? 0 });
+    }
+    return out;
+  }).catch(() => []);
+}
+/** The server has it; or, with `next`, does not yet. */
+export async function markGiven(key: number, next?: { tries: number; nextAt: number }): Promise<void> {
+  await run(['damaged'], 'readwrite', async (tx) => {
+    const had = await get<DamagedRow>(tx, 'damaged', key);
+    if (had) await put(tx, 'damaged', { ...had, ...(next ?? { given: true as const }) });
+  }).catch(() => undefined);
+  announce();
+}
+
+/** The owner or a manager removed it from the list: nothing of it stays here. */
+export async function letGoDamaged(key: number): Promise<void> {
+  await run(['damaged'], 'readwrite', (tx) => drop(tx, 'damaged', key)).catch(() => undefined);
+  announce();
 }
 
 export async function dismissNotice(id: string): Promise<void> {

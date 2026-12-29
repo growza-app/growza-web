@@ -70,12 +70,12 @@ export function StockHistoryList({ rows }: { rows: readonly StockMovement[] }) {
         <li key={m.id} className="prd-ledger-row">
           {/* Retail QA, 25 Dec 2026 — a sale is the shelf doing its job, not a loss: red is kept for damaged and thrown away. */}
           <span className={`prd-ledger-qty ${m.qty > 0 ? 'prd-ledger-in' : m.kind === 'damaged' ? 'prd-ledger-loss' : 'prd-ledger-out'}`}>
-            {m.qty > 0 ? '+' : '−'}
+            {m.qty > 0 ? '+' : m.qty < 0 ? '−' : ''}
             {Math.abs(m.qty)}
           </span>
           <span className="prd-ledger-what">
             {m.variantLabel ? <span className="prd-ledger-size">{m.variantLabel}</span> : null}
-            <span className="prd-ledger-kind">{t(`kind.${ledgerKindKey(m)}`)}</span>
+            <span className={`prd-ledger-kind${m.shortQty ? ' is-short' : ''}`}>{m.shortQty ? t('soldShort', { n: m.shortQty }) : t(`kind.${ledgerKindKey(m)}`)}</span>
             {m.note ? <span className="prd-ledger-note">{m.note}</span> : null}
           </span>
           <span className="prd-ledger-when">

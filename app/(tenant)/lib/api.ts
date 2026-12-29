@@ -231,7 +231,7 @@ import type {
   ManualMovementKind,
   VisitRewards, AddonGroup, AddonGroupInput, KitchenCard, KitchenStockList, StockMaterial, MaterialUnit, DishRecipe, MaterialImportRow, MaterialImportReview,
   StockSupplier, SupplierPage, SupplierAccount, SendBack, SendBackReason, ToPayPage, ClearedBill, SupplierPaymentRow, SupplierPayMode, SupplierOrderPage, SupplierOrderDetail, SupplierOrderEdit, SupplierOrderState, DeliveryPage, DeliveryDetail, DeliveryInput, CostHistory, RememberedPack, PurchaseSummary, PurchaseDetail, PurchaseInput, WasteReason, MaterialMovement, StockCount, FinishedCount,
-  BuyList, PriceTrend, DishCost, FoodCostReportPage, StockLossReportPage, RecipeCostDish, MadeBarcodes, PriceBatch, BillEditState } from './api-types';
+  BuyList, PriceTrend, DishCost, FoodCostReportPage, StockLossReportPage, RecipeCostDish, MadeBarcodes, PriceBatch, BillEditState, NeedsChecking } from './api-types';
 import type { DaySummary, HomeOverview, HomePeriod, QueueEntry, ShopDaySummary, TokenBoard } from './home-types';
 import type { BranchSettings } from './branch-types';
 
@@ -783,6 +783,25 @@ function payoutParams(q: Record<string, string | number | null | undefined>): st
     p.set(k === 'location' ? 'locationId' : k, String(v));
   }
   return p.toString();
+}
+
+/** Jira GRW-798 — a kept bill nobody could save, as the till has it. */
+export interface UnsavedCopy {
+  location: string;
+  token?: string;
+  totalMinor?: number;
+  takenAt?: string;
+  deviceKey: string | null;
+  takenBy?: string;
+  reason: string;
+  bill: Record<string, unknown>;
+}
+
+/** What the server has under a bill's key; `by`: who removed it there. */
+export interface HeldBill {
+  totalMinor: number | null;
+  lines: Array<{ productId: string | null; variantId: string | null; qty: number; paidMinor: number }>;
+  by: { name: string | null; owner: boolean } | null;
 }
 
 export const api = {
@@ -2136,6 +2155,19 @@ export const api = {
       /** Jira GRW-797 — and the number it goes by, when it was corrected since: not a bill to ring up again. */
       savedAs?: string;
     }>('/api/v1/counter-sales', input, kept),
+  /** Jira GRW-798 — bills taken offline that need checking, of one branch or all this sign-in sees. */
+  needsChecking: (location?: string | null, after: { bills?: string; notSaved?: string; removed?: string; checked?: string } = {}) => {
+    const q = new URLSearchParams({ ...(location ? { location } : {}), ...(after.bills ? { billsAfter: after.bills } : {}), ...(after.notSaved ? { notSavedAfter: after.notSaved } : {}), ...(after.removed ? { removedAfter: after.removed } : {}), ...(after.checked ? { checkedAfter: after.checked } : {}) }).toString();
+    return get<NeedsChecking>(`/api/v1/offline/needs-checking${q ? `?${q}` : ''}`);
+  },
+  /** Who marked it, and when: the first of two who did at once. */
+  checkFlag: (flagId: string) => post<{ checkedAt: string; checkedBy: string | null }>(`/api/v1/offline/needs-checking/${flagId}/checked`, {}),
+  /** Jira GRW-798 (FR-7) — a kept bill that can never be saved, whole: the owner sees it under Needs checking. */
+  offlineNotSaved: (input: { key: string } & UnsavedCopy) =>
+    post<{ kept: true; removed?: boolean; was?: HeldBill }>('/api/v1/offline/not-saved', input),
+  /** Jira GRW-798 (FR-8) — by the bill's own key. `copy`: the bill whole, when only this device may have it; the owner's alone. */
+  removeUnsavedBill: (key: string, input: { reason: string; deviceKey: string | null; copy?: UnsavedCopy }) =>
+    post<{ removedAt: string; removedBy: string | null; was?: HeldBill }>(`/api/v1/offline/not-saved/${key}/remove`, input),
   /** Jira GRW-716 — this till's letter at its branch, so it can keep billing if the internet drops. */
   registerTill: (location: string, deviceKey: string) => post<{ letter: string }>('/api/v1/till-devices', { location, deviceKey }),
   /**

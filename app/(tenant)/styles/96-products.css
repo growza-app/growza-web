@@ -716,6 +716,10 @@
   font-weight: 400;
 }
 
+.prd-ledger-size + .prd-ledger-kind.is-short {
+  flex: 0 1 auto;
+}
+
 .prd-ledger-note {
   font-weight: 400;
   color: var(--muted);

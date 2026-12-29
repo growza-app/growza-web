@@ -865,6 +865,8 @@ export interface StockMovement {
   kind: MovementKind;
   /** Signed: what was added to the count. */
   qty: number;
+  /** Jira GRW-798 — sold offline, this many more than there were: `qty` is what was taken, 0 when none was there. */
+  shortQty?: number | null;
   stockAfter: number;
   note: string | null;
   byName: string | null;
@@ -1204,6 +1206,8 @@ export interface VisitProductLine {
   barcode?: string | null;
   /** The product was deleted since the sale: a return of this line puts nothing back on the shelf. Absent from an older API. */
   productGone?: boolean;
+  /** Jira GRW-798 — of the units not returned yet, how many a return can put on the count. Absent from an older API: all of them. */
+  goesBackQty?: number;
   /** Jira GRW-747 — chosen with add-ons ("+ Hot, Raita"): one more of it needs its choices, so Pickup's Edit sends it to Add items. */
   hasAddons?: boolean;
 }
@@ -1994,6 +1998,8 @@ export interface OrderListRow {
   offlineToken?: string | null;
   /** Jira GRW-716 BR-04 — sent more than a day after it was taken, or with a time that could not be believed. */
   sentLate?: boolean;
+  /** Jira GRW-798 — why its time was not believed; null when it was. Absent from an older API. */
+  timeDoubt?: 'ahead' | 'before_till' | null;
   /** QA 2026-11-14 — when it was handed over the counter; null while it waits. Absent from an older API. */
   handedOverAt?: string | null;
 }
@@ -2053,6 +2059,8 @@ export interface OrderDetail {
   offlineToken?: string | null;
   /** Jira GRW-716 BR-04 — sent more than a day after it was taken, or with a time that could not be believed. */
   sentLate?: boolean;
+  /** Jira GRW-798 — why its time was not believed; null when it was. Absent from an older API. */
+  timeDoubt?: 'ahead' | 'before_till' | null;
   /** Jira GRW-641 — the branch the order is booked against, by name. */
   branchName: string | null;
   status: string;
@@ -2090,6 +2098,8 @@ export interface OrderDetail {
     barcode: string | null;
     /** The product was deleted since the sale: a return of this line puts nothing back on the shelf. Absent from an older API. */
     productGone?: boolean;
+    /** Jira GRW-798 — of the units not returned yet, how many a return can put on the count. Absent from an older API: all of them. */
+    goesBackQty?: number;
     /**
      * Jira GRW-784 — the batches this line took, in the order taken ("Batch B-221 × 6"), from the bill's own copy. Only for the
      * owner and a manager, and only on a line of a product with "Has an expiry date"; absent otherwise (and from an older API).
@@ -3636,6 +3646,8 @@ export interface BillOffersQuote {
   coupon: { code: string | null; name: string; offMinor: number } | null;
   couponRefusal: string | null;
   kept: 'coupon' | 'discount' | null;
+  /** Jira GRW-798 — by line of a bill not yet rung up, in its order: what each is given, and by which offer. */
+  lineOffers?: Array<Array<{ offerId: string | null; kind: 'bogo' | 'coupon'; offMinor: number }>>;
   billMinor: number;
   dueMinor: number;
   /** Jira GRW-736 — the business adds GST on top: `taxMinor` is it, on the bill after its offers, discount and points; `dueMinor` includes it. */
@@ -4171,4 +4183,68 @@ export interface BillEditState {
   paidWays: string[];
   isOwner: boolean;
   edits: BillEditEntry[];
+}
+
+/** Jira GRW-798 — what a bill taken offline was flagged for; `detail` holds the figures of its code. */
+export interface FlagToCheck {
+  id: string;
+  code: string;
+  detail: Record<string, unknown>;
+  checkedAt: string | null;
+  checkedBy: string | null;
+}
+export interface BillToCheck {
+  saleId: string;
+  token: string | null;
+  till: string;
+  branch: string;
+  locationId: string;
+  soldAt: string;
+  totalMinor: number;
+  /** Who took it, as the till says; null when it does not say. */
+  takenBy: string | null;
+  /** Who sent it; null when that is the same person. */
+  sentBy: string | null;
+  /** This manager took or sent it, or nobody says who took it: the owner marks it. */
+  own: boolean;
+  /** Something of it has not come back yet; absent from an older API. */
+  returnable?: boolean;
+  flags: FlagToCheck[];
+}
+/** `count` is of all of them; each list is one page, and `more` is what to ask the next one with. */
+export interface NeedsChecking {
+  count: number;
+  bills: BillToCheck[];
+  more: { bills: string | null; notSaved: string | null; removed?: string | null; checked?: string | null };
+  /** What was marked, one entry a mark: as `removed`. `saved_differently` has both amounts in its detail. */
+  checked?: Array<Omit<FlagToCheck, 'checkedAt'> & { checkedAt: string; saleId: string; token: string | null; branch: string; totalMinor: number; takenBy: string | null }>;
+  /** Of the last 90 days, for the owner; in no count. */
+  removed?: Array<{
+    id: string;
+    token: string | null;
+    branch: string;
+    totalMinor: number | null;
+    takenBy: string | null;
+    removedBy: string | null;
+    reason: string;
+    removedAt: string;
+    lines: Array<{ name: string; qty: number }>;
+  }>;
+  notSaved: Array<{
+    id: string;
+    key: string;
+    token: string | null;
+    branch: string;
+    takenAt: string | null;
+    receivedAt: string;
+    totalMinor: number | null;
+    takenBy: string | null;
+    sentBy: string | null;
+    /** This manager took or sent it, or nobody says who took it: the owner removes it. */
+    own: boolean;
+    reason: string;
+    lines: Array<{ name: string; qty: number }>;
+    /** Its number is saved with another total or other goods: the owner sees both, and marks it. */
+    saved?: { totalMinor: number; lines: Array<{ name: string; qty: number }> } | null;
+  }>;
 }

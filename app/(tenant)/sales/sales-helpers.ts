@@ -93,13 +93,18 @@ export function cameBack(products: readonly VisitProductLine[], p: VisitProductL
   return !p.variantId && p.productId === item.productId && products.filter((o) => !o.variantId && o.productId === p.productId).length === 1;
 }
 
+/** Blind QA, 29 Dec 2026 — of `qty` units given back, how many go on the count: none of a deleted product, nor any the sale never took from the stock. */
+export function goesBack(p: VisitProductLine, qty: number): number {
+  return p.productGone ? 0 : Math.min(qty, p.goesBackQty ?? qty);
+}
+
 /**
  * QA judge, 29 Dec 2026 — a returned item of a product that was deleted: the money went back and no count moved. Known from the
  * bill's line, or — deleted while the sheet was open — from units that were to go back and did not.
  */
 export function nothingWentBack(products: readonly VisitProductLine[], item: { productId: string; lineId?: string; restocked: boolean }, restock: boolean): boolean {
   if (item.restocked) return false;
-  return restock || products.some((p) => p.productGone && cameBack(products, p, item));
+  return restock || products.some((p) => goesBack(p, 1) === 0 && cameBack(products, p, item));
 }
 
 /** QA, 2026-12-29 — a line somebody bought: the GST added on top and the service charge are money on the bill, never an item to return or count. */

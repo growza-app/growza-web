@@ -1,0 +1,236 @@
+'use client';
+
+import { useLocale, useTranslations } from 'next-intl';
+import type { BillToCheck, FlagToCheck, NeedsChecking } from '../../lib/api-types';
+import { formatMoney, intlLocale } from '../../lib/format';
+import AppLink from '../../../shared/AppLink';
+import { flagWords, notSavedWords, type FlagWords } from './flag-words';
+
+/**
+ * Jira GRW-798 (FR-5) — one card per bill: the amount and what does not fit first, then who, when and which till. Every flag has its own
+ * mark; a count is offered only where the shelf was counted without this sale. None of it is red: the money is taken.
+ */
+export function NeedsCheckingList({
+  data,
+  timezone,
+  several,
+  shop,
+  busy,
+  onMark,
+  onSeen,
+  loadingMore,
+  onMore,
+  onRemove,
+}: {
+  data: NeedsChecking;
+  timezone: string;
+  /** More than one branch is shown: each card names its own. */
+  several: boolean;
+  /** The bill opens on its order page, and the shelf at Stock; elsewhere in the register and at Products. */
+  shop: boolean;
+  /** Flags, and bills saved differently, being marked now. */
+  busy: ReadonlySet<string>;
+  onMark: (flag: FlagToCheck) => void;
+  /** A bill saved differently is looked at. */
+  onSeen: (bill: NeedsChecking['notSaved'][number]) => void;
+  /** The list whose next page is being read. */
+  loadingMore: keyof NeedsChecking['more'] | null;
+  onMore: (list: keyof NeedsChecking['more']) => void;
+  onRemove: (bill: NeedsChecking['notSaved'][number]) => void;
+}) {
+  const t = useTranslations('needsChecking');
+  const locale = useLocale();
+  const money = (minor: number) => formatMoney(minor, 'INR', locale);
+  const clock = new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: timezone });
+  const when = (iso: string | null) => (iso && !Number.isNaN(Date.parse(iso)) ? clock.format(new Date(iso)) : '');
+  const dayOf = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(iso));
+  const about = (parts: Array<string | null | undefined | false>) => parts.filter(Boolean).join(' · ');
+  const people = (b: { takenBy: string | null; sentBy: string | null }) => [b.takenBy && t('takenBy', { name: b.takenBy }), b.sentBy && t('sentBy', { name: b.sentBy })];
+  const more = (list: keyof NeedsChecking['more']) =>
+    data.more[list] ? (
+      <button type="button" className="btn btn-ghost nc-btn" disabled={loadingMore !== null} onClick={() => onMore(list)}>
+        {t(loadingMore === list ? 'loadingMore' : 'more')}
+      </button>
+    ) : null;
+  const returnHref = (b: BillToCheck) => (shop ? `/orders/${b.saleId}?return=1` : `/sales?filter=products&date=${dayOf(b.soldAt)}&to=${dayOf(b.soldAt)}`);
+  const countHref = (b: BillToCheck, name: string) => `${shop ? '/stock' : '/products'}?branch=${encodeURIComponent(b.locationId)}&find=${encodeURIComponent(name)}`;
+
+  const markedBy = (name: string | null, at: string) => (name ? t('checkedBy', { name, when: when(at) }) : t('checked', { when: when(at) }));
+  const soldOn = (lines: Array<{ name: string; qty: number }>) => lines.map((l) => (l.qty > 1 ? `${l.name} × ${l.qty}` : l.name)).join(', ');
+  const differsBy = (saved: number, till: number | null) => t(`savedAs.${till === null ? 'unknown' : till === saved ? 'items' : 'total'}`, { saved: money(saved), till: money(till ?? 0) });
+  const flagSays = (words: FlagWords) => (
+    <>
+      {words.names.length > 0 ? <strong>{words.names.join(', ')}. </strong> : null}
+      {t(`flag.${words.key}`, words.values)}
+    </>
+  );
+  const notSaved = data.notSaved.filter((b) => !b.saved);
+  const differs = data.notSaved.flatMap((b) => (b.saved ? [{ ...b, saved: b.saved }] : []));
+  // Nothing to do here, so it is closed until the owner wants it.
+  const removed = data.removed?.length ? (
+    <details className="nc-removed">
+      <summary>{t('removedTitle')}</summary>
+      <ul className="srp-list">
+        {data.removed.map((b) => (
+          <li key={b.id} className="srp-card nc-card">
+            <div className="srp-head">
+              <p className="nc-amount">{b.totalMinor === null ? t('amountUnknown') : money(b.totalMinor)}</p>
+              {b.token ? <p className="nc-token">{b.token}</p> : null}
+            </div>
+            <p className="nc-what">{b.reason}</p>
+            {b.lines.length > 0 ? <p className="srp-hint">{soldOn(b.lines)}</p> : null}
+            <p className="srp-hint">
+              {about([b.removedBy ? t('removedBy', { name: b.removedBy, when: when(b.removedAt) }) : t('removedOn', { when: when(b.removedAt) }), b.takenBy && t('takenBy', { name: b.takenBy }), several && b.branch])}
+            </p>
+          </li>
+        ))}
+      </ul>
+      {more('removed')}
+    </details>
+  ) : null;
+
+  const checked = data.checked?.length ? (
+    <details className="nc-removed">
+      <summary>{t('checkedTitle')}</summary>
+      <ul className="srp-list">
+        {data.checked.map((b) => (
+          <li key={b.id} className="srp-card nc-card">
+            <div className="srp-head">
+              <p className="nc-amount">{money(b.totalMinor)}</p>
+              {b.token ? <p className="nc-token">{b.token}</p> : null}
+            </div>
+            <p className="nc-what">
+              {b.code === 'saved_differently' ? differsBy(b.totalMinor, typeof b.detail.totalMinor === 'number' ? b.detail.totalMinor : null) : flagSays(flagWords(b, { money, when }))}
+            </p>
+            <p className="srp-hint">{about([markedBy(b.checkedBy, b.checkedAt), b.takenBy && t('takenBy', { name: b.takenBy }), several && b.branch])}</p>
+          </li>
+        ))}
+      </ul>
+      {more('checked')}
+    </details>
+  ) : null;
+
+  if (data.bills.length === 0 && data.notSaved.length === 0) {
+    return (
+      <>
+        <div className="srp-empty" role="status">
+          <p className="srp-empty-title">{t('none')}</p>
+          <p className="srp-hint">{t('noneHint')}</p>
+        </div>
+        {checked}
+        {removed}
+      </>
+    );
+  }
+  return (
+    <>
+      {notSaved.length > 0 ? (
+        <section aria-labelledby="nc-not-saved">
+          <h2 id="nc-not-saved" className="nc-title">{t('notSavedTitle')}</h2>
+          <p className="srp-hint">{t('notSavedIntro')}</p>
+          <ul className="srp-list">
+            {notSaved.map((b) => (
+              <li key={b.id} className="srp-card nc-card">
+                <div className="srp-head">
+                  <p className="nc-amount">{b.totalMinor === null ? t('amountUnknown') : money(b.totalMinor)}</p>
+                  {b.token ? <p className="nc-token">{b.token}</p> : null}
+                </div>
+                <p className="nc-what">{t(`notSaved.${notSavedWords(b.reason)}`)}</p>
+                {b.lines.length > 0 ? <p className="srp-hint">{soldOn(b.lines)}</p> : null}
+                {b.own ? <p className="srp-hint">{t(b.takenBy ? 'own' : 'ownUnknown')}</p> : null}
+                <div className="nc-foot">
+                  <p className="srp-hint">{about([when(b.takenAt ?? b.receivedAt), ...people(b), several && b.branch])}</p>
+                  {b.own ? null : (
+                    <button type="button" className="btn btn-ghost nc-btn" onClick={() => onRemove(b)}>
+                      {t('remove.open')}
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {differs.length > 0 ? (
+        <section aria-labelledby="nc-saved-as">
+          <h2 id="nc-saved-as" className="nc-title">{t('savedAsTitle')}</h2>
+          <p className="srp-hint">{t('savedAsIntro')}</p>
+          <ul className="srp-list">
+            {differs.map((b) => (
+              <li key={b.id} className="srp-card nc-card">
+                <div className="srp-head">
+                  <p className="nc-amount">{money(b.saved.totalMinor)}</p>
+                  {b.token ? <p className="nc-token">{b.token}</p> : null}
+                </div>
+                <p className="nc-what">{differsBy(b.saved.totalMinor, b.totalMinor)}</p>
+                {b.saved.lines.length > 0 ? <p className="srp-hint">{t('savedAs.savedItems', { items: soldOn(b.saved.lines) })}</p> : null}
+                {b.lines.length > 0 ? <p className="srp-hint">{t('savedAs.tillItems', { items: soldOn(b.lines) })}</p> : null}
+                <div className="nc-foot">
+                  <p className="srp-hint">{about([when(b.takenAt ?? b.receivedAt), ...people(b), several && b.branch])}</p>
+                  <button type="button" className="btn nc-btn" disabled={busy.has(b.id)} onClick={() => onSeen(b)}>
+                    {t('looksRight')}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {more('notSaved')}
+      {data.bills.length > 0 ? (
+        <section aria-labelledby="nc-flagged">
+          <h2 id="nc-flagged" className="nc-title">{t('flaggedTitle')}</h2>
+          <p className="srp-hint">{t('intro')}</p>
+          <ul className="srp-list">
+            {data.bills.map((b) => (
+              <li key={b.saleId} className="srp-card nc-card">
+                <div className="srp-head">
+                  <p className="nc-amount">{money(b.totalMinor)}</p>
+                  <p className="nc-token">{b.token ?? t('till', { letter: b.till })}</p>
+                </div>
+                <ul className="nc-flags">
+                  {b.flags.map((f) => {
+                    const words = flagWords(f, { money, when });
+                    return (
+                      <li key={f.id} className={`nc-flag${f.checkedAt ? ' is-checked' : ''}`}>
+                        <p className="nc-what">{flagSays(words)}</p>
+                        {f.checkedAt ? (
+                          <p className="srp-hint">{markedBy(f.checkedBy, f.checkedAt)}</p>
+                        ) : b.own && !words.count ? null : (
+                          <div className="nc-actions">
+                            {words.count ? (
+                              <AppLink className="btn nc-btn" href={countHref(b, words.count.name)}>
+                                {t('count')}
+                              </AppLink>
+                            ) : null}
+                            {b.own ? null : (
+                              <button type="button" className={`btn${words.count ? ' btn-ghost' : ''} nc-btn`} disabled={busy.has(f.id)} onClick={() => onMark(f)}>
+                                {t('looksRight')}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+                {b.own ? <p className="srp-hint">{t(b.takenBy ? 'own' : 'ownUnknown')}</p> : null}
+                <div className="nc-foot">
+                  <p className="srp-hint">{about([when(b.soldAt), t('till', { letter: b.till }), ...people(b), several && b.branch])}</p>
+                  {b.returnable === false ? null : (
+                    <AppLink className="btn btn-ghost nc-btn" href={returnHref(b)}>
+                      {t('return')}
+                    </AppLink>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+          {more('bills')}
+        </section>
+      ) : null}
+      {checked}
+      {removed}
+    </>
+  );
+}

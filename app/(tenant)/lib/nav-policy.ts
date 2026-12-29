@@ -58,6 +58,8 @@ const ALWAYS_OPEN: ReadonlySet<string> = new Set(['/help']);
  * custom role's when its grid opens Reports — never the fixed front desk's, whom the Orders list itself is open to.
  */
 export const SHOP_REPORT_SCREENS: readonly string[] = ['/stock/channels', '/stock/sellers', '/orders/returns', '/orders/refunds'];
+/** Jira GRW-798 — bills taken offline that need checking, in every kind of business: the owner's and the manager's, or a role's that may change Reports. */
+const NEEDS_CHECKING = '/reports/needs-checking';
 const isShopReportScreen = (href: string) => SHOP_REPORT_SCREENS.some((p) => href === p || href.startsWith(`${p}/`));
 
 export const PAGE_OF_HREF: ReadonlyArray<readonly [string, keyof PageGrid]> = [
@@ -135,7 +137,7 @@ const OWNER_ONLY_HREF: readonly string[] = ['/settings/billing', '/settings/bran
 // Jira GRW-775 — and a shop's Stock › Suppliers, for the same reason (the API's grid asks Change on Stock for the read).
 // Jira GRW-776 — and its Deliveries: what was paid for what came in.
 // Jira GRW-778 — and its Orders to suppliers (the API's grid asks Change on Stock for the read).
-const NEEDS_CHANGE_TO_OPEN: readonly string[] = ['/products/sell', '/orders/new', '/pos', '/appointments/new', '/try-whatsapp', '/inventory/suppliers', '/stock/suppliers', '/stock/deliveries', '/stock/orders', '/stock/to-pay'];
+const NEEDS_CHANGE_TO_OPEN: readonly string[] = ['/products/sell', '/orders/new', '/pos', '/appointments/new', '/try-whatsapp', '/inventory/suppliers', '/stock/suppliers', '/stock/deliveries', '/stock/orders', '/stock/to-pay', NEEDS_CHECKING];
 
 /**
  * QA, 29 Dec 2026 — a product's Set up sizes, Marketplace codes and Choices are forms too: a front desk that may only look at the shelf opened them
@@ -283,7 +285,7 @@ export function canSee(href: string, role?: MemberRole | null, reportTabs?: read
   // Jira GRW-74 — a member who holds a role is offered what the role grants, and nothing is asked of the fixed role they work like.
   if (areas?.pages) return (live || isSetupDestination(href)) && gridCanSee(href, areas.pages);
   // Jira GRW-754 — a fixed role: the report screens are the owner's and manager's (the API refuses anyone else).
-  if (isShopReportScreen(href.split('?')[0]!)) return (live || isSetupDestination(href)) && (role == null || role === 'owner' || role === 'manager');
+  if (bare === NEEDS_CHECKING || isShopReportScreen(bare)) return (live || isSetupDestination(href)) && (role == null || role === 'owner' || role === 'manager');
   /*
    * The shop's own screens (Jira GRW-608). Neither is a route @growza-app/shared lists for any role, so the answer is
    * given here: the owner and manager open both, and no one else opens Stock. `areaAllows` above already refused a

@@ -240,6 +240,7 @@ export function ProductsList({
   shownBranchName,
   initialMenuTab = 'all',
   initialDates = null,
+  initialSearch = '',
 }: {
   products: Product[];
   categories: ProductCategory[];
@@ -256,6 +257,8 @@ export function ProductsList({
   initialMenuTab?: MenuTab;
   /** Jira GRW-786 — Home's "Going off soon" opens the shelf on its dated batches (`/stock?filter=soon`). */
   initialDates?: ExpiryFilter | null;
+  /** Jira GRW-798 — "Count the stock" on Needs checking opens the shelf on that product. */
+  initialSearch?: string;
 }) {
   const t = useTranslations('products');
   const tm = useTranslations('products.menu');
@@ -301,7 +304,7 @@ export function ProductsList({
   const [dates, setDates] = useState<ExpiryFilter | null>(counted ? initialDates : null);
   const [sort, setSort] = useState<ShelfSort>('name');
   const [sortDir, setSortDir] = useState<ShelfSortDir>('asc');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch);
   const [page, setPage] = useState(1);
   // Owner, 2026-11-20 — a laptop opens a menu as a table, read section by section; the cards are one tap away.
   const [menuView, setMenuView] = useState<'cards' | 'table'>('table');

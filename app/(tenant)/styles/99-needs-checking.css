@@ -1,0 +1,130 @@
+/* Jira GRW-798 — bills taken offline that need checking. Amber at most: every one of them is money already taken. */
+.nc {
+  display: grid;
+  gap: var(--sp-3);
+}
+.nc section {
+  display: grid;
+  gap: var(--sp-2);
+}
+.nc-title {
+  margin: 0;
+  font-size: var(--fs-4);
+  font-weight: 600;
+}
+.nc-amount {
+  margin: 0;
+  font-size: var(--fs-5);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.nc-token {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.nc-flags {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nc-flag {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+}
+.nc-flag.is-checked {
+  background: var(--slate-soft);
+  color: inherit;
+}
+.nc-what {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.nc-actions,
+.nc-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.nc-foot {
+  justify-content: space-between;
+}
+.nc-foot .srp-hint {
+  flex: 1 1 9rem;
+}
+.nc-btn {
+  min-height: 2.75rem;
+}
+.nc-error {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger-deep);
+}
+.nc-home {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 2.75rem;
+  margin: 0 0 var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.nc-home-words {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.nc-home-go {
+  flex: none;
+  text-decoration: underline;
+}
+@media (min-width: 861px) {
+  .nc-home {
+    margin: var(--sp-2) var(--sp-4) 0;
+  }
+  .nc-card {
+    max-width: 44rem;
+  }
+}
+
+.nc-reason {
+  display: grid;
+  gap: var(--sp-1);
+  margin-top: var(--sp-3);
+}
+.nc-reason label {
+  font-weight: 600;
+}
+.nc-reason textarea {
+  width: 100%;
+  min-width: 0;
+  /* iOS zooms into a field of less. */
+  font-size: 16px;
+}
+
+.nc-removed summary {
+  padding: 0.75rem 0;
+  line-height: 1.25rem;
+  color: var(--muted);
+  font-weight: 600;
+  cursor: pointer;
+}
+.nc-removed .srp-list {
+  margin-bottom: var(--sp-2);
+}

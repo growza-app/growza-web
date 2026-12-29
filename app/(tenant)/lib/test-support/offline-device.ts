@@ -24,7 +24,7 @@ export function aBill(id: string, more: Partial<NewBill> & { branch?: string; ta
     discountMinor: 0, offers: { offMinor: 0 }, gst: { onTop: false, taxMinor: 0, quoted: false }, totalMinor: 24_000,
     payments: [{ mode: 'cash', amountMinor: 24_000 }],
     customer: { name: 'Meena Rao', phone: '+919845311101' },
-    bodyFor: (tokenNo) => ({ idempotencyKey: id, location: branch, customerName: 'Meena Rao', offline: { deviceKey: 'dev', tokenNo, takenAt } }),
+    bodyFor: (tokenNo) => ({ idempotencyKey: id, location: branch, customerName: 'Meena Rao', products: [{ productId: 'bat', qty: 2, paidMinor: 24_000 }], offline: { deviceKey: 'dev', tokenNo, takenAt } }),
     ...more,
   };
 }

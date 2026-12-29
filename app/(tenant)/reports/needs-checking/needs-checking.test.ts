@@ -1,0 +1,279 @@
+import { readFileSync } from 'node:fs';
+import { NextIntlClientProvider } from 'next-intl';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import type { FlagToCheck, NeedsChecking } from '../../lib/api-types';
+import { canSee } from '../../lib/nav-policy';
+import type { Areas } from '../../lib/areas';
+
+vi.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => ({ push: () => undefined, prefetch: () => undefined }), useSearchParams: () => new URLSearchParams() }));
+import { Line } from '../../components/NeedsCheckingLine';
+import { reasonOk, RemoveBillDialog } from '../../components/RemoveBillDialog';
+import { NeedsCheckingList } from './NeedsCheckingList';
+
+/** Jira GRW-798 — the owner's list of bills taken with no internet: what each flag says, in both languages, and the one thing to do about it. */
+const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+const messages = { en: JSON.parse(read('../../../../messages/en.json')), hi: JSON.parse(read('../../../../messages/hi.json')) };
+const flag = (code: string, detail: Record<string, unknown> = {}, more: Partial<FlagToCheck> = {}): FlagToCheck => ({ id: `f-${code}`, code, detail, checkedAt: null, checkedBy: null, ...more });
+const bill = (flags: FlagToCheck[]) => ({ saleId: 's1', token: 'A05', till: 'A', branch: 'MG Road', locationId: 'mg', soldAt: '2026-12-28T05:30:00.000Z', totalMinor: 105_000, takenBy: 'Sunita', sentBy: null, own: false, flags });
+const of = (flags: FlagToCheck[], more: Partial<NeedsChecking> = {}): NeedsChecking => ({ count: 1, bills: [bill(flags)], notSaved: [], more: { bills: null, notSaved: null }, ...more });
+const draw = (data: NeedsChecking, { lang = 'en', shop = true, several = true }: { lang?: 'en' | 'hi'; shop?: boolean; several?: boolean } = {}) =>
+  renderToStaticMarkup(
+    createElement(NextIntlClientProvider, {
+      locale: lang, messages: messages[lang], timeZone: 'Asia/Kolkata',
+      children: createElement(NeedsCheckingList, { data, timezone: 'Asia/Kolkata', several, shop, busy: new Set<string>(), onMark: () => undefined, onSeen: () => undefined, loadingMore: null, onMore: () => undefined, onRemove: () => undefined }),
+    }),
+  );
+const words = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+
+const FLAGS: Array<[string, Record<string, unknown>, string, string]> = [
+  ['item_removed', { items: [{ name: 'School Bag (Large)', qty: 1 }] }, 'School Bag (Large). This product was removed after the sale.', 'बिक्री के बाद यह प्रोडक्ट हटाया गया था।'],
+  ['item_removed', { items: [{ name: 'Carry bag', qty: 1, why: 'removed', was: 'Laptop' }] }, 'Carry bag. This product was removed after the sale. In your list its name was Laptop.', 'आपकी लिस्ट में इसका नाम Laptop था।'],
+  ['item_removed', { items: [{ name: 'Shirt', qty: 1, why: 'no_size' }] }, 'Shirt. The size was not chosen, so the stock did not change. Count it.', 'साइज़ नहीं चुना गया'],
+  ['item_removed', { items: [{ name: 'Shirt (L)', qty: 1, why: 'size_removed' }] }, 'Shirt (L). This size was removed after the sale.', 'बिक्री के बाद यह साइज़ हटाया गया था।'],
+  ['item_removed', { items: [{ name: 'Bat', qty: 1, why: 'off_sale' }] }, 'Bat. This product is not on sale now.', 'यह प्रोडक्ट अब बिक्री में नहीं है।'],
+  ['item_removed', { items: [{ name: 'Bat', qty: 1, why: 'other_branch' }] }, 'Bat. This product is sold at another branch.', 'यह प्रोडक्ट दूसरी ब्रांच में बिकता है।'],
+  ['item_removed', { items: [{ name: 'Pizza + Olives', qty: 1, why: 'addon' }] }, 'Pizza + Olives. These add-ons do not fit this product now.', 'ये ऐड-ऑन अब इस प्रोडक्ट के साथ नहीं हैं।'],
+  ['item_removed', { items: [{ name: 'Bat', why: 'removed' }, { name: 'Shirt', why: 'no_size' }] }, 'Bat, Shirt. These products changed after the sale. Check them.', 'बिक्री के बाद ये प्रोडक्ट बदले गए हैं।'],
+  ['tax_differs', { tookMinor: 0, serverMinor: 0, inPriceNow: true }, 'This bill had no GST. Your prices include GST now.', 'इस बिल में GST नहीं था।'],
+  ['offer_ended', { code: null, offMinor: 10_000, unknown: true }, '₹100 was taken off by an offer that is not yours. Ask who took this bill.', 'जो आपका नहीं है'],
+  ['offer_ended', { code: null, offMinor: 10_000, moved: true }, 'The offer was given on other products than now. ₹100 was taken off.', 'ऑफ़र दूसरे प्रोडक्ट पर लगा था।'],
+  ['price_differs', { soldMinor: 90_000, listMinor: 100_000, items: [{ name: 'Bat' }] }, 'Bat. Sold at ₹900. The list price is ₹1,000.', '₹900 में बिका। लिस्ट की क़ीमत ₹1,000 है।'],
+  ['tax_differs', { tookMinor: 5_000, serverMinor: 12_000 }, 'GST taken: ₹50. By today’s settings it is ₹120.', 'GST ₹50 लिया गया। आज की सेटिंग से ₹120 बनता है।'],
+  ['offer_ended', { code: 'NEW10', offMinor: 10_000, serverMinor: 0 }, 'Coupon NEW10 is not valid now. ₹100 was taken off.', 'कूपन NEW10 अब मान्य नहीं है। ₹100 कम किए गए थे।'],
+  ['offer_ended', { code: null, offMinor: 10_000 }, 'The offer on this bill is not valid now. ₹100 was taken off.', 'इस बिल का ऑफ़र अब मान्य नहीं है। ₹100 कम किए गए थे।'],
+  ['coupon_over_limit', { code: 'NEW10', offMinor: 10_000 }, 'Coupon NEW10 was used more times than allowed. ₹100 was taken off.', 'कूपन NEW10 तय सीमा से ज़्यादा बार लगा।'],
+  ['large_amount', { totalMinor: 8_500_000 }, 'This is a large amount. Check that it is right.', 'यह बड़ी रकम है।'],
+  ['branch_closed', {}, 'This branch was closed after the sale.', 'बिक्री के बाद यह ब्रांच बंद की गई थी।'],
+  ['free_bill', { listMinor: 20_000 }, 'This bill was free. The list price is ₹200.', 'यह बिल मुफ़्त था। लिस्ट की क़ीमत ₹200 है।'],
+  ['late', { receivedAt: '2026-12-29T05:30:00.000Z' }, 'This bill was sent late. It reached us on 29 Dec', 'यह बिल देर से भेजा गया।'],
+  ['late', { receivedAt: '2026-12-29T05:30:00.000Z', counted: [{ productId: 'p', name: 'Bat' }] }, 'Bat. The stock was counted before this bill was sent. Count it again.', 'फिर से गिनें।'],
+  ['clock_wrong', { takenAt: '2026-12-29T09:30:00.000Z', receivedAt: '2026-12-29T05:30:00.000Z' }, 'The till’s clock was ahead. We used the time the bill reached us: 29 Dec', 'काउंटर की घड़ी आगे थी।'],
+  ['clock_wrong', { takenAt: '2026-12-29T01:30:00.000Z', receivedAt: '2026-12-29T05:30:00.000Z' }, 'The time on this bill is before this till was set up. We used the time the bill reached us: 29 Dec', 'इस बिल का समय इस काउंटर के सेट होने से पहले का है।'],
+  ['customer_missing', {}, 'The customer could not be saved on this bill.', 'इस बिल पर ग्राहक सेव नहीं हो सका।'],
+  ['short_stock', { items: [{ name: 'Bat', qty: 1 }] }, 'Bat. Sold 1 more than the stock had. Count this product.', 'स्टॉक से 1 ज़्यादा बिका। इस प्रोडक्ट की गिनती करें।'],
+  ['short_stock', { items: [{ name: 'Bat', qty: 1 }, { name: 'Ball', qty: 2 }] }, 'Bat, Ball. Sold 3 more than the stock had. Count these products.', 'स्टॉक से 3 ज़्यादा बिका। इन प्रोडक्ट की गिनती करें।'],
+  ['expired_sold', { items: [{ name: 'Milk', qty: 2, held: 0, firstOn: '2026-12-24', lastOn: '2026-12-24' }] }, 'Milk. 2 pieces were past their date when they were sold.', '2 पीस की तारीख़ बिक्री के दिन निकल चुकी थी।'],
+  ['expired_sold', { items: [{ name: 'Milk', qty: 1, held: 1 }] }, 'Milk. 1 piece was from a batch that is on hold.', '1 पीस रोके गए बैच का था।'],
+  ['expired_sold', { items: [{ name: 'Milk', qty: 3, held: 1 }] }, 'Milk. 3 pieces were past their date, or from a batch that is on hold.', '3 पीस की तारीख़ निकल चुकी थी, या वे रोके गए बैच के थे।'],
+  ['a_flag_of_tomorrow', {}, 'Something on this bill does not match. Check it.', 'इस बिल में कुछ मेल नहीं खाता।'],
+];
+
+const unsaved = { id: 'u1', key: 'k', token: 'A07', branch: 'MG Road', takenAt: null, receivedAt: '2026-12-29T05:30:00.000Z', totalMinor: 42_000, takenBy: null, sentBy: 'Sunita', own: false, reason: 'total', lines: [{ name: 'Bat', qty: 2 }] };
+
+describe('FR-5 — one card per bill', () => {
+  it.each(FLAGS)('%s %j — in plain words, English and Hindi', (code, detail, en, hi) => {
+    expect(words(draw(of([flag(code, detail)]))).replace(/ \. /g, '. ').replace(/ ,/g, ',')).toContain(en);
+    expect(words(draw(of([flag(code, detail)]), { lang: 'hi' }))).toContain(hi);
+  });
+
+  it('the amount, token, till, cashier and branch; three flags are three marks on one card, one of them already made', () => {
+    const h = draw(of([flag('branch_closed'), flag('late', { receivedAt: '2026-12-29T05:30:00.000Z' }), flag('large_amount', {}, { checkedAt: '2026-12-29T07:10:00.000Z', checkedBy: 'Asha' })]));
+    for (const said of ['₹1,050', 'A05', 'Till A', 'Sunita', 'MG Road']) expect(words(h)).toContain(said);
+    expect(h.match(/<li class="srp-card nc-card">/g)).toHaveLength(1);
+    expect(h.match(/>Looks right</g)).toHaveLength(2);
+    expect(words(h)).toMatch(/Checked by Asha, 29 Dec, 12:40/);
+  });
+
+  it('a count is offered only where the shelf was counted without the sale; it opens the shelf of that branch on that product', () => {
+    expect(draw(of([flag('late', { counted: [] })]))).not.toContain('Count the stock');
+    const counted = of([flag('late', { counted: [{ productId: 'p', name: 'Bat & Ball' }] })]);
+    expect(draw(counted)).toContain('href="/stock?branch=mg&amp;find=Bat%20%26%20Ball"');
+    expect(draw(counted, { shop: false })).toContain('href="/products?branch=mg&amp;find=Bat%20%26%20Ball"');
+  });
+
+  it('"Return this bill" opens the return that exists: on the order, or in a salon’s register on that day', () => {
+    expect(draw(of([flag('branch_closed')]))).toContain('href="/orders/s1?return=1"');
+    expect(draw(of([flag('branch_closed')]), { shop: false })).toContain('href="/sales?filter=products&amp;date=2026-12-28&amp;to=2026-12-28"');
+  });
+
+  it('and only while something of it can be returned', () => {
+    const h = (returnable: boolean) => draw({ ...of([]), bills: [{ ...bill([flag('branch_closed')]), returnable }] });
+    expect(h(true)).toContain('Return this bill');
+    expect(h(false)).not.toContain('Return this bill');
+  });
+
+  it('who took it, and who sent it when that is another; a bill that does not say who took it says who sent it', () => {
+    const said = (more: object, lang: 'en' | 'hi' = 'en') => words(draw({ ...of([]), bills: [{ ...bill([flag('branch_closed')]), ...more }] }, { lang }));
+    expect(said({})).toContain('Taken by Sunita');
+    expect(said({})).not.toContain('Sent by');
+    expect(said({ sentBy: 'Ravi' })).toContain('Taken by Sunita · Sent by Ravi');
+    expect(said({ takenBy: null, sentBy: 'Ravi' })).toContain('Till A · Sent by Ravi');
+    expect(said({ sentBy: 'Ravi' }, 'hi')).toContain('बिल बनाया: Sunita · भेजा: Ravi');
+  });
+
+  it('a manager’s own bill has no mark: the owner’s to check, and why is said', () => {
+    const own = (lang: 'en' | 'hi') => draw({ ...of([]), bills: [{ ...bill([flag('late', { counted: [{ name: 'Bat' }] })]), own: true }] }, { lang });
+    expect(own('en')).not.toContain('Looks right');
+    expect(words(own('en'))).toContain('You took or sent this bill, so the owner must check it.');
+    expect(own('en'), 'the shelf may still be counted').toContain('Count the stock');
+    expect(words(own('hi'))).toContain('मालिक');
+  });
+
+  it('more than one page: "Show more" for each list that has more', () => {
+    const h = (bills: string | null, notSaved: string | null) => draw(of([flag('branch_closed')], { notSaved: [unsaved], more: { bills, notSaved } })).match(/Show more/g)?.length ?? 0;
+    expect([h(null, null), h('s1', null), h('s1', 'u1')]).toEqual([0, 1, 2]);
+  });
+
+  it('nothing is red: the money is in', () => {
+    expect(draw(of(FLAGS.map(([code, detail], i) => ({ ...flag(code, detail), id: String(i) }))))).not.toMatch(/danger|is-help|rose/);
+  });
+});
+
+describe('FR-7 — a bill that could not be saved', () => {
+  it('too little stock: the shelf is counted from here', () => {
+    expect(draw(of([flag('short_stock', { items: [{ name: 'Bat', qty: 1 }] })]))).toContain('href="/stock?branch=mg&amp;find=Bat"');
+  });
+  it('is said to be out of the sales, with what was on it; it has no mark, and Remove', () => {
+    const h = draw({ ...of([]), bills: [], notSaved: [unsaved] });
+    expect(words(h)).toContain('The amounts on this bill do not add up, so it is not in your sales.');
+    expect(words(h)).toContain('Bat × 2');
+    expect(h).not.toContain('Looks right');
+    expect(h.match(/<button[^>]*>([^<]*)<\/button>/g)).toHaveLength(1);
+    expect(h).toMatch(/<button[^>]*class="btn btn-ghost nc-btn"[^>]*>Remove<\/button>/);
+  });
+  it('D4: a manager’s own has no Remove: why is said', () => {
+    const own = (lang: 'en' | 'hi') => draw({ ...of([]), bills: [], notSaved: [{ ...unsaved, takenBy: 'Asha', own: true }] }, { lang });
+    expect(own('en')).not.toContain('<button');
+    expect(words(own('en'))).toContain('You took or sent this bill, so the owner must check it.');
+    expect(words(own('hi'))).toContain('मालिक');
+  });
+  it('unreadable: no amount, no lines, and still there', () => {
+    const h = words(draw({ ...of([]), bills: [], notSaved: [{ ...unsaved, totalMinor: null, token: null, lines: [], reason: 'unreadable' }] }));
+    expect(h).toContain('Amount not known');
+    expect(h).toContain('This bill could not be read, so it is not in your sales.');
+  });
+});
+
+describe('saved, and the till had it differently', () => {
+  const twice = (more: Partial<NeedsChecking['notSaved'][number]> = {}) =>
+    of([], { bills: [], notSaved: [{ ...unsaved, totalMinor: 80_000, saved: { totalMinor: 50_000, lines: [{ name: 'Bat', qty: 1 }] }, ...more }] });
+
+  it('both amounts and what each had, in both languages; one action, and no Remove; it is not said to be out of the sales', () => {
+    const h = draw(twice());
+    for (const said of ['This bill was saved at ₹500. The till had ₹800.', 'Saved: Bat', 'The till had: Bat × 2', 'A07', 'Sunita']) expect(words(h)).toContain(said);
+    expect(words(h)).not.toMatch(/Not saved|not in your sales/);
+    expect([...h.matchAll(/<button[^>]*>([^<]*)</g)].map((m) => m[1])).toEqual(['Looks right']);
+    const hi = words(draw(twice(), { lang: 'hi' }));
+    for (const said of ['यह बिल ₹500 में सेव हुआ। काउंटर पर ₹800 था।', 'सेव हुआ: Bat', 'काउंटर पर था: Bat × 2']) expect(hi).toContain(said);
+  });
+  it('the same total for other goods; an amount nobody knows', () => {
+    expect(words(draw(twice({ totalMinor: 50_000 })))).toContain('This bill was saved with other items. The total is ₹500 on both.');
+    expect(words(draw(twice({ totalMinor: null })))).toContain('This bill was saved at ₹500. We do not know the amount the till had.');
+    expect(words(draw(twice({ totalMinor: 50_000 }), { lang: 'hi' }))).toContain('यह बिल दूसरे सामान के साथ सेव हुआ। दोनों में कुल ₹500 है।');
+    expect(words(draw(twice({ totalMinor: null }), { lang: 'hi' }))).toContain('यह बिल ₹500 में सेव हुआ। काउंटर पर कितनी रकम थी, यह पता नहीं।');
+  });
+  it('beside one that is not saved: each under its own title, and "Show more" once', () => {
+    const h = draw(of([], { bills: [], notSaved: [unsaved, { ...twice().notSaved[0]!, id: 'u2' }], more: { bills: null, notSaved: 'u2' } }));
+    expect(words(h)).toMatch(/Not saved .*Saved with a difference/);
+    expect(h.match(/Show more/g)).toHaveLength(1);
+  });
+});
+
+// Blind QA, 29 Dec 2026 — "The money is in and they are saved" stood above bills that are not saved.
+describe('each group has its own words, and they are true of it', () => {
+  const differs = { ...unsaved, id: 'u2', totalMinor: 80_000, saved: { totalMinor: 50_000, lines: [] } };
+  const SAVED = { en: 'The money is in and they are saved.', hi: 'पैसे मिल चुके हैं और बिल सेव हैं।' };
+  const NOT = { en: 'we could not save them. They are not in your sales.', hi: 'सेव नहीं हो सके। ये आपकी बिक्री में नहीं हैं।' };
+  const DIFFERS = { en: 'These bills are in your sales, but the till had something else.', hi: 'ये बिल आपकी बिक्री में हैं, पर काउंटर पर कुछ और था।' };
+  it.each(['en', 'hi'] as const)('%s', (lang) => {
+    const only = (more: Partial<NeedsChecking>) => {
+      const h = words(draw(of([], { bills: [], ...more }), { lang }));
+      return [SAVED, NOT, DIFFERS].map((w) => h.includes(w[lang]));
+    };
+    expect(only({ notSaved: [unsaved] })).toEqual([false, true, false]);
+    expect(only({ notSaved: [differs] })).toEqual([false, false, true]);
+    expect(only({ bills: [bill([flag('branch_closed')])] })).toEqual([true, false, false]);
+    const all = words(draw(of([flag('branch_closed')], { notSaved: [unsaved, differs] }), { lang }));
+    const at = [NOT, DIFFERS, SAVED].map((w) => all.indexOf(w[lang]));
+    expect(at[0]).toBeGreaterThan(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+});
+
+describe('what was checked, for the owner', () => {
+  const checked = { id: 'c1', saleId: 's1', token: 'A05', branch: 'MG Road', totalMinor: 90_000, takenBy: 'Sunita', code: 'price_differs', detail: { soldMinor: 90_000, listMinor: 100_000, items: [{ name: 'Bat' }] }, checkedBy: 'Asha', checkedAt: '2026-12-29T05:30:00.000Z' };
+  const none = { ...of([]), count: 0, bills: [] };
+  it('the bill, its amount, why, who and when, in both languages; also when nothing is to be checked; nothing to do there', () => {
+    const h = draw({ ...none, checked: [checked] });
+    expect(words(h)).toContain('No bills need checking.');
+    expect(words(h).replace(/ \. /g, '. ')).toMatch(/Checked bills .*₹900 A05 Bat. Sold at ₹900. The list price is ₹1,000. .*Checked by Asha, 29 Dec.* · Taken by Sunita · MG Road/);
+    expect(h).toMatch(/<details class="nc-removed"><summary>Checked bills/);
+    expect(h).not.toMatch(/<button|danger|rose/);
+    expect(words(draw({ ...none, checked: [checked] }, { lang: 'hi' }))).toMatch(/जाँचे हुए बिल .*₹900 में बिका।.*Asha ने देखा, 29/);
+  });
+  it('one saved differently: both amounts', () => {
+    const h = (totalMinor: number | null, lang: 'en' | 'hi' = 'en') => words(draw({ ...none, checked: [{ ...checked, totalMinor: 50_000, code: 'saved_differently', detail: { totalMinor, savedMinor: 50_000 } }] }, { lang }));
+    expect(h(80_000)).toContain('This bill was saved at ₹500. The till had ₹800.');
+    expect(h(50_000)).toContain('This bill was saved with other items.');
+    expect(h(null)).toContain('We do not know the amount the till had.');
+    expect(h(80_000, 'hi')).toContain('काउंटर पर ₹800 था।');
+  });
+  it('none, or a manager, or an older API: no such part; more than a page: "Show more"', () => {
+    expect(draw(none)).not.toContain('Checked bills');
+    expect(draw({ ...none, checked: [] })).not.toContain('Checked bills');
+    expect(draw({ ...none, checked: [checked], more: { bills: null, notSaved: null, checked: 'c1' } })).toContain('Show more');
+  });
+});
+
+describe('what was removed, for the owner', () => {
+  const removed = { id: 'r1', token: 'F12', branch: 'MG Road', totalMinor: 42_000, takenBy: 'Sunita', removedBy: 'Asha', reason: 'Billed again as A09', removedAt: '2026-12-29T05:30:00.000Z', lines: [{ name: 'Bat', qty: 2 }] };
+  const none = { ...of([]), count: 0, bills: [] };
+  it('its amount, who removed it, when and why, in both languages; also when nothing is to be checked', () => {
+    const h = draw({ ...none, removed: [removed] });
+    expect(words(h)).toContain('No bills need checking.');
+    expect(words(h)).toMatch(/Removed bills .*₹420 F12 Billed again as A09 .*Removed by Asha, 29 Dec/);
+    expect(words(h)).toContain('Taken by Sunita');
+    expect(words(h)).toContain('Bat × 2');
+    expect(h).not.toMatch(/<button|danger|rose/);
+    expect(words(draw({ ...none, removed: [removed] }, { lang: 'hi' }))).toMatch(/हटाए गए बिल .*Asha ने हटाया, 29/);
+  });
+  it('none, or a manager: no such part; more than a page: "Show more"', () => {
+    expect(draw(none)).not.toContain('Removed bills');
+    expect(draw({ ...none, removed: [] })).not.toContain('Removed bills');
+    expect(draw({ ...none, removed: [removed], more: { bills: null, notSaved: null, removed: 'r1' } })).toContain('Show more');
+  });
+  it('a bill that does not say who took it is not a manager’s to mark, and that is what is said', () => {
+    const h = words(draw({ ...of([]), bills: [{ ...bill([flag('branch_closed')]), own: true, takenBy: null, sentBy: 'Sunita' }] }));
+    expect(h).toContain('This bill does not say who took it, so the owner must check it.');
+    expect(h).not.toContain('You took or sent');
+  });
+});
+
+describe('the empty list, Home, and who sees them', () => {
+  const line = (count: number, lang: 'en' | 'hi') =>
+    words(renderToStaticMarkup(createElement(NextIntlClientProvider, { locale: lang, messages: messages[lang], timeZone: 'Asia/Kolkata', children: createElement(Line, { count }) })));
+
+  it('says there is nothing', () => {
+    expect(words(draw({ ...of([]), count: 0, bills: [] }))).toContain('No bills need checking.');
+  });
+  it('FR-6: Home counts them, and says nothing of none', () => {
+    expect(line(3, 'en')).toContain('3 offline bills need checking');
+    expect(line(1, 'en')).toContain('1 offline bill needs checking');
+    expect(line(3, 'hi')).toContain('3 ऑफ़लाइन बिल जाँचने हैं');
+    expect(line(0, 'en')).toBe('');
+  });
+  it('the owner and the manager, in every kind of business; a desk with Reports opened for it does not, nor a role that only looks', () => {
+    const at = '/reports/needs-checking';
+    for (const role of ['owner', 'manager'] as const) expect(canSee(at, role)).toBe(true);
+    for (const role of ['receptionist', 'staff'] as const) expect(canSee(at, role, ['sales', 'reports'])).toBe(false);
+    const role = (reports: 'view' | 'manage') => ({ bookings: false, services: false, shop: true, stock: true, pages: { bookings: 'manage', reports } }) as unknown as Areas;
+    expect(canSee(at, 'manager', undefined, true, role('manage'))).toBe(true);
+    expect(canSee(at, 'manager', undefined, true, role('view'))).toBe(false);
+  });
+});
+
+describe('D4 — why is it removed', () => {
+  const ask = (lang: 'en' | 'hi', more: object = {}) =>
+    renderToStaticMarkup(createElement(NextIntlClientProvider, { locale: lang, messages: messages[lang], timeZone: 'Asia/Kolkata', children: createElement(RemoveBillDialog, { token: 'A07', amount: '₹420', detail: 'x', online: true, busy: false, error: null, onRemove: () => undefined, onCancel: () => undefined, ...more }) }));
+  it('asks for the reason, in the words of the story, and takes none that is too short', () => {
+    expect(words(ask('en'))).toContain('Why remove this bill? The owner can see this.');
+    expect(words(ask('hi'))).toContain('यह बिल क्यों हटा रहे हैं? मालिक यह देख सकता है।');
+    expect(ask('en')).toMatch(/<textarea[^>]*maxLength="200"/i);
+    expect([reasonOk('no'), reasonOk('    abc    '), reasonOk('Wrong'), reasonOk('x'.repeat(200)), reasonOk('x'.repeat(201))]).toEqual([false, false, true, true, false]);
+  });
+  it('no internet: it says so, and nothing can be removed', () => {
+    expect(words(ask('en', { online: false }))).toContain('Needs internet');
+  });
+});

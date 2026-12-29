@@ -26,7 +26,7 @@ describe('a line whose product was deleted: the sheet says that nothing goes bac
   const line = (id: string, extra: Partial<VisitProductLine> = {}): VisitProductLine => ({ id: `line-${id}`, productId: id, name: id, priceMinor: '45000', qty: 1, paidMinor: '45000', ...extra });
 
   it('the line itself says it, before the confirm; the choice and the counts are only about the lines that do go back', () => {
-    expect(sheet).toContain('const comingBack = selectedLines.filter(({ line }) => !line.productGone);');
+    expect(sheet).toContain('const comingBack = selectedLines.map(({ line, qty }) => ({ line, qty: goesBack(line, qty) })).filter(({ qty }) => qty > 0);');
     expect(sheet).toContain("{counted && line.productGone ? <span className=\"sls-ret-gone-note\">{t('productGone')}</span> : null}");
     expect(sheet).toContain('{!counted || comingBack.length === 0 ? null : (');
     expect(sheet).toContain("t('puttingBack', { items: comingBack.map(");

@@ -13,12 +13,13 @@ import {
   useOnline,
 } from '../lib/offline-till';
 import { ofBusiness, type StoredBill } from '../lib/offline-bill-check';
-import { maySend } from '../lib/offline-sender';
+import { givenOver, maySend } from '../lib/offline-sender';
 import { useNouns } from '../lib/use-nouns';
 import { useSalesMenu } from '../lib/use-sales-menu';
 import { ConfirmDialog } from './ConfirmDialog';
 import { IconAlert, IconUpload } from './icons';
-import { useSession } from './SessionProvider';
+import { RemoveBillDialog } from './RemoveBillDialog';
+import { useMayOpen, useSession } from './SessionProvider';
 import { SIGN_IN_PATH } from '../lib/session-policy';
 
 /** Review 2026-12-29 — sent before, its answer lost, then changed and kept: that sale is saved. Billed again, it would be sold twice. */
@@ -29,6 +30,49 @@ const IconOffline = () => (
     <path d="M2 8.5a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 15.5a5 5 0 0 1 6 0M12 19h.01M3 3l18 18" />
   </svg>
 );
+
+/** What waits here, and who would send it. */
+function useSender(branches: readonly string[]) {
+  const session = useSession();
+  const till = useHeldTill();
+  const heldTo = (till.heldTo === undefined ? session?.heldTo : till.heldTo) ?? null;
+  return { till, who: { tenantId: session?.tenantId ?? null, userId: session?.userId ?? null, branches, heldTo } };
+}
+
+/** Why a bill was refused: in words of ours when it is saved already, else the server's. */
+function useWhyRefused() {
+  const t = useTranslations('payFlow.offline');
+  const salesMenu = useSalesMenu();
+  return (i: StoredBill) => (i.savedAs ? t('alreadySaved', { no: i.savedAs }) : savedBefore(i) ? t('changedSaved', { menu: salesMenu }) : i.code === 'bill_removed' ? t('otherRemoved') : i.reason || t('failedUnknown'));
+}
+
+/** Jira GRW-798 — one refused bill, opened from "Is this the same sale?": it does not go by itself. */
+export function RefusedBillDialog({ id, branches, onRetry, onClose }: { id: string; branches: readonly string[]; onRetry: (token: string) => void; onClose: () => void }) {
+  const t = useTranslations('payFlow.offline');
+  const online = useOnline();
+  const why = useWhyRefused();
+  const { till, who } = useSender(branches);
+  const bill = till.bills.find((i) => i.id === id && i.state === 'refused');
+  if (!bill) return null;
+  const saved = savedBefore(bill);
+  return (
+    <ConfirmDialog
+      title={t('refusedTitle', { token: bill.token, amount: formatMoney(String(bill.totalMinor)) })}
+      body={why(bill)}
+      detail={saved ? undefined : t('refusedDetail')}
+      confirmLabel={saved ? t('ok') : online ? t('retry') : t('needsInternet')}
+      cancelLabel={t('close')}
+      held={!saved && !online}
+      onConfirm={() => {
+        onClose();
+        if (saved) return;
+        onRetry(bill.token);
+        void retryOfflineOrder(id, who);
+      }}
+      onCancel={onClose}
+    />
+  );
+}
 
 /** The till draws the bar over itself: then the shell does not draw it a second time above the page. */
 let onTill = 0;
@@ -84,6 +128,7 @@ export function OfflineTillBar({
 }) {
   const t = useTranslations('payFlow.offline');
   const { customer } = useNouns();
+  const why = useWhyRefused();
   const salesMenu = useSalesMenu();
   const online = useOnline();
   const locale = useLocale();
@@ -94,18 +139,35 @@ export function OfflineTillBar({
     count(1);
     return () => count(-1);
   }, [shell]);
-  const till = useHeldTill();
-  const who = { tenantId: session?.tenantId ?? null, userId: session?.userId ?? null, branches, heldTo: (till.heldTo === undefined ? session?.heldTo : till.heldTo) ?? null };
+  const { till, who } = useSender(branches);
   const held = till.bills.filter((i) => maySend(i, who));
   const elsewhere = till.bills.filter((i) => ofBusiness(i, who)).length - held.length;
   const renamed = till.notices.filter((r) => ofBusiness(r, who));
   const [removing, setRemoving] = useState<StoredBill | null>(null);
+  const [asking, setAsking] = useState(false);
   const [notRemoved, setNotRemoved] = useState<string | null>(null);
+  const [savedAs, setSavedAs] = useState<string | null>(null);
+  // FR-8 — whoever checks these bills may remove one.
+  const mayCheck = useMayOpen()('/reports/needs-checking');
+  const owner = session?.role == null || session.role === 'owner';
+  // Never their own: a manager gets no button that the server refuses. One it does not have yet they would be giving, so it is theirs too.
+  const others = (i: StoredBill) => Boolean(givenOver(i) && i.givenBy && i.givenBy !== who.userId && i.body.offline?.takenBy && i.body.offline.takenBy !== who.userId);
+  const mayRemove = (i: StoredBill) => mayCheck && (owner || savedBefore(i) || others(i));
+  const remove = async (id: string, reason: string) => {
+    setAsking(true);
+    setNotRemoved(null);
+    const done = await removeOfflineOrder(id, reason, owner);
+    setAsking(false);
+    if (!done.gone) return setNotRemoved(done.phone ? t('removeFailed') : (done.why ?? t(done.words ?? 'removeNoAnswer')));
+    setRemoving(null);
+    if (done.savedAs && removing && !savedBefore(removing)) setSavedAs(done.savedAs);
+  };
   const waits = held.filter((i) => i.state === 'waiting');
   const waiting = waits.length;
   const failed = held.filter((i) => i.state === 'refused');
   // What the server said of this sign-in, not of the bill: it is tried again, and somebody may put it right meanwhile.
-  const reasons = [...new Set(waits.flatMap((i) => i.reason ?? []))].map((reason) => t('waitsFor', { n: waits.filter((i) => i.reason === reason).length, reason }));
+  const waitsFor = (i: StoredBill) => (i.code === 'too_many_not_saved' ? t('tooManyNotSaved') : i.reason);
+  const reasons = [...new Set(waits.flatMap((i) => waitsFor(i) ?? []))].map((reason) => t('waitsFor', { n: waits.filter((i) => waitsFor(i) === reason).length, reason }));
   // One that no longer says whose it is, is said at every business of this device: only that there is one.
   const damaged = till.damaged.filter((d) => d.branch === null || branches.includes(d.branch)).length;
   const needHelp = failed.length + damaged;
@@ -116,8 +178,9 @@ export function OfflineTillBar({
     ...reasons,
     elsewhere > 0 ? t('elsewhere', { n: elsewhere }) : null,
   ].filter((w): w is string => w !== null);
-  if (online && waiting === 0 && needHelp === 0 && renamed.length === 0 && warnings.length === 0) return null;
-  if (covered || (shell && waiting === 0 && failed.length === 0 && renamed.length === 0 && elsewhere === 0)) return null;
+  const open = removing !== null || savedAs !== null;
+  if (!open && online && waiting === 0 && needHelp === 0 && renamed.length === 0 && warnings.length === 0) return null;
+  if (covered || (!open && shell && waiting === 0 && failed.length === 0 && renamed.length === 0 && elsewhere === 0)) return null;
   const { round } = till;
   // Each of them has its time, or there is one for all (the server's, or nobody answers): when the first is tried.
   const tries = waits.map((i) => i.nextAt ?? 0);
@@ -163,11 +226,13 @@ export function OfflineTillBar({
           </p>
         ))}
         {renamed.length > 0 ? (
-          <ul className="otb-failed" aria-label={t('renumberedTitle')}>
+          <ul className="otb-failed" aria-label={t(renamed.every((r) => r.removed) ? 'removedTitle' : 'renumberedTitle')}>
             {renamed.map((r) => (
               <li key={r.id} className="otb-failed-row">
                 <span className="otb-failed-what">
-                  {r.saved ? (
+                  {r.removed ? (
+                    t('removedBy', { token: r.was, who: r.removed.owner ? t('theOwner') : (r.removed.name ?? t('aManager')) })
+                  ) : r.saved ? (
                     <>
                       <strong>{r.was}</strong> {t('alreadySaved', { no: r.now })}
                     </>
@@ -176,7 +241,7 @@ export function OfflineTillBar({
                   )}
                 </span>
                 <span className="otb-actions">
-                  {onReprint ? (
+                  {onReprint && !r.removed ? (
                     <button type="button" className="btn btn-ghost otb-retry" disabled={!online} onClick={() => onReprint(r.saleId)}>
                       {t('printSlip')}
                     </button>
@@ -206,12 +271,8 @@ export function OfflineTillBar({
               <li key={i.id} className="otb-failed-row">
                 <span className="otb-failed-what">
                   <strong>{i.token}</strong> · {formatMoney(String(i.totalMinor))}
-                  {notRemoved === i.id ? (
-                    <span className="otb-failed-why" role="alert">
-                      {t('removeFailed')}
-                    </span>
-                  ) : null}
-                  <span className="otb-failed-why">{i.savedAs ? t('alreadySaved', { no: i.savedAs }) : savedBefore(i) ? t('changedSaved', { menu: salesMenu }) : (i.reason ?? t('failedUnknown'))}</span>
+                  <span className="otb-failed-why">{why(i)}</span>
+                  {mayRemove(i) ? null : <span className="otb-failed-why">{t(mayCheck ? 'ownerMustRemove' : 'removeAsk')}</span>}
                 </span>
                 <span className="otb-actions">
                   {savedBefore(i) ? null : (
@@ -220,9 +281,19 @@ export function OfflineTillBar({
                     </button>
                   )}
                   {/* L3 (owner, 2026-11-17) — a refusal Retry cannot change: take it off, and bill it again as it should be. */}
-                  <button type="button" className="btn btn-ghost otb-retry" onClick={() => setRemoving(i)}>
-                    {t('remove')}
-                  </button>
+                  {mayRemove(i) ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost otb-retry"
+                      disabled={!online}
+                      onClick={() => {
+                        setNotRemoved(null);
+                        setRemoving(i);
+                      }}
+                    >
+                      {t('remove')}
+                    </button>
+                  ) : null}
                 </span>
               </li>
             ))}
@@ -244,24 +315,19 @@ export function OfflineTillBar({
         </p>
       ) : null}
       {removing ? (
-        <ConfirmDialog
-          title={t('removeTitle', { token: removing.token })}
-          body={
-            savedBefore(removing)
-              ? t('removeSavedBody', { menu: salesMenu })
-              : t('removeBody', { client: customer, amount: formatMoney(String(removing.totalMinor)) })
-          }
-          confirmLabel={t('removeGo')}
-          cancelLabel={t('removeKeep')}
-          tone="danger"
-          onConfirm={() => {
-            const { id } = removing;
-            setNotRemoved(null);
-            void removeOfflineOrder(id).then((gone) => setNotRemoved(gone ? null : id));
-            setRemoving(null);
-          }}
+        <RemoveBillDialog
+          token={removing.token}
+          amount={formatMoney(String(removing.totalMinor))}
+          detail={savedBefore(removing) ? t('removeSavedBody', { menu: salesMenu }) : t('removeBody', { client: customer, amount: formatMoney(String(removing.totalMinor)) })}
+          online={online}
+          busy={asking}
+          error={notRemoved}
+          onRemove={(reason) => void remove(removing.id, reason)}
           onCancel={() => setRemoving(null)}
         />
+      ) : null}
+      {savedAs ? (
+        <ConfirmDialog title={t('alreadySaved', { no: savedAs })} body={t('stillSaved')} confirmLabel={t('ok')} cancelLabel={t('close')} onConfirm={() => setSavedAs(null)} onCancel={() => setSavedAs(null)} />
       ) : null}
     </div>
   );

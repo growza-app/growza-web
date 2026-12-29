@@ -216,6 +216,8 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
   '/pos': ['POST /api/v1/bill-offers/quote', 'POST /api/v1/counter-sales/:id/cancel-items', 'POST /api/v1/tables/:id/move', 'POST /api/v1/tables/:id/join', 'POST /api/v1/counter-sales/:id/service-charge',
     // Jira GRW-716 — the till asks for its letter so it can keep billing offline.
     'POST /api/v1/till-devices',
+    // Jira GRW-798 — and gives the server a kept bill that can never be saved.
+    'POST /api/v1/offline/not-saved',
     // Jira GRW-732 — Seat guests on the till's table strip, and Free again on a Seated table's sheet.
     'POST /api/v1/tables/:id/seat', 'DELETE /api/v1/tables/:id/seat'],
   /*
@@ -472,6 +474,8 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
    */
   '/documents': ['DELETE /api/v1/documents/:id/share'],
   // 0127 — returning a product against a settled bill on the Sales register (/sales is gated by guardScreen('/sales')).
+  // Jira GRW-798 — the mark on a bill taken offline: the screen is the owner's and the manager's, closed whole by its guard.
+  '/reports/needs-checking': ['POST /api/v1/offline/needs-checking/:id/checked', 'POST /api/v1/offline/not-saved/:id/remove'],
   '/sales': ['POST /api/v1/sales/:visitKey/returns', 'POST /api/v1/sales/:visitKey/returns/quote'],
 };
 
@@ -645,6 +649,7 @@ describe('4 — a screen a limited role is not offered is closed at the page', (
     // Jira GRW-754 — each report screen asks about its own address: Reports in the grid, owner and manager for a fixed role.
     '/stock/channels': /await guardScreen\('\/stock\/channels'\);/,
     '/stock/sellers': /await guardScreen\('\/stock\/sellers'\);/,
+    '/reports/needs-checking': /await guardScreen\('\/reports\/needs-checking'\);/,
     '/orders/returns': /await guardScreen\('\/orders\/returns'\);/,
     '/orders/refunds': /await guardScreen\('\/orders\/refunds'\);/,
     '/stock': /<ProductsScreen[^>]*guard="\/stock"/,

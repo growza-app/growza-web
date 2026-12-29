@@ -46,6 +46,8 @@ import {
   itemLines,
   lineRemainingQty,
   lineReturnId,
+  cameBack,
+  goesBack,
   nothingWentBack,
   REFUND_MODES,
   requestIdFor,
@@ -426,8 +428,21 @@ export function ReturnProductSheet({
       </div>
     ) : null;
 
-  // QA judge, 29 Dec 2026 — a line whose product was deleted puts nothing back: the condition and the counts leave it out, and it says so.
-  const comingBack = selectedLines.filter(({ line }) => !line.productGone);
+  // QA judge, 29 Dec 2026 — a line whose product was deleted puts nothing back, nor do units the sale never took from the stock (an offline
+  // bill, Jira GRW-798): the condition and the counts leave them out, and the line says so.
+  const comingBack = selectedLines.map(({ line, qty }) => ({ line, qty: goesBack(line, qty) })).filter(({ qty }) => qty > 0);
+  const notTaken = (line: VisitProductLine, qty: number) => {
+    const back = goesBack(line, qty);
+    return line.productGone || back === qty ? null : back === 0 ? t('notTaken') : t('someNotTaken', { back, qty });
+  };
+  /** What a returned item did to the count. */
+  const wentBack = (it: { productId: string; lineId?: string; qty: number; restocked: boolean }) => {
+    const line = selectedBill?.products.find((p) => cameBack(selectedBill.products, p, it));
+    const back = line ? goesBack(line, it.qty) : it.qty;
+    if (it.restocked) return back < it.qty ? t('someWentBack', { back, qty: it.qty }) : t('restockShelf');
+    if (line && !line.productGone && back === 0) return t('notTakenDone');
+    return nothingWentBack(selectedBill?.products ?? [], it, restock) ? t('productGoneDone') : t('damagedOpened');
+  };
 
   const setLineQty = (p: VisitProductLine, next: number) => {
     const clamped = Math.max(0, Math.min(lineRemainingQty(p), Math.trunc(next)));
@@ -986,6 +1001,7 @@ export function ReturnProductSheet({
                         {gstWords(money?.rows[id]?.taxMinor ?? 0) ? <span>{gstWords(money?.rows[id]?.taxMinor ?? 0)}</span> : null}
                         {whyLess(id) ? <span className="sls-ret-gone-note">{whyLess(id)}</span> : null}
                         {counted && line.productGone ? <span className="sls-ret-gone-note">{t('productGone')}</span> : null}
+                        {counted && notTaken(line, qty) ? <span className="sls-ret-gone-note">{notTaken(line, qty)}</span> : null}
                       </div>
                       <div className="sls-ret-review-item-right">
                         <span>{t('qtyShort', { n: qty })}</span>
@@ -1198,7 +1214,7 @@ export function ReturnProductSheet({
                         {t('qtyShort', { n: it.qty })}
                         {/* The condition is a count's word. A kitchen was never asked it, and the API answers
                             `restocked: false` for want of a shelf — saying "Damaged" there would be untrue. */}
-                        {counted ? <> · {it.restocked ? t('restockShelf') : nothingWentBack(selectedBill.products, it, restock) ? t('productGoneDone') : t('damagedOpened')}</> : null}
+                        {counted ? <> · {wentBack(it)}</> : null}
                       </span>
                     </div>
                     <strong>{formatMoney(String(it.refundMinor + (it.taxMinor ?? 0)))}</strong>

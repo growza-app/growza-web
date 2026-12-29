@@ -13,7 +13,7 @@ let till: HeldTill;
 let online = true;
 vi.mock('../lib/offline-till', async (real) => ({ ...(await real<object>()), useHeldTill: () => till, useOnline: () => online }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/orders' }));
-import { OfflineTillBar, tryTime } from './OfflineTillBar';
+import { OfflineTillBar, RefusedBillDialog, tryTime } from './OfflineTillBar';
 import { SessionProvider, useMayBill, type SessionInfo } from './SessionProvider';
 
 const read = (p: string) => readFileSync(resolve(__dirname, p), 'utf8');
@@ -37,6 +37,75 @@ beforeEach(() => {
   till = { bills: [], damaged: [], notices: [], problem: null, unmoved: false, again: false, lowSpace: false, mayClear: false, round: null, signedOut: false, until: null, retryAt: null };
 });
 afterEach(() => vi.useRealTimers());
+
+describe('Jira GRW-798 — a refused bill, opened from the till’s question', () => {
+  const open = (lang: 'en' | 'hi' = 'en') => words(page(createElement(RefusedBillDialog, { id: 'b1', branches: ['mg'], onRetry: () => undefined, onClose: () => undefined }), lang));
+  it('says its number, its amount, its reason, that it does not go by itself, and has Retry', () => {
+    till.bills = [bill(1, { state: 'refused', reason: 'Only 1 left of Bat' })];
+    expect(open()).toBe('Bill A01 of ₹100 was refused Only 1 left of Bat It does not go by itself. Do not bill it again. Put this right, then tap Retry. Close Retry');
+    expect(open('hi')).toContain('अपने आप नहीं जाएगा');
+    expect(open('hi')).toContain('फिर से भेजें');
+  });
+  it('no internet: Retry says so. Saved before: nothing to retry. Sent meanwhile: nothing is shown', () => {
+    till.bills = [bill(1, { state: 'refused', reason: 'x' })];
+    online = false;
+    expect(open()).toContain('Needs internet');
+    online = true;
+    till.bills = [bill(1, { state: 'refused', code: 'idempotency_key_in_use' })];
+    expect(open()).toContain('An earlier version of this bill is already saved.');
+    expect(open()).not.toContain('Retry');
+    till.bills = [];
+    expect(open()).toBe('');
+  });
+  it('D4 — Remove is the owner’s and a manager’s; a cashier is told whom to ask; offline nobody can', () => {
+    till.bills = [bill(1, { state: 'refused', reason: 'x' })];
+    const bar = (role: string, lang: 'en' | 'hi' = 'en') => page(createElement(OfflineTillBar, { branch: 'mg', branches: ['mg'] }), lang, { ...session, role } as SessionInfo);
+    const remove = (h: string) => /<button[^>]*>Remove<\/button>/.exec(h)?.[0] ?? null;
+    expect(remove(bar('owner'))).not.toContain('disabled');
+    for (const role of ['receptionist', 'staff']) {
+      expect(remove(bar(role))).toBeNull();
+      expect(words(bar(role))).toContain('Only the owner or a manager can remove this bill.');
+    }
+    expect(words(bar('receptionist', 'hi'))).toContain('यह बिल सिर्फ़ मालिक या मैनेजर हटा सकते हैं।');
+    online = false;
+    expect(remove(bar('owner'))).toContain('disabled');
+  });
+  // Blind QA, 29 Dec 2026 — Remove stood on a manager's own bill, and the server always refused it.
+  it.each<[string, object, boolean]>([
+    ['one they took', { code: 'cannot_be_saved', givenBy: 'cashier', body: { offline: { takenBy: 'me' } } }, false],
+    ['one they sent', { code: 'cannot_be_saved', givenBy: 'me', body: { offline: { takenBy: 'cashier' } } }, false],
+    ['one that does not say who took it', { code: 'cannot_be_saved', givenBy: 'cashier', body: { offline: {} } }, false],
+    ['one the server does not have: they would be who sent it', { body: { offline: { takenBy: 'cashier' } } }, false],
+    ['a cashier’s, sent by the cashier', { code: 'cannot_be_saved', givenBy: 'cashier', body: { offline: { takenBy: 'cashier' } } }, true],
+    ['one that is saved already: only the copy here goes', { code: 'idempotency_key_in_use', body: { offline: { takenBy: 'me' } } }, true],
+  ])('a manager, %s', (_name, more, may) => {
+    till.bills = [bill(1, { state: 'refused', reason: 'x', ...more })];
+    const bar = (role: string, lang: 'en' | 'hi' = 'en') => page(createElement(OfflineTillBar, { branch: 'mg', branches: ['mg'] }), lang, { ...session, role, userId: 'me' } as SessionInfo);
+    expect(/<button[^>]*>Remove<\/button>/.test(bar('manager'))).toBe(may);
+    expect(words(bar('manager')).includes('The owner must remove this bill.')).toBe(!may);
+    expect(words(bar('manager', 'hi')).includes('यह बिल मालिक को ही हटाना होगा।')).toBe(!may);
+    expect(/<button[^>]*>Remove<\/button>/.test(bar('owner'))).toBe(true);
+  });
+  it('one the owner removed is said once, by whom; and one that is not what was removed says so', () => {
+    const notice = (removed: object) => ({ id: 'n', tenantId: 'biz', branch: 'mg', was: 'F12', now: '', saleId: '', removed }) as unknown as HeldTill['notices'][number];
+    till.notices = [notice({ name: 'Kapil', owner: true })];
+    expect(words(html())).toContain('Bill F12 was removed by the owner. OK');
+    expect(words(html('hi'))).toContain('बिल F12 मालिक ने हटाया।');
+    till.notices = [notice({ name: 'Asha', owner: false })];
+    expect(words(html())).toContain('Bill F12 was removed by Asha.');
+    expect(words(html('hi'))).toContain('बिल F12 Asha ने हटाया।');
+    till.notices = [notice({ name: null, owner: false })];
+    expect(words(html())).toContain('Bill F12 was removed by a manager.');
+    till = { ...till, notices: [], bills: [bill(1, { state: 'refused', reason: 'x', code: 'bill_removed' })] };
+    expect(words(html())).toContain('Another bill with this number was removed. This one is not the same, so it stays here. Show it to the owner.');
+    expect(words(html('hi'))).toContain('मालिक को दिखाएँ।');
+  });
+  it('too many bills that cannot be saved today: the bill is still here, in both languages', () => {
+    till.bills = [bill(1, { reason: 'Too many', code: 'too_many_not_saved', tries: 1, nextAt: AT })];
+    expect(words(html())).toContain('1 bill cannot be sent yet: Too many bills could not be saved today. It stays on this phone and is sent again.');
+    expect(words(html('hi'))).toContain('आज बहुत ज़्यादा बिल सेव नहीं हो सके।');
+  });
+});
 
 describe('the words of the story', () => {
   it('a bill the server failed on: how many wait and when it is tried next', () => {

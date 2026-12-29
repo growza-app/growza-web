@@ -85,9 +85,12 @@ import { changedWords } from '../../lib/sent-again';
 import { useSalesMenu } from '../../lib/use-sales-menu';
 import { hasOrderQueue } from '../../lib/areas';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { useBackCloses } from '../../lib/back-closes';
+import { twinWords, waitingTwin } from '../../lib/same-sale';
+import type { StoredBill } from '../../lib/offline-bill-check';
 import { hasLastWord, lostAfter, neverArrived, noAnswer, type LostSend, tillLetter, deviceKey, useAnsweredAs, useOfflineOrders, useOfflineTill, useOnline, type AnsweredSale } from '../../lib/offline-till';
 import { keep } from '../../lib/offline-bills';
-import { OfflineTillBar } from '../../components/OfflineTillBar';
+import { OfflineTillBar, RefusedBillDialog } from '../../components/OfflineTillBar';
 import { DiscountSheet } from './DiscountSheet';
 import { freeBillBlock, isFreeBill, shownPercent } from './bill-discount';
 import { FreeBillReason } from './FreeBillReason';
@@ -1686,9 +1689,31 @@ export function PayFlow({
 
   /** Jira GRW-796 — one save at a time, also of two taps in the same moment: `saving` is this render's. */
   const paying = useRef(false);
+  const keptHere = useOfflineOrders();
+  const [twin, setTwin] = useState<{ bill: StoredBill; mode: PaymentMode } | null>(null);
+  /** Jira GRW-798 — and one of them that was refused, opened: its reason, and Retry. */
+  const [openedId, setOpened] = useState<string | null>(null);
+  /** It may leave this till meanwhile (removed by the owner on another device): then nothing is open, and Back is the page's own again. */
+  const opened = keptHere.some((b) => b.id === openedId && b.state === 'refused') ? openedId : null;
+  const notAgain = (bill: StoredBill) => {
+    setTwin(null);
+    // QA of Jira GRW-798 — it may have left this till while the question was open, sent or removed: then nobody says the sale is that bill.
+    const here = keptHere.some((b) => b.id === bill.id);
+    setError(t(`sameSale.${here ? twinWords(bill).kept : 'gone'}`, { token: bill.token }));
+  };
+  useBackCloses(() => (twin ? notAgain(twin.bill) : setOpened(null)), twin !== null || opened !== null);
+  /** The bill somebody said is a new sale. */
+  const newSale = useRef<string | null>(null);
   /** The save itself, once what is owed is known. */
   const completePay = async (mode: PaymentMode, pending: boolean) => {
     if (paying.current) return;
+    // Jira GRW-798 (FR-9) — a bill that still waits here looks like this one: asked once, before any money is written down.
+    const alike = visit || pending || fromApp || newSale.current === attemptKey || client.kind === 'none' ? null : waitingTwin(keptHere, { id: attemptKey, branch: location, totalMinor: dueMinor, who: client });
+    if (alike) {
+      setTwin({ bill: alike, mode });
+      setSaving(null);
+      return;
+    }
     const knownOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
     const amounts = spread(baseAmounts.map((priceMinor) => ({ priceMinor })), totalMinor);
     // Jira GRW-648 — how many points this bill spends: all the till offered, or none.
@@ -1855,12 +1880,13 @@ export function PayFlow({
               const kept = await keep({
                 id: attemptKey, tenantId: session?.tenantId ?? null, branch: tillAt, letter, takenAt: takenAt.toISOString(),
                 day: new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(takenAt),
-                lines: productLines.map((p) => {
+                lines: productLines.map((p, i) => {
                   const key = productLineKey(p.productId, p.variantId, p.addons);
                   const { name, size } = splitSized(lines.find((l) => lineKey(l) === key)?.name ?? '', Boolean(p.variantId));
                   return {
                     productId: p.productId, ...(p.variantId ? { variantId: p.variantId } : {}), ...(p.addons ? { addons: p.addons } : {}), name, ...(size ? { size } : {}),
                     qty: p.qty, listMinor: p.drawnMinor ?? p.paidMinor, paidMinor: p.paidMinor,
+                    ...(billOffers.lineOffers ? { offers: (billOffers.lineOffers[i] ?? []).map(({ offerId, kind, offMinor }) => ({ offerId, kind, offMinor })) } : {}),
                   };
                 }),
                 discountMinor: listMinor - totalMinor,
@@ -1870,7 +1896,7 @@ export function PayFlow({
                 payments: ways,
                 // Security 2026-12-29 — a customer on file is their id: no name or phone is left on the device.
                 customer: client.kind === 'none' ? {} : client.kind === 'existing' ? { id: client.id } : { ...(client.name ? { name: client.name } : {}), ...(client.phone ? { phone: client.phone } : {}) },
-                bodyFor: (tokenNo) => ({ ...common, noStylist: true, location: tillAt, idempotencyKey: attemptKey, offline: { deviceKey: device, tokenNo, takenAt: takenAt.toISOString() } }),
+                bodyFor: (tokenNo) => ({ ...common, noStylist: true, location: tillAt, idempotencyKey: attemptKey, offline: { deviceKey: device, tokenNo, takenAt: takenAt.toISOString(), ...(session?.userId ? { takenBy: session.userId } : {}) } }),
               });
               // Kept before as another bill (on Hold, opened in two tabs): refused, as the server would, in words of its own. It is not in
               // the menu yet, and rung up again it is sold twice. The way on, a new bill, is beside it.
@@ -2595,6 +2621,28 @@ export function PayFlow({
       onCancel={() => setDiscarding(null)}
     />
   ) : null;
+  // On the way out by default: Enter, or a tap beside it, takes no money twice.
+  const twinDialog = twin ? (
+    <ConfirmDialog
+      title={t('sameSale.title')}
+      body={t(`sameSale.${twinWords(twin.bill).body}`, { token: twin.bill.token, amount: formatMoney(String(twin.bill.totalMinor), 'INR', locale), time: savedAtWords(twin.bill.takenAt) })}
+      confirmLabel={t('sameSale.no')}
+      cancelLabel={t(`sameSale.${twinWords(twin.bill).yes}`)}
+      tone="danger"
+      onConfirm={() => {
+        newSale.current = attemptKey;
+        setTwin(null);
+        setSaving(twin.mode);
+        void completePay(twin.mode, false);
+      }}
+      onCancel={() => {
+        notAgain(twin.bill);
+        if (twin.bill.state === 'refused') setOpened(twin.bill.id);
+      }}
+    />
+  ) : opened ? (
+    <RefusedBillDialog id={opened} branches={tillBranches} onRetry={(token) => setError(t('sameSale.kept', { token }))} onClose={() => setOpened(null)} />
+  ) : null;
   const queuedPrint =
     queuedBanner?.saleId && queuedBanner.kot ? (
       <TillPrintActions
@@ -2828,6 +2876,7 @@ export function PayFlow({
         </button>
         {/* The large-amount question is asked from here too: a typo'd total answered 409 and waited for a dialog nobody drew. */}
         {dialog}
+        {twinDialog}
       </div>
     );
   }
@@ -3023,6 +3072,7 @@ export function PayFlow({
         ) : null}
         {splitKeypadEl}
         {dialog}
+        {twinDialog}
         {/*
           Jira GRW-679 (UX-01) — the guest sheet, on this step too. It was only drawn on the step before, so the
           "Add guest" button above had nothing to open; choosing one here brings the payment tiles up in place.
@@ -3800,6 +3850,7 @@ export function PayFlow({
         {splitKeypadEl}
         {dialog}
         {discardDialog}
+        {twinDialog}
         {choosing !== null && products.some((p) => p.id === choosing) ? (
           <ChoiceSheet
             product={products.find((p) => p.id === choosing)!}
@@ -3976,6 +4027,7 @@ export function PayFlow({
       ) : null}
       {heldStrip}
       {discardDialog}
+      {twinDialog}
       {addingTo ? null : typesHere ? (
         <>
           {typeRow}

@@ -21,7 +21,8 @@ class ApiError extends Error {
     super(message);
   }
 }
-vi.mock('./api', () => ({ ApiError, api: { recordCounterSale: (...a: unknown[]) => post(...a), registerTill: vi.fn(), meNow: () => me() } }));
+const notSaved = vi.fn();
+vi.mock('./api', () => ({ ApiError, api: { recordCounterSale: (...a: unknown[]) => post(...a), registerTill: vi.fn(), meNow: () => me(), offlineNotSaved: (b: unknown) => notSaved(b) } }));
 
 const NOW = Date.parse('2026-12-29T10:30:00.000Z');
 const SEC = 1_000;
@@ -60,6 +61,12 @@ const keep = async (t: Tab, id: string, n = 0, more = {}) => expect(await t.keep
 const sale = (b: { idempotencyKey: string }) => ({ appointmentId: `sale-${b.idempotencyKey}`, tokenNo: null, offlineToken: null });
 const sent = () => post.mock.calls.map((c) => (c[0] as { idempotencyKey: string }).idempotencyKey);
 const holds = () => device.idb.rows<BillRow>('bills').map((b) => `${b.id} ${b.state}`);
+/** What the server says it has under the key of a bill of this device, and that the owner removed it. */
+const held = (id: string) => {
+  const b = row(id)!;
+  const bill = JSON.parse((b as unknown as { json: string }).json) as { totalMinor: number; body: { products: Array<{ productId: string; variantId?: string; qty: number; paidMinor: number }> } };
+  return { totalMinor: bill.totalMinor, lines: bill.body.products.map(({ productId, variantId, qty, paidMinor }) => ({ productId, variantId: variantId ?? null, qty, paidMinor })), by: { name: 'Kapil', owner: true } };
+};
 const row = (id: string) => device.idb.rows<BillRow>('bills').find((b) => b.id === id);
 
 beforeEach(() => {
@@ -68,6 +75,8 @@ beforeEach(() => {
   vi.stubGlobal('navigator', { locks: webLocks() });
   post.mockReset();
   post.mockImplementation(async (b) => sale(b));
+  notSaved.mockReset();
+  notSaved.mockResolvedValue({ kept: true });
   me.mockReset();
   me.mockImplementation(async () => signedIn());
 });
@@ -481,6 +490,262 @@ describe('BR-3 · BR-4', () => {
     const { SEND_GAP_MS } = await tab();
     expect(200 * SEND_GAP_MS).toBeLessThanOrEqual(MIN);
     expect(MIN / SEND_GAP_MS).toBeLessThanOrEqual(200);
+  });
+});
+
+describe('Jira GRW-798 — a bill whose money was taken is not lost', () => {
+  const cannot = (why = 'total') => new ApiError(400, 'The bill does not add up.', 'cannot_be_saved', undefined, undefined, { cannotBeSaved: true, why });
+
+  it('it says what is on the customer’s paper, so the server need not judge it anew', async () => {
+    const t = await tab();
+    await keep(t, 'a', 0, {
+      lines: [
+        { productId: 'bat', name: 'Cricket Bat', size: 'Size 5', qty: 2, listMinor: 24_000, paidMinor: 20_000 },
+        { productId: 'cap', name: '', qty: 1, listMinor: 5_000, paidMinor: 5_000, offers: [{ offerId: 'o1', kind: 'coupon', offMinor: 1_000 }] },
+      ],
+      discountMinor: 4_000, offers: { offMinor: 1_000, couponCode: 'NEW10' }, gst: { onTop: true, taxMinor: 1_200, quoted: true }, totalMinor: 25_200,
+      payments: [{ mode: 'cash', amountMinor: 25_200 }],
+    });
+    await t.sendKept(who);
+    expect(post.mock.calls[0]![0]).toMatchObject({
+      idempotencyKey: 'a',
+      offline: { deviceKey: 'dev', tokenNo: 1, bill: { totalMinor: 25_200, offMinor: 1_000, taxMinor: 1_200, taxOnTop: true, lines: [{ name: 'Cricket Bat', size: 'Size 5' }, { name: 'Item', offers: [{ offerId: 'o1', kind: 'coupon', offMinor: 1_000 }] }] } },
+    });
+  });
+
+  it('GST inside the prices adds nothing: none is said to be on top', async () => {
+    const t = await tab();
+    await keep(t, 'a', 0, { gst: { onTop: false, taxMinor: 900, quoted: true } });
+    await t.sendKept(who);
+    expect((post.mock.calls[0]![0] as { offline: { bill: object } }).offline.bill).toMatchObject({ taxMinor: 0, taxOnTop: false });
+  });
+
+  it('one that can never be saved is given to the server whole, and stays here with its reason', async () => {
+    const t = await tab();
+    await keep(t, 'a');
+    post.mockRejectedValue(cannot());
+    await t.sendKept(who);
+    expect(notSaved).toHaveBeenCalledTimes(1);
+    expect(notSaved.mock.calls[0]![0]).toMatchObject({ key: 'a', location: 'mg', token: 'A01', totalMinor: 24_000, takenAt: expect.any(String), deviceKey: 'dev', reason: 'total', bill: { idempotencyKey: 'a', customerName: 'Meena Rao' } });
+    expect(row('a')).toMatchObject({ state: 'refused', code: 'cannot_be_saved', givenBy: 'asha' });
+    // Retry by another: the server still has it from the first.
+    const { markWaiting } = await import('./offline-bills');
+    await markWaiting('a');
+    me.mockResolvedValue(signedIn('biz', 'ravi'));
+    await t.sendKept({ ...who, userId: 'ravi' });
+    expect(row('a')).toMatchObject({ state: 'refused', givenBy: 'asha' });
+  });
+
+  it.each<[string, unknown]>([
+    ['the line drops', new TypeError('Failed to fetch')],
+    ['403', new ApiError(403, 'This till was not set up at this branch.', 'till_unknown')],
+    ['404: a server of before', new ApiError(404, 'Not found', 'Not Found')],
+    ['409: too many today', new ApiError(409, 'Too many bills', 'too_many_not_saved')],
+    ['413 of a proxy', new ApiError(413, 'Too large')],
+    ['500', new ApiError(500, 'Something went wrong', 'internal_error')],
+    ['another page answered for the server', undefined],
+  ])('%s: the server does not have it, so the bill waits, longer each time, and is given again', async (_name, said) => {
+    const t = await tab();
+    await keep(t, 'a');
+    post.mockRejectedValue(cannot());
+    const no = () => (said === undefined ? notSaved.mockResolvedValueOnce('<html>') : notSaved.mockRejectedValueOnce(said));
+    no();
+    await t.sendKept(who);
+    expect(holds()).toEqual(['a waiting']);
+    expect(row('a')).toMatchObject({ tries: 1, nextAt: NOW + 10 * SEC });
+    await t.sendKept(who);
+    expect(notSaved, 'not before its time').toHaveBeenCalledTimes(1);
+    vi.setSystemTime(NOW + 10 * SEC);
+    no();
+    await t.sendKept(who);
+    expect(row('a')).toMatchObject({ tries: 2, nextAt: NOW + 40 * SEC });
+    vi.setSystemTime(NOW + 40 * SEC);
+    await t.sendKept(who);
+    expect(notSaved).toHaveBeenCalledTimes(3);
+    expect(holds()).toEqual(['a refused']);
+  });
+
+  it('D4 — removed by the owner since: the till lets go of it when it is tried again', async () => {
+    const t = await tab();
+    await keep(t, 'a');
+    post.mockRejectedValue(new ApiError(409, 'This bill was removed by the owner or a manager.', 'bill_removed', undefined, undefined, { was: held('a') }));
+    await t.sendKept(who);
+    expect(holds()).toEqual([]);
+    expect(notSaved).not.toHaveBeenCalled();
+    // Said on the till, once.
+    expect(device.idb.rows('notices')).toEqual([expect.objectContaining({ id: 'a', tenantId: 'biz', branch: 'mg', was: 'A01', removed: { name: 'Kapil', owner: true } })]);
+  });
+
+  it.each<[string, (was: ReturnType<typeof held>) => unknown]>([
+    ['another total', (was) => ({ ...was, totalMinor: 100 })],
+    ['other lines', (was) => ({ ...was, lines: [{ ...was.lines[0]!, qty: 9 }] })],
+    ['fewer lines', (was) => ({ ...was, lines: [] })],
+    ['a server that does not say', () => undefined],
+  ])('what was removed under its number is not this bill (%s): it stays, refused, and says so', async (_name, change) => {
+    const t = await tab();
+    await keep(t, 'a');
+    post.mockRejectedValue(new ApiError(409, 'This bill was removed by the owner or a manager.', 'bill_removed', undefined, undefined, { was: change(held('a')) }));
+    await t.sendKept(who);
+    expect(holds()).toEqual(['a refused']);
+    expect(row('a')).toMatchObject({ code: 'bill_removed' });
+    expect(device.idb.rows('notices')).toEqual([]);
+  });
+
+  it('nor when it is only asked about: it stays, and is not asked about again', async () => {
+    let t = await tab();
+    await keep(t, 'a');
+    post.mockRejectedValue(cannot());
+    await t.sendKept(who);
+    t = await tab();
+    notSaved.mockResolvedValue({ kept: true, removed: true, was: { ...held('a'), totalMinor: 100 } });
+    await t.sendKept(who);
+    expect(row('a')).toMatchObject({ state: 'refused', code: 'bill_removed' });
+    vi.setSystemTime(NOW + 5 * MIN);
+    const asked = notSaved.mock.calls.length;
+    await t.sendKept(who);
+    expect(notSaved).toHaveBeenCalledTimes(asked);
+  });
+
+  it('D4 — and one the server has whole is asked about: at once in a page loaded anew, then every 5 minutes; gone when it was removed', async () => {
+    let t = await tab();
+    await keep(t, 'a');
+    await keep(t, 'b', 1);
+    post.mockImplementation(async (b: { idempotencyKey: string }) => {
+      throw b.idempotencyKey === 'a' ? cannot() : new ApiError(400, 'Only 1 left', 'Only 1 left');
+    });
+    await t.sendKept(who);
+    expect(holds()).toEqual(['a refused', 'b refused']);
+    t = await tab();
+    notSaved.mockClear();
+    await t.sendKept(who);
+    await t.sendKept(who);
+    expect(notSaved.mock.calls.map((c) => (c[0] as { key: string }).key), 'not the other: the server never had it').toEqual(['a']);
+    expect(notSaved.mock.calls[0]![0]).toMatchObject({ location: 'mg', token: 'A01', bill: { idempotencyKey: 'a' } });
+    expect(holds()).toEqual(['a refused', 'b refused']);
+    vi.setSystemTime(NOW + 5 * MIN);
+    notSaved.mockResolvedValue({ kept: true, removed: true, was: held('a') });
+    await t.sendKept(who);
+    expect(holds()).toEqual(['b refused']);
+    expect(device.idb.rows('notices')).toHaveLength(1);
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it('D4 — no answer to that question changes nothing', async () => {
+    let t = await tab();
+    await keep(t, 'a');
+    post.mockRejectedValue(cannot());
+    await t.sendKept(who);
+    t = await tab();
+    notSaved.mockRejectedValue(new TypeError('Failed to fetch'));
+    await t.sendKept(who);
+    expect(holds()).toEqual(['a refused']);
+  });
+
+  it('over the day’s cap: it says so, and the other bills go on', async () => {
+    const t = await tab();
+    await keep(t, 'a', 1);
+    await keep(t, 'b', 2);
+    post.mockImplementation(async (b: { idempotencyKey: string }) => {
+      if (b.idempotencyKey === 'a') throw cannot();
+      return sale(b);
+    });
+    notSaved.mockRejectedValue(new ApiError(409, 'Too many bills', 'too_many_not_saved'));
+    await t.sendKept(who);
+    expect(holds()).toEqual(['a waiting']);
+    expect(row('a')).toMatchObject({ code: 'too_many_not_saved', reason: 'Too many bills' });
+  });
+
+  it('signed out in between: nothing is written of the bill', async () => {
+    const t = await tab();
+    await keep(t, 'a');
+    post.mockRejectedValue(cannot());
+    notSaved.mockRejectedValueOnce(new ApiError(401, 'Sign in', 'unauthorized'));
+    await t.sendKept(who);
+    expect(holds()).toEqual(['a waiting']);
+    expect(row('a')!.tries).toBeUndefined();
+  });
+
+  it('it says who took it, also when another one sends it', async () => {
+    const t = await tab();
+    const b = aBill('a');
+    await t.keep({ ...b, bodyFor: (n) => ({ ...b.bodyFor(n), offline: { ...b.bodyFor(n).offline, takenBy: 'sunita' } }) });
+    post.mockRejectedValue(cannot());
+    await t.sendKept(who);
+    expect((post.mock.calls[0]![0] as { offline: object }).offline).toMatchObject({ takenBy: 'sunita' });
+    expect(notSaved.mock.calls[0]![0]).toMatchObject({ takenBy: 'sunita' });
+  });
+
+  it('given, and its answer is lost: it is given again under the same key', async () => {
+    const t = await tab();
+    await keep(t, 'a');
+    post.mockRejectedValue(cannot());
+    notSaved.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await t.sendKept(who);
+    vi.setSystemTime(NOW + 10 * SEC);
+    await t.sendKept(who);
+    expect(notSaved.mock.calls.map((c) => (c[0] as { key: string }).key)).toEqual(['a', 'a']);
+    expect(notSaved).toHaveBeenCalledTimes(2);
+    expect(holds()).toEqual(['a refused']);
+  });
+
+  it('a refusal somebody can put right is not given up', async () => {
+    const t = await tab();
+    await keep(t, 'a');
+    post.mockRejectedValue(new ApiError(400, 'Only 1 left in stock', 'Only 1 left in stock', undefined, undefined, { left: 1 }));
+    await t.sendKept(who);
+    expect(notSaved).not.toHaveBeenCalled();
+    expect(row('a')).toMatchObject({ state: 'refused' });
+  });
+
+  it('a record that cannot be read goes to the server as it is, once — of this business and this branch only', async () => {
+    const t = await tab();
+    const bad = (id: string, tenantId: string, branch: string) => device.idb.poke('bills', { id, tenantId, branch, token: 'A09', takenAt: 'x', totalMinor: 100, state: 'waiting', json: '{"broken' });
+    await t.list();
+    bad('mine', 'biz', 'mg');
+    bad('other-branch', 'biz', 'airport');
+    bad('other-business', 'else', 'far');
+    await t.list();
+    me.mockResolvedValue(desk('mg'));
+    await t.sendKept({ ...who, heldTo: 'mg' });
+    await t.sendKept({ ...who, heldTo: 'mg' });
+    expect(notSaved).toHaveBeenCalledTimes(1);
+    expect(notSaved.mock.calls[0]![0]).toMatchObject({ key: expect.stringMatching(/^[0-9a-f-]{36}$/), location: 'mg', reason: 'unreadable', deviceKey: expect.stringMatching(/^[0-9a-f-]{36}$/), bill: { raw: expect.stringContaining('broken') } });
+    expect((await t.list()).damaged).toHaveLength(3);
+  });
+
+  it.each<[string, unknown]>([['403', new ApiError(403, 'No', 'till_unknown')], ['404', new ApiError(404, 'Not found', 'Not Found')], ['409', new ApiError(409, 'Too many', 'too_many_not_saved')], ['413', new ApiError(413, 'Too large')], ['no answer', new TypeError('Failed to fetch')]])(
+    'and after %s it is still to be given, by the same waits, and the others are given meanwhile',
+    async (_name, said) => {
+      let t = await tab();
+      await t.list();
+      for (const id of ['x', 'y']) device.idb.poke('bills', { id, tenantId: 'biz', branch: 'mg', token: 'A09', takenAt: 'x', totalMinor: 100, state: 'waiting', json: `{"broken${id}` });
+      await t.list();
+      const raws = () => notSaved.mock.calls.map((c) => (c[0] as { bill: { raw: string } }).bill.raw.includes('brokenx'));
+      notSaved.mockRejectedValueOnce(said);
+      await t.sendKept(who);
+      await t.sendKept(who);
+      expect(raws(), 'the first waits, the second is there').toEqual([true, false]);
+      t = await tab();
+      vi.setSystemTime(NOW + 10 * SEC);
+      await t.sendKept(who);
+      await t.sendKept(who);
+      expect(raws(), 'and of the one that is there it is asked whether somebody removed it').toEqual([true, false, true, false]);
+    },
+  );
+
+  it('D4 — a record that cannot be read, removed by the owner: it is gone from the till too', async () => {
+    const t = await tab();
+    await t.list();
+    device.idb.poke('bills', { id: 'x', tenantId: 'biz', branch: 'mg', token: 'A09', takenAt: 'x', totalMinor: 100, state: 'waiting', json: '{"broken' });
+    await t.sendKept(who);
+    expect((await t.list()).damaged).toHaveLength(1);
+    vi.setSystemTime(NOW + 5 * MIN);
+    notSaved.mockResolvedValue({ kept: true, removed: true });
+    await t.sendKept(who);
+    const keys = notSaved.mock.calls.map((c) => (c[0] as { key: string }).key);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+    expect((await t.list()).damaged).toEqual([]);
   });
 });
 

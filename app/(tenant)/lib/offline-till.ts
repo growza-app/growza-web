@@ -4,8 +4,8 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { AnswerTooLateError } from './answer-limit';
 import { api, ApiError } from './api';
 import type { StoredBill } from './offline-bill-check';
-import { allowBackground, askToLast, catchUp, dismissNotice, health, list, markWaiting, readLocal, removeRefused, tidy, watch, writeLocal, type BillList } from './offline-bills';
-import { maySend, nextLook, onSending, RESEND_MS, sendingNow, sendKept, type Sender, type Sending } from './offline-sender';
+import { allowBackground, askToLast, catchUp, deviceKey, dismissNotice, health, list, markRefused, markWaiting, readLocal, removeRefused, tidy, watch, writeLocal, type BillList } from './offline-bills';
+import { billWhole, givenOver, isHeld, maySend, nextLook, onSending, RESEND_MS, sendingNow, sendKept, type Sender, type Sending } from './offline-sender';
 import { KEPT_SENT_EVENT } from './orders-changed';
 
 /**
@@ -25,17 +25,8 @@ import { KEPT_SENT_EVENT } from './orders-changed';
  * offline, never that it breaks.
  */
 
-const DEVICE_KEY = 'growza.till.device';
+export { deviceKey };
 const letterKey = (branch: string) => `growza.till.letter.${branch}`;
-
-/** This browser's till id. Made once; it names the till, it authorises nothing. */
-export function deviceKey(): string | null {
-  const had = readLocal(DEVICE_KEY);
-  if (had) return had;
-  const made = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : null;
-  if (!made || !writeLocal(DEVICE_KEY, made)) return null;
-  return made;
-}
 
 export function tillLetter(branch: string): string | null {
   const l = readLocal(letterKey(branch));
@@ -141,8 +132,37 @@ export async function retryOfflineOrder(id: string, who: Sender): Promise<void> 
   await markWaiting(id);
   await sendOfflineOrders(who);
 }
-/** False when this phone could not take it off: it is still here. */
-export const removeOfflineOrder = (id: string): Promise<boolean> => removeRefused(id);
+export type Removed = { gone: true; savedAs?: string | null } | { gone: false; why: string | null; words?: 'ownerRemoves' | 'otherRemoved'; phone?: true };
+/**
+ * Jira GRW-798 (FR-8) — the server first: it writes down who removed the bill and why, and says whether it is saved after all. Then it leaves
+ * this device. `why`: the server's words; `phone`: written down there, and this phone could not take it off yet.
+ *
+ * Only the owner removes a bill the server never had. For a manager it is given over first, so the owner sees it whatever comes next.
+ */
+export async function removeOfflineOrder(id: string, reason: string, owner: boolean): Promise<Removed> {
+  const bill = (await list()).bills.find((b) => b.id === id && b.state === 'refused');
+  if (!bill) return { gone: false, why: null };
+  const whole = billWhole(bill, bill.code ?? 'refused');
+  let savedAs: string | null | undefined;
+  try {
+    if (!owner) {
+      const given = await api.offlineNotSaved({ key: id, ...whole });
+      if (given?.kept !== true) return { gone: false, why: null };
+      if (!isHeld(bill, given.was)) return { gone: false, why: null, words: 'otherRemoved' };
+      // From now on it is asked about: the owner may remove it from the list.
+      if (bill.code !== 'idempotency_key_in_use') await markRefused(id, bill.reason ?? '', 'cannot_be_saved');
+    }
+    const done = await api.removeUnsavedBill(id, { reason, deviceKey: deviceKey(), ...(owner ? { copy: whole } : {}) });
+    if (typeof done?.removedAt !== 'string') return { gone: false, why: null };
+  } catch (e) {
+    if (!(e instanceof ApiError)) return { gone: false, why: null };
+    if (e.code === 'own_bill') return { gone: false, why: null, words: 'ownerRemoves' };
+    if (e.code !== 'already_saved') return { gone: false, why: e.status < 500 ? e.message : null };
+    savedAs = (e.body as { savedAs?: string | null } | undefined)?.savedAs ?? null;
+  }
+  if (!(await removeRefused(id))) return { gone: false, why: null, phone: true };
+  return savedAs === undefined ? { gone: true } : { gone: true, savedAs };
+}
 /** L2 — the notice is read: it goes. */
 export const dismissRenumbered = (id: string): Promise<void> => dismissNotice(id);
 
@@ -181,10 +201,11 @@ export function useOnline(): boolean {
  */
 export function useSendKept({ tenantId, branches, userId, heldTo }: Sender): void {
   const online = useOnline();
-  const bills = useOfflineOrders();
+  const { bills, damaged } = useHeldTill();
   const key = branches.join(',');
   const waits = bills.filter((b) => b.state === 'waiting' && maySend(b, { tenantId, userId, heldTo, branches }));
-  const waiting = waits.length > 0;
+  // Jira GRW-798 — or a record that cannot be read is to be given to the server, or one it has may have been removed there.
+  const waiting = waits.length > 0 || bills.some((b) => givenOver(b) && maySend(b, { tenantId, userId, heldTo, branches })) || damaged.some(({ toGive, branch, tenantId: of }) => toGive && branch && maySend({ tenantId: of, branch }, { tenantId, userId, heldTo, branches }));
   useEffect(() => {
     if (!online || !waiting) return;
     const who = { tenantId, userId, heldTo, branches: key.split(',') };

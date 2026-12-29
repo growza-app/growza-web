@@ -971,6 +971,10 @@
       "daySummary": {
         "title": "Day summary",
         "hint": "One message in the evening: bookings done and money taken"
+      },
+      "offlineFlagged": {
+        "title": "Bills need checking",
+        "hint": "One phone sent many bills in a day that do not match"
       }
     },
     "deviceOn": "This phone will get them.",
@@ -3992,12 +3996,9 @@
       "printSlip": "Print slip",
       "ok": "OK",
       "remove": "Remove",
-      "removeTitle": "Remove order {token}?",
       "removeBody": "It was not recorded. If the {client} paid {amount}, bill it again from the till.",
       "changedSaved": "An earlier version of this bill is already saved. Compare it in {menu}, and bill only the difference.",
       "removeSavedBody": "An earlier version of this bill is already saved. Before you remove this one, compare it in {menu}. Then bill only the difference, not the whole bill.",
-      "removeGo": "Remove",
-      "removeKeep": "Keep",
       "alreadySaved": "This bill is already saved as No. {no}. Do not bill it again.",
       "waitsFor": "{n, plural, one {# bill} other {# bills}} cannot be sent yet: {reason}",
       "elsewhere": "{n, plural, one {# bill is} other {# bills are}} from a branch you do not work at, so {n, plural, one {it is} other {they are}} not sent from your sign-in. Ask the owner, or somebody of that branch, to sign in here.",
@@ -4005,7 +4006,21 @@
       "signIn": "Sign in to send {n, plural, one {# waiting bill} other {# waiting bills}}.",
       "signInGo": "Sign in",
       "sendNow": "Send now",
-      "progress": "{sent} of {total} sent"
+      "progress": "{sent} of {total} sent",
+      "refusedTitle": "Bill {token} of {amount} was refused",
+      "refusedDetail": "It does not go by itself. Do not bill it again. Put this right, then tap Retry.",
+      "close": "Close",
+      "tooManyNotSaved": "Too many bills could not be saved today. It stays on this phone and is sent again.",
+      "removeNoAnswer": "We could not remove it. Check the internet, then try again.",
+      "removeAsk": "Only the owner or a manager can remove this bill.",
+      "stillSaved": "It was not removed: the sale stands.",
+      "removedBy": "Bill {token} was removed by {who}.",
+      "theOwner": "the owner",
+      "aManager": "a manager",
+      "removedTitle": "Removed bills",
+      "otherRemoved": "Another bill with this number was removed. This one is not the same, so it stays here. Show it to the owner.",
+      "ownerRemoves": "The owner must remove this bill. They now see it under Needs checking.",
+      "ownerMustRemove": "The owner must remove this bill."
     },
     "choices": {
       "close": "Close",
@@ -4345,7 +4360,18 @@
     "cancelName": "Cancel",
     "nameNotSaved": "Name not saved. Try again.",
     "withGst": "with GST",
-    "plusGst": "+ GST"
+    "plusGst": "+ GST",
+    "sameSale": {
+      "title": "Is this the same sale?",
+      "body": "Bill {token} of {amount} for this customer, taken at {time}, is still on this phone and waits to be sent.",
+      "yes": "Yes, same sale",
+      "no": "No, new sale",
+      "kept": "Not billed again. This sale is bill {token}. It is sent when you are online.",
+      "refusedBody": "Bill {token} of {amount} for this customer, taken at {time}, is on this phone but was refused. It does not go by itself.",
+      "refusedYes": "Yes, open that bill",
+      "refusedKept": "Not billed again. This sale is bill {token}. It needs help before it can be sent.",
+      "gone": "Bill {token} is no longer on this phone. Look for it in Orders. If it is not there, bill this sale again."
+    }
   },
   "help": {
     "title": "Help",
@@ -4940,7 +4966,8 @@
         "margin": "{pct}% margin",
         "noCost": "No cost price yet",
         "setCost": "Add the cost price"
-      }
+      },
+      "soldShort": "Sold offline, short by {n}"
     },
     "deskPick": "Pick a product to change it or see its stock, or add a new one.",
     "inStock": "In stock",
@@ -6680,7 +6707,11 @@
       "refundChanged": "The refund changed: something on this bill was returned just now. Check the new amount and confirm again.",
       "allBackNow": "Everything on this bill has already been returned. There is nothing left to give back, so you can close this.",
       "someBackNow": "Some of this bill was returned on another screen. The bill below is as it is now. Check what is coming back, then continue.",
-      "openBillAgain": "Some of this bill was returned on another screen. Close this and open the bill again."
+      "openBillAgain": "Some of this bill was returned on another screen. Close this and open the bill again.",
+      "notTaken": "This sale did not take these from the stock, so nothing goes back on the count.",
+      "someNotTaken": "Only {back} of these {qty} can go back on the count. This sale did not take the rest from the stock.",
+      "notTakenDone": "Not taken from the stock, so nothing went back",
+      "someWentBack": "{back} of {qty} went back on the count"
     }
   },
   "orders": {
@@ -6775,7 +6806,8 @@
       },
       "today": "Today",
       "yesterday": "Yesterday",
-      "billTitle": "Bill {no}"
+      "billTitle": "Bill {no}",
+      "checkTime": "Check the time"
     },
     "detail": {
       "paidOn": "Paid on {channel}",
@@ -6907,7 +6939,9 @@
       "offlineLate": "Taken while the till was offline, and sent more than a day later. Check it.",
       "appOrderRef": "order {ref}",
       "takenOff": "Taken off: {reason}",
-      "orderChanged": "Order changed"
+      "orderChanged": "Order changed",
+      "offlineAhead": "Taken while the till was offline. The till’s clock was ahead, so the time here is when the bill reached us. Check it.",
+      "offlineBeforeTill": "Taken while the till was offline. The time on the bill is before that till was set up, so the time here is when the bill reached us. Check it."
     },
     "import": {
       "title": "Import orders",
@@ -9220,5 +9254,95 @@
       "pastYes": "Yes, use {percent}% for {n, plural, one {# order} other {# orders}}",
       "pastNo": "No, only new orders"
     }
+  },
+  "needsChecking": {
+    "title": "Needs checking",
+    "intro": "These bills were taken with no internet. The money is in and they are saved. Check what does not match.",
+    "none": "No bills need checking.",
+    "noneHint": "Bills taken with no internet come here when something on them does not match.",
+    "loading": "Loading bills to check",
+    "loadError": "We could not load the bills. Try again.",
+    "retry": "Try again",
+    "markFailed": "That was not saved. Try again.",
+    "till": "Till {letter}",
+    "looksRight": "Looks right",
+    "count": "Count the stock",
+    "return": "Return this bill",
+    "checkedBy": "Checked by {name}, {when}",
+    "checked": "Checked, {when}",
+    "home": "{n, plural, one {# offline bill needs checking} other {# offline bills need checking}}",
+    "homeGo": "Check",
+    "notSavedTitle": "Not saved",
+    "amountUnknown": "Amount not known",
+    "notSaved": {
+      "sums": "The amounts on this bill do not add up, so it is not in your sales.",
+      "item": "A product on this bill is not known, so it is not in your sales.",
+      "unreadable": "This bill could not be read, so it is not in your sales.",
+      "other": "This bill could not be saved, so it is not in your sales."
+    },
+    "flag": {
+      "item_removed": "This product was removed after the sale.",
+      "price_differs": "Sold at {sold}. The list price is {list}.",
+      "tax_differs": "GST taken: {took}. By today’s settings it is {now}.",
+      "offer_ended": "Coupon {code} is not valid now. {off} was taken off.",
+      "offer_ended_none": "The offer on this bill is not valid now. {off} was taken off.",
+      "coupon_over_limit": "Coupon {code} was used more times than allowed. {off} was taken off.",
+      "large_amount": "This is a large amount. Check that it is right.",
+      "branch_closed": "This branch was closed after the sale.",
+      "free_bill": "This bill was free. The list price is {list}.",
+      "late": "This bill was sent late. It reached us on {received}.",
+      "late_counted": "The stock was counted before this bill was sent. Count it again.",
+      "clock_wrong": "The till’s clock was ahead. We used the time the bill reached us: {received}.",
+      "customer_missing": "The customer could not be saved on this bill.",
+      "unknown": "Something on this bill does not match. Check it.",
+      "item_removed_other": "This product was removed after the sale. In your list its name was {was}.",
+      "item_size_removed": "This size was removed after the sale.",
+      "item_no_size": "The size was not chosen, so the stock did not change. Count it.",
+      "item_off_sale": "This product is not on sale now.",
+      "item_other_branch": "This product is sold at another branch.",
+      "item_addon": "These add-ons do not fit this product now.",
+      "items_changed": "These products changed after the sale. Check them.",
+      "tax_in_price": "This bill had no GST. Your prices include GST now.",
+      "offer_unknown": "{off} was taken off by an offer that is not yours. Ask who took this bill.",
+      "offer_moved": "The offer was given on other products than now. {off} was taken off.",
+      "short_stock": "Sold {n} more than the stock had. {products, plural, one {Count this product.} other {Count these products.}}",
+      "expired_sold": "{n, plural, one {# piece was past its date when it was sold.} other {# pieces were past their date when they were sold.}}",
+      "expired_held": "{n, plural, one {# piece was from a batch that is on hold.} other {# pieces were from a batch that is on hold.}}",
+      "expired_or_held": "{n} pieces were past their date, or from a batch that is on hold.",
+      "clock_before_till": "The time on this bill is before this till was set up. We used the time the bill reached us: {received}."
+    },
+    "takenBy": "Taken by {name}",
+    "sentBy": "Sent by {name}",
+    "own": "You took or sent this bill, so the owner must check it.",
+    "more": "Show more",
+    "loadingMore": "Loading…",
+    "remove": {
+      "title": "Remove bill {bill}?",
+      "why": "Why remove this bill? The owner can see this.",
+      "hint": "Write 5 to 200 letters. Do not write the customer’s name or number.",
+      "go": "Remove",
+      "keep": "Keep",
+      "open": "Remove",
+      "needsInternet": "Needs internet",
+      "detail": "It is not in your sales, and it leaves this list. If the customer paid, bill it again first.",
+      "failed": "We could not remove it. Check the internet, then try again.",
+      "saved": "This bill is saved, so it was not removed. It is in your sales."
+    },
+    "ownUnknown": "This bill does not say who took it, so the owner must check it.",
+    "removedTitle": "Removed bills",
+    "removedBy": "Removed by {name}, {when}",
+    "removedOn": "Removed, {when}",
+    "savedAsTitle": "Saved with a difference",
+    "savedAs": {
+      "total": "This bill was saved at {saved}. The till had {till}.",
+      "items": "This bill was saved with other items. The total is {saved} on both.",
+      "unknown": "This bill was saved at {saved}. We do not know the amount the till had.",
+      "savedItems": "Saved: {items}",
+      "tillItems": "The till had: {items}"
+    },
+    "flaggedTitle": "Saved, but check them",
+    "checkedTitle": "Checked bills",
+    "notSavedIntro": "These bills were taken with no internet, and we could not save them. They are not in your sales. If the customer paid, bill it again.",
+    "savedAsIntro": "These bills are in your sales, but the till had something else. Compare the two."
   }
 }

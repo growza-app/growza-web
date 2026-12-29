@@ -170,6 +170,7 @@ export const KNOWN_ACTIONS = [
   'catalog.batches_split',
   // Jira GRW-785 — the owner or a manager sold expired stock anyway at the till.
   'stock.expired_sold',
+  // Jira GRW-798 — `offline.flag_checked` and `offline.bill_removed` join with `@growza-app/shared` 1.0.92.
   // Jira GRW-788 — a batch held off the till and released, and the bills that took one downloaded.
   'stock.batch_held',
   'stock.batch_released',
