@@ -24,8 +24,10 @@ export interface TillInLine {
   amountMinor: number;
   lastSeenAt: string;
   timezone: string;
-  /** Its screen was up when it was last seen, and it has said nothing since. */
-  silent: boolean;
+  /** Why it may hold more than it told of: silent with its screen up, not online on a working day, or seen since and silent about what it holds. */
+  away: 'last_online' | 'not_today' | 'not_said' | null;
+  /** The time to say with `away`. */
+  since: string;
 }
 /** Beside a day's figures: the bills they lack. Absent when no till waits, and for a sign-in that may not see the tills. */
 export interface WaitingOnTills {
@@ -53,16 +55,23 @@ export interface TillRow {
   timezone: string;
   lastUsedBy: string | null;
   lastSeenAt: string;
+  /** When it last said what it holds; null: never. */
+  saidAt: string | null;
   /** Null: it never said. */
   waiting: { count: number; amountMinor: number; oldestAt: string | null } | null;
   refused: number;
   damaged: number;
   appVersion: string | null;
   freeBytes: number | null;
+  /** It said what it holds in the last few minutes. */
   online: boolean;
   lost: { at: string; note: string | null; by: string | null } | null;
   gaps: TokenGap[];
 }
+
+/** Seen later than this after its last word: it is there, and does not say what it holds. */
+const MUTE_MS = 10 * 60_000;
+export const isMute = (x: Pick<TillRow, 'online' | 'saidAt' | 'lastSeenAt'>): boolean => !x.online && x.saidAt !== null && Date.parse(x.lastSeenAt) - Date.parse(x.saidAt) > MUTE_MS;
 
 /** When a till was last seen, in its branch's own clock: "4:10 pm" (in Hindi "4:10", for "बजे" follows), and the day unless that is today. */
 export function seenAt(iso: string, timeZone: string, locale: string, now = Date.now()): { time: string; day: string | null } {

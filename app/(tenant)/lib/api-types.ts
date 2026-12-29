@@ -2637,6 +2637,8 @@ export interface ByChannelPage {
   channels: ChannelRow[];
   totals: { billedMinor: string; orders: number; returnedOrders: number; previousBilledMinor: string | null; previousSoFarMinor?: string | null; changePct: number | null };
   byPaymentMode?: PaymentModeSlice[];
+  /** Jira GRW-799 (BR-2) — the cash of these days that came with bills after closing. */
+  lateCashMinor?: number;
   trend: Array<{ label: string; startISO: string; endExclusiveISO: string; billedMinor: Record<string, string> }>;
   anyOrders: boolean;
   caveat: string;
@@ -3723,6 +3725,8 @@ export interface RestaurantSalesPage {
   taxMinor: number;
   busyHours: Array<{ hour: number; salesMinor: number; bills: number }>;
   byPayment: Array<{ mode: string; minor: number }>;
+  /** Jira GRW-799 (BR-2) — the cash of these days that came with bills after closing. */
+  lateCashMinor?: number;
   byOrderType: Array<{ type: string; salesMinor: number; bills: number }>;
   byChannel: Array<{ channel: string; salesMinor: number; bills: number }>;
   /** Owner, 2026-11-24 — dine-in Sales ÷ the guests at tables that said how many sat down. Absent from an older API. */
@@ -3872,6 +3876,8 @@ export interface SalonSalesPage {
   refundsMinor: number;
   busyHours: Array<{ hour: number; salesMinor: number; visits: number }>;
   byPayment: Array<{ mode: string; minor: number }>;
+  /** Jira GRW-799 (BR-2) — the cash of these days that came with bills after closing. */
+  lateCashMinor?: number;
 }
 
 export interface SalonServiceRow {

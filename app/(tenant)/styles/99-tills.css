@@ -30,3 +30,12 @@
   /* iOS zooms into a field of less. */
   font-size: 16px;
 }
+
+/* BR-2 — on Home's dark money card, under how the day was paid. */
+.hm-late {
+  flex-basis: 100%;
+  margin: 0;
+  color: rgb(255 255 255 / 80%);
+  font-size: var(--fs-1);
+  overflow-wrap: anywhere;
+}

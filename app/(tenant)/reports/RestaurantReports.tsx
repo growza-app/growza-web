@@ -1037,6 +1037,7 @@ function OverviewMore({ data, tipCount, onOpen, money }: { data: RestaurantOverv
 
 export function SalesTab({ data }: { data: RestaurantSalesPage }) {
   const t = useReportT();
+  const late = useTranslations('moneyReports.payments');
   const locale = useLocale();
   const money: Money = (m) => rupees(m, locale);
   if (data.moneyIn.value === 0 && data.byOrderType.length === 0) return <p className="rr-empty">{t('empty')}</p>;
@@ -1084,7 +1085,7 @@ export function SalesTab({ data }: { data: RestaurantSalesPage }) {
       <div className="rr-lists">
         <List
           title={t('sales.byPayment')}
-          rows={data.byPayment.filter((p) => p.minor !== 0).slice(0, 5).map((p) => ({ key: p.mode, name: named('mode', p.mode), value: money(p.minor) }))}
+          rows={data.byPayment.filter((p) => p.minor !== 0).slice(0, 5).map((p) => ({ key: p.mode, name: named('mode', p.mode), note: p.mode === 'cash' && (data.lateCashMinor ?? 0) > 0 ? late('lateCash', { value: money(data.lateCashMinor!) }) : null, value: money(p.minor) }))}
         />
         {/* Owner, 2026-11-24 — "How it was eaten" moved to the Overview as "Where sales came from": each fact once. */}
       </div>

@@ -19,6 +19,7 @@ import type {
 import { homeCopy } from '../../lib/home-copy';
 import { DaySummarySheet } from './DaySummarySheet';
 import { TillsLine } from '../TillsLine';
+import { LateCash } from './LateCash';
 import { phoneWindow, type PhonePeriod } from '../../lib/phone-window';
 import { canSee, canSeeRevenue, type MemberRole } from '../../lib/nav-policy';
 import { ordersHref } from '../../lib/orders-filter';
@@ -919,6 +920,7 @@ export function ShopHome({
       returnedOrders: phoneChannel.totals.returnedOrders,
       // An average over no orders is not 0, it is nothing; the card draws a dash.
       avgMinor: orders > 0 ? Math.round(takingsMinor / orders) : null,
+      lateCashMinor: phoneChannel.lateCashMinor,
       byPaymentMode: phoneChannel.byPaymentMode ?? (phonePeriod === 'today' ? data?.today.byPaymentMode ?? [] : []),
       // Today's till only: the notes in it are a fact about this day, not about a week or a month.
       cashDrawer: phonePeriod === 'today' ? data?.today.cashDrawer : undefined,
@@ -1770,6 +1772,7 @@ export function ShopHome({
                                 {t.payment[m.mode]} <b>{rupees(m.revenueMinor)}</b>
                               </span>
                             ))}
+                          <LateCash minor={channelData?.lateCashMinor} />
                         </div>
                       );
                     })()}
@@ -2415,6 +2418,7 @@ export function ShopHome({
                             appsMinor={phoneFigures.fromAppsMinor}
                           />
                         ) : null}
+                        {phoneFigures.kind === 'range' ? <LateCash minor={phoneFigures.lateCashMinor} /> : null}
                         {/* Owner, 2026-11-14 (Emerald v2) — "remove cash drawer for mobile also": the day sheet still has it. */}
                         {phoneSpark.length > 0 ? (
                           // Decoration would be a lie here, so it is drawn only from the window's own daily totals.

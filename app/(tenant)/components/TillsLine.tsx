@@ -8,6 +8,12 @@ import { IconAlert } from './icons';
 import { useMayOpen } from './SessionProvider';
 
 const TILLS = '/settings/tills';
+/** Why, and its words: one till, one with the day of its time, several. */
+const AWAY = [
+  ['last_online', 'silent', 'silentDay', 'silentMany'],
+  ['not_today', 'notToday', 'notToday', 'notTodayMany'],
+  ['not_said', 'notSaid', 'notSaidDay', 'notSaidMany'],
+] as const;
 
 /**
  * Jira GRW-799 (FR-4) — beside a day's figures: which bills they lack, and which till may hold more. One quiet line, and nothing at all when
@@ -23,16 +29,17 @@ export function TillsLine({ waiting }: { waiting: WaitingOnTills | null | undefi
     return x.branch ? t('ofBranch', { till, branch: x.branch }) : till;
   };
   const holding = waiting.tills.filter((x) => x.count > 0);
-  const silent = waiting.tills.filter((x) => x.silent);
   const said: string[] = [];
   const bills = { n: waiting.count, amount: formatMoney(waiting.amountMinor, 'INR', locale) };
   if (holding.length === 1) said.push(t('waiting', { till: called(holding[0]!), ...bills }));
   else if (holding.length > 1) said.push(t('waitingMany', { tills: holding.length, ...bills }));
-  if (silent.length === 1) {
-    const { time, day } = seenAt(silent[0]!.lastSeenAt, silent[0]!.timezone, locale);
-    const till = called(silent[0]!);
-    said.push(day ? t('silentDay', { till, time, day }) : t('silent', { till, time }));
-  } else if (silent.length > 1) said.push(t('silentMany', { tills: silent.length }));
+  for (const [why, one, onDay, many] of AWAY) {
+    const tills = waiting.tills.filter((x) => x.away === why);
+    if (tills.length > 1) said.push(t(many, { tills: tills.length }));
+    if (tills.length !== 1) continue;
+    const { time, day } = seenAt(tills[0]!.since, tills[0]!.timezone, locale);
+    said.push(t(day ? onDay : one, { till: called(tills[0]!), time, day: day ?? '' }));
+  }
   if (said.length === 0) return null;
   const inside = (
     <>

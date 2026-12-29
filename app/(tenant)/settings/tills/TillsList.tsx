@@ -3,7 +3,7 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { formatMoney, intlLocale } from '../../lib/format';
 import { LOW_SPACE_BYTES } from '../../lib/offline-bills';
-import { seenAt, type TillRow, type TokenGap } from '../../lib/tills';
+import { isMute, seenAt, type TillRow, type TokenGap } from '../../lib/tills';
 
 export const NAME_MAX = 30;
 /** Empty takes the name off. */
@@ -56,7 +56,8 @@ export function TillsList({
   return (
     <ul className="srp-list">
       {tills.map((x) => {
-        const { time, day } = seenAt(x.lastSeenAt, x.timezone, locale);
+        const mute = isMute(x);
+        const { time, day } = seenAt(mute ? x.saidAt! : x.lastSeenAt, x.timezone, locale);
         const oldest = x.waiting?.oldestAt ? seenAt(x.waiting.oldestAt, x.timezone, locale) : null;
         const holds = x.waiting !== null && x.waiting.count > 0;
         const help = [x.refused > 0 && t('refused', { n: x.refused }), x.damaged > 0 && t('damaged', { n: x.damaged })].filter(Boolean);
@@ -65,7 +66,7 @@ export function TillsList({
           <li key={x.id} className="srp-card nc-card">
             <div className="srp-head">
               <h2 className="srp-name">{called(x)}</h2>
-              <p className={`tl-seen${x.online ? ' is-online' : ''}`}>{x.online ? t('online') : day ? t('lastSeenDay', { time, day }) : t('lastSeen', { time })}</p>
+              <p className={`tl-seen${x.online ? ' is-online' : ''}`}>{x.online ? t('online') : day ? t(mute ? 'muteDay' : 'lastSeenDay', { time, day }) : t(mute ? 'mute' : 'lastSeen', { time })}</p>
             </div>
             {holds ? (
               <p className="nc-what tl-holds">{t('holds', { n: x.waiting!.count, amount: formatMoney(x.waiting!.amountMinor, 'INR', locale) })}</p>

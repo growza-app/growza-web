@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { NextIntlClientProvider } from 'next-intl';
-import { createElement, type ReactNode } from 'react';
+import { createElement, type FunctionComponent, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Areas } from '../../lib/areas';
@@ -13,6 +13,9 @@ vi.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => ({ 
 import { SessionProvider, type SessionInfo } from '../../components/SessionProvider';
 import { TillsLine } from '../../components/TillsLine';
 import { CashDrawerCard } from '../../components/home/CashDrawer';
+import { LateCash } from '../../components/home/LateCash';
+import { SalesTab } from '../../reports/RestaurantReports';
+import { SalonSalesTab as SalonSales } from '../../reports/SalonReports';
 import { nameOk, TillsList } from './TillsList';
 
 /** Jira GRW-799 — what the owner is told of the tills: the line beside a day's figures, and Settings › Tills. */
@@ -32,7 +35,7 @@ const page = (node: ReactNode, lang: Lang, role = 'owner', areas?: Areas) =>
     }),
   );
 const words = (h: string) => h.replace(/<svg.*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-const till = (more: Partial<TillInLine> = {}): TillInLine => ({ letter: 'B', name: null, branch: null, count: 7, amountMinor: 840_000, lastSeenAt: AT_410, timezone: 'Asia/Kolkata', silent: false, ...more });
+const till = (more: Partial<TillInLine> = {}): TillInLine => ({ letter: 'B', name: null, branch: null, count: 7, amountMinor: 840_000, lastSeenAt: AT_410, since: AT_410, timezone: 'Asia/Kolkata', away: null, ...more });
 const of = (...tills: TillInLine[]): WaitingOnTills => ({ count: tills.reduce((n, t) => n + t.count, 0), amountMinor: tills.reduce((n, t) => n + t.amountMinor, 0), lastSeenAt: AT_410, tills });
 const line = (w: WaitingOnTills | undefined, lang: Lang = 'en', role?: string, areas?: Areas) => page(createElement(TillsLine, { waiting: w }), lang, role, areas);
 const said = (w: WaitingOnTills | undefined, lang: Lang = 'en') => words(line(w, lang)).replace(/ (See tills|Till देखें)$/, '');
@@ -45,15 +48,29 @@ describe('FR-4 — one quiet line beside the day’s figures', () => {
     expect(line(of(till())), 'a line, not an alarm').not.toMatch(/role="alert"|danger/);
   });
   it('AC-2: a till that went silent, when it was last online; the day too, when that was not today', () => {
-    const away = (more = {}) => of(till({ count: 0, amountMinor: 0, silent: true, ...more }));
+    const away = (more = {}) => of(till({ count: 0, amountMinor: 0, away: 'last_online', ...more }));
     expect(said(away())).toBe('Till B was last online at 4:10 pm. It may hold more bills.');
     expect(said(away(), 'hi')).toBe('Till B आख़िरी बार 4:10 बजे ऑनलाइन था। उसमें और बिल हो सकते हैं।');
-    expect(said(away({ lastSeenAt: '2026-12-28T18:20:00.000Z' }))).toBe('Till B was last online at 11:50 pm on 28 Dec. It may hold more bills.');
-    expect(said(away({ lastSeenAt: '2026-12-28T18:20:00.000Z' }), 'hi')).toMatch(/^Till B आख़िरी बार 28 .+ को 11:50 बजे ऑनलाइन था।/);
+    expect(said(away({ since: '2026-12-28T18:20:00.000Z' }))).toBe('Till B was last online at 11:50 pm on 28 Dec. It may hold more bills.');
+    expect(said(away({ since: '2026-12-28T18:20:00.000Z' }), 'hi')).toMatch(/^Till B आख़िरी बार 28 .+ को 11:50 बजे ऑनलाइन था।/);
     expect(said(away())).not.toMatch(/\b0 bill|₹0/);
   });
+  it('one that was not online today, and one that does not say what it holds: alone, and several at once', () => {
+    const one = (away: TillInLine['away'], more = {}) => of(till({ count: 0, amountMinor: 0, away, ...more }));
+    const two = (away: TillInLine['away']) => of(...['B', 'C'].map((letter) => till({ letter, count: 0, amountMinor: 0, away })));
+    expect(said(one('not_today'))).toBe('Till B has not been online today. It may hold bills.');
+    expect(said(one('not_today'), 'hi')).toBe('Till B आज ऑनलाइन नहीं आया। उसमें बिल हो सकते हैं।');
+    expect(said(two('not_today'))).toBe('2 tills have not been online today. They may hold bills.');
+    expect(said(two('not_today'), 'hi')).toBe('2 Till आज ऑनलाइन नहीं आए। उनमें बिल हो सकते हैं।');
+    expect(said(one('not_said'))).toBe('Till B has not said what it holds since 4:10 pm.');
+    expect(said(one('not_said'), 'hi')).toBe('Till B ने 4:10 बजे से नहीं बताया कि उसमें क्या रुका है।');
+    expect(said(one('not_said', { since: '2026-12-28T10:40:00.000Z' }))).toBe('Till B has not said what it holds since 4:10 pm on 28 Dec.');
+    expect(said(one('not_said', { since: '2026-12-28T10:40:00.000Z' }), 'hi')).toMatch(/^Till B ने 28 .+ को 4:10 बजे से नहीं बताया/);
+    expect(said(two('not_said'))).toBe('2 tills have not said what they hold.');
+    expect(said(two('not_said'), 'hi')).toBe('2 Till ने नहीं बताया कि उनमें क्या रुका है।');
+  });
   it('the branch’s own day and clock, not the reader’s', () => {
-    expect(said(of(till({ count: 0, amountMinor: 0, silent: true, timezone: 'Asia/Dubai' })))).toContain('at 2:40 pm.');
+    expect(said(of(till({ count: 0, amountMinor: 0, away: 'last_online', timezone: 'Asia/Dubai' })))).toContain('at 2:40 pm.');
   });
   it('AC-6: nothing at all when no till waits', () => {
     expect(line(undefined)).toBe('');
@@ -62,7 +79,7 @@ describe('FR-4 — one quiet line beside the day’s figures', () => {
     expect(said(of(till({ count: 1, amountMinor: 45_050 })))).toBe('Till B has 1 bill (₹450.50) not in these figures.');
     expect(said(of(till({ count: 1, amountMinor: 45_000 })), 'hi')).toBe('Till B का 1 बिल (₹450) इस हिसाब में नहीं है।');
     expect(said(of(till({ name: 'Front counter', branch: 'Sector 35' })))).toBe('Front counter (B) · Sector 35 has 7 bills (₹8,400) not in these figures.');
-    const three = of(till(), till({ letter: 'C', count: 2, amountMinor: 20_000, silent: true }), till({ letter: 'D', count: 1, amountMinor: 10_000, silent: true }));
+    const three = of(till(), till({ letter: 'C', count: 2, amountMinor: 20_000, away: 'last_online' }), till({ letter: 'D', count: 1, amountMinor: 10_000, away: 'last_online' }));
     expect(said(three)).toBe('3 tills have 10 bills (₹8,700) not in these figures. 2 tills are offline. They may hold more bills.');
     expect(said(three, 'hi')).toContain('3 Till के 10 बिल (₹8,700) इस हिसाब में नहीं हैं।');
   });
@@ -81,7 +98,7 @@ describe('FR-4 — one quiet line beside the day’s figures', () => {
 });
 
 const row = (more: Partial<TillRow> = {}): TillRow => ({
-  id: 't1', letter: 'B', name: null, branch: 'MG Road', locationId: 'mg', timezone: 'Asia/Kolkata', lastUsedBy: 'Asha', lastSeenAt: AT_410,
+  id: 't1', letter: 'B', name: null, branch: 'MG Road', locationId: 'mg', timezone: 'Asia/Kolkata', lastUsedBy: 'Asha', lastSeenAt: AT_410, saidAt: AT_410,
   waiting: { count: 0, amountMinor: 0, oldestAt: null }, refused: 0, damaged: 0, appVersion: '1.9.0', freeBytes: 9e9, online: false, lost: null, gaps: [], ...more,
 });
 const list = (rows: TillRow[], lang: Lang = 'en', { owner = true, several = false } = {}) =>
@@ -103,6 +120,14 @@ describe('FR-3 — Settings › Tills', () => {
     expect(holds).toContain('The oldest is from 4:10 pm');
     expect(holds).toContain('2 bills need help on the till');
     expect(holds).toContain('1 bill could not be read');
+  });
+  it('seen since its last word: when that word was, and never "none"', () => {
+    const mute = row({ lastSeenAt: '2026-12-29T13:20:00.000Z' });
+    expect(words(list([mute]))).toContain('Has not said what it holds since 4:10 pm');
+    expect(words(list([mute]))).not.toMatch(/No bills waiting|Last seen|Online now/);
+    expect(words(list([mute], 'hi'))).toContain('4:10 बजे से नहीं बताया कि क्या रुका है');
+    expect(words(list([row({ lastSeenAt: '2026-12-29T13:20:00.000Z', saidAt: '2026-12-27T10:40:00.000Z' })]))).toContain('Has not said what it holds since 4:10 pm, 27 Dec');
+    expect(words(list([row({ lastSeenAt: '2026-12-29T10:45:00.000Z' })])), 'a bill sent just after its word').toContain('Last seen 4:15 pm');
   });
   it('a till that never said what it holds says so: that is not "none"', () => {
     const h = words(list([row({ online: true, waiting: null, lastUsedBy: null, appVersion: null, freeBytes: null })]));
@@ -153,5 +178,20 @@ describe('BR-2 — yesterday’s cash, changed after closing', () => {
     expect(messages.en.moneyReports.payments.lateCash).toBe('changed by late bills: +{value}');
     expect(messages.hi.moneyReports.payments.lateCash).toContain('{value}');
     expect(read('../../reports/money/PaymentsReport.tsx')).toMatch(/\(x\.lateCashMinor \?\? 0\) > 0 \? \[p\('lateCash'/);
+  });
+  it('and beside the cash of a shop’s and a restaurant’s Sales, of a salon’s, and on Home for a day before today', () => {
+    const { salon, sales } = {
+      sales: { moneyIn: { value: 75_000, previous: null, changePct: null }, discountsMinor: 0, refundsMinor: 0, deliveryCutMinor: 0, serviceChargeMinor: 0, taxMinor: 0, busyHours: [], byPayment: [{ mode: 'upi', minor: 90_000 }, { mode: 'cash', minor: 75_000 }], byOrderType: [], byChannel: [], perHead: null, freshness: { builtAt: null, liveDays: 0 } },
+      salon: { averageVisit: null, discountsMinor: 0, refundsMinor: 0, busyHours: [], byPayment: [{ mode: 'cash', minor: 75_000 }] },
+    };
+    for (const [tab, data] of [[SalesTab, sales], [SalonSales, salon]] as const) {
+      const html = (more: object, lang: Lang = 'en') => words(page(createElement(tab as FunctionComponent<{ data: unknown }>, { data: { ...data, ...more } }), lang));
+      expect(html({ lateCashMinor: 75_000 })).toContain('Cash changed by late bills: +₹750 ₹750');
+      expect(html({ lateCashMinor: 75_000 }, 'hi')).toContain('देर से आए बिल से बदला: +₹750');
+      expect(html({})).not.toContain('late bills');
+    }
+    expect(words(page(createElement(LateCash, { minor: 75_000 }), 'en'))).toBe('Cash changed by late bills: +₹750');
+    expect(page(createElement(LateCash, { minor: undefined }), 'en')).toBe('');
+    expect(read('../../components/home/ShopHome.tsx').match(/<LateCash minor=/g), 'phone and laptop').toHaveLength(2);
   });
 });
