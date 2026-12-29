@@ -257,7 +257,7 @@ export function Segmented<T extends string>({ value, options, onChange, label, c
 
 export type AttentionTone = 'amber' | 'rose' | 'blue' | 'violet';
 
-export function AttentionList({ items }: { items: Array<{ key: string; count: number; label: string; sub?: string; tone: AttentionTone; href: string; icon: ReactNode }> }) {
+export function AttentionList({ items }: { items: Array<{ key: string; count: number | null; label: string; sub?: string; tone: AttentionTone; href: string; icon: ReactNode }> }) {
   return (
     <div className="hm-attention">
       {items.map((a) => (
@@ -265,7 +265,7 @@ export function AttentionList({ items }: { items: Array<{ key: string; count: nu
           <span className="hm-att-icon">{a.icon}</span>
           <span className="hm-att-text">
             <span className="hm-att-line">
-              <strong>{a.count}</strong> {a.label}
+              {a.count === null ? null : <strong>{a.count}</strong>} {a.label}
             </span>
             {a.sub ? <span className="hm-att-sub">{a.sub}</span> : null}
           </span>
@@ -585,12 +585,18 @@ export function DarkStatCard({
   value,
   valueLabel,
   foot,
+  footHref,
+  branches,
   action,
 }: {
   title: string;
   value: ReactNode;
   valueLabel: string;
   foot?: ReactNode;
+  /** Where the foot's own figure is listed, when it has a list of its own. */
+  footHref?: string | null;
+  /** One line for each branch, when the figures are of several and no single list holds them. */
+  branches?: Array<{ key: string; name: string; links: Array<{ href: string; label: string; n: number }> }> | null;
   action?: { href: string; label: string } | null;
 }) {
   return (
@@ -602,7 +608,21 @@ export function DarkStatCard({
         <strong>{value}</strong>
         <span>{valueLabel}</span>
       </p>
-      {foot ? <p className="rst-queue-done">{foot}</p> : null}
+      {foot ? <p className="rst-queue-done">{footHref ? <a href={footHref}>{foot}</a> : foot}</p> : null}
+      {branches ? (
+        <ul className="rst-queue-branches">
+          {branches.map((b) => (
+            <li key={b.key}>
+              <span>{b.name}</span>
+              {b.links.map((l) => (
+                <a key={l.href} href={l.href} aria-label={`${l.label} ${l.n}, ${b.name}`}>
+                  {l.label} <b>{l.n}</b>
+                </a>
+              ))}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {action ? (
         <a className="rst-queue-btn" href={action.href}>
           {action.label}

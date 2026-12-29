@@ -84,4 +84,4 @@ export function splitAnswer(answer: SizeMoveAnswer): { product: Product; variant
 }
 
 /** The rows after one size changed: that size replaced, every other kept. */
-export const withSize = (sizes: readonly Size[], next: Size): Size[] => sizes.map((s) => (s.id === next.id ? { ...s, ...next } : s));
+export const withSize = (sizes: readonly Size[], next: Size): Size[] => sizes.map((s) => (s.id === next.id ? { ...s, expiredUnits: undefined, heldUnits: undefined, ...next } : s)); // the answer leaves out a count of 0

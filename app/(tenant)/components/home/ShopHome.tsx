@@ -609,6 +609,68 @@ export function ShopHome({
     }
   };
 
+  /*
+   * The API counts these over the same list `total` is of (sports-shop QA, 13 Nov 2026). This used to be counted
+   * from `stockData`, a five-style page of the stock report, so Home said "1 out of stock" over four "None left"
+   * rows. An older API without `out` falls back to the rows listed, which can only undercount, never disagree.
+   */
+  const outOfStockCount = data?.running.out ?? (data?.running.items ?? []).filter((i) => i.left <= 0).length;
+  const lowOnlyCount = Math.max(0, (data?.running.total ?? 0) - outOfStockCount);
+
+  /** A shop whose shelf has been counted: only then is there a low or a finished product to speak of. */
+  const counted = areas.stock && !!data?.running.counted;
+  /*
+   * QA 13 Nov 2026, bug 1 — Home said "Out of stock 5 · Running low 18" over a Stock screen showing 1 and 9, and both rows
+   * opened the shelf on "All". The counts are now the Stock screen's own (`running.shelf`, products not sizes), and each
+   * row opens that branch's shelf on that filter. On All branches a branch with any gets its own row, named, since the
+   * Stock screen shows one branch at a time. An API older than this has no `shelf` and keeps the old two rows.
+   */
+  const stockHref = (locationId: string, filter: 'out' | 'low') =>
+    can('/stock') ? `/stock?branch=${encodeURIComponent(locationId)}&filter=${filter}` : null;
+  const shelfRows = (outTone: string, lowTone: string) => {
+    if (!counted) return [];
+    const shelf = data?.running.shelf;
+    if (!shelf) {
+      return [
+        { key: 'out', kind: 'out' as const, tone: outTone, branch: undefined, n: outOfStockCount, label: s.outOfStockChip, href: can('/stock') ? `/stock${stockBranch}` : null },
+        { key: 'low', kind: 'low' as const, tone: lowTone, branch: undefined, n: lowOnlyCount, label: s.runningLowChip, href: can('/stock') ? `/stock${stockBranch}` : null },
+      ];
+    }
+    const named = (label: string, branchName?: string) => (branchName ? `${label} · ${branchName}` : label);
+    return [
+      ...shelf.map((b) => ({ key: `out-${b.locationId}`, kind: 'out' as const, branch: b.branch, tone: outTone, n: b.out, label: named(s.outOfStockChip, b.branch), href: stockHref(b.locationId, 'out') })),
+      ...shelf.map((b) => ({ key: `low-${b.locationId}`, kind: 'low' as const, branch: b.branch, tone: lowTone, n: b.low, label: named(s.runningLowChip, b.branch), href: stockHref(b.locationId, 'low') })),
+    ];
+  };
+  /*
+   * QA 2026-12-29 — Home on a laptop said "4 Low stock · None left: 0" beside a Stock list at Low 0 · Out 2 and a phone Home
+   * that agreed with it: the laptop still printed the SIZE counts and called them products. Its card and its warnings are the
+   * phone's rows now, so every width gives the Stock list's Low and Out.
+   */
+  const deskShelf = shelfRows('rose', 'amber');
+  const shelfCount = (kind: 'out' | 'low') => deskShelf.reduce((sum, r) => sum + (r.kind === kind ? r.n : 0), 0);
+  /** The Stock filter that lists this count. Null for none, or for more than one branch's: Stock shows one branch at a time. */
+  const shelfHref = (kind: 'out' | 'low') => {
+    const rows = deskShelf.filter((r) => r.kind === kind && r.n > 0);
+    return rows.length === 1 ? rows[0]!.href : null;
+  };
+  /*
+   * QA 2026-12-29 — on All branches the card said "4 Low stock" and its Stock button opened one branch at Low 2. When more than
+   * one branch has any, the card has a line for each instead of that button: its own counts, each opening that branch's filter.
+   */
+  const shortBranches = (data?.running.shelf ?? []).filter((b) => b.low + b.out > 0);
+  const branchLinks =
+    shortBranches.length > 1 && can('/stock')
+      ? shortBranches.map((b) => ({
+          key: b.locationId,
+          name: b.branch ?? '',
+          links: [
+            { href: stockHref(b.locationId, 'low')!, label: s.lowStockShort, n: b.low },
+            { href: stockHref(b.locationId, 'out')!, label: s.outOfStockShort, n: b.out },
+          ].filter((l) => l.n > 0),
+        }))
+      : null;
+
   /**
    * QA 2026-11-06 — "Needs attention" on a laptop said "2 menu items are running low" and "1 order is waiting for more than 15
    * min" whatever the restaurant held: the numbers were typed into the markup from the design mock. These are counted from what
@@ -621,13 +683,18 @@ export function ShopHome({
    * card. Running low fell back to /products when the role could not open /stock, and a shop's Staff role opens neither:
    * the row sent him Home.
    */
-  if (data?.running.counted && data.running.total > 0 && can('/stock')) {
+  if (isKitchen && data?.running.counted && data.running.total > 0 && can('/stock')) {
+    attention.push({ key: 'stock', tone: 'amber', title: s.lowStockShort, sub: s.menuItemsLowSub(data.running.total), href: `/stock${stockBranch}` });
+  }
+  for (const r of deskShelf) {
+    if (r.n === 0 || r.href === null) continue;
+    const title = r.kind === 'out' ? s.outOfStockChip : s.lowStockShort;
     attention.push({
       key: 'stock',
-      tone: 'amber',
-      title: s.lowStockShort,
-      sub: isKitchen ? s.menuItemsLowSub(data.running.total) : s.productsLowSub(data.running.total),
-      href: `/stock${stockBranch}`,
+      tone: r.kind === 'out' ? 'rose' : 'amber',
+      title: r.branch ? `${title} · ${r.branch}` : title,
+      sub: r.kind === 'out' ? s.productsOutSub(r.n) : s.productsLowSub(r.n),
+      href: r.href,
     });
   }
   const waitingForPayment = recentOrders.filter((o) => o.paymentPending).length;
@@ -890,39 +957,6 @@ export function ShopHome({
   ];
   const phonePeriodWord = phonePeriodOptions.find((o) => o.value === phonePeriod)?.label ?? s.periodToday;
 
-  /*
-   * The API counts these over the same list `total` is of (sports-shop QA, 13 Nov 2026). This used to be counted
-   * from `stockData`, a five-style page of the stock report, so Home said "1 out of stock" over four "None left"
-   * rows. An older API without `out` falls back to the rows listed, which can only undercount, never disagree.
-   */
-  const outOfStockCount = data?.running.out ?? (data?.running.items ?? []).filter((i) => i.left <= 0).length;
-  const lowOnlyCount = Math.max(0, (data?.running.total ?? 0) - outOfStockCount);
-
-  /** The laptop's Needs attention card: what is waiting on the owner, each count only when it is not zero. */
-  const counted = areas.stock && !!data?.running.counted;
-  /*
-   * QA 13 Nov 2026, bug 1 — Home said "Out of stock 5 · Running low 18" over a Stock screen showing 1 and 9, and both rows
-   * opened the shelf on "All". The counts are now the Stock screen's own (`running.shelf`, products not sizes), and each
-   * row opens that branch's shelf on that filter. On All branches a branch with any gets its own row, named, since the
-   * Stock screen shows one branch at a time. An API older than this has no `shelf` and keeps the old two rows.
-   */
-  const shelfRows = (outTone: string, lowTone: string) => {
-    if (!counted) return [];
-    const shelf = data?.running.shelf;
-    const stockHref = (locationId: string, filter: 'out' | 'low') =>
-      can('/stock') ? `/stock?branch=${encodeURIComponent(locationId)}&filter=${filter}` : null;
-    if (!shelf) {
-      return [
-        { key: 'out', tone: outTone, n: outOfStockCount, label: s.outOfStockChip, href: can('/stock') ? `/stock${stockBranch}` : null },
-        { key: 'low', tone: lowTone, n: lowOnlyCount, label: s.runningLowChip, href: can('/stock') ? `/stock${stockBranch}` : null },
-      ];
-    }
-    const named = (label: string, branchName?: string) => (branchName ? `${label} · ${branchName}` : label);
-    return [
-      ...shelf.map((b) => ({ key: `out-${b.locationId}`, tone: outTone, n: b.out, label: named(s.outOfStockChip, b.branch), href: stockHref(b.locationId, 'out') })),
-      ...shelf.map((b) => ({ key: `low-${b.locationId}`, tone: lowTone, n: b.low, label: named(s.runningLowChip, b.branch), href: stockHref(b.locationId, 'low') })),
-    ];
-  };
   /*
    * Jira GRW-785 (FR-04) — an online order is never refused, so expired units it had to take are told to the owner here: the units
    * of the last 7 days, opening the latest such order. The API sends it to the owner and a manager only.
@@ -1500,14 +1534,20 @@ export function ShopHome({
                     /* A shop has no queue; its live number is the shelf: what is running low, and how much of it is gone. */
                     <DarkStatCard
                       title={s.runningOutTitle}
-                      value={data.running.total}
+                      value={shelfCount('low')}
                       valueLabel={s.lowStockShort}
                       foot={
                         <>
-                          {s.outOfStockShort}: <b>{outOfStockCount}</b>
+                          {s.outOfStockShort}: <b>{shelfCount('out')}</b>
                         </>
                       }
-                      action={can('/stock') ? { href: `/stock${stockBranch}`, label: t.nav.stock } : null}
+                      footHref={branchLinks ? null : shelfHref('out')}
+                      branches={branchLinks}
+                      action={
+                        can('/stock') && !branchLinks
+                          ? { href: shelfHref('low') ?? (shelfCount('low') === 0 ? shelfHref('out') : null) ?? `/stock${stockBranch}`, label: t.nav.stock }
+                          : null
+                      }
                     />
                   ) : null}
                 </div>
@@ -1622,7 +1662,7 @@ export function ShopHome({
                     ) : (
                       <div className="rst-att-stack">
                         {attention.map((item) => (
-                          <a key={item.href} className={`rst-att-card ${item.tone === 'amber' ? 'is-amber' : 'is-rose'}`} href={item.href}>
+                          <a key={`${item.title}-${item.href}`} className={`rst-att-card ${item.tone === 'amber' ? 'is-amber' : 'is-rose'}`} href={item.href}>
                             <span className={`rst-att-icon ${item.tone === 'amber' ? 'is-amber' : 'is-rose'}`} aria-hidden>
                               {item.key === 'stock' ? (
                                 <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

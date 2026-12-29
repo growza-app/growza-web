@@ -95,7 +95,7 @@ describe('Tenant Home v2 redesign', () => {
     expect(owner).toContain('const overdueGroups = (todayGroups ?? []).filter((g) => countsAsNotMarked(g, now));');
     expect(owner).toContain('const branchAtt = dataIsForBranch ? data?.attention : null;');
     expect(owner).toContain('const svc = tk.serviceNames.length > 0 ? summarizeServices(tk.serviceNames, t.lang) : w.servicesAtPayment;');
-    expect(owner).toContain('deskAttention.rows.map');
+    expect(owner).toContain('deskAttention.rows.slice(0, 2).map');
     // Who has not marked in is the staff list's job; what needs attention no longer repeats it (2026-10-19).
     expect(owner).not.toContain('deskAttention.staffCount');
     expect(owner).not.toContain('unmarkedStaff');
@@ -188,7 +188,7 @@ describe('Owner, 2026-11-28 — one rule on a shop’s Home, and today’s refun
     expect(homeCopy('hi').shop.refundedToday('₹4,147')).toMatch(/[ऀ-ॿ]/);
   });
   it('a shop’s shelf is running low on products, never "menu items"', () => {
-    expect(shop).toContain('isKitchen ? s.menuItemsLowSub(data.running.total) : s.productsLowSub(data.running.total)');
+    expect(shop).toContain("sub: r.kind === 'out' ? s.productsOutSub(r.n) : s.productsLowSub(r.n),");
     expect(homeCopy('en').shop.productsLowSub(43)).toBe('43 products are running low');
   });
 });
