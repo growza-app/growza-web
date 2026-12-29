@@ -217,21 +217,32 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
     return [goneWords, ...each, more > 0 ? t('moreNow', { count: more }) : '', named.length < all.length ? t('changedKept') : left ? t('lookAgain') : ''].filter(Boolean).join(' ');
   };
 
+  /** The clashes said above Save now, and their words: how a refresh tells them from another error. */
+  const said = useRef<{ all: readonly Clash[]; words: string | null }>({ all: [], words: null });
+  const sayClashes = (all: readonly Clash[], words: string | null) => {
+    said.current = { all, words };
+    setError(words);
+  };
+
   /** The page was read again: what is there now goes under what is typed, as after a refused save. */
   const missed = useFreshSizes(sizes, busy, (now) => {
     setOwnStock(counted ? (now.product.stock ?? 0) : 0);
     if (JSON.stringify([now.axes, now.variants]) === JSON.stringify([baseline.axes, baseline.sizes])) return;
     const mine = counted ? state : withoutFilled(state, baseline);
-    const edited = isDirty(mine, baseline);
     const next = putOnTop(mine, baseline, now);
+    const left = isDirty(next.state, next.baseline);
     // Nothing typed here, so nothing of theirs is gone over.
-    if (!edited) next.clashes = [];
-    const all = edited ? withEarlier(clashes, next) : [];
+    if (!left && !isDirty(mine, baseline)) next.clashes = [];
     setState(counted ? next.state : fillUncounted(next.state, next.baseline));
     setBaseline(next.baseline);
-    setClashes(all);
-    // What is said above Save and not answered yet is still said.
-    if (next.clashes.length > 0) setError(clashWords(error ? all : next.clashes, isDirty(next.state, next.baseline)));
+    setClashes(left ? withEarlier(clashes, next) : next.clashes);
+    // What is said above Save and not answered yet is still said, until it is over; another error there is not touched.
+    const saying = error !== null && error === said.current.words;
+    if (!saying && next.clashes.length === 0) return;
+    const all = saying && left ? withEarlier(said.current.all, next) : next.clashes;
+    if (all.length > 0) sayClashes(all, clashWords(all, left));
+    // "What you typed is kept", with no size named, is so while there is something to save.
+    else if (!left || said.current.all.length > 0) sayClashes([], null);
   }, notRead);
 
   const save = async () => {
@@ -266,7 +277,7 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
           // Saved is said only when all that was asked for is there: this very save had gone through and only its answer was lost, or
           // the other person did the same. A change that could not be kept is said, with nothing left to save too.
           const left = isDirty(next.state, next.baseline);
-          if (left || next.clashes.length > 0) setError(clashWords(next.clashes, left));
+          if (left || next.clashes.length > 0) sayClashes(next.clashes, clashWords(next.clashes, left));
           else setJustSaved(true);
         } else {
           // No copy of what is there now to show: reload, so the next save is made from the sizes as they are.

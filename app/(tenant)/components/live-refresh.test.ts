@@ -113,7 +113,7 @@ describe('the other two background costs', () => {
 
   it('a return to the tab redraws unconditionally, and is told apart from a tick', () => {
     expect(read('useVisibleInterval.ts')).toMatch(/callbackRef\.current\('visible'\)/);
-    expect(read('LiveRefresh.tsx')).toMatch(/if \(reason === 'visible'\) \{[\s\S]*?router\.refresh\(\);/);
+    expect(read('LiveRefresh.tsx')).toMatch(/const readPage = async \(\) => \{[\s\S]*?router\.refresh\(\);[\s\S]*if \(reason === 'visible' \|\| owed\.current\) return readPage\(\);/);
   });
 });
 
@@ -131,7 +131,7 @@ describe('what a tick compares against, and how it can go wrong', () => {
   });
 
   it('a tab return or a route change does not throw the baseline away', () => {
-    const visible = live.slice(live.indexOf("if (reason === 'visible')"), live.indexOf('if (busy.current) return;'));
+    const visible = live.slice(live.indexOf('const readPage = async'), live.indexOf('if (busy.current) return;'));
     expect(visible).not.toMatch(/baseline\.current = null/);
     const pathnameEffect = live.slice(live.indexOf('[pathname]') - 160, live.indexOf('[pathname]'));
     expect(pathnameEffect).not.toMatch(/baseline\.current = null/);

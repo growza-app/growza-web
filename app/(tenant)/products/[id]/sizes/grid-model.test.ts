@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProductSizes, Size } from '../../../lib/api-types';
-import { addAxisValues, addSecondAxis, addValues, anyStocked, cellKey, countOk, fillUncounted, initialState, isDirty, layout, lockedValues, moveValue, offSale, parseValues, priceOk, problems, putOnTop, removeSecondAxis, removeValue, rowKey, secondOptionBlocked, setCostText, setPriceText, toRequest, willRetire, withoutFilled, type GridState } from './grid-model';
+import { addAxisValues, addSecondAxis, addValues, anyStocked, cellKey, countOk, fillUncounted, initialState, isDirty, layout, lockedValues, moveValue, offSale, parseValues, priceOk, problems, putOnTop, removeSecondAxis, removeValue, rowKey, secondOptionBlocked, setCostText, setPriceText, toRequest, willRetire, withEarlier, withoutFilled, type GridState } from './grid-model';
 
 /**
  * Jira GRW-598 — the sizes grid's rules, without a browser.
@@ -802,5 +802,90 @@ describe('a list, a name or a cost both people changed', () => {
     const two: ProductSizes = { ...list(['30', '32', '34']), axes: [{ name: 'Size', values: ['30', '32', '34'] }, { name: 'Colour', values: ['Navy'] }], variants: ['30', '32', '34'].map((o) => size({ option1: o, option2: 'Navy', stock: 5 })) };
     const was = stateOf(two);
     expect(putOnTop(was.state, was.baseline, list(['30', '32', '34'])).state.axes).toHaveLength(1);
+  });
+
+  /** Review, 29 Dec 2026 — a product with no sizes yet: the name the screen starts with is not one anybody typed. */
+  const none: ProductSizes = { ...list([]), axes: [], variants: [], version: 'v1' };
+  const empty = initialState(none);
+  const theirs = list(['34', '30', '32'], 'Inches');
+
+  it('no sizes yet, nothing typed: the screen is what is there now, their name and order too', () => {
+    const next = putOnTop(empty.state, empty.baseline, theirs);
+    expect(next.state).toEqual(initialState(theirs).state);
+    expect(next.clashes).toEqual([]);
+    expect(isDirty(next.state, next.baseline)).toBe(false);
+  });
+
+  it('a second option just opened takes the name of theirs', () => {
+    const shades: ProductSizes = { ...list(['30', '32', '34']), axes: [{ name: 'Size', values: ['30', '32', '34'] }, { name: 'Shade', values: ['Navy'] }], variants: ['30', '32', '34'].map((o) => size({ option1: o, option2: 'Navy', stock: 5 })) };
+    const next = putOnTop(addSecondAxis(state), baseline, shades);
+    expect(next.state.axes[1]).toEqual({ name: 'Shade', values: ['Navy'] });
+    expect(next.clashes).toEqual([]);
+    expect(isDirty(next.state, next.baseline)).toBe(false);
+  });
+
+  it('no sizes yet, both typed: the default name gives way, a name or an order typed here is said to go over theirs', () => {
+    const typed = (name: string, values: string[]) => putOnTop({ ...empty.state, axes: [{ name, values }] }, empty.baseline, theirs);
+    expect(typed('Size', ['34', '30', '32']).state.axes[0]!.name).toBe('Inches');
+    expect(typed('Size', ['34', '30', '32']).clashes).toEqual([]);
+    expect(typed('Size', ['30', '32', '34']).clashes.map((c) => c.kind)).toEqual(['other']);
+    expect(typed('Waist', []).state.axes[0]!.name).toBe('Waist');
+    expect(typed('Waist', []).clashes.map((c) => c.kind)).toEqual(['other']);
+  });
+
+  it('my own save came back: "Waist " is Waist and 210.50 is ₹210.5, nothing is left to save and nobody changed anything', () => {
+    let sent = mine(['30', '32', '34'], 'Waist ');
+    sent = setCostText(setPriceText(sent, baseline, '30', '210.50'), baseline, '30', '190.50');
+    const saved = list(['30', '32', '34'], 'Waist');
+    saved.variants[0] = { ...saved.variants[0]!, priceMinor: '21050', costMinor: '19050' };
+    const next = putOnTop(sent, baseline, saved);
+    expect(next.clashes).toEqual([]);
+    expect(isDirty(next.state, next.baseline)).toBe(false);
+    // On an option that had no name before, too.
+    const first = putOnTop({ ...empty.state, axes: [{ name: 'Waist ', values: ['30', '32', '34'] }] }, empty.baseline, saved);
+    expect(first.clashes).toEqual([]);
+    expect(first.state.axes[0]!.name).toBe('Waist');
+  });
+});
+
+describe('what was said before, after the page is read once more', () => {
+  const list = (o: { name?: string; values?: string[]; price?: string | null; cost?: string | null; stock?: number; active?: boolean } = {}): ProductSizes => {
+    const values = o.values ?? ['30', '32', '34'];
+    return {
+      product: { id: 'p1', name: 'Shirt', priceMinor: '45000', costMinor: '20000' },
+      axes: [{ name: o.name ?? 'Size', values }],
+      variants: values.map((v) => size({ option1: v, stock: v === '30' ? (o.stock ?? 5) : 5, active: v !== '30' || (o.active ?? true), priceMinor: v === '30' ? (o.price ?? null) : null, costMinor: v === '30' ? (o.cost ?? null) : null })),
+      version: 'v',
+    };
+  };
+  const start = initialState(list());
+  const count = (text: string): GridState => ({ ...start.state, counts: { ...start.state.counts, [cellKey('30', null)]: text } });
+  const axis = (name: string, values: string[]): GridState => ({ ...start.state, axes: [{ name, values }] });
+  /** Said on the first read; what is still said after the second. */
+  const left = (mine: GridState, first: ProductSizes, second: ProductSizes) => {
+    const one = putOnTop(mine, start.baseline, first);
+    expect(one.clashes).toHaveLength(1);
+    return withEarlier(one.clashes, putOnTop(one.state, one.baseline, second)).map((c) => c.kind);
+  };
+  const other = (o: Parameters<typeof list>[0]) => ({ ...list(o), version: 'later', variants: list(o).variants.map((v) => (v.option1 === '34' ? { ...v, stock: 1 } : v)) });
+
+  it.each<[string, GridState, Parameters<typeof list>[0], Parameters<typeof list>[0]]>([
+    ['count', count('8'), { stock: 7 }, { stock: 8 }],
+    ['off', count('8'), { active: false }, { active: true, stock: 8 }],
+    ['price', setPriceText(start.state, start.baseline, '30', '500'), { price: '47000' }, { price: '50000' }],
+    ['other', setCostText(start.state, start.baseline, '30', '210'), { cost: '22000' }, { cost: '21000' }],
+    ['other', axis('Waist', ['30', '32', '34']), { name: 'Inches' }, { name: 'Waist' }],
+    ['other', axis('Size', ['32', '30', '34']), { values: ['34', '30', '32'] }, { values: ['32', '30', '34'] }],
+    ['gone', count('8'), { values: ['32', '34'] }, { stock: 8 }],
+  ])('%s: said while it is so, and not after', (kind, mine, first, over) => {
+    expect(left(mine, list(first), other(first))).toEqual([kind]);
+    expect(left(mine, list(first), list(over))).toEqual([]);
+  });
+
+  it('stays: a size taken out here that is in use, until it is in use no more', () => {
+    const said = [{ key: cellKey('34', null), label: '34', kind: 'stays' as const }];
+    const after = (now: ProductSizes) => withEarlier(said, putOnTop(start.state, start.baseline, now)).map((c) => c.kind);
+    expect(after(other({}))).toEqual(['stays']);
+    expect(after(list({ values: ['30', '32'] }))).toEqual(['gone']);
   });
 });

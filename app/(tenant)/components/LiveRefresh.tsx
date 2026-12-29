@@ -90,8 +90,6 @@ export function decideTick(input: { tick: number; version: string | null; baseli
 
 /** A version check that has not answered by then is treated as failed, so it cannot hold the poll shut. */
 const VERSION_TIMEOUT_MS = 8_000;
-/** How long a return to the tab waits for the session before the page is read anyway. */
-const SESSION_WAIT_MS = 4_000;
 
 export function LiveRefresh({ initialVersion = null }: { initialVersion?: string | null }) {
   const router = useRouter();
@@ -102,6 +100,8 @@ export function LiveRefresh({ initialVersion = null }: { initialVersion?: string
   /** Bumped whenever the page has been (or is about to be) redrawn, so a check that was in flight for the old one is dropped. */
   const generation = useRef(0);
   const busy = useRef(false);
+  /** The page is still to be read after a return: the session could not be renewed yet. */
+  const owed = useRef(false);
 
   // The version this render was drawn FROM. Every server render brings a fresh one (a full page
   // load, a tab return, a redraw this component asked for) and it is what the next tick is
@@ -119,23 +119,37 @@ export function LiveRefresh({ initialVersion = null }: { initialVersion?: string
     generation.current += 1;
   }, [pathname]);
 
+  /**
+   * Review, 29 Dec 2026 — away for more than an hour, the session has run out: read before it was renewed, the page was replaced and what
+   * was typed in it was gone. While it cannot be renewed the page stays as it is, and the next tick or the network's return tries again.
+   */
+  const readPage = async () => {
+    owed.current = true;
+    tick.current = 0;
+    generation.current += 1;
+    const back = generation.current;
+    const how = await renewSession();
+    if (how === 'notYet' || back !== generation.current) return;
+    owed.current = false;
+    generation.current += 1;
+    router.refresh();
+  };
+  const readPageRef = useRef(readPage);
+  readPageRef.current = readPage;
+  useEffect(() => {
+    const online = () => {
+      if (owed.current && document.visibilityState === 'visible') void readPageRef.current();
+    };
+    window.addEventListener('online', online);
+    return () => window.removeEventListener('online', online);
+  }, []);
+
   // Coming back to the tab refreshes wherever you are: you have been away,
   // and the first thing you look at should be current. That is one refetch
   // on a deliberate action, not a standing timer. The timer itself only runs
   // where the screen is about right now.
   useVisibleInterval(async (reason: VisibleReason) => {
-    if (reason === 'visible') {
-      tick.current = 0;
-      generation.current += 1;
-      const back = generation.current;
-      // Review, 29 Dec 2026 — away for more than an hour, the session has run out: read before it was renewed, the page was replaced and
-      // what was typed in it was gone. With no network the page stays as it is.
-      const answered = await Promise.race([renewSession(), new Promise<true>((done) => setTimeout(() => done(true), SESSION_WAIT_MS))]);
-      if (!answered || back !== generation.current) return;
-      generation.current += 1;
-      router.refresh();
-      return;
-    }
+    if (reason === 'visible' || owed.current) return readPage();
     if (busy.current) return;
     busy.current = true;
     const mine = generation.current;

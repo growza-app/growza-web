@@ -12,17 +12,21 @@
  *   - only where `mayRenew` says so (the browser, not the sign-in page, not the /auth/ routes themselves);
  *   - renews once (shared by every request that meets it at the same moment) and repeats the request ONCE;
  *   - renewal refused (signed out on purpose, password changed, account removed) or a second 401: the response is
- *     handed back as it was, and the caller's existing handling sends the browser to /login exactly as before.
+ *     handed back as it was, and the caller's existing handling sends the browser to /login exactly as before;
+ *   - renewal that could not be made now (no answer, the sign-in service down) is not "signed out": the caller gets a 503, says that it
+ *     did not work, and the page and what is typed in it stay.
  */
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-export function withSessionRenewal(fetchFn: FetchLike, renew: () => Promise<boolean>, mayRenew: (input: string) => boolean): FetchLike {
+export function withSessionRenewal(fetchFn: FetchLike, renew: () => Promise<boolean | 'notYet'>, mayRenew: (input: string) => boolean): FetchLike {
   return async (input, init) => {
     const res = await fetchFn(input, init);
     if (res.status !== 401 || !mayRenew(input)) return res;
     const body = (await res.clone().json().catch(() => null)) as { error?: unknown } | null;
     if (body?.error !== 'unauthorized') return res;
-    if (!(await renew())) return res;
+    const renewed = await renew();
+    if (renewed === 'notYet') return new Response(null, { status: 503 });
+    if (!renewed) return res;
     return fetchFn(input, init);
   };
 }

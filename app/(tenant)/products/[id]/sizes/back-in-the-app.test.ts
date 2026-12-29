@@ -131,6 +131,58 @@ describe('the grid', () => {
     expect(one.page.all('input').some((n) => n.props.value === 'Inches')).toBe(true);
   });
 
+  const none: ProductSizes = { ...shirt('v0', {}), axes: [] };
+  const names = (s: ReturnType<typeof open>) => s.page.all('input').filter((n) => String(n.props.id).startsWith('szg-name-')).map((n) => n.props.value);
+
+  it('no sizes yet, nothing typed: the other person’s name and sizes are shown, and there is nothing to save', async () => {
+    const s = open(SizesGrid, none);
+    await s.back(listed('v1', 'Inches', ['34', '30', '32']));
+    expect(names(s)[0]).toBe('Inches');
+    expect(s.value('34, how many')).toBe('9');
+    expect(s.asks()).toBe(false);
+    expect(s.alert()).toBe('');
+  });
+
+  it('no sizes yet, a name typed: it stays, and the other person’s is not gone over with no word', async () => {
+    const s = open(SizesGrid, none);
+    optionName(s, 'Waist');
+    await s.back(listed('v1', 'Inches', ['34', '30', '32']));
+    expect(names(s)[0]).toBe('Waist');
+    expect(s.alert()).toBe(KEPT);
+  });
+
+  it('what was said goes when it is over: the other person counted the same, or put the name back', async () => {
+    const s = open(SizesGrid, shirt('v1', { '30': 9, '32': 5 }));
+    s.type(n30, '8');
+    s.type(n32, '6');
+    await s.back(shirt('v1', { '30': 7, '32': 4 }));
+    expect(s.alert()).toBe('Size 30 is now 7. Size 32 is now 4. Look again before you save.');
+    await s.back(shirt('v1', { '30': 8, '32': 4 }));
+    expect(s.alert()).toBe('Size 32 is now 4. Look again before you save.');
+    await s.back(shirt('v1', { '30': 8, '32': 6 }));
+    expect(s.alert()).toBe('');
+    expect(s.asks()).toBe(false);
+
+    const named = open(SizesGrid, listed('v1', 'Size', ['30', '32', '34']));
+    optionName(named, 'Waist');
+    await named.back(listed('v2', 'Inches', ['30', '32', '34']));
+    expect(named.alert()).toBe(KEPT);
+    await named.back(listed('v3', 'Waist', ['30', '32', '34']));
+    expect(named.alert()).toBe('');
+  });
+
+  it('another error above Save is not taken away by a refresh', async () => {
+    const s = open(SizesGrid, shirt('v1', { '30': 9, '32': 5 }));
+    s.type(n30, '8');
+    server.saveSizeGrid.mockRejectedValue(new TypeError('fetch failed'));
+    await s.page.press('Save');
+    const failed = s.alert();
+    expect(failed).not.toBe('');
+    server.productSizes.mockResolvedValue(shirt('v1', { '30': 9, '32': 4 }));
+    await s.back(shirt('v1', { '30': 9, '32': 4 }));
+    expect(s.alert()).toBe(failed);
+  });
+
   it('a second option just opened, still empty, stays open with the text in its box', async () => {
     const s = open(SizesGrid, shirt('v1', { '30': 9, '32': 5 }));
     await s.page.press(en.products.sizes.addSecond);

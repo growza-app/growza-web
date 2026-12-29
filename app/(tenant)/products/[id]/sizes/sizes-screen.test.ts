@@ -154,7 +154,7 @@ describe('what the owner typed is never lost to an error', () => {
     expect(save).toContain("(err.field === 'version' || err.field === 'counts')");
     const refused = save.slice(save.indexOf("err.field === 'version'"));
     expect(refused).toContain('const next = putOnTop(state, baseline, current);');
-    expect(refused).toContain('if (left || next.clashes.length > 0) setError(clashWords(next.clashes, left));');
+    expect(refused).toContain('if (left || next.clashes.length > 0) sayClashes(next.clashes, clashWords(next.clashes, left));');
     expect(refused).toMatch(/clashWords\(next\.clashes, left\)\);\s*else setJustSaved\(true\);/);
     expect(refused).not.toContain('initialState(');
     // The other refusals set a message and touch nothing else.

@@ -50,6 +50,13 @@ describe('a request that meets "signed out" renews once, then tries once more', 
     expect(f.calls).toHaveLength(1);
   });
 
+  it('the renewal could not be made now (no answer, the sign-in service down): not "signed out", so nobody goes to /login', async () => {
+    const f = scripted(signedOut);
+    const res = await withSessionRenewal(f.fn, async () => 'notYet', always)('/api/v1/home');
+    expect(res.status).toBe(503);
+    expect(f.calls).toHaveLength(1);
+  });
+
   it('boundary — renewed but refused again: the second 401 is final; never a third try, so it cannot loop', async () => {
     const f = scripted(signedOut, signedOut);
     const renew = vi.fn(async () => true);
@@ -115,6 +122,14 @@ describe('renewForRequest — one renewal for everyone who meets the lapse at on
 
   it('negative — the refresh route refuses (signed out on purpose): false, so sign-in follows', async () => {
     expect(await renewForRequest(deps({ fetch: vi.fn(async () => new Response('{}', { status: 401 })) as unknown as typeof fetch }))).toBe(false);
+  });
+
+  it.each([
+    [401, { error: 'provider_unavailable' }],
+    [429, { error: 'too_many_attempts' }],
+    [500, {}],
+  ])('a %i that says nothing about the session: not yet, rather than signed out', async (status, body) => {
+    expect(await renewForRequest(deps({ fetch: vi.fn(async () => json(status, body)) as unknown as typeof fetch }))).toBe('notYet');
   });
 
   it('boundary — a renewal 31 s ago is not "moments ago": it asks again', async () => {

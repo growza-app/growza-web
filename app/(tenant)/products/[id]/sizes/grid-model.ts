@@ -136,6 +136,8 @@ export function moveValue(values: readonly string[], index: number, by: -1 | 1):
 }
 
 const rupees = (minor: string | null): string => (minor === null ? '' : String(Number(minor) / 100));
+/** What a price or cost box holds, in paise; null when blank (the product's own). */
+const paise = (text: string | undefined): number | null => ((text ?? '').trim() === '' ? null : Math.round(Number(text) * 100));
 
 /** A price or a cost: both are typed per row, and both mean "the product's own" when blank. */
 export type RowMoney = 'priceMinor' | 'costMinor';
@@ -241,7 +243,8 @@ function setRowText(state: GridState, baseline: Baseline, row: string, text: str
   const [values, editedKey] = field === 'priceMinor' ? (['prices', 'priceEdited'] as const) : (['costs', 'costEdited'] as const);
   const edited = { ...state[editedKey] };
   const loaded = rowFigures(baseline.sizes.filter((s) => rowKey(s.option1) === key), field)[key] ?? '';
-  if (!rowMixed(baseline, row, field) && text.trim() === loaded) delete edited[key];
+  // "210.50" is the 210.5 it had. One that cannot be saved ("12.") is an edit until it is a price.
+  if (!rowMixed(baseline, row, field) && priceOk(text) && paise(text) === paise(loaded)) delete edited[key];
   else edited[key] = true;
   return { ...state, [values]: { ...state[values], [key]: text }, [editedKey]: edited };
 }
@@ -333,9 +336,8 @@ function requestAxes(state: GridState): SizeAxis[] {
 
 /** What a save sends of a row's price and cost: only what was typed there, in paise; blank clears it to the product's own. */
 function rowMoney(state: GridState, row: string): Pick<SizeGridCell, RowMoney> {
-  const minor = (text: string | undefined): number | null => ((text ?? '').trim() === '' ? null : Math.round(Number(text) * 100));
   const key = rowKey(row);
-  return { ...(state.priceEdited[key] ? { priceMinor: minor(state.prices[key]) } : {}), ...(state.costEdited[key] ? { costMinor: minor(state.costs[key]) } : {}) };
+  return { ...(state.priceEdited[key] ? { priceMinor: paise(state.prices[key]) } : {}), ...(state.costEdited[key] ? { costMinor: paise(state.costs[key]) } : {}) };
 }
 
 /**
@@ -371,9 +373,12 @@ export function toRequest(state: GridState, baseline: Baseline): { axes: SizeAxi
   return { axes: requestAxes(state), cells, ...(baseline.version ? { version: baseline.version } : {}), ...(seen.length > 0 ? { seen } : {}) };
 }
 
+/** A name is saved without the spaces around it. */
+const sameName = (a: string, b: string): boolean => a.trim() === b.trim();
+
 /** Whether anything differs from what the server has — the Save bar lights only for a real change. */
 export function isDirty(state: GridState, baseline: Baseline): boolean {
-  const same = (a: GridAxis[], b: SizeAxis[]) => a.length === b.length && a.every((x, i) => x.name === b[i]!.name && x.values.length === b[i]!.values.length && x.values.every((v, j) => v === b[i]!.values[j]));
+  const same = (a: GridAxis[], b: SizeAxis[]) => a.length === b.length && a.every((x, i) => sameName(x.name, b[i]!.name) && x.values.length === b[i]!.values.length && x.values.every((v, j) => v === b[i]!.values[j]));
   const current = state.axes.filter((a) => a.values.length > 0);
   if (!same(current, baseline.axes)) return true;
   if (Object.keys(state.priceEdited).length > 0 || Object.keys(state.costEdited).length > 0) return true;
@@ -430,6 +435,8 @@ export function withoutFilled(state: GridState, baseline: Baseline): GridState {
 export type Clash = { key: string; label: string } & ({ kind: 'count'; count: number } | { kind: 'off' } | { kind: 'stays' } | { kind: 'gone' } | { kind: 'other' } | { kind: 'price'; priceMinor: string | null });
 
 const sameValues = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
+/** The values every one of the lists has, in the first one's order. */
+const sharedOrder = (list: readonly string[], ...others: ReadonlyArray<readonly string[]>): string[] => list.map(norm).filter((v) => others.every((l) => l.some((x) => norm(x) === v)));
 
 /**
  * One option's values with both people's changes, in the owner's own order if they changed the list. A value the other person took out
@@ -477,15 +484,16 @@ export function putOnTop(state: GridState, baseline: Baseline, current: ProductS
     if (i === 0) for (const row of [...Object.keys(state.priceEdited), ...Object.keys(state.costEdited)]) touched.add(row);
     const used = new Set(current.variants.map((s) => norm((i === 0 ? s.option1 : s.option2) ?? '')));
     const values = mergeValues(mine?.values ?? [], was?.values ?? [], now?.values ?? [], touched, used);
+    // The name typed here, or theirs. A new option's own "Size" or "Colour" was typed by nobody, and theirs typed here too is no change.
+    const typedName = mine !== undefined && !sameName(mine.name, was?.name ?? DEFAULT_AXIS_NAMES[i]!) && !(now && sameName(mine.name, now.name));
     // An option with no value yet stays only where the owner opened it to type in.
-    if (values.length > 0 || i === 0 || (mine && mine.values.length === 0)) axes.push({ name: (mine && mine.name !== was?.name ? mine.name : (now ?? mine)?.name) ?? '', values });
+    if (values.length > 0 || i === 0 || (mine && mine.values.length === 0)) axes.push({ name: (typedName ? mine : (now ?? mine))?.name ?? '', values });
     const shown = axes[i];
-    if (shown && was && now) {
-      /** The values all three lists have, in this one's order. */
-      const order = (list: readonly string[]) => list.map(norm).filter((v) => [was.values, now.values, shown.values].every((l) => l.some((x) => norm(x) === v)));
-      const theirOrder = order(now.values);
-      const orderLost = !sameValues(theirOrder, order(was.values)) && !sameValues(theirOrder, order(shown.values));
-      if (orderLost || (now.name !== was.name && now.name !== shown.name)) clashes.push({ key: `option:${i}`, label: shown.name, kind: 'other' });
+    if (shown && now) {
+      const lists = [now.values, shown.values, ...(was ? [was.values] : [])];
+      const [theirs, ours, before] = [now.values, shown.values, was?.values].map((list) => list && sharedOrder(list, ...lists));
+      if (!sameValues(theirs!, ours!) && !(before && sameValues(theirs!, before))) clashes.push({ key: `order:${i}`, label: shown.name, kind: 'other' });
+      if (typedName && !(was && sameName(now.name, was.name))) clashes.push({ key: `name:${i}`, label: shown.name, kind: 'other' });
     }
     for (const v of was?.values ?? []) {
       const has = (list?: SizeAxis) => list?.values.some((x) => norm(x) === norm(v)) ?? false;
@@ -526,14 +534,32 @@ export function putOnTop(state: GridState, baseline: Baseline, current: ProductS
   return { state: next, baseline: fresh.baseline, clashes };
 }
 
-/** The clashes said before, after the page was read once more: one whose box still differs stays, with its note beside it. */
+/** The clashes said before, after the page was read once more: one still so stays, with its note beside it. */
 export function withEarlier(earlier: readonly Clash[], next: { state: GridState; baseline: Baseline; clashes: Clash[] }): Clash[] {
-  const sizes = existingByKey(next.baseline, next.state);
+  const { state, baseline } = next;
+  const sizes = existingByKey(baseline, state);
+  const lists = (list: readonly string[] | undefined, v: string) => list?.some((x) => norm(x) === norm(v)) ?? false;
   const still = (c: Clash): boolean => {
-    const typed = next.state.counts[c.key] ?? '';
-    if (c.kind === 'count') return sizes.get(c.key)?.stock === c.count && readNewCount(typed) !== c.count;
-    if (c.kind === 'off') return sizes.get(c.key)?.active === false && typed.trim() !== '';
-    return true;
+    const typed = state.counts[c.key] ?? '';
+    const axis = c.key.startsWith(GAP) ? 1 : 0;
+    switch (c.kind) {
+      case 'count':
+        return sizes.get(c.key)?.stock === c.count && readNewCount(typed) !== c.count;
+      case 'off':
+        return sizes.get(c.key)?.active === false && typed.trim() !== '';
+      case 'price':
+        return state.priceEdited[c.key] === true;
+      case 'gone':
+        return !lists(baseline.axes[axis]?.values, c.label);
+      case 'stays':
+        return lists(baseline.axes[axis]?.values, c.label) && lists(state.axes[axis]?.values, c.label);
+      case 'other': {
+        if (c.key.startsWith('cost:')) return state.costEdited[c.key.slice(5)] === true;
+        const [here, theirs] = [state.axes, baseline.axes].map((axes) => axes[Number(c.key.slice(-1))]);
+        if (!here || !theirs) return false;
+        return c.key.startsWith('name:') ? !sameName(here.name, theirs.name) : !sameValues(sharedOrder(here.values, theirs.values), sharedOrder(theirs.values, here.values));
+      }
+    }
   };
   return [...earlier.filter((c) => still(c) && !next.clashes.some((n) => n.key === c.key)), ...next.clashes];
 }
