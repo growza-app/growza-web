@@ -212,15 +212,16 @@ export function heldOnPage(typed: Record<string, Typed | undefined>, pageRows: R
  */
 export async function readAfterSaves<T>(saves: ReadonlySet<Promise<unknown>>, landed: { current: number }, read: () => Promise<T>, turns = 3, waitMs = 4000): Promise<T> {
   const until = Date.now() + waitMs;
+  let waited = false; // The timer says the wait is over, not the clock: a timer can ring a millisecond before `until`, and the page was read twice.
   for (let turn = 1; ; turn += 1) {
     if (saves.size > 0) {
       let timer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([Promise.allSettled([...saves]), new Promise((done) => (timer = setTimeout(done, Math.max(0, until - Date.now()))))]);
+      await Promise.race([Promise.allSettled([...saves]), new Promise<void>((done) => (timer = setTimeout(() => ((waited = true), done()), Math.max(0, until - Date.now()))))]);
       clearTimeout(timer);
     }
     const mark = landed.current;
     const res = await read();
-    if (turn >= turns || (landed.current === mark && (saves.size === 0 || Date.now() >= until))) return res;
+    if (turn >= turns || (landed.current === mark && (saves.size === 0 || waited))) return res;
   }
 }
 
