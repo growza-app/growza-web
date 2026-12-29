@@ -4383,7 +4383,8 @@
       "kept": "Not billed again. This sale is bill {token}. It is sent when you are online.",
       "refusedBody": "Bill {token} of {amount} for this customer, taken at {time}, is on this phone but was refused. It does not go by itself.",
       "refusedYes": "Yes, open that bill",
-      "refusedKept": "Not billed again. This sale is bill {token}. It needs help before it can be sent."
+      "refusedKept": "Not billed again. This sale is bill {token}. It needs help before it can be sent.",
+      "gone": "Bill {token} is no longer on this phone. Look for it in Orders. If it is not there, bill this sale again."
     }
   },
   "help": {

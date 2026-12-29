@@ -49,6 +49,8 @@ describe('the till and the device’s answer', () => {
     // One that was refused does not go by itself: it is opened, with its reason and Retry.
     expect(dialog).toContain("if (twin.bill.state === 'refused') setOpened(twin.bill.id);");
     expect(dialog).toContain('<RefusedBillDialog');
+    // QA: it left while the question was open, so "This sale is bill F04" would leave the sale unbilled.
+    expect(src).toContain("sameSale.${here ? twinWords(bill).kept : 'gone'}");
     // Review: it left this till meanwhile, so nothing is open and phone Back is not caught.
     expect(src).toContain("const opened = keptHere.some((b) => b.id === openedId && b.state === 'refused') ? openedId : null;");
   });
