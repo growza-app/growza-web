@@ -12,7 +12,7 @@ import { autoFocusField } from '../../shared/a11y/soft-keyboard';
 import { blankDate, DATE_REFUSALS, readDates, type DateDraft } from '../lib/receive-dates';
 import { businessToday } from '../lib/kitchen-units';
 import { sizeLabel } from '../lib/till-sizes';
-import { sizeTone } from './ProductsList';
+import { notForSale, notForSaleWords, sizeTone } from './stock-tone';
 import {
   addBody,
   clampRemove,
@@ -48,8 +48,9 @@ type Toast = { text: string; undo?: { variantId: string; moved: number } };
  * product kept by date asks the date on the packs before stock comes in, as the API requires (Jira GRW-783). A
  * read-only viewer sees the counts and no buttons.
  */
-export function SizeStockRows({ product, onChanged }: { product: Product; onChanged: (p: Product) => void }) {
+export function SizeStockRows({ product, onChanged, reread = 0 }: { product: Product; onChanged: (p: Product) => void; /** Goes up when the counts changed outside these rows. */ reread?: number }) {
   const t = useTranslations('products.sizeStock');
+  const tp = useTranslations('products');
   const tk = useTranslations('products.ledger.kind');
   const td = useTranslations('buying.dates');
   const tc = useTranslations('common');
@@ -96,6 +97,11 @@ export function SizeStockRows({ product, onChanged }: { product: Product; onChan
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product.id]);
+
+  useEffect(() => {
+    if (reread > 0) void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reread]);
 
   const nameOf = (s: Size) => `${product.name} ${sizeLabel(s)}`;
 
@@ -225,7 +231,10 @@ export function SizeStockRows({ product, onChanged }: { product: Product; onChan
       <ul className="pss-rows">
         {sizes.map((s) => {
           const n = shownCount(s, waiting(s.id));
-          const tone = sizeTone(n, product.lowStockAt);
+          const tone = sizeTone(n - notForSale(s), product.lowStockAt);
+          const why = tone === 'ok' ? '' : notForSaleWords(s, tp);
+          // "3 out of stock" reads as nonsense when the 3 are there and expired: the reason stands in its place.
+          const state = tone === 'out' ? (why && n > 0 ? why : t('out')) : tone === 'low' ? [t('low'), why].filter(Boolean).join(' · ') : t('left');
           const name = nameOf(s);
           const open = panel?.id === s.id ? panel : null;
           const rowBusy = busy[s.id] === true;
@@ -246,12 +255,12 @@ export function SizeStockRows({ product, onChanged }: { product: Product; onChan
                     onClick={() => setPanel(open?.mode === 'count' ? null : { id: s.id, mode: 'count', text: String(Math.max(n, 0)) })}
                   >
                     <strong>{n}</strong>
-                    <span>{tone === 'out' ? t('out') : tone === 'low' ? t('low') : t('left')}</span>
+                    <span>{state}</span>
                   </button>
                 ) : (
                   <span className="pss-count">
                     <strong>{n}</strong>
-                    <span>{tone === 'out' ? t('out') : tone === 'low' ? t('low') : t('left')}</span>
+                    <span>{state}</span>
                   </span>
                 )}
                 {writable ? (

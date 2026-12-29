@@ -4606,6 +4606,8 @@
       "groupSaved": "Group saved."
     },
     "sizesShort": "{n} left · {count, plural, one {1 size} other {# sizes}} low or out",
+    "expiredUnits": "{n} expired",
+    "heldUnits": "{n} on hold",
     "shownBranch": "Stock is kept branch by branch. Showing {branch} — pick another branch at the top to see its stock.",
     "title": "Products",
     "subtitle": "Things you sell over the counter. Ring them up on the Record payment screen beside the services; every change to the count is kept here.",

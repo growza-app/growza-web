@@ -327,6 +327,9 @@ export interface Product {
   /** QA 2026-10-23 — sizes at or under the warn line, and sizes with none left (0 for no sizes; absent on an API a deploy behind). */
   sizesLow?: number;
   sizesOut?: number;
+  /** Code review, 2026-12-29 — how many of `stock` are past their date, and on hold: the till refuses them. Absent on an older API. */
+  expiredUnits?: number;
+  heldUnits?: number;
   /** Jira GRW-671 — the lowest and highest price among its active sizes; null for no sizes, absent on an older API. */
   sizePriceMinMinor?: string | null;
   sizePriceMaxMinor?: string | null;
@@ -588,6 +591,9 @@ export interface Size {
   barcode: string | null;
   active: boolean;
   stock: number;
+  /** As on the product; absent when none is. */
+  expiredUnits?: number;
+  heldUnits?: number;
 }
 
 /** Jira GRW-598 — a product's options and every size on it, with the token the next save sends back. */

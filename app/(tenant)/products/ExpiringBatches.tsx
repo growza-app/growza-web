@@ -29,6 +29,7 @@ export function ExpiringBatches({
   isOwner,
   writable,
   onOpen,
+  onShelfChanged,
 }: {
   branchId: string;
   when: ExpiryFilter;
@@ -37,6 +38,8 @@ export function ExpiringBatches({
   writable: boolean;
   /** Absent for a business that may not change its shelf: the row then opens nothing, as the shelf's own rows do. */
   onOpen?: (productId: string) => void;
+  /** A throw-away or its undo moved the counts of the products behind this list. */
+  onShelfChanged: () => void;
 }) {
   const t = useTranslations('products.expiring');
   const te = useTranslations('products.expiry');
@@ -192,6 +195,7 @@ export function ExpiringBatches({
     setOutcome(o);
     setRepeatNote(o === null);
     setTick((n) => n + 1);
+    onShelfChanged();
   };
 
   return (
@@ -205,7 +209,10 @@ export function ExpiringBatches({
           </button>
         </div>
       ) : null}
-      {outcome ? <ThrowAwayNote key={noteKey(outcome)} outcome={outcome} isOwner={isOwner} onChanged={() => setTick((n) => n + 1)} /> : null}
+      {outcome ? <ThrowAwayNote key={noteKey(outcome)} outcome={outcome} isOwner={isOwner} onChanged={() => {
+        setTick((n) => n + 1);
+        onShelfChanged();
+      }} /> : null}
       {repeatNote ? (
         <p className="tha-note" role="status">
           {t('throwRepeat')}
