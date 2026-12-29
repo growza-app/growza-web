@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ProductSizes, Size } from '../../../lib/api-types';
 import { fromDashboard } from '../../../lib/dashboard-root';
-import { addPreset, firstProblem, portionsChanged, portionsFrom, portionsRequest, type PortionRow } from './portions-model';
+import { cleanPrice, priceOk } from './grid-model';
+import { addPreset, firstProblem, portionsChanged, portionsFrom, portionsOnTop, portionsRequest, priceProblem, type PortionRow } from './portions-model';
 
 /**
  * A dish's portions (owner, 2026-11-23): one list of names and prices for a business that does not count what it sells.
@@ -136,6 +137,92 @@ describe('the Save bar lights only for a real change', () => {
   });
 });
 
+/** QA, 29 Dec 2026 — "-5" was saved as ₹5, and 99999999 said "Type a price for Half." */
+describe('a price that cannot be one is refused beside its box', () => {
+  it('says why: not a price, or too high for the server (₹10,00,000)', () => {
+    for (const p of ['-5', '2-5', 'abc', '1.234', '1.2.3']) expect(priceProblem(p), p).toBe('notPrice');
+    for (const p of ['99999999', '1000001', '1000000.50']) expect(priceProblem(p), p).toBe('tooHigh');
+    // Blank, 0 and a price half typed ("12.") are said by Save, not while the person types.
+    for (const p of ['', '0', '12.', '210', '210.50', '1000000']) expect(priceProblem(p), p).toBeNull();
+  });
+
+  it('the box keeps a minus; only the sign of rupees, commas and spaces go', () => {
+    expect(cleanPrice('-5')).toBe('-5');
+    expect(cleanPrice('₹ 1,200.50')).toBe('1200.50');
+  });
+
+  it('Hindi digits are a price, as they are a count (review, 29 Dec 2026)', () => {
+    expect(cleanPrice('२५०')).toBe('250');
+    expect(cleanPrice('₹१,२००.५०')).toBe('1200.50');
+    expect(priceProblem(cleanPrice('२५०'))).toBeNull();
+    expect(priceOk(cleanPrice('२५०'))).toBe(true);
+  });
+
+  it('Save stops on the first one, and a price ending in a dot is that price', () => {
+    expect(firstProblem([row('Half', '99999999')])).toMatchObject({ kind: 'price', name: 'Half' });
+    expect(firstProblem([row('Half', '1000001')])).toMatchObject({ kind: 'price', name: 'Half' });
+    expect(firstProblem([row('Half', '-5')])).toMatchObject({ kind: 'price', name: 'Half' });
+    expect(firstProblem([row('Half', '12.')])).toBeNull();
+  });
+});
+
+/** QA, 29 Dec 2026 — two devices: one saved Full 350; the other's Half 210 and new Quarter 110 were wiped by the refusal. */
+describe('a refused save keeps what was typed and names what the other person changed', () => {
+  const was = () => dish([size({ option1: 'Half', priceMinor: '20000' }), size({ option1: 'Full', priceMinor: '34000' })]);
+  const now = (variants: Size[]) => ({ ...dish(variants), version: 'v2' });
+  const half = size({ option1: 'Half', priceMinor: '20000' });
+  const full = size({ option1: 'Full', priceMinor: '34000' });
+  const priced = (rows: PortionRow[], name: string, price: string) => rows.map((r) => (r.name === name ? { ...r, price } : r));
+  const shown = (rows: PortionRow[]) => rows.map((r) => [r.name, r.price]);
+
+  it('Full is 350 now; Half 210 and the new Quarter 110 stay, and the next save sends all three', () => {
+    const mine = [...priced(portionsFrom(was()), 'Half', '210'), row('Quarter', '110')];
+    const latest = now([half, { ...full, priceMinor: '35000' }]);
+    const next = portionsOnTop(mine, was(), latest);
+    expect(shown(next.rows)).toEqual([['Half', '210'], ['Full', '350'], ['Quarter', '110']]);
+    expect(next.changes).toEqual([{ name: 'Full', kind: 'price', priceMinor: '35000' }]);
+    expect(portionsRequest(next.rows, latest).cells).toEqual([
+      { option1: 'Half', priceMinor: 21000 },
+      { option1: 'Full', priceMinor: 35000 },
+      { option1: 'Quarter', priceMinor: 11000, stock: 0 },
+    ]);
+  });
+
+  it('both priced the same portion: mine stays in the box, theirs is named', () => {
+    const next = portionsOnTop(priced(portionsFrom(was()), 'Full', '360'), was(), now([half, { ...full, priceMinor: '35000' }]));
+    expect(shown(next.rows)).toEqual([['Half', '200'], ['Full', '360']]);
+    expect(next.changes).toEqual([{ name: 'Full', kind: 'price', priceMinor: '35000' }]);
+  });
+
+  it('one they took off goes and is named; with a price typed here it stays', () => {
+    const latest = now([half, { ...full, active: false }]);
+    const untouched = portionsOnTop(priced(portionsFrom(was()), 'Half', '210'), was(), latest);
+    expect(shown(untouched.rows)).toEqual([['Half', '210']]);
+    expect(untouched.changes).toEqual([{ name: 'Full', kind: 'off' }]);
+    const touched = portionsOnTop(priced(portionsFrom(was()), 'Full', '360'), was(), latest);
+    expect(shown(touched.rows)).toEqual([['Half', '200'], ['Full', '360']]);
+    expect(portionsChanged(touched.rows, portionsFrom(latest))).toBe(true);
+  });
+
+  it('one I took off stays off; one they added is there and named; one both added keeps my price', () => {
+    const family = size({ option1: 'Family', priceMinor: '60000' });
+    const off = portionsFrom(was()).filter((r) => r.name !== 'Full');
+    const next = portionsOnTop(off, was(), now([half, full, family]));
+    expect(shown(next.rows)).toEqual([['Half', '200'], ['Family', '600']]);
+    expect(next.changes).toEqual([{ name: 'Family', kind: 'price', priceMinor: '60000' }]);
+    const both = portionsOnTop([...portionsFrom(was()), row('family', '550')], was(), now([half, full, family]));
+    expect(shown(both.rows)).toEqual([['Half', '200'], ['Full', '340'], ['Family', '550']]);
+    expect(both.changes).toEqual([{ name: 'Family', kind: 'price', priceMinor: '60000' }]);
+  });
+
+  it('a save whose answer was lost: nothing to name and nothing left to save', () => {
+    const latest = now([{ ...half, priceMinor: '21000' }, full]);
+    const next = portionsOnTop(priced(portionsFrom(was()), 'Half', '210'), was(), latest);
+    expect(next.changes).toEqual([]);
+    expect(portionsChanged(next.rows, portionsFrom(latest))).toBe(false);
+  });
+});
+
 describe('the screen', () => {
   const read = (rel: string) => readFileSync(fromDashboard(rel), 'utf8');
   const screen = read('app/(tenant)/products/[id]/sizes/PortionsList.tsx');
@@ -145,9 +232,18 @@ describe('the screen', () => {
   const hi = JSON.parse(read('messages/hi.json')) as { products: { sizes: Record<string, string> } };
 
   it('a kitchen (stock not counted) with one option gets the list; everyone else keeps the grid', () => {
-    expect(page).toContain('const portions = !counted && sizes.axes.length <= 1;');
-    expect(page).toMatch(/portions \? <PortionsList/);
+    expect(page).toContain('<SizesScreen sizes={sizes} counted={counted} />');
+    expect(read('app/(tenant)/products/[id]/sizes/SizesScreen.tsx')).toContain('portions: counted === false && shown.axes.length <= 1');
     expect(page).toContain("t(portions ? 'portionsTitle' : 'title')");
+  });
+
+  it('a refused price is said under its row at once and Save is off; a save refused for another person’s change keeps the rows', () => {
+    expect(screen).toContain('const problem = priceProblem(r.price);');
+    expect(screen).toMatch(/className="field-error prt-price-error" role="alert"/);
+    expect(screen).toContain('disabled={busy || !changed || badPrice}');
+    expect(screen).toContain('portionsOnTop(rows, current, latest)');
+    expect(screen).not.toContain("t('changedUnder')");
+    expect(screen).toContain('<LeaveAsk when={changed} />');
   });
 
   it('no reordering, no option name, no count, one save request', () => {

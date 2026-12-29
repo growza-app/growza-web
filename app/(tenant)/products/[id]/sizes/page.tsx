@@ -4,12 +4,10 @@ import { getTranslations } from 'next-intl/server';
 import { api } from '../../../lib/api';
 import { PageHeader } from '../../../components/PageHeader';
 import { IconArrowLeft } from '../../../components/icons';
-import { LoadErrorBanner } from '../../../components/LoadErrorBanner';
 import { loadErrorKind } from '../../../lib/load-error';
 import { screenTitle } from '../../../lib/page-title';
 import { guardScreen } from '../../../lib/screen-guard';
-import { PortionsList } from './PortionsList';
-import { SizesGrid } from './SizesGrid';
+import { SizesScreen } from './SizesScreen';
 
 export const dynamic = 'force-dynamic';
 export const metadata = screenTitle('Sizes');
@@ -22,14 +20,14 @@ export const metadata = screenTitle('Sizes');
  * answer every request here with a refusal, and a screen of controls that all fail is worse than no screen.
  */
 export default async function ProductSizesPage({ params }: { params: Promise<{ id: string }> }) {
-  // The same people who may see Products may see this; the API refuses the writes to anyone else.
-  await guardScreen('/products');
   const { id } = await params;
+  // The people who may change products; anyone else lands on Home.
+  await guardScreen(`/products/${encodeURIComponent(id)}/sizes`);
   const t = await getTranslations('products.sizes');
 
   let sizesOn = false;
   let marketplaceCodes = false;
-  let counted = true;
+  let counted: boolean | undefined;
   try {
     const me = await api.me();
     sizesOn = me.capabilities?.sizes === true;
@@ -47,9 +45,7 @@ export default async function ProductSizesPage({ params }: { params: Promise<{ i
 
   try {
     const sizes = await api.productSizes(id);
-    // A business that does not count gets the simple portions list (owner, 2026-11-23). A dish that somehow has a second option
-    // (a colour) keeps the grid, which is the only screen that can show it.
-    const portions = !counted && sizes.axes.length <= 1;
+    const portions = counted === false && sizes.axes.length <= 1;
     return (
       <>
         <PageHeader
@@ -72,7 +68,7 @@ export default async function ProductSizesPage({ params }: { params: Promise<{ i
           }
         />
         <div className="page-body">
-          {portions ? <PortionsList key={sizes.version} sizes={sizes} /> : <SizesGrid key={sizes.version} sizes={sizes} counted={counted} />}
+          <SizesScreen sizes={sizes} counted={counted} />
           {marketplaceCodes ? (
             <div className="szg-codes-foot">
               <AppLink className="btn btn-ghost" href={`/products/${id}/codes`}>
@@ -87,7 +83,7 @@ export default async function ProductSizesPage({ params }: { params: Promise<{ i
     return (
       <>
         <PageHeader
-          title={t('title')}
+          title={t(counted === false ? 'portionsTitle' : 'title')}
           actions={
             <AppLink className="btn btn-ghost" href="/products">
               <IconArrowLeft aria-hidden="true" />
@@ -96,7 +92,8 @@ export default async function ProductSizesPage({ params }: { params: Promise<{ i
           }
         />
         <div className="page-body">
-          <LoadErrorBanner kind={loadErrorKind(error)} />
+          {/* In the same place as above, so a screen already open stays. */}
+          <SizesScreen counted={counted} notRead={{ kind: loadErrorKind(error) }} />
         </div>
       </>
     );

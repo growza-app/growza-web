@@ -18,8 +18,8 @@ export const metadata = screenTitle('Choices');
  * item that offers them. Reached from the "Choices" row in the item sheet, drawn only where the business has add-ons.
  */
 export default async function ProductChoicesPage({ params }: { params: Promise<{ id: string }> }) {
-  await guardScreen('/products');
   const { id } = await params;
+  await guardScreen(`/products/${encodeURIComponent(id)}/choices`);
   const t = await getTranslations('products.choices');
   let on = false;
   try {

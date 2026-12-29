@@ -73,6 +73,9 @@ function fakeBrowser() {
     get state() {
       return entries[at];
     },
+    get length() {
+      return entries.length;
+    },
     pushState: (data) => {
       entries.splice(at + 1);
       entries.push(data);
@@ -98,7 +101,9 @@ function fakeBrowser() {
     at--;
     for (const f of [...pops]) f();
   };
-  return { history, win, tick, pressBack, depth: () => at };
+  /** The page is read again: Next writes the entry's state anew and drops the sheet's mark. */
+  const refresh = () => void (entries[at] = { __NA: true });
+  return { history, win, tick, pressBack, refresh, depth: () => at };
 }
 
 describe('#8 — the phone\'s Back closes a sheet, not the page', () => {
@@ -145,6 +150,22 @@ describe('#8 — the phone\'s Back closes a sheet, not the page', () => {
     await left;
     expect(b.depth()).toBe(0);
     expect(onClose).not.toHaveBeenCalled();
+  });
+  it('the app left and opened again while the sheet is open: Cancel and a save still take the entry off (review, 29 Dec 2026)', async () => {
+    const cancelled = fakeBrowser();
+    const sheet = backCloser(cancelled.history, cancelled.win, () => vi.fn());
+    cancelled.refresh();
+    sheet.dispose();
+    cancelled.tick();
+    expect(cancelled.depth()).toBe(0);
+
+    const saving = fakeBrowser();
+    const other = backCloser(saving.history, saving.win, () => vi.fn());
+    saving.refresh();
+    const left = other.leave();
+    saving.tick();
+    await left;
+    expect(saving.depth()).toBe(0);
   });
   it('the five buying sheets use it', () => {
     for (const f of ['stock/deliveries/DeliverySheet.tsx', 'stock/suppliers/[id]/SupplierAccountView.tsx', 'stock/deliveries/SendBackSheet.tsx', 'stock/suppliers/ShopSuppliers.tsx']) {

@@ -1,3 +1,5 @@
+import { renewSession, type Renewal } from './renew-session';
+
 /**
  * Trading the 30-day refresh cookie for a fresh session, after a 401.
  *
@@ -21,14 +23,11 @@
  * be helped from here.
  */
 
-/** The attempt in flight, shared. React runs a mount effect twice in development; two POSTs would be one question asked twice. */
-let inFlight: Promise<boolean> | null = null;
-
 /** A refresh that worked, and when. Read back by the loop guard below. */
 const RESUMED_AT = 'growza.resumed-at';
 /** How long a success blocks another. Long enough to catch a reload loop, short enough never to touch a person. */
 const LOOP_WINDOW_MS = 30_000;
-/** A hung request must not strand somebody on a blank screen with no way to the form. */
+/** A hung request must not strand somebody on a blank screen with no way to the form, nor hold a Save for longer. The renewal goes on. */
 const GIVE_UP_MS = 4_000;
 
 export type ResumeDeps = {
@@ -47,14 +46,11 @@ function browserDeps(): ResumeDeps {
   return { fetch: (...args) => window.fetch(...args), storage, now: Date.now };
 }
 
-export function resumeSession(deps?: ResumeDeps): Promise<boolean> {
-  inFlight ??= attempt(deps ?? browserDeps()).finally(() => {
-    inFlight = null;
-  });
-  return inFlight;
+export async function resumeSession(deps?: ResumeDeps): Promise<boolean> {
+  return (await attempt(deps ?? browserDeps())) === 'renewed';
 }
 
-async function attempt({ fetch, storage, now }: ResumeDeps): Promise<boolean> {
+async function attempt({ fetch, storage, now }: ResumeDeps): Promise<Renewal> {
   /*
    * The loop guard. If a refresh succeeded a moment ago and `/me` is 401ing again, the session it minted did not
    * take (a cookie the browser dropped, a clock too far out for the token to verify). Reloading again would bounce
@@ -62,28 +58,25 @@ async function attempt({ fetch, storage, now }: ResumeDeps): Promise<boolean> {
    */
   try {
     const last = Number(storage?.getItem(RESUMED_AT));
-    if (Number.isFinite(last) && last > 0 && now() - last < LOOP_WINDOW_MS) return false;
+    if (Number.isFinite(last) && last > 0 && now() - last < LOOP_WINDOW_MS) return 'signedOut';
   } catch {
     /* unreadable storage: no guard, which is the same position this page was in before */
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), GIVE_UP_MS);
-  try {
-    const res = await fetch('/api/v1/auth/refresh', { method: 'POST', cache: 'no-store', signal: controller.signal });
-    if (!res.ok) return false;
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timer);
-  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLong = new Promise<Renewal>((done) => {
+    timer = setTimeout(() => done('notYet'), GIVE_UP_MS);
+  });
+  const how = await Promise.race([renewSession(fetch), tooLong]);
+  clearTimeout(timer);
+  if (how !== 'renewed') return how;
 
   try {
     storage?.setItem(RESUMED_AT, String(now()));
   } catch {
     /* as above */
   }
-  return true;
+  return how;
 }
 
 /**
@@ -94,11 +87,12 @@ async function attempt({ fetch, storage, now }: ResumeDeps): Promise<boolean> {
  *
  * It answers `true` when the request is worth one more try: a refresh worked now, or one worked moments ago — another
  * request's, which already set fresh cookies, and which the loop guard above answers `false` for without asking. The
- * caller repeats its request ONCE; a second 401 goes to sign-in as before, so this can never loop.
+ * caller repeats its request ONCE; a second 401 goes to sign-in as before, so this can never loop. `'notYet'` when nobody could say.
  */
-export async function renewForRequest(deps?: ResumeDeps): Promise<boolean> {
+export async function renewForRequest(deps?: ResumeDeps): Promise<boolean | 'notYet'> {
   const d = deps ?? browserDeps();
-  if (await resumeSession(d)) return true;
+  const how = await attempt(d);
+  if (how !== 'signedOut') return how === 'renewed' ? true : how;
   try {
     const last = Number(d.storage?.getItem(RESUMED_AT));
     return Number.isFinite(last) && last > 0 && d.now() - last < LOOP_WINDOW_MS;

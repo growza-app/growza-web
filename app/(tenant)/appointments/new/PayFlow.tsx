@@ -2081,8 +2081,11 @@ export function PayFlow({
         if (refusal) setRefusals((was) => ({ ...was, [attemptKey]: refusal }));
         // Jira GRW-599 — a size sold out or retired elsewhere while this bill was open: said plainly (a size changed — look at the
         // sizes), and the shelf is read again so the sizes shown are the ones that are really there. Only when the server
-        // named a SIZE (its `variantId`): any other refusal about a product keeps its own words (review of GRW-585).
-        const sizeRefused = e instanceof ApiError && e.field === 'products' && typeof (e.body as { variantId?: unknown } | undefined)?.variantId === 'string';
+        // named a SIZE (its `variantId`): any other refusal about a product keeps its own words (review of GRW-585) — and so does one
+        // that says how many are `left` (review, 29 Dec 2026: 2 left was said as "sold out", and to take it off the bill).
+        const sizeRefused = e instanceof ApiError && e.field === 'products' && typeof (e.body as { variantId?: unknown } | undefined)?.variantId === 'string' && !(Number((e.body as { left?: unknown }).left) > 0);
+        // QA, 29 Dec 2026 — which one it is, by its name on the bill: until it is taken off, every tap is refused.
+        const refusedLine = sizeRefused ? lines.find((l) => l.product?.variantId === (e.body as { variantId: string }).variantId)?.name : undefined;
         // Jira GRW-785 — a batch went off while the bill was open: checked at save, said under the line (the shelf is read again below).
         const expired = e instanceof ApiError ? expiredRefusal(e.body) : null;
         if (expired) askExpiry(expired.productId, expired.variantId);
@@ -2100,7 +2103,7 @@ export function PayFlow({
         // Jira GRW-716 — no internet, and this is not an order the till can keep (the Queue, a table, points, a service):
         // said plainly, so the counter knows to take it as a paid counter order or wait for the connection.
         // Review 2026-12-29 — only when the till knew it before it sent. A send with no answer may be saved: `lost` says so.
-        setError(expired ? t(expired.held ? 'expiry.atSaveHeld' : 'expiry.atSave') : sizeRefused ? ts('changed') : knownOffline && e instanceof TypeError ? notKept : e instanceof ApiError && !noAnswer(e) && !refusal ? e.message : null);
+        setError(expired ? t(expired.held ? 'expiry.atSaveHeld' : 'expiry.atSave') : sizeRefused ? (refusedLine ? ts('refused', { name: refusedLine }) : ts('changed')) : knownOffline && e instanceof TypeError ? notKept : e instanceof ApiError && !noAnswer(e) && !refusal ? e.message : null);
         if (e instanceof ApiError && e.field === 'products') void api.products(location).then(setProducts).catch(() => {});
       }
     } finally {

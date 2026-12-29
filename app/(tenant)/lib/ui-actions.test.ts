@@ -607,6 +607,10 @@ describe('4 — a screen a limited role is not offered is closed at the page', (
     // address it is guarded under, and the screen (`*Screen.tsx`) is what calls `guardScreen(guard)` (pinned in areas.test.ts).
     // …and a page UNDER it that is not the shelf (the sizes grid, Jira GRW-598) guards itself under the same address.
     '/products': /<ProductsScreen[^>]*guard="\/products"|await guardScreen\('\/products'\);/,
+    // QA, 29 Dec 2026 — these change the product, so they guard under their own address: a role that may only look at the shelf goes Home.
+    '/products/[id]/sizes': /await guardScreen\(`\/products\/\$\{encodeURIComponent\(id\)\}\/sizes`\);/,
+    '/products/[id]/codes': /await guardScreen\(`\/products\/\$\{encodeURIComponent\(id\)\}\/codes`\);/,
+    '/products/[id]/choices': /await guardScreen\(`\/products\/\$\{encodeURIComponent\(id\)\}\/choices`\);/,
     // Jira GRW-631 — the stock report is its own page under the shelf's address. The two that are a COUNT guard
     // themselves under their OWN address, because a business that keeps none has the shelf screen (its menu) and not
     // them; the two that read what was BILLED are every shop's, and guard under the shelf's.

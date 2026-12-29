@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { api } from '../lib/api';
 import { announceLiveTick } from '../lib/live-signal';
+import { renewSession } from '../lib/renew-session';
 import { useVisibleInterval, type VisibleReason } from './useVisibleInterval';
 
 /**
@@ -99,6 +100,8 @@ export function LiveRefresh({ initialVersion = null }: { initialVersion?: string
   /** Bumped whenever the page has been (or is about to be) redrawn, so a check that was in flight for the old one is dropped. */
   const generation = useRef(0);
   const busy = useRef(false);
+  /** The page is still to be read after a return: the session could not be renewed yet. */
+  const owed = useRef(false);
 
   // The version this render was drawn FROM. Every server render brings a fresh one (a full page
   // load, a tab return, a redraw this component asked for) and it is what the next tick is
@@ -116,16 +119,42 @@ export function LiveRefresh({ initialVersion = null }: { initialVersion?: string
     generation.current += 1;
   }, [pathname]);
 
+  /**
+   * Review, 29 Dec 2026 — away for more than an hour, the session has run out: read before it was renewed, the page was replaced and what
+   * was typed in it was gone. While it cannot be renewed the page stays as it is, and the next tick or the network's return tries again.
+   */
+  const readPage = async () => {
+    owed.current = true;
+    tick.current = 0;
+    generation.current += 1;
+    const back = generation.current;
+    const how = await renewSession();
+    if (how === 'notYet' || back !== generation.current) return;
+    owed.current = false;
+    generation.current += 1;
+    router.refresh();
+  };
+  const readPageRef = useRef(readPage);
+  readPageRef.current = readPage;
+  useEffect(() => {
+    const online = () => {
+      if (owed.current && document.visibilityState === 'visible') void readPageRef.current();
+    };
+    window.addEventListener('online', online);
+    return () => window.removeEventListener('online', online);
+  }, []);
+
   // Coming back to the tab refreshes wherever you are: you have been away,
   // and the first thing you look at should be current. That is one refetch
   // on a deliberate action, not a standing timer. The timer itself only runs
   // where the screen is about right now.
   useVisibleInterval(async (reason: VisibleReason) => {
-    if (reason === 'visible') {
-      tick.current = 0;
-      generation.current += 1;
-      router.refresh();
-      return;
+    if (reason === 'visible') return readPage();
+    // Review, 29 Dec 2026 — still not renewed: the session may be good all the same (a look away of ten seconds while the sign-in
+    // service was down), so the check below goes on, or Home and Bookings stood still until a renewal worked.
+    if (owed.current) {
+      await readPage();
+      if (!owed.current) return;
     }
     if (busy.current) return;
     busy.current = true;
@@ -136,6 +165,13 @@ export function LiveRefresh({ initialVersion = null }: { initialVersion?: string
       const version = await api.liveVersion(VERSION_TIMEOUT_MS).catch(() => null);
       // The page was redrawn or left while this was in flight: the answer is about a page that is gone.
       if (mine !== generation.current) return;
+      if (owed.current && version !== null) {
+        // It answered, so the session is good: the page that is owed can be read.
+        owed.current = false;
+        generation.current += 1;
+        router.refresh();
+        return;
+      }
       const next = decideTick({ tick: thisTick, version, baseline: baseline.current });
       baseline.current = next.baseline;
       // Told to the bell and the badge on every screen; only a live screen redraws itself.

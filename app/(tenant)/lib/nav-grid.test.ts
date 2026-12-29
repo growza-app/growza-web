@@ -57,6 +57,20 @@ describe('the nav follows the role’s pages', () => {
     expect(gridCanSee('/try-whatsapp', { attendance: 'view' })).toBe(false);
   });
 
+  it('a product’s sizes, marketplace codes and choices are for a role that may change products, by address too (QA, 29 Dec 2026)', () => {
+    for (const page of ['sizes', 'codes', 'choices']) {
+      const href = `/products/0b7c/${page}`;
+      expect(gridCanSee(href, { ...DESK, services: 'view' }), href).toBe(false);
+      expect(gridCanSee(href, { bookings: 'manage' }), href).toBe(false);
+      expect(gridCanSee(href, DESK), href).toBe(true);
+      for (const role of ['receptionist', 'staff'] as const) expect(canSee(href, role, undefined, true, SHOP), `${role} ${href}`).toBe(false);
+      for (const role of ['owner', 'manager'] as const) expect(canSee(href, role, undefined, true, SHOP), `${role} ${href}`).toBe(true);
+      expect(readFileSync(join(__dirname, `../products/[id]/${page}/page.tsx`), 'utf8')).toContain('await guardScreen(`/products/${encodeURIComponent(id)}/' + page + '`);');
+    }
+    // The shelf itself is still theirs to look at.
+    expect(gridCanSee('/products', { ...DESK, services: 'view' })).toBe(true);
+  });
+
   it('the business still has to be live: a role does not open a setup-only business', () => {
     expect(canSee('/orders', 'receptionist', undefined, false, withGrid(DESK))).toBe(false);
   });
