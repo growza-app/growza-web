@@ -58,6 +58,7 @@ import { canAddSize, groupProductLines, rungUpLines, slipSums, hasSizes, product
 import { expiredRefusal, expiryKey, leftToSell, maySellExpired, noteFor, refusedForExpiry, withSellAnyway, type ExpiredNote } from '../../lib/till-expiry';
 import { ExpiryNote } from './ExpiryNote';
 import { hasAreaPrices, withAreaPrices, type AreaPricing } from '../../lib/area-prices';
+import { gstOnTop } from '../../lib/gst-on-top';
 import { useBillOffers, type OffersAnswer } from '../../lib/use-bill-offers';
 import { CouponRow, OfferLines } from './CouponRow';
 import { SizeSheet } from './SizeSheet';
@@ -406,9 +407,9 @@ export function PayFlow({
     if (branchKnown && typesHere && !tablesHere && orderTab === 'dine_in') setOrderTab('takeaway');
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setOrderTab is a plain function remade every render; the four values decide.
   }, [branchKnown, typesHere, tablesHere, orderTab]);
-  // Jira GRW-716 — this till's letter while online, and whatever it kept offline sent when the connection is back.
+  // Jira GRW-716 — this till's letter while online. What it kept offline is sent by the shell (Jira GRW-797).
   const tillBranches = useMemo(() => (session?.branches ?? []).map((b) => b.id), [session?.branches]);
-  useOfflineTill(productsOnly ? location : null, tillBranches);
+  useOfflineTill(productsOnly ? location : null);
   const branchName = (session?.branches?.length ?? 0) > 1 ? (session?.branches?.find((b) => b.id === location)?.name ?? null) : null;
   /*
    * The QR to hold up here, if the owner has uploaded one (owner, 2026-10-11).
@@ -1623,14 +1624,22 @@ export function PayFlow({
    * within ~300 ms of a change was silently dropped. Now the tap is held: the button shows it is busy and is disabled, and
    * the sale completes the moment the quote is in, on the figures it brought.
    */
-  const quoting = pointsChecking || (offersHere && (billOffers.checking || (billOffers.taxOnTop && !taxOnTopNow)));
+  /*
+   * Jira GRW-797 (FR-5) — no answer about the offers in time: the bill is kept on this till at its own prices, as with no internet. Not
+   * with a coupon typed, and only where this device knows that GST is in the prices: else what the customer owes is not known here, and
+   * the till says so.
+   */
+  const gstKnownInside = location ? gstOnTop(location) === false : false;
+  const unquoted = offersHere && billOffers.late && gstKnownInside && !couponOn && quotedPoints === 0 && tillLetter(location!) !== null && deviceKey() !== null;
+  const quoting = pointsChecking || (offersHere && !unquoted && (billOffers.checking || (billOffers.taxOnTop && !taxOnTopNow)));
   // QA 2026-12-29 — a quote that never answers held the tap for ever. Nothing has been sent, unless this bill was sent before (`lostWords`).
-  const quoteLate = pointsLate || (offersHere && billOffers.late);
+  const quoteLate = pointsLate || (offersHere && billOffers.late && !unquoted);
   const askQuoteAgain = () => {
     if (pointsLate) askPointsAgain();
     if (billOffers.late) billOffers.askAgain();
   };
-  const error = [refusedWords ?? (lostWords ? t(lostWords, { menu: salesMenu }) : quoteLate && t('noQuote')), reason].filter(Boolean).join(' ') || null;
+  const noQuote = t(offersHere && billOffers.late && !gstKnownInside ? 'noQuoteGst' : 'noQuote');
+  const error = [refusedWords ?? (lostWords ? t(lostWords, { menu: salesMenu }) : quoteLate && noQuote), reason].filter(Boolean).join(' ') || null;
   const [heldTap, setHeldTap] = useState<{ mode: PaymentMode; pending: boolean } | null>(null);
   const [deletedGuest, setDeletedGuest] = useState<RefusedNumber | null>(null);
   /** The refused tap was "Keep payment pending": going on after Restore takes no money, so the button does not say it does. */
@@ -1654,6 +1663,12 @@ export function PayFlow({
     if (quoteLate) askQuoteAgain();
     setDeletedGuest(null);
     if (quoting) {
+      setHeldTap({ mode, pending });
+      return;
+    }
+    // To be paid later, a bill is never kept here: it waits for its offers once more.
+    if (unquoted && pending) {
+      billOffers.askAgain();
       setHeldTap({ mode, pending });
       return;
     }
@@ -1869,7 +1884,7 @@ export function PayFlow({
                 : undefined;
               return { appointmentId: attemptKey, tokenNo: null, offlineToken, legs: [], schedulableId: null, startAt: takenAt.toISOString(), rewards: undefined, kot };
             };
-            const kept = tillAt && letter && knownOffline ? await keepOffline() : null;
+            const kept = tillAt && letter && (knownOffline || unquoted) ? await keepOffline() : null;
             const r =
               kept ??
               (await guard((confirmed) =>
@@ -2155,6 +2170,11 @@ export function PayFlow({
     if (!heldTap || quoting) return;
     const tap = heldTap;
     setHeldTap(null);
+    if (tap.pending && unquoted) {
+      setSaving(null);
+      setError(t('noQuote'));
+      return;
+    }
     if (lines.length === 0 || freeBlock || splitTooBig) {
       setSaving(null);
       return;

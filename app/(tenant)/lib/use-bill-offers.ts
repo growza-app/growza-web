@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { api, type BillOffersQuote } from './api';
+import { rememberGst } from './gst-on-top';
 import { quoteInUse } from './use-reward-quote';
 import { useTooLong } from './use-too-long';
 
@@ -33,6 +34,13 @@ const DEBOUNCE_MS = 250;
 /** The offers' answer, with the bill it was given for. */
 export type OffersAnswer = { key: string; quote: BillOffersQuote | null };
 
+/** Asks the server. A new bill's answer says whether GST comes on top at its branch, and that is remembered; an open order has the rule it was made under. */
+export async function askOffers(ask: NonNullable<OffersAsk>): Promise<BillOffersQuote> {
+  const quote = await api.billOffersQuote({ ...ask, couponCode: ask.couponCode ?? undefined, ...('customerId' in ask ? { customerId: ask.customerId ?? undefined } : {}) });
+  if ('location' in ask) rememberGst(ask.location, Boolean(quote.taxOnTop));
+  return quote;
+}
+
 /** `again` — bump it to ask once more about the same bill (the bill was printed again, so its paper changed). */
 export function useBillOffers(ask: OffersAsk, again = 0) {
   const key = ask ? `${again}:${JSON.stringify(ask)}` : null;
@@ -49,8 +57,7 @@ export function useBillOffers(ask: OffersAsk, again = 0) {
     let live = true;
     const body = JSON.parse(key.slice(key.indexOf(':') + 1)) as NonNullable<OffersAsk>;
     const timer = setTimeout(() => {
-      api
-        .billOffersQuote({ ...body, couponCode: body.couponCode ?? undefined, ...('customerId' in body ? { customerId: body.customerId ?? undefined } : {}) })
+      askOffers(body)
         .then((quote) => live && setAnswer({ key, quote }))
         .catch(() => live && setAnswer({ key, quote: null }));
     }, DEBOUNCE_MS);

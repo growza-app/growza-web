@@ -14,7 +14,7 @@ describe('the till and the device’s answer', () => {
   const save = src.slice(src.indexOf('  const completePay = async ('), src.indexOf('  // … and is let go when the quote takes too long'));
 
   it('waits for the answer, both when it knows there is no internet and when the send did not arrive', () => {
-    expect(save).toContain('const kept = tillAt && letter && knownOffline ? await keepOffline() : null;');
+    expect(save).toContain('const kept = tillAt && letter && (knownOffline || unquoted) ? await keepOffline() : null;');
     expect(save).toContain('const held = neverArrived(e) ? await keepOffline() : null;');
   });
 

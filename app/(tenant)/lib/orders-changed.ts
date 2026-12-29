@@ -9,6 +9,8 @@
  */
 export const ORDERS_CHANGED_KEY = 'growza.orders.changed';
 export const ORDERS_CHANGED_EVENT = 'growza:orders-changed';
+/** Jira GRW-797 (FR-10) — the bills this device kept are sent, all that could be: the list or the shelf on the open page is read once. */
+export const KEPT_SENT_EVENT = 'growza:kept-bills-sent';
 /** A Home shown again after this long reads its orders once more (a change made on another phone or till). */
 export const ORDERS_STALE_MS = 60_000;
 

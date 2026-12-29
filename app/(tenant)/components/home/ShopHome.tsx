@@ -26,6 +26,7 @@ import { allCameBack } from '../../lib/order-items';
 import { channelsOf, isDeliveryApp, sellsOnMarketplaces } from '../../lib/order-channels';
 import type { Lang } from '../../lib/lang';
 import { useBranch } from '../BranchProvider';
+import { useKeptSent } from '../../lib/use-kept-sent';
 import { useAreas, useSession } from '../SessionProvider';
 import {
   IconNavClients,
@@ -218,6 +219,13 @@ export function ShopHome({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [branch]);
 
+  // Jira GRW-797 — the bills this device kept are sent: every figure on this page is read once more.
+  const [keptSent, setKeptSent] = useState(0);
+  useKeptSent(() => {
+    load(branch);
+    setKeptSent((n) => n + 1);
+  });
+
   // Load desktop command-center feeds whenever branch or period changes
   useEffect(() => {
     /*
@@ -304,7 +312,7 @@ export function ShopHome({
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [branch, period, money, canReports, phone]);
+  }, [branch, period, money, canReports, phone, keptSent]);
 
   /*
    * Jira GRW-643 — the phone's own read, one window at a time.
@@ -401,7 +409,7 @@ export function ShopHome({
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phone, phonePeriod, branch, canPhoneRange, timezone, phoneRetry]);
+  }, [phone, phonePeriod, branch, canPhoneRange, timezone, phoneRetry, keptSent]);
 
   /*
    * Owner, 2026-11-21 ("paid it and Home still said Payment pending" — "don't put too much query on the database"). Home's

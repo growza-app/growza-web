@@ -70,7 +70,7 @@ describe('the key a bill is sent under', () => {
 
   it('those words stay while the till has that key, before any new reason; they go with a sale or a new key, and with the bill on Hold and back', () => {
     expect(src).toContain('const lostWords = lost?.key === attemptKey ? lost.words : undefined;');
-    expect(src).toContain("const error = [refusedWords ?? (lostWords ? t(lostWords, { menu: salesMenu }) : quoteLate && t('noQuote')), reason].filter(Boolean).join(' ') || null;");
+    expect(src).toContain("const error = [refusedWords ?? (lostWords ? t(lostWords, { menu: salesMenu }) : quoteLate && noQuote), reason].filter(Boolean).join(' ') || null;");
     expect(fn('completePay')).toMatch(/const result = settled;\s*setLost\(null\);/);
     // "Not saved" would contradict them.
     expect(fn('completePay')).toContain('if (e instanceof LargeAmountDeclined) setError(lostWords || refused ? null : nv.amountNotSaved);');

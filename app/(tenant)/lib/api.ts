@@ -342,6 +342,8 @@ export class ApiError extends Error {
     super(message);
     this.name = 'ApiError';
   }
+  /** Jira GRW-797 — how long the server asked to wait (`Retry-After`), when it said. */
+  retryAfterMs?: number;
 }
 export class BookingConflictError extends ApiError {
   /*
@@ -413,6 +415,14 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+/** Jira GRW-797 — asked by itself while somebody works: signed out takes nobody away from their page. */
+const getInTime = <T>(path: string): Promise<T> =>
+  withinAnswerLimit(async (signal) => {
+    const res = await apiFetch(`${API_URL}${path}`, { cache: 'no-store', headers: await authHeaders(), signal });
+    if (!res.ok) throw await apiError(res, path, true);
+    return res.json() as Promise<T>;
+  });
+
 /** Jira GRW-794 — a download the API writes itself (a .csv): the body as text, for a Blob. */
 async function getText(path: string): Promise<string> {
   const res = await apiFetch(`${API_URL}${path}`, { cache: 'no-store', headers: await authHeaders() });
@@ -421,9 +431,12 @@ async function getText(path: string): Promise<string> {
 }
 
 /** The one place an error response becomes an ApiError, so `code` can never be dropped by one call site. */
-async function apiError(res: Response, path: string): Promise<ApiError> {
-  const { message, code, support, body } = await extractError(res, path);
-  return new ApiError(res.status, message, code, support, fieldOf(body), body);
+async function apiError(res: Response, path: string, stay = false): Promise<ApiError> {
+  const { message, code, support, body } = await extractError(res, path, stay);
+  const error = new ApiError(res.status, message, code, support, fieldOf(body), body);
+  const wait = Number(res.headers?.get('retry-after') ?? NaN);
+  if (wait > 0) error.retryAfterMs = wait * 1_000;
+  return error;
 }
 
 /** The `field` a refusal named, when it named one. */
@@ -435,6 +448,8 @@ function fieldOf(body: unknown): string | undefined {
 async function extractError(
   res: Response,
   path: string,
+  /** Jira GRW-797 — sent by itself while somebody works on another screen: signed out is said there, and takes nobody away from it. */
+  stay = false,
 ): Promise<{ message: string; code?: string; support?: { phone?: string }; body: unknown }> {
   const body = (await res.json().catch(() => null)) as
     | { error?: string; detail?: string; support?: { phone?: string } }
@@ -452,7 +467,7 @@ async function extractError(
   const said = (bare ?? body?.detail ?? body?.error ?? genericFailureMessage(lang)) + (ref && res.status >= 500 ? ` (ref ${ref})` : '');
   // Jira GRW-478 — the guard's 401 means the session is gone. In the browser, go and sign in again rather than
   // leave a button that can only fail; a wrong password elsewhere (sign-in, invites) sends a sentence, not this code.
-  if (res.status === 401 && body?.error === 'unauthorized' && typeof window !== 'undefined' && window.location.pathname !== '/login') {
+  if (!stay && res.status === 401 && body?.error === 'unauthorized' && typeof window !== 'undefined' && window.location.pathname !== '/login') {
     // `SIGN_IN_PATH` (session-policy.ts), written out: that file imports this one.
     window.location.assign('/login');
   }
@@ -510,7 +525,7 @@ function sellersParams(q: SellersQuery): string {
 /* ---- Reports (GRW-48) ------------------------------------------------- */
 
 /** `keepalive` (blind QA, 2026-12-29): the request is finished by the browser even when its page is closed while it is on its way. */
-async function send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown, how: { signal?: AbortSignal; keepalive?: boolean } = {}): Promise<T> {
+async function send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown, { quiet = false, ...how }: { signal?: AbortSignal; keepalive?: boolean; quiet?: boolean } = {}): Promise<T> {
   const res = await apiFetch(`${API_URL}${path}`, {
     method,
     headers: {
@@ -525,9 +540,9 @@ async function send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string
     const { message, body, code } = await extractError(res, path);
     throw new BookingConflictError(message, body, code);
   }
-  if (!res.ok) throw await apiError(res, path);
+  if (!res.ok) throw await apiError(res, path, quiet);
   // Owner, 2026-11-21 — an order changed here: an open Home (this tab or another) reads its orders once (orders-changed.ts).
-  if (changesOrders(path)) announceOrdersChanged();
+  if (!quiet && changesOrders(path)) announceOrdersChanged();
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
@@ -607,7 +622,7 @@ export function countFilters(filters: ReportFilters): number {
 
 const post = <T>(path: string, body: unknown) => send<T>('POST', path, body);
 /** A sale or a payment: the till stops waiting after `ANSWER_LIMIT_MS`. */
-const postInTime = <T>(path: string, body: unknown) => withinAnswerLimit((signal) => send<T>('POST', path, body, { signal }));
+const postInTime = <T>(path: string, body: unknown, quiet = false) => withinAnswerLimit((signal) => send<T>('POST', path, body, { signal, quiet }));
 const patch = <T>(path: string, body: unknown) => send<T>('PATCH', path, body);
 // PUT, not PATCH: an attendance row is identified by (provider, date), so the
 // same request twice has to mean the same thing (GRW-170).
@@ -771,6 +786,8 @@ function payoutParams(q: Record<string, string | number | null | undefined>): st
 }
 
 export const api = {
+  /** Whose cookie this browser holds now — another tab may have signed in since the page was loaded. */
+  meNow: () => getInTime<Me>('/api/v1/me'),
   me: () => (typeof window === 'undefined' ? meThisRender() : get<Me>('/api/v1/me')),
   /**
    * Jira GRW-647 — phone alerts: this person's four switches, their devices, and the key a browser needs to
@@ -2089,6 +2106,8 @@ export const api = {
       offline?: { deviceKey: string; tokenNo: number; takenAt: string };
       // The route refuses to guess: exactly one of these (GRW-293). A named stylist only when paying a token (GRW-403).
     } & ({ noStylist: true; schedulableId?: never } | { schedulableId: string; noStylist?: never }),
+    /** Jira GRW-797 — a kept bill, sent by itself from any page: no screen is told per bill, and signed out is said on the bar. */
+    kept = false,
   ) =>
     postInTime<{
       appointmentId: string;
@@ -2114,7 +2133,9 @@ export const api = {
       sentLate?: boolean;
       /** QA 2026-12-29 — this key had saved the bill before, at `startAt`: nothing was sold now. */
       replayed?: boolean;
-    }>('/api/v1/counter-sales', input),
+      /** Jira GRW-797 — and the number it goes by, when it was corrected since: not a bill to ring up again. */
+      savedAs?: string;
+    }>('/api/v1/counter-sales', input, kept),
   /** Jira GRW-716 — this till's letter at its branch, so it can keep billing if the internet drops. */
   registerTill: (location: string, deviceKey: string) => post<{ letter: string }>('/api/v1/till-devices', { location, deviceKey }),
   /**

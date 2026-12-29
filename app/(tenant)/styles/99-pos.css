@@ -2212,6 +2212,25 @@
   gap: var(--sp-2);
   margin: 0 0 var(--sp-2);
 }
+.otb-live {
+  display: grid;
+  gap: var(--sp-2);
+}
+/* Jira GRW-797 — above any page. A laptop's banner row has no padding of its own. */
+@media (min-width: 861px) {
+  .otb.is-shell {
+    margin: var(--sp-2) var(--sp-4) 0;
+  }
+}
+.otb-progress,
+.otb-now {
+  margin: 0;
+  font-size: 0.875rem;
+}
+.otb-progress {
+  padding: 0 var(--sp-3);
+  font-variant-numeric: tabular-nums;
+}
 .otb-line {
   display: flex;
   align-items: center;

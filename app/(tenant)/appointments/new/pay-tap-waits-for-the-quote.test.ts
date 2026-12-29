@@ -29,7 +29,7 @@ describe('a payment tapped while the quote is asked waits for it, then completes
   });
 
   it('quoting covers the points, the offers and GST on top, as the old guard did', () => {
-    expect(src).toContain('const quoting = pointsChecking || (offersHere && (billOffers.checking || (billOffers.taxOnTop && !taxOnTopNow)));');
+    expect(src).toContain('const quoting = pointsChecking || (offersHere && !unquoted && (billOffers.checking || (billOffers.taxOnTop && !taxOnTopNow)));');
   });
 
   it('the held tap completes as soon as the quote is in, or lets go when the bill cannot be paid', () => {

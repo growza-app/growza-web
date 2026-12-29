@@ -38,6 +38,8 @@ export interface MeBranch {
   tableOrders?: boolean;
   /** Jira GRW-724 — the service charge this branch offers, in basis points (500 = 5%); null or absent: none. Offered, never added by itself. */
   serviceChargeBp?: number | null;
+  /** Jira GRW-797 — GST is added on top of its prices. Absent on an older API: the till knows it from its first quote. */
+  taxOnTop?: boolean;
 }
 
 /** Jira GRW-719 · GRW-721 — a table in a branch's room, and its running bill if it has one. */

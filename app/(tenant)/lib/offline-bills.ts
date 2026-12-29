@@ -1,4 +1,4 @@
-import { offlineTokenOf, problemOf, readOldBills, readRow, sameBill, TOKEN_MAX, type BillRow, type KeptBill, type NewBill, type StoredBill } from './offline-bill-check';
+import { offlineTokenOf, problemOf, readOldBills, readRow, sameBill, TOKEN_MAX, unsaid, type BillRow, type KeptBill, type NewBill, type StoredBill } from './offline-bill-check';
 
 /**
  * Jira GRW-796 — the bills this device keeps while there is no internet, one record each, in IndexedDB.
@@ -22,10 +22,13 @@ import { offlineTokenOf, problemOf, readOldBills, readRow, sameBill, TOKEN_MAX, 
  */
 export interface RenumberedOrder {
   id: string;
+  tenantId?: string | null;
   branch: string;
   was: string;
   now: string;
   saleId: string;
+  /** Jira GRW-797 (AC-8) — and changed on Orders since: "already saved as No. …, do not bill it again". */
+  saved?: true;
 }
 
 /** `changed` — this very bill is kept already, and this one differs from it: a bill on Hold opened in two tabs. */
@@ -44,7 +47,8 @@ export interface BillList {
 }
 
 const DB = 'growza-till';
-const VERSION = 1;
+/** 2 (Jira GRW-797): `sender` — who sends now, and what the browser may send with the app closed (`public/sw.js` reads it by these names). */
+const VERSION = 2;
 const OLD_BILLS = 'growza.till.offline.v1';
 const OLD_NOTICES = 'growza.till.renumbered.v1';
 const COUNT = 'growza.till.count.';
@@ -79,14 +83,17 @@ let opening: Promise<IDBDatabase> | null = null;
 function connect(version?: number): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const ask = indexedDB.open(DB, version);
-    ask.onupgradeneeded = () => {
+    ask.onupgradeneeded = (e) => {
       const db = ask.result;
-      db.createObjectStore('bills', { keyPath: 'id' });
-      db.createObjectStore('counters', { keyPath: ['branch', 'day', 'letter'] });
-      db.createObjectStore('damaged', { keyPath: 'key', autoIncrement: true });
-      // The ids sent or taken off: a tab still open from before the update writes its old list again, and they must not come back.
-      db.createObjectStore('gone', { keyPath: 'id' });
-      db.createObjectStore('notices', { keyPath: 'id' });
+      if (e.oldVersion < 1) {
+        db.createObjectStore('bills', { keyPath: 'id' });
+        db.createObjectStore('counters', { keyPath: ['branch', 'day', 'letter'] });
+        db.createObjectStore('damaged', { keyPath: 'key', autoIncrement: true });
+        // The ids sent or taken off: a tab still open from before the update writes its old list again, and they must not come back.
+        db.createObjectStore('gone', { keyPath: 'id' });
+        db.createObjectStore('notices', { keyPath: 'id' });
+      }
+      if (e.oldVersion < 2) db.createObjectStore('sender', { keyPath: 'id' });
     };
     ask.onerror = () => reject(ask.error);
     ask.onsuccess = () => {
@@ -125,7 +132,7 @@ function within<T>(work: Promise<T>, ms: number, giveUp?: () => void): Promise<T
   });
 }
 
-type Store = 'bills' | 'counters' | 'damaged' | 'gone' | 'notices';
+type Store = 'bills' | 'counters' | 'damaged' | 'gone' | 'notices' | 'sender';
 
 /** One transaction: all of `work` is written, or none of it. `work` waits for nothing but the store. */
 async function run<T>(stores: Store[], mode: IDBTransactionMode, work: (tx: IDBTransaction) => Promise<T>): Promise<T> {
@@ -180,10 +187,13 @@ export interface SentBill {
   id: string;
   answer: unknown;
 }
-const watchers = new Set<(sent: SentBill | null) => void>();
+/** `all_sent` (Jira GRW-797, FR-10) — a round of sending is over and nothing is left to send now: the open pages read their figures once. */
+/** `signed_out` — another tab ended this device's session: this one does not hand its bills to the service worker again. */
+export type Told = SentBill | 'all_sent' | 'signed_out' | null;
+const watchers = new Set<(told: Told) => void>();
 let channel: BroadcastChannel | null = null;
-const tell = (sent: SentBill | null) => watchers.forEach((w) => w(sent));
-function announce(sent: SentBill | null = null): void {
+const tell = (sent: Told) => watchers.forEach((w) => w(sent));
+export function announce(sent: Told = null): void {
   tell(sent);
   try {
     channel?.postMessage(sent);
@@ -193,12 +203,15 @@ function announce(sent: SentBill | null = null): void {
 }
 
 /** FR-5 — called on every change, in this tab or another, and when the page is shown again. For as long as the page lives. */
-export function watch(cb: (sent: SentBill | null) => void): void {
+export function watch(cb: (told: Told) => void): void {
   watchers.add(cb);
   if (watchers.size > 1) return;
   if (typeof BroadcastChannel !== 'undefined') {
     channel = new BroadcastChannel(DB);
-    channel.onmessage = (e: MessageEvent<SentBill | null>) => tell(e.data);
+    channel.onmessage = (e: MessageEvent<Told>) => {
+      if (e.data === 'signed_out') signedOut = true;
+      tell(e.data);
+    };
   }
   const again = () => void moveOldBills().then(() => tell(null));
   // A tab from before the update writes the old list again.
@@ -404,7 +417,7 @@ export async function stillWaiting(id: string): Promise<StoredBill | null> {
 }
 
 /** What the server, or the cashier, said of a bill. `owed` until the store has it: this tab goes by it, and does not send the bill again. */
-type Mark = { state: 'sent'; answer: unknown; notice?: RenumberedOrder } | { state: 'refused'; reason: string; code?: string } | { state: 'waiting' };
+type Mark = { state: 'sent'; answer: unknown; notice?: RenumberedOrder } | { state: 'refused'; reason: string; code?: string; savedAs?: string } | { state: 'waiting'; tries?: number; nextAt?: number; reason?: string };
 const owed = new Map<string, Mark>();
 
 /** The bill with what is owed to it; null when it is sent. */
@@ -412,8 +425,7 @@ function asAnswered(bill: StoredBill): StoredBill | null {
   const m = owed.get(bill.id);
   if (!m) return bill;
   if (m.state === 'sent') return null;
-  const { reason: _reason, code: _code, ...rest } = bill;
-  return { ...rest, ...m };
+  return { ...unsaid(bill), ...m } as StoredBill;
 }
 
 /** Changes, or with null takes out, one bill of the old list. The other entries stay as they are, also those that cannot be read. */
@@ -448,15 +460,14 @@ async function write(id: string, m: Mark): Promise<void> {
   const there = await run(['bills'], 'readwrite', async (tx) => {
     const had = await get<BillRow>(tx, 'bills', id);
     if (!had || owed.get(id) !== m) return Boolean(had);
-    const { reason: _reason, code: _code, ...row } = had;
-    await put(tx, 'bills', { ...row, ...m });
+    await put(tx, 'bills', { ...unsaid(had), ...m });
     return true;
   }).catch((e: unknown) => {
     if (oldRow(id)) return false;
     throw e;
   });
   if (there) return;
-  const kept = changeOld(id, ({ reason: _reason, code: _code, ...entry }) => ({ ...entry, ...m, state: m.state === 'refused' ? 'failed' : 'waiting' }));
+  const kept = changeOld(id, (entry) => ({ ...unsaid(entry), ...m, state: m.state === 'refused' ? 'failed' : 'waiting' }));
   if (!kept) throw new Error('Not stored');
 }
 
@@ -483,9 +494,10 @@ export async function catchUp(): Promise<void> {
 
 /** The server has the bill: it leaves the device (BR-1). `notice` when it goes by another number there than on the guest's slip. */
 export const markSent = (id: string, answer: unknown, notice?: RenumberedOrder): Promise<void> => mark(id, { state: 'sent', answer, ...(notice ? { notice } : {}) });
-export const markRefused = (id: string, reason: string, code?: string): Promise<void> => mark(id, { state: 'refused', reason, ...(code ? { code } : {}) });
-/** Retry one the server refused: back in line. */
-export const markWaiting = (id: string): Promise<void> => mark(id, { state: 'waiting' });
+export const markRefused = (id: string, reason: string, code?: string, savedAs?: string): Promise<void> =>
+  mark(id, { state: 'refused', reason, ...(code ? { code } : {}), ...(savedAs ? { savedAs } : {}) });
+/** Retry one the server refused: back in line. `next` (Jira GRW-797): the server failed on it, and it is sent again then. */
+export const markWaiting = (id: string, next?: { tries: number; nextAt: number; reason?: string }): Promise<void> => mark(id, { state: 'waiting', ...next });
 
 /**
  * L3 (owner, 2026-11-17) — an order the server refused for good (Retry only brings the same answer) is taken off this
@@ -514,6 +526,60 @@ export async function dismissNotice(id: string): Promise<void> {
   if (m?.state === 'sent') delete m.notice;
   await run(['notices'], 'readwrite', (tx) => drop(tx, 'notices', id)).catch(() => undefined);
   announce();
+}
+
+/* ---------------------------------------------------------------- one sender (Jira GRW-797) */
+
+export const LEASE_MS = 30_000;
+/**
+ * FR-2 — where the browser has no Web Locks: one tab holds the sending for 30 s, and says so again before each bill. A tab that died
+ * lets go by itself; a lease further ahead than that is of a clock that was wrong. False: another tab sends now. A store that takes
+ * nothing cannot say who sends: then each tab may, and the server keeps it one sale (BR-1).
+ */
+export async function holdLease(owner: string): Promise<boolean> {
+  return run(['sender'], 'readwrite', async (tx) => {
+    const now = Date.now();
+    const had = await get<{ owner: string; until: number }>(tx, 'sender', 'lease');
+    if (had && had.owner !== owner && had.until > now && had.until <= now + LEASE_MS) return false;
+    await put(tx, 'sender', { id: 'lease', owner, until: now + LEASE_MS });
+    return true;
+  }).catch(() => true);
+}
+export async function letGoLease(owner: string): Promise<void> {
+  await run(['sender'], 'readwrite', async (tx) => {
+    if ((await get<{ owner: string }>(tx, 'sender', 'lease'))?.owner === owner) await drop(tx, 'sender', 'lease');
+  }).catch(() => undefined);
+}
+
+/**
+ * FR-1 — what the service worker may send with the app closed: these bills, by the write that kept them, under this very sign-in. It
+ * cannot see what this page knows of a write that failed, so it is told which bills are kept and sends no other. Never throws.
+ */
+export async function allowBackground(who: { userId: string; tenantId: string }, bills: readonly StoredBill[]): Promise<void> {
+  if (signedOut) return;
+  await run(['sender'], 'readwrite', (tx) => put(tx, 'sender', { id: 'background', ...who, bills: bills.map(tryOf) })).catch(() => undefined);
+}
+
+/** This page's session was ended: only a page loaded anew hands bills to the service worker. */
+let signedOut = false;
+/**
+ * Security, 2026-12-29 — before a sign-out, for with no internet the cookies stay: the worker may send nothing more, and stops a round it is
+ * in. The browser cannot take back a sync it was asked for: it finds nothing to do. The bills stay. Never throws.
+ */
+export async function forgetBackground(): Promise<void> {
+  signedOut = true;
+  announce('signed_out');
+  await run(['sender'], 'readwrite', (tx) => drop(tx, 'sender', 'background')).catch(() => undefined);
+}
+
+/** FR-4 — the server said how long to wait: for every tab and the worker, and after a reload. Never throws. */
+export async function holdUntil(until: number): Promise<void> {
+  await run(['sender'], 'readwrite', (tx) => put(tx, 'sender', { id: 'hold', until })).catch(() => undefined);
+}
+/** 0: nothing to wait for. More than an hour ahead is of a clock that was wrong. */
+export async function heldUntil(): Promise<number> {
+  const until = await run(['sender'], 'readonly', async (tx) => (await get<{ until: number }>(tx, 'sender', 'hold'))?.until ?? 0).catch(() => 0);
+  return until > Date.now() && until <= Date.now() + 3_600_000 ? until : 0;
 }
 
 /* ---------------------------------------------------------------- the old store */

@@ -27,15 +27,16 @@ describe('no till waits for ever for an answer', () => {
   };
   const never = () => new Promise<Response>(() => undefined);
 
-  it('is one limit, 30 seconds', async () => {
-    expect((await load(never)).ANSWER_LIMIT_MS).toBe(30_000);
+  it('Jira GRW-797 (FR-5) — 15 seconds for a bill, 8 for what it comes to', async () => {
+    expect((await load(never)).ANSWER_LIMIT_MS).toBe(15_000);
+    expect((await import('./answer-limit')).QUOTE_LIMIT_MS).toBe(8_000);
   });
 
   it.each([
     ['a sale, or a table’s order', (api: Awaited<ReturnType<typeof load>>['api']) => api.recordCounterSale(sale)],
     ['the payment of an open order', (api: Awaited<ReturnType<typeof load>>['api']) => api.settleCounterSale('s', pay)],
     ['the payment of a booking', (api: Awaited<ReturnType<typeof load>>['api']) => api.checkout('a', pay)],
-  ])('%s: waits up to the limit, then says nobody answered; it is not kept as an offline order', async (_what, call) => {
+  ])('%s: waits up to the limit, then says nobody answered, as with no internet: the till keeps what it can keep, under the same key', async (_what, call) => {
     let signal: AbortSignal | null | undefined;
     const { api, ANSWER_LIMIT_MS, noAnswer, neverArrived } = await load((_url, init) => {
       signal = init.signal;
@@ -48,7 +49,7 @@ describe('no till waits for ever for an answer', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(failed).toBeInstanceOf(Error);
     expect(noAnswer(failed)).toBe(true);
-    expect(neverArrived(failed)).toBe(false);
+    expect(neverArrived(failed)).toBe(true);
     // The request is given up, so its late answer reaches nobody.
     expect(signal?.aborted).toBe(true);
   });

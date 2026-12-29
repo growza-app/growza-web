@@ -4,7 +4,7 @@ import { createContext, useContext, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import type { Lang } from '../lib/lang';
 import { canSee, gridCanChange, gridMayUse, mayExportCustomers, mayUse, seesCost, type MemberRole, type UiAction } from '../lib/nav-policy';
-import { DIARY_AREAS, type Areas } from '../lib/areas';
+import { cooksOnly, DIARY_AREAS, servesTablesOnly, type Areas } from '../lib/areas';
 import type { MeBranch } from '../lib/api-types';
 
 /**
@@ -39,6 +39,8 @@ export interface SessionInfo {
   branches?: MeBranch[];
   /** QA 2026-12-12 — the one branch a non-owner works at, marked "Your branch" in the picker; null for the owner or none. */
   homeBranchId?: string | null;
+  /** Jira GRW-797 — `me.member.locationId`: the one branch this member works at, open or closed; null or absent: every branch. */
+  heldTo?: string | null;
   /**
    * Jira GRW-671 — what a shared WhatsApp message needs that `/me` already carried: the vertical's tone and the
    * business's own phone (the number its WhatsApp booking link opens). Absent reads as neutral, no phone.
@@ -206,6 +208,16 @@ export function ScreenAccess({ children }: { children: ReactNode }) {
   const pages = useSession()?.areas?.pages;
   const pathname = usePathname();
   return <ScreenWritableContext.Provider value={!pages || gridCanChange(pathname, pages)}>{children}</ScreenWritableContext.Provider>;
+}
+
+/**
+ * Jira GRW-797 (BR-3) — may the person signed in ring up a counter bill at all? Asked on every page, so not of the screen in view, as
+ * `useMayUse` is. A waiter and a cook have no till of their own.
+ */
+export function useMayBill(): boolean {
+  const session = useSession();
+  const grid = session?.areas?.pages;
+  return Boolean(session?.writable) && mayUse(session?.role, 'visit.recordPayment', true) && !servesTablesOnly(grid) && !cooksOnly(grid) && (!grid || gridMayUse('visit.recordPayment', grid));
 }
 
 /** Do clients book through WhatsApp here? False when unknown — see `whatsappLive` above. */

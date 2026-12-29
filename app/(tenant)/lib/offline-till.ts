@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useSyncExternalStore } from 'react';
+import { AnswerTooLateError } from './answer-limit';
 import { api, ApiError } from './api';
-import { formatTokenNo } from '../pos/pos-helpers';
 import type { StoredBill } from './offline-bill-check';
-import { askToLast, catchUp, dismissNotice, health, list, markRefused, markSent, markWaiting, readLocal, removeRefused, stillWaiting, tidy, watch, writeLocal, type BillList, type RenumberedOrder } from './offline-bills';
+import { allowBackground, askToLast, catchUp, dismissNotice, health, list, markWaiting, readLocal, removeRefused, tidy, watch, writeLocal, type BillList } from './offline-bills';
+import { maySend, nextLook, onSending, RESEND_MS, sendingNow, sendKept, type Sender, type Sending } from './offline-sender';
+import { KEPT_SENT_EVENT } from './orders-changed';
 
 /**
  * Jira GRW-716 — the till keeps billing when the internet drops.
@@ -12,8 +14,8 @@ import { askToLast, catchUp, dismissNotice, health, list, markRefused, markSent,
  * While online, the till asks its branch for a LETTER (`POST /api/v1/till-devices`) and keeps it. Offline, a paid counter
  * order of products is kept on this device (`offline-bills.ts`, Jira GRW-796), under a token of that letter and the till's own
  * count for the day ("A12", owner 2026-11-16, option B); its kitchen slip and a receipt print from what the till already has. When the
- * connection is back each order is sent, oldest first, with the id this device made for it as the idempotency key — so a
- * send that is cut off halfway and retried is still one order (BR-01).
+ * connection is back each order is sent (`offline-sender.ts`, Jira GRW-797: from every signed-in page), oldest first, with the id
+ * this device made for it as the idempotency key — so a send that is cut off halfway and retried is still one order (BR-01).
  *
  * Kept per BRANCH, not per person: a counter that signs out with orders still waiting does not lose them — the next
  * sign-in of the same business sends them. A branch id is one business's, and the server checks the till's letter
@@ -44,11 +46,12 @@ export function tillLetter(branch: string): string | null {
  * Did this request never reach the API? A fetch that could not connect throws a TypeError; a proxy in front of the API
  * answers 502/503/504 while the API is away. It may still have been recorded, its answer lost: sending again is safe (idempotent).
  * A 4xx is the server's answer about the order itself and is NEVER taken offline: it would come back refused.
+ * Jira GRW-797 (FR-5) — nor did an answer come within the till's limit: the same, under the same key, so it is one sale either way.
  */
 export function neverArrived(e: unknown): boolean {
   // Our own "busy" is the API's answer: there is internet, so the bill stays on the till, to be sent again under its key.
   if (e instanceof ApiError) return e.status === 502 || (e.status === 503 && e.code !== 'busy') || e.status === 504;
-  return e instanceof TypeError;
+  return e instanceof TypeError || e instanceof AnswerTooLateError;
 }
 
 /**
@@ -81,29 +84,32 @@ export function lostAfter(was: LostSend | null, sent: LostSend, e: unknown, know
 /* ---------------------------------------------------------------- what this device holds */
 
 /** What this device holds, as this tab last read it, and how the device is. */
-export interface HeldTill extends BillList {
+export interface HeldTill extends BillList, Sending {
   lowSpace: boolean;
   mayClear: boolean;
 }
-const NOTHING: HeldTill = { bills: [], damaged: [], notices: [], problem: null, unmoved: false, again: false, lowSpace: false, mayClear: false };
+const NOTHING: HeldTill = { bills: [], damaged: [], notices: [], problem: null, unmoved: false, again: false, lowSpace: false, mayClear: false, round: null, signedOut: false, until: null, retryAt: null };
 let held = NOTHING;
 /** QA 2026-12-29 — the sale each kept bill became, while the tab is open: its paid screen may still be up. */
 export type AnsweredSale = Awaited<ReturnType<typeof api.recordCounterSale>>;
 const answered = new Map<string, AnsweredSale>();
 let opened = false;
-let sending = false;
 const listeners = new Set<() => void>();
 
 let reads = 0;
 let shown = 0;
 let readAgain: ReturnType<typeof setTimeout> | undefined;
+function show(now: Partial<HeldTill>): void {
+  held = { ...held, ...now };
+  for (const l of listeners) l();
+}
+onSending(() => show(sendingNow()), (id, answer) => answered.set(id, answer));
 async function refresh(): Promise<void> {
   const read = (reads += 1);
   const [now, device] = await Promise.all([list(), health()]);
   if (read < shown) return; // a later read was quicker
   shown = read;
-  held = { ...now, ...device };
-  for (const l of listeners) l();
+  show({ ...now, ...device });
   if (!now.again || readAgain) return;
   readAgain = setTimeout(() => {
     readAgain = undefined;
@@ -113,8 +119,10 @@ async function refresh(): Promise<void> {
 function open(): void {
   if (opened || typeof window === 'undefined') return;
   opened = true;
-  watch((sent) => {
-    if (sent?.answer) answered.set(sent.id, sent.answer as AnsweredSale);
+  watch((told) => {
+    if (told === 'all_sent') return void window.dispatchEvent(new Event(KEPT_SENT_EVENT));
+    if (told === 'signed_out') return;
+    if (told?.answer) answered.set(told.id, told.answer as AnsweredSale);
     void refresh();
   });
   void catchUp().then(refresh).then(() => tidy());
@@ -125,37 +133,13 @@ function subscribe(l: () => void): () => void {
   return () => listeners.delete(l);
 }
 
-/** Send what is waiting at the branches this session works at, oldest first. Stops at the first one that cannot reach us. */
-export async function sendOfflineOrders(branches: readonly string[]): Promise<void> {
-  if (sending) return;
-  sending = true;
-  try {
-    await catchUp();
-    const { bills } = await list();
-    for (const { id } of bills.filter((b) => b.state === 'waiting' && branches.includes(b.branch)).sort((a, b) => a.takenAt.localeCompare(b.takenAt))) {
-      const bill = await stillWaiting(id);
-      if (!bill) continue;
-      try {
-        const done = await api.recordCounterSale(bill.body as unknown as Parameters<typeof api.recordCounterSale>[0]);
-        if (done) answered.set(bill.id, done);
-        // L2 — the server already had this order (its answer was lost): say which number it really goes by.
-        const now = done?.offlineToken ?? (done?.tokenNo ? formatTokenNo(done.tokenNo) : null);
-        await markSent(bill.id, done, done && now && now !== bill.token ? { id: bill.id, branch: bill.branch, was: bill.token, now, saleId: done.appointmentId } : undefined);
-      } catch (e) {
-        // Nobody answered, or not signed in right now (the session ran out while offline): wait, and send it later.
-        if (noAnswer(e) || (e instanceof ApiError && (e.status === 401 || e.status === 429))) return;
-        await markRefused(bill.id, e instanceof Error ? e.message : String(e), e instanceof ApiError ? e.code : undefined);
-      }
-    }
-  } finally {
-    sending = false;
-  }
-}
+/** Send what is waiting at the branches this session works at. */
+export const sendOfflineOrders = (who: Sender, now = false): Promise<void> => sendKept(who, now);
 
 /** Retry one the server refused: back in line, and sent now. */
-export async function retryOfflineOrder(id: string, branches: readonly string[]): Promise<void> {
+export async function retryOfflineOrder(id: string, who: Sender): Promise<void> {
   await markWaiting(id);
-  await sendOfflineOrders(branches);
+  await sendOfflineOrders(who);
 }
 /** False when this phone could not take it off: it is still here. */
 export const removeOfflineOrder = (id: string): Promise<boolean> => removeRefused(id);
@@ -191,18 +175,51 @@ export function useOnline(): boolean {
   );
 }
 
-/** How often the till tries again while it holds orders and believes it is online. */
-export const RESEND_MS = 10_000;
+/**
+ * Jira GRW-797 (FR-1) — mounted once in the signed-in shell, for a sign-in that may bill: sends what waits when the browser says it is
+ * back, and again as long as anything waits (a phone's "online" can come before the network actually works).
+ */
+export function useSendKept({ tenantId, branches, userId, heldTo }: Sender): void {
+  const online = useOnline();
+  const bills = useOfflineOrders();
+  const key = branches.join(',');
+  const waits = bills.filter((b) => b.state === 'waiting' && maySend(b, { tenantId, userId, heldTo, branches }));
+  const waiting = waits.length > 0;
+  useEffect(() => {
+    if (!online || !waiting) return;
+    const who = { tenantId, userId, heldTo, branches: key.split(',') };
+    let timer: ReturnType<typeof setTimeout>;
+    let gone = false;
+    const look = async () => {
+      await sendKept(who);
+      if (!gone) timer = setTimeout(() => void look(), nextLook(held.bills, who, Date.now()));
+    };
+    void look();
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+    };
+  }, [online, waiting, key, tenantId, userId, heldTo]);
+  // With the app closed the browser may send them (`public/sw.js`): these, for this sign-in, and no others.
+  const theirs = waits.filter((b) => b.write).map((b) => `${b.id} ${b.write}`).join('\n');
+  useEffect(() => {
+    if (!theirs || !tenantId || !userId || !navigator.locks || !navigator.serviceWorker) return;
+    const kept = held.bills.filter((b) => theirs.split('\n').includes(`${b.id} ${b.write}`));
+    void allowBackground({ userId, tenantId }, kept)
+      .then(() => navigator.serviceWorker.ready)
+      .then((worker) => (worker as ServiceWorkerRegistration & { sync?: { register: (tag: string) => Promise<void> } }).sync?.register(SYNC_TAG))
+      .catch(() => undefined); // not in this browser, or switched off in it: the open app sends them
+  }, [theirs, tenantId, userId]);
+}
+/** What the browser calls `public/sw.js` with when there is internet again. */
+const SYNC_TAG = 'growza-till-send';
 
 /**
- * Mounted once on the till: asks for this till's letter whenever it is online, and sends what is waiting — when the
- * browser says it is back, and every few seconds while anything waits (a phone's "online" can come before the network
- * actually works).
+ * Mounted once on the till: asks for this till's letter whenever it is online. What it keeps is sent by the shell (`useSendKept`).
  */
-export function useOfflineTill(branch: string | null, branches: readonly string[]): void {
+export function useOfflineTill(branch: string | null): void {
   const online = useOnline();
   const waiting = useOfflineOrders().some((i) => i.state === 'waiting');
-  const key = branches.join(',');
   useEffect(() => {
     if (!online || !branch) return;
     const device = deviceKey();
@@ -230,11 +247,4 @@ export function useOfflineTill(branch: string | null, branches: readonly string[
     window.addEventListener('beforeunload', ask);
     return () => window.removeEventListener('beforeunload', ask);
   }, [waiting]);
-  useEffect(() => {
-    if (!online || !waiting) return;
-    const list = key ? key.split(',') : [];
-    void sendOfflineOrders(list);
-    const timer = window.setInterval(() => void sendOfflineOrders(list), RESEND_MS);
-    return () => window.clearInterval(timer);
-  }, [online, waiting, key]);
 }

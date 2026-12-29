@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * QA 2026-12-29 — a points or offers quote that never answered held the tap on "SAVING…", or left the ways of paying shut, for
- * ever. After the till's one limit it says that nothing was saved, and asks again when told to.
+ * ever. After the till's limit it says that nothing was saved, and asks again when told to.
  */
 const read = (p: string) => readFileSync(resolve(__dirname, p), 'utf8');
 const till = read('../appointments/new/PayFlow.tsx');
@@ -14,7 +14,7 @@ const visit = read('../components/NewVisitSheet.tsx');
 describe('a quote that never answers', () => {
   it('is too long after the one limit; asked again, it has the whole limit once more', () => {
     const wait = read('use-too-long.ts');
-    expect(wait).toMatch(/setTimeout\(\(\) => setLate\(asked\), ANSWER_LIMIT_MS\)/);
+    expect(wait).toMatch(/setTimeout\(\(\) => setLate\(asked\), QUOTE_LIMIT_MS\)/);
     expect(wait).toMatch(/clearTimeout\(timer\)/);
     for (const hook of ['use-reward-quote.ts', 'use-bill-offers.ts']) {
       expect(read(hook), hook).toContain('late: useTooLong(checking ? `${tries}:${key}` : null),');
@@ -36,7 +36,7 @@ describe('a quote that never answers', () => {
   });
 
   it('says nothing was saved — but not of a bill that may be, which was sent before', () => {
-    expect(till).toContain("const error = [refusedWords ?? (lostWords ? t(lostWords, { menu: salesMenu }) : quoteLate && t('noQuote')), reason].filter(Boolean).join(' ') || null;");
+    expect(till).toContain("const error = [refusedWords ?? (lostWords ? t(lostWords, { menu: salesMenu }) : quoteLate && noQuote), reason].filter(Boolean).join(' ') || null;");
     expect(till).toMatch(/quoteLate \? \(\s*<button [^>]*onClick=\{askQuoteAgain\}[^>]*>\s*\{t\('askAgain'\)\}/);
     expect(pickup).toMatch(/quoteLate \? \(\s*<button [^>]*onClick=\{askQuoteAgain\}[^>]*>\s*\{tPay\('askAgain'\)\}/);
     expect(pickup.match(/\{errorBox\}/g)).toHaveLength(2);

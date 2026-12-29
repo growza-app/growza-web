@@ -29,6 +29,7 @@ import { BillingBanner } from './components/BillingBanner';
 import { HomeOnly } from './components/HomeOnly';
 import { PaymentReceived } from './components/PaymentReceived';
 import { SetupBanner } from './components/SetupBanner';
+import { KeptBills } from './components/KeptBills';
 import { ToBuyNote } from './components/ToBuyNote';
 import { isLive } from './lib/go-live';
 import { isWritable } from './lib/read-only';
@@ -362,6 +363,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             locationName: role === 'owner' && branchCount > 1 ? null : locationName,
             branches,
             homeBranchId,
+            heldTo: memberLocationId,
             share,
             lang,
             sizes,
@@ -420,6 +422,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                   <SetupBanner setup={setup} lang={lang} />
                 )}
                 <ToBuyNote />
+                {/* Jira GRW-797 (BR-3) — a support session only looks: the server would refuse each bill, and the till would show them as refused. */}
+                {impersonation ? null : <KeptBills />}
               </div>
               {/*
                 * Jira GRW-192 — one `<main>`, in the shell, for every screen.

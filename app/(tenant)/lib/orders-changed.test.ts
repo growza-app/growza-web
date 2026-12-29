@@ -14,7 +14,7 @@ describe('an order changed here tells an open Home; nothing polls', () => {
   });
 
   it('every successful write through the API client announces it', () => {
-    expect(api).toContain('if (changesOrders(path)) announceOrdersChanged();');
+    expect(api).toContain('if (!quiet && changesOrders(path)) announceOrdersChanged();');
   });
 
   it('Home re-reads its orders on the announcement or when looked at after a minute — never on a timer', () => {

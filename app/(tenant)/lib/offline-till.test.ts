@@ -13,6 +13,7 @@ import { aBill, anOldBill, offlineDevice } from './test-support/offline-device';
  * token ("A12", owner 2026-11-16, option B), sends it when the connection is back with its own id as the idempotency key,
  * and clears itself once it is sent (BR-05). An order taken offline is never given a plain number on any screen.
  */
+const WHO = { tenantId: 'biz', userId: 'asha', branches: ['mg'], heldTo: null };
 const recordCounterSale = vi.fn();
 vi.mock('./api', async () => {
   class ApiError extends Error {
@@ -24,7 +25,7 @@ vi.mock('./api', async () => {
       super(message);
     }
   }
-  return { ApiError, api: { recordCounterSale: (...a: unknown[]) => recordCounterSale(...a), registerTill: vi.fn() } };
+  return { ApiError, api: { recordCounterSale: (...a: unknown[]) => recordCounterSale(...a), registerTill: vi.fn(), meNow: async () => ({ tenant: { id: 'biz' }, member: { userId: 'asha' }, branches: [{ id: 'mg' }], impersonation: null }) } };
 });
 
 let device: ReturnType<typeof offlineDevice>;
@@ -69,6 +70,9 @@ describe('only what never reached the server is taken offline', () => {
     for (const s of [502, 503, 504]) expect(neverArrived(new ApiError(s, 'down'))).toBe(true);
     for (const s of [400, 401, 403, 404, 409, 500]) expect(neverArrived(new ApiError(s, 'no'))).toBe(false);
     expect(neverArrived(new Error('other'))).toBe(false);
+    // Jira GRW-797 (FR-5) — no answer within the till's limit: kept, under the same key.
+    const { AnswerTooLateError } = await import('./answer-limit');
+    expect(neverArrived(new AnswerTooLateError())).toBe(true);
   });
 
   it('noAnswer: the bill may be saved — the network, a wait that ran out, any 5xx; never a refusal', async () => {
@@ -102,8 +106,8 @@ describe('AC-02 · AC-03 · BR-05 — sent when back, once, and nothing left beh
     const store = await load();
     await keep('b', 'mg', '2026-11-16T10:05:00.000Z');
     await keep('a', 'mg', '2026-11-16T10:00:00.000Z');
-    recordCounterSale.mockResolvedValue({});
-    await store.sendOfflineOrders(['mg']);
+    recordCounterSale.mockResolvedValue({ appointmentId: 's' });
+    await store.sendOfflineOrders(WHO);
     expect(recordCounterSale.mock.calls.map((c) => (c[0] as { idempotencyKey: string }).idempotencyKey)).toEqual(['a', 'b']);
     expect(holds()).toEqual([]);
   });
@@ -112,11 +116,11 @@ describe('AC-02 · AC-03 · BR-05 — sent when back, once, and nothing left beh
     const store = await load();
     await keep('a', 'mg', '2026-11-16T10:00:00.000Z');
     await keep('b', 'mg', '2026-11-16T10:01:00.000Z');
-    recordCounterSale.mockResolvedValueOnce({}).mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    await store.sendOfflineOrders(['mg']);
+    recordCounterSale.mockResolvedValueOnce({ appointmentId: 's' }).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await store.sendOfflineOrders(WHO);
     expect(holds()).toEqual(['b waiting']);
-    recordCounterSale.mockResolvedValue({});
-    await store.sendOfflineOrders(['mg']);
+    recordCounterSale.mockResolvedValue({ appointmentId: 's' });
+    await store.sendOfflineOrders(WHO);
     expect(holds()).toEqual([]);
   });
 
@@ -124,11 +128,11 @@ describe('AC-02 · AC-03 · BR-05 — sent when back, once, and nothing left beh
     const store = await load();
     const { ApiError } = await import('./api');
     await keep('a');
-    recordCounterSale.mockRejectedValueOnce(new ApiError(409, 'This till was not set up for billing offline at this branch.'));
-    await store.sendOfflineOrders(['mg']);
+    recordCounterSale.mockRejectedValueOnce(new ApiError(409, 'This till was not set up for billing offline at this branch.', 'till_unknown'));
+    await store.sendOfflineOrders(WHO);
     expect(device.idb.rows('bills')[0]).toMatchObject({ state: 'refused', reason: 'This till was not set up for billing offline at this branch.' });
-    recordCounterSale.mockResolvedValue({});
-    await store.retryOfflineOrder('a', ['mg']);
+    recordCounterSale.mockResolvedValue({ appointmentId: 's' });
+    await store.retryOfflineOrder('a', WHO);
     expect(holds()).toEqual([]);
   });
 
@@ -137,7 +141,7 @@ describe('AC-02 · AC-03 · BR-05 — sent when back, once, and nothing left beh
     const { ApiError } = await import('./api');
     await keep('a');
     recordCounterSale.mockRejectedValueOnce(new ApiError(401, 'Sign in'));
-    await store.sendOfflineOrders(['mg']);
+    await store.sendOfflineOrders(WHO);
     expect(holds()).toEqual(['a waiting']);
   });
 
@@ -145,15 +149,15 @@ describe('AC-02 · AC-03 · BR-05 — sent when back, once, and nothing left beh
     const store = await load();
     await keep('a');
     recordCounterSale.mockRejectedValueOnce(new Error('No answer in time'));
-    await store.sendOfflineOrders(['mg']);
+    await store.sendOfflineOrders(WHO);
     expect(holds()).toEqual(['a waiting']);
   });
 
-  it('only this session’s branches are sent: another business’s waiting order on a shared phone stays where it is', async () => {
+  it('only this business’s are sent: another’s waiting order on a shared phone stays where it is', async () => {
     const store = await load();
-    await keep('a', 'other-business-branch');
-    recordCounterSale.mockResolvedValue({});
-    await store.sendOfflineOrders(['mg']);
+    await (await import('./offline-bills')).keep(aBill('a', { branch: 'theirs', tenantId: 'other-business' }));
+    recordCounterSale.mockResolvedValue({ appointmentId: 's' });
+    await store.sendOfflineOrders(WHO);
     expect(recordCounterSale).not.toHaveBeenCalled();
     expect(holds()).toEqual(['a waiting']);
   });
@@ -183,8 +187,8 @@ describe('the loopholes (owner, 2026-11-17)', () => {
     const m = await load();
     await keep('o1');
     recordCounterSale.mockResolvedValueOnce({ appointmentId: 'sale-1', tokenNo: 12, offlineToken: null });
-    await m.sendOfflineOrders(['mg']);
-    expect(device.idb.rows('notices')).toEqual([{ id: 'o1', branch: 'mg', was: 'A01', now: '#12', saleId: 'sale-1' }]);
+    await m.sendOfflineOrders(WHO);
+    expect(device.idb.rows('notices')).toEqual([{ id: 'o1', branch: 'mg', tenantId: 'biz', was: 'A01', now: '#12', saleId: 'sale-1' }]);
     await m.dismissRenumbered('o1');
     expect(device.idb.rows('notices')).toEqual([]);
   });
@@ -193,7 +197,7 @@ describe('the loopholes (owner, 2026-11-17)', () => {
     const m = await load();
     await keep('o2');
     recordCounterSale.mockResolvedValueOnce({ appointmentId: 'sale-2', tokenNo: null, offlineToken: 'A01' });
-    await m.sendOfflineOrders(['mg']);
+    await m.sendOfflineOrders(WHO);
     expect(device.idb.rows('notices')).toEqual([]);
   });
 
@@ -202,8 +206,8 @@ describe('the loopholes (owner, 2026-11-17)', () => {
     await keep('o3', 'mg', '2026-11-16T09:00:00.000Z');
     await keep('o4', 'other');
     const { ApiError } = await import('./api');
-    recordCounterSale.mockRejectedValueOnce(new ApiError(400, 'That price changed'));
-    await m.sendOfflineOrders(['mg']);
+    recordCounterSale.mockRejectedValueOnce(new ApiError(400, 'That price changed', 'invalid_request'));
+    await m.sendOfflineOrders(WHO);
     await m.removeOfflineOrder('o4');
     await m.removeOfflineOrder('o3');
     expect(holds()).toEqual(['o4 waiting']);
@@ -215,11 +219,11 @@ describe('the loopholes (owner, 2026-11-17)', () => {
     const { ApiError } = await import('./api');
     await keep('o5');
     recordCounterSale.mockRejectedValueOnce(new ApiError(409, 'Then clear this bill and reload the page.', 'idempotency_key_in_use'));
-    await m.sendOfflineOrders(['mg']);
+    await m.sendOfflineOrders(WHO);
     expect(device.idb.rows('bills')[0]).toMatchObject({ state: 'refused', code: 'idempotency_key_in_use' });
     const bar = readFileSync(path.join(__dirname, '../components/OfflineTillBar.tsx'), 'utf8');
     expect(bar).toContain("const savedBefore = (i: StoredBill) => i.code === 'idempotency_key_in_use';");
-    expect(bar).toContain("{savedBefore(i) ? t('changedSaved', { menu: salesMenu }) : (i.reason ?? t('failedUnknown'))}");
+    expect(bar).toContain("{i.savedAs ? t('alreadySaved', { no: i.savedAs }) : savedBefore(i) ? t('changedSaved', { menu: salesMenu }) : (i.reason ?? t('failedUnknown'))}");
     expect(bar).toMatch(/\{savedBefore\(i\) \? null : \(\s*<button [^\n]*retryOfflineOrder/);
     expect(bar).toMatch(/savedBefore\(removing\)\s*\? t\('removeSavedBody', \{ menu: salesMenu \}\)\s*: t\('removeBody'/);
     for (const lang of ['en', 'hi']) {
@@ -246,7 +250,7 @@ describe('Jira GRW-796 — what is sent from the store', () => {
     const store = await import('./offline-bills');
     await store.moveOldBills();
     recordCounterSale.mockResolvedValue({ appointmentId: 's', tokenNo: null });
-    await m.sendOfflineOrders(['mg']);
+    await m.sendOfflineOrders(WHO);
     expect(recordCounterSale.mock.calls.map((c) => c[0])).toEqual([1, 2, 3, 4].map((n) => anOldBill(`g${n}`, n).body));
     expect(await store.list()).toMatchObject({ bills: [], damaged: [{ branch: 'mg' }] });
   });
@@ -255,7 +259,7 @@ describe('Jira GRW-796 — what is sent from the store', () => {
     const m = await load();
     await keep('a');
     device.idb.poke('bills', { ...device.idb.rows<BillRow>('bills')[0]!, json: '{"v":2,"body":{}}' });
-    await m.sendOfflineOrders(['mg']);
+    await m.sendOfflineOrders(WHO);
     expect(recordCounterSale).not.toHaveBeenCalled();
     expect(holds()).toEqual(['a waiting']);
   });
@@ -275,15 +279,15 @@ describe('Jira GRW-796 — what is sent from the store', () => {
     await three();
     recordCounterSale.mockImplementation(async (b: { idempotencyKey: string }) => ({ appointmentId: `s-${b.idempotencyKey}`, tokenNo: 7, offlineToken: null }));
     fail();
-    await m.sendOfflineOrders(['mg']);
-    await m.sendOfflineOrders(['mg']);
+    await m.sendOfflineOrders(WHO);
+    await m.sendOfflineOrders(WHO);
     expect(asked()).toEqual(['a', 'b', 'c']);
     expect(holds()).toEqual(left);
     expect(await listed()).toEqual([]);
     const store = await import('./offline-bills');
     expect((await store.list()).notices.map((n) => n.id)).toEqual(['a', 'b', 'c']);
     Object.assign(device.idb.faults, { put: null, commit: false });
-    await m.sendOfflineOrders(['mg']);
+    await m.sendOfflineOrders(WHO);
     expect(asked()).toHaveLength(3);
     expect(holds()).toEqual([]);
     expect(device.idb.rows('gone')).toHaveLength(3);
@@ -294,17 +298,17 @@ describe('Jira GRW-796 — what is sent from the store', () => {
     const m = await load();
     const { ApiError } = await import('./api');
     await three();
-    recordCounterSale.mockRejectedValueOnce(new ApiError(400, 'That price changed')).mockResolvedValue({});
+    recordCounterSale.mockRejectedValueOnce(new ApiError(400, 'That price changed', 'invalid_request')).mockResolvedValue({ appointmentId: 's' });
     device.idb.faults.put = '*';
-    await m.sendOfflineOrders(['mg']);
-    await m.sendOfflineOrders(['mg']);
+    await m.sendOfflineOrders(WHO);
+    await m.sendOfflineOrders(WHO);
     expect(asked()).toEqual(['a', 'b', 'c']);
     expect(await listed()).toEqual(['a refused']);
     // Remove needs the store: it says so, and the order stays.
     expect(await m.removeOfflineOrder('a')).toBe(false);
     expect(await listed()).toEqual(['a refused']);
     // Retry goes by this tab.
-    await m.retryOfflineOrder('a', ['mg']);
+    await m.retryOfflineOrder('a', WHO);
     expect(asked()).toEqual(['a', 'b', 'c', 'a']);
     expect(await listed()).toEqual([]);
   });
@@ -313,8 +317,8 @@ describe('Jira GRW-796 — what is sent from the store', () => {
     const m = await load();
     const { ApiError } = await import('./api');
     await keep('a');
-    recordCounterSale.mockRejectedValueOnce(new ApiError(400, 'That price changed'));
-    await m.sendOfflineOrders(['mg']);
+    recordCounterSale.mockRejectedValueOnce(new ApiError(400, 'That price changed', 'invalid_request'));
+    await m.sendOfflineOrders(WHO);
     device.idb.faults.commit = true;
     expect(await m.removeOfflineOrder('a')).toBe(false);
     device.idb.faults.commit = false;
@@ -335,24 +339,24 @@ describe('Jira GRW-796 — what is sent from the store', () => {
     it('its bills are sent from there, once; the one refused stays with its reason, the one that cannot be read is kept', async () => {
       const m = await load();
       const { ApiError } = await import('./api');
-      recordCounterSale.mockResolvedValueOnce({ appointmentId: 's' }).mockRejectedValueOnce(new ApiError(400, 'That price changed')).mockResolvedValue({ appointmentId: 's' });
-      await m.sendOfflineOrders(['mg']);
-      await m.sendOfflineOrders(['mg']);
+      recordCounterSale.mockResolvedValueOnce({ appointmentId: 's' }).mockRejectedValueOnce(new ApiError(400, 'That price changed', 'invalid_request')).mockResolvedValue({ appointmentId: 's' });
+      await m.sendOfflineOrders(WHO);
+      await m.sendOfflineOrders(WHO);
       expect(asked()).toEqual(['o1', 'o2', 'o3']);
       expect(await listed()).toEqual(['o2 refused']);
-      expect(JSON.parse(storage.getItem(OLD)!)).toEqual([{ id: 'bad', branch: 'mg' }, { ...anOldBill('o2', 2), state: 'failed', reason: 'That price changed' }]);
+      expect(JSON.parse(storage.getItem(OLD)!)).toEqual([{ id: 'bad', branch: 'mg' }, { ...anOldBill('o2', 2), state: 'failed', reason: 'That price changed', code: 'invalid_request' }]);
     });
 
     it('sent, written again by an older tab, and then the move works: not one comes back or is sent twice', async () => {
       const m = await load();
       recordCounterSale.mockResolvedValue({ appointmentId: 's' });
-      await m.sendOfflineOrders(['mg']);
+      await m.sendOfflineOrders(WHO);
       storage.setItem(OLD, JSON.stringify(old));
-      await m.sendOfflineOrders(['mg']);
+      await m.sendOfflineOrders(WHO);
       Object.assign(device.idb.faults, { put: null, open: null });
-      await m.sendOfflineOrders(['mg']);
+      await m.sendOfflineOrders(WHO);
       storage.setItem(OLD, JSON.stringify(old));
-      await m.sendOfflineOrders(['mg']);
+      await m.sendOfflineOrders(WHO);
       expect(asked()).toEqual(['o1', 'o2', 'o3']);
       expect(await listed()).toEqual([]);
       expect(holds()).toEqual([]);
@@ -371,10 +375,10 @@ describe('Jira GRW-796 — what is sent from the store', () => {
       const b = device.idb.rows<BillRow>('bills').find((r) => r.id === 'b')!;
       if ('drop' in now) device.idb.disk.tables.get('bills')!.rows.delete(JSON.stringify(['b']));
       else device.idb.poke('bills', { ...b, ...now });
-      return {};
+      return { appointmentId: 's' };
     });
-    recordCounterSale.mockResolvedValue({});
-    await m.sendOfflineOrders(['mg']);
+    recordCounterSale.mockResolvedValue({ appointmentId: 's' });
+    await m.sendOfflineOrders(WHO);
     expect(asked()).toEqual(['a', 'c']);
   });
 });
