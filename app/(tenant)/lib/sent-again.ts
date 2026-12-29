@@ -1,9 +1,9 @@
 import { newAttemptKey } from '../../admin/lib/attempt-key';
 import { api, ApiError } from './api';
-import { lostAfter, noAnswer, type LostSend } from './offline-till';
+import { hasLastWord, lostAfter, noAnswer, type LostSend } from './offline-till';
 
 type Sent = 'bill' | 'visit' | 'table_order';
-type Words = (key: 'offline.notKept' | LostSend['words'] | `changed.${Sent}`, values?: { menu: string }) => string;
+type Words = (key: 'offline.notKept' | 'billChanged' | LostSend['words'] | `changed.${Sent}`, values?: { menu: string }) => string;
 
 /*
  * QA 2026-12-29 — the payment of an order that is already open (a table's, a Pickup token's) has one key until it is taken, on
@@ -20,13 +20,21 @@ export async function settleOnce(saleId: string, input: Omit<Parameters<typeof a
     settling.delete(saleId);
     return settled;
   } catch (e) {
-    sent.lost = lostAfter(sent.lost, { key: sent.key, words: 'noAnswerPayment' }, e, sent.offline);
+    // A bill refused as changed is still to be paid: no earlier try of this payment was saved.
+    sent.lost = billChanged(e) ? null : lostAfter(sent.lost, { key: sent.key, words: 'noAnswerPayment' }, e, sent.offline);
     throw e;
   }
 }
 
+/** QA 2026-12-29 — the order comes to another total than the screen showed (₹120, and ₹360 by then): nothing was saved. */
+export const billChanged = (e: unknown): boolean => e instanceof ApiError && e.code === 'bill_changed';
+
+/** Refused, and the order is still to be paid: the screen reads its bill again, for it may have changed since. */
+export const refusedForNow = (e: unknown): boolean => !noAnswer(e) && !hasLastWord(e);
+
 /** Why `settleOnce` failed, in the till's words (`t` is `payFlow`): "may already be saved" stays until the server has answered. */
 export function whyNotSettled(saleId: string, e: unknown, t: Words): string {
+  if (billChanged(e)) return t('billChanged');
   const sent = settling.get(saleId);
   const reason = sent?.offline && e instanceof TypeError ? t('offline.notKept') : e instanceof ApiError && !noAnswer(e) ? e.message : null;
   return [sent?.lost && t(sent.lost.words), reason].filter(Boolean).join(' ') || t('noAnswerPayment');

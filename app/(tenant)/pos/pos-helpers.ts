@@ -1,5 +1,6 @@
 import type { PageGrid } from '../lib/areas';
 import type { Appointment } from '../lib/api-types';
+import { percentOffMinor } from '../appointments/new/bill-discount';
 import { namedOffers, orderLineAmounts } from '../lib/order-discount';
 import type { MemberRole } from '../lib/nav-policy';
 
@@ -88,6 +89,19 @@ export interface PosDailyToken {
   /** Owner, 4 Nov 2026 — when the shop handed it over, as the server knows it; null while it waits. */
   handedOverAt: string | null;
   elapsedMin: number;
+  /** QA 2026-12-29 — how many times its bill was read again on the payment screen, because it had changed (`billReadAgain`). */
+  readAgain?: number;
+}
+
+/** QA 2026-12-29 — the order on the payment screen with its bill as it is now: its guest and its name on the screen stay. */
+export function billReadAgain(shown: PosDailyToken, now: PosDailyToken): PosDailyToken {
+  return { ...shown, totalMinor: now.totalMinor, items: now.items, itemsSummary: now.itemsSummary, readAgain: (shown.readAgain ?? 0) + 1 };
+}
+
+/** A discount given as a % is that % of the bill as it is now; one given as an amount stays. */
+export function percentAgain<T extends { offMinor: number; pct: number | null }>(given: T, billMinor: number): T {
+  const offMinor = given.pct === null ? given.offMinor : percentOffMinor(billMinor, given.pct);
+  return offMinor === given.offMinor ? given : { ...given, offMinor };
 }
 
 /** Does the line say what the till drew it at? The service charge and the GST need not: no till draws them (the order page's rule, `billOff`). */

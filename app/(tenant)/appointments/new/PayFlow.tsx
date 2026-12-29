@@ -44,6 +44,7 @@ import { guestFromPhoneBook, hasPhoneBook, type PhoneBookOutcome } from '../../l
 import { Keypad } from './Keypad';
 import { ServiceSheet } from '../../components/ServiceSheet';
 import { BillCard, BillRows, lineKey, lineMinor, type BillLine as Line } from './BillCard';
+import { bookedLines, payBooked } from './booked-lines';
 import { joinRow, offersOnBill, priceRow, rowPiece, spread, worthMinor } from './row-price';
 import { PosBillRows } from './PosBillRows';
 import { DeskServiceGrid } from './DeskServiceGrid';
@@ -686,7 +687,7 @@ export function PayFlow({
       .catch(() => {
         if (!gone) setServices([]);
       });
-    if (wide && !visit) {
+    if (wide) {
       void api
         .offers(location)
         .then((rows) => {
@@ -813,13 +814,7 @@ export function PayFlow({
     if (!visit || visitFilled.current) return;
     visitFilled.current = true;
     const legs = [visit.appointment, ...visit.legs];
-    setLines(
-      legs.map((a) => ({
-        serviceId: a.serviceId ?? '',
-        name: a.serviceName ?? '',
-        priceMinor: Number(a.priceMinor ?? 0),
-      })),
-    );
+    setLines(bookedLines(legs, nv.combo));
     // Review, 2026-12-29 — a client who is a number alone is shown by it, on a login that may open Clients. Shown, never sent.
     setClient({ kind: 'named', name: visit.appointment.customerName ?? '', phone: seesClients ? (visit.appointment.customerPhone ?? null) : null });
   }, [visit, seesClients]);
@@ -1732,27 +1727,23 @@ export function PayFlow({
        *
        * `checkout` takes the ORIGINAL leg's amount directly and everything else as `extraServices`; a leg of
        * the booking the client did not have is `cancelMemberIds`, which releases its chair. The booked legs
-       * still on the bill are matched by service, so a line the desk removed cancels rather than lingering.
+       * still on the bill are matched by service and package (`payBooked`), so a line the desk removed cancels rather than lingering.
        */
       const settled = visit
         ? await (async () => {
-            const booked = [visit.appointment, ...visit.legs];
-            const left = new Map<string, string[]>();
-            for (const a of booked) left.set(a.serviceId ?? '', [...(left.get(a.serviceId ?? '') ?? []), a.id]);
-            const take = (serviceId: string) => left.get(serviceId)?.shift() ?? null;
+            const { legIds, cancelled } = payBooked(lines, [visit.appointment, ...visit.legs]);
             // The leg the checkout is addressed to keeps its own amount; anything matched after it rides as a group member.
-            const originalIdx = lines.findIndex((l) => l.serviceId === visit.appointment.serviceId);
-            if (originalIdx >= 0) take(visit.appointment.serviceId ?? '');
+            const originalIdx = legIds.indexOf(visit.appointment.id);
             const groupMembers: Array<{ appointmentId: string; paidAmountMinor: number; schedulableId?: string }> = [];
-            const extraServices: Array<{ serviceId: string; paidAmountMinor: number; schedulableId?: string }> = [];
+            const extraServices: Array<{ serviceId: string; paidAmountMinor: number; schedulableId?: string; offerId?: string }> = [];
             lines.forEach((l, i) => {
               if (i === originalIdx || l.product) return;
-              const id = take(l.serviceId);
+              const id = legIds[i];
               if (id) groupMembers.push({ appointmentId: id, paidAmountMinor: amounts[i]!, ...(stylistId ? { schedulableId: stylistId } : {}) });
-              else extraServices.push({ serviceId: l.serviceId, paidAmountMinor: amounts[i]!, ...(stylistId ? { schedulableId: stylistId } : {}) });
+              else extraServices.push({ serviceId: l.serviceId, paidAmountMinor: amounts[i]!, ...(l.pkg ? { offerId: l.pkg.id } : {}), ...(stylistId ? { schedulableId: stylistId } : {}) });
             });
             // Whatever of the booking nobody claimed: the client did not have it.
-            const cancelMemberIds = [...left.values()].flat().filter((id) => id !== visit.appointment.id);
+            const cancelMemberIds = cancelled.filter((id) => id !== visit.appointment.id);
             const r = await guard((confirmed) =>
               api.checkout(visit.appointment.id, {
                 ...(originalIdx >= 0 ? { paidAmountMinor: amounts[originalIdx]! } : {}),

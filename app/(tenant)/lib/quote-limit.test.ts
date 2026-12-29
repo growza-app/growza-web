@@ -32,7 +32,7 @@ describe('a quote that never answers', () => {
 
   it('at the Queue’s payment, whenever it holds the ways of paying: with a coupon, and on a ₹0 order too', () => {
     expect(pickup).toContain('(token.totalMinor <= 0 && offers.checking) || (couponCode !== null && offers.checking)');
-    expect(pickup).toContain('const quoteLate = pointsLate || ((couponCode !== null || token.totalMinor <= 0) && offers.late);');
+    expect(pickup).toContain('const quoteLate = pointsLate || ((couponCode !== null || token.totalMinor <= 0 || reworked) && offers.late);');
   });
 
   it('says nothing was saved — but not of a bill that may be, which was sent before', () => {

@@ -7,6 +7,10 @@
 .gst-type-row span { flex: 1 1 6rem; font-size: var(--fs-4); color: var(--text); }
 .gst-type-row select { min-height: 44px; font-size: 16px; flex: 1 1 10rem; max-width: 100%; }
 .pf-tax-line { display: flex; justify-content: space-between; gap: var(--sp-2); margin: var(--sp-1) 0; font-size: var(--fs-3); color: var(--muted); }
+/* QA 2026-12-29 — the order changed under its payment screen: its dishes as they are now, under the new total. */
+.pf-bill-now { list-style: none; margin: 0 0 var(--sp-2); padding: 0; font-size: var(--fs-3); color: var(--text); }
+.pf-bill-now li { display: flex; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) 0; }
+.pf-bill-now li span:first-child { min-width: 0; overflow-wrap: anywhere; }
 /* Review of the overnight stack (item 14) — the "prices include GST" line for a business that cannot add it on top: a token, not an inline 14px. */
 .gst-fixed-label { font-weight: 620; font-size: var(--fs-3); color: var(--text); }
 /* QA of the overnight stack (item 7) — the printed bill no longer says what is owed: the words, then the 44px Print bill. Wraps at 344px. */
