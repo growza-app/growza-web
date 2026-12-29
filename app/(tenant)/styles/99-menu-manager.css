@@ -465,7 +465,7 @@
   cursor: pointer;
 }
 
-.mnu-undo:disabled {
+.mnu-undo:is(:disabled, [aria-disabled='true']) {
   opacity: 0.55;
   cursor: default;
 }

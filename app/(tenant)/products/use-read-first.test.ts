@@ -105,7 +105,7 @@ describe('the four questions use it', () => {
 
   it('a product and a category: each refusal starts it, each new question is free of it', () => {
     for (const asks of ['askProductAgain', 'askCategoryAgain']) expect(list).toMatch(new RegExp(`const ${asks} = async \\(gone: \\w+, refusal: unknown\\) => \\{\\s*readFirst\\.lookAgain\\(\\);`));
-    expect(list.match(/held=\{readFirst\.held\}/g)).toHaveLength(2);
+    expect(list.match(/held=\{readFirst\.held \|\| \(lost && reading\)\}/g)).toHaveLength(2);
     expect(list.match(/readFirst\.fresh\(\);/g)).toHaveLength(2);
   });
 

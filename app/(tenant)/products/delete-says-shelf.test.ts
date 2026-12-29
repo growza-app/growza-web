@@ -485,10 +485,23 @@ describe('a delete is held to the pieces its question showed', () => {
   const CHANGED = 'This product has changed. Look again before you delete.';
 
   it('the number sent is the number the line says: the sizes just read when there are any, else the list’s count; none below zero', () => {
-    expect(productShown(soap, null)).toEqual({ pieces: 50 });
+    expect(productShown(soap, null)).toEqual({ pieces: 50, worthMinor: 200_000 });
     expect(productShown({ stock: 5, stockAllSizes: 15, variantCount: 2 }, null)).toEqual({ pieces: 15 });
     expect(productShown({ stock: 5, stockAllSizes: 15, variantCount: 2 }, { variants: [{ option1: 'S', option2: null, stock: 5 }, { option1: 'M', option2: null, stock: 4 }] })).toEqual({ pieces: 9 });
     expect(productShown({ stock: -2, variantCount: 0 }, null)).toEqual({ pieces: 0 });
+  });
+
+  /* Black-box QA, 29 Dec 2026 — ₹90 was agreed, the cost went from ₹30 to ₹50, and Reports said ₹150: the worth goes with the count. */
+  it('the worth the line says goes with it: 0 with no cost typed, none where the line has no word of cost', () => {
+    const rope = { stock: 3, variantCount: 0, costMinor: '3000' };
+    expect(productShown(rope, null)).toEqual({ pieces: 3, worthMinor: 9_000 });
+    expect(shelfShown([rope, { stock: 4, variantCount: 0, costMinor: null }])).toEqual({ pieces: 7, worthMinor: 9_000 });
+    expect(shelfShown([{ stock: 4, variantCount: 0, costMinor: null }])).toEqual({ pieces: 4, worthMinor: 0 });
+    expect(shelfShown([rope, { stock: 4, variantCount: 0 }])).toEqual({ pieces: 7 });
+    const shirt = { stock: 9, stockAllSizes: 9, variantCount: 2, costMinor: '20000', costAllSizesMinor: '180000', piecesNoCost: 0 };
+    expect(productShown(shirt, null)).toEqual({ pieces: 9, worthMinor: 180_000 });
+    const sizes = [{ option1: 'S', option2: null, stock: 5, costMinor: null }, { option1: 'M', option2: null, stock: 4, costMinor: '30000' }];
+    expect(productShown(shirt, { variants: sizes })).toEqual({ pieces: 9, worthMinor: 220_000 });
   });
 
   /*
@@ -617,7 +630,7 @@ describe('"Delete all shown" is held to the pieces its question showed', () => {
     // At once, before the list is asked for: with no connection the button still counts only what is left.
     expect(stopped.indexOf('dropRows(done);')).toBeGreaterThan(0);
     expect(stopped.indexOf('dropRows(done);')).toBeLessThan(stopped.indexOf('await readShelfAgain()'));
-    expect(stopped).toContain("setError(shownFailedLine(done.length, reason, t));");
+    expect(stopped).toContain("setError(shownFailedLine(done.length, lost.length > 0 ? t('deleteNoAnswerMany') : reason, t));");
   });
 
   /*
@@ -714,7 +727,7 @@ describe('somebody else already deleted it: the question says so, closes, and th
   });
 
   it('a product: Delete and "Stop selling instead" close the question and the sheet, and read the list again', () => {
-    expect(list.match(/if \(productGone\(err\)\) await productIsGone\((gone|deleting)\);\s*(else if \(productChanged\(err\)\) await askProductAgain\(gone, err\);\s*else \{\s*mayBeGone\(err, \[gone\.id\]\);\s*fail\(err\);|else fail\(err\);)/g)).toHaveLength(2);
+    expect(list.match(/if \(productGone\(err\)\) await productIsGone\((gone|deleting)\);\s*(else if \(productChanged\(err\)\) await askProductAgain\(gone, err\);\s*else \{\s*deleteFailed\(err, \[gone\.id\]\);|else fail\(err\);)/g)).toHaveLength(2);
     const gone = list.slice(list.indexOf('const productIsGone'), list.indexOf('const askProductAgain'));
     for (const does of ['setDeleting(null);', 'setEditing(null);', "'goneNotice', { name: gone.name }) });", 'await readShelfAgain();']) expect(gone).toContain(does);
   });

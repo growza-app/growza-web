@@ -48,7 +48,7 @@ export function ConfirmDialog({
    * dropped — the spinner stopped, the row stayed, and nothing was said. Closing the dialog to show the sentence
    * somewhere else would be worse: the owner loses the thing they were deciding about.
    */
-  error?: string | null;
+  error?: ReactNode;
   /** A choice the action needs before it goes ahead (QA 2026-10-23 — "can they be sold again?"), drawn under the body. */
   children?: ReactNode;
   onConfirm: () => void;

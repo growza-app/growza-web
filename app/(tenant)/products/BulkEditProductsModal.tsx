@@ -148,7 +148,7 @@ export function BulkEditProductsModal({
         }
       },
       onState: setRowDelete,
-      errorWords: (err) => (err instanceof ApiError && err.status < 500 ? err.message : latest.current.tc('actionFailed')),
+      errorWords: (err) => (noAnswer(err) ? latest.current.t('deleteNoAnswer') : err instanceof ApiError ? err.message : latest.current.tc('actionFailed')),
       onDeleted: (p) => {
         const now = latest.current;
         now.onProductsChange(now.products.filter((x) => x.id !== p.id));
@@ -227,26 +227,65 @@ export function BulkEditProductsModal({
   const [reading, setReading] = useState(false);
   const waits = useRef(false);
   const noQuestion = rowDelete.asking === null && confirmMode === null;
+  /** Black-box QA, 29 Dec 2026 — the open question's delete got no answer. "Delete all shown" reads by itself, and then has the line. */
+  const lost = rowDelete.error === t('deleteNoAnswer') || (confirmMode !== null && error === t('deleteNoAnswer'));
+  /** The question as it is when that read has answered: it may have been closed meanwhile. */
+  const openNow = useRef({ rowDelete, confirmMode, error });
+  openNow.current = { rowDelete, confirmMode, error };
+  /** "Delete all shown" goes 100 at a time: how many had gone when one of them got no answer. */
+  const shownDone = useRef(0);
+  /** The list was read with a question open: it closes when what it asks about is gone, else it asks again with the numbers now. */
+  const askWithNow = (now: Shelf, went: ReturnType<typeof lostWent>) => {
+    const open = openNow.current;
+    const row = open.rowDelete.asking;
+    const close = (line: string) => {
+      rowFlow.cancel();
+      setConfirmMode(null);
+      setError(null);
+      setDeletedNote(line);
+      dialogRef.current?.focus();
+    };
+    if (row) {
+      const is = now.products.find((p) => p.id === row.id);
+      if (!is) return close(went?.line ?? t('goneNotice', { name: row.name }));
+      rowFlow.again(is, open.rowDelete.error === t('deleteNoAnswer') ? tc('actionFailed') : open.rowDelete.error);
+      setLooks((n) => n + 1);
+    } else if (open.confirmMode === 'category' && selectedCategoryObj) {
+      if (!now.categories.some((c) => c.id === selectedCategoryObj.id)) return close(went?.line ?? t('categories.goneNotice', { name: selectedCategoryObj.name }));
+      if (open.error === t('deleteNoAnswer')) setError(tc('actionFailed'));
+    } else if (open.confirmMode === 'shown') {
+      const asked = new Set(shownRows.map((p) => p.id));
+      const left = now.products.filter((p) => asked.has(p.id));
+      const mine = went?.ids.filter((id) => asked.has(id)).length ?? 0;
+      const noAnswerYet = open.error?.includes(t('deleteNoAnswerMany')) ?? false;
+      const total = mine + (noAnswerYet ? shownDone.current : 0);
+      if (!left.some(underFilter)) return close(shownGoneLine(asked.size - mine - left.length, left.length, t, total));
+      if (noAnswerYet) setError(shownFailedLine(total, tc('actionFailed'), t));
+    }
+    readFirst.lookAgain();
+  };
   const readIfOwed = useReadIfOwed(noQuestion, busy, async (itself) => {
     if (!owed.current) {
       setMayBeOld(false);
       return;
     }
     const at = document.activeElement;
-    waits.current = itself && (at?.matches('input, .bulk-edit-table select') ?? false);
+    waits.current = itself && noQuestion && (at?.matches('input, .bulk-edit-table select') ?? false);
     if (waits.current) return;
     const before = { products, categories };
     const maybe = unsure.current;
     // The trash that had the focus is about to be disabled.
-    if (!at?.matches('input, select')) dialogRef.current?.focus();
+    if (noQuestion && !at?.matches('input, select')) dialogRef.current?.focus();
     setBusy(true);
     setReading(true);
     const now = await readBoth();
     setReading(false);
     setBusy(false);
-    const went = now && lostWent(before, now, maybe, t);
-    if (went) setDeletedNote(went.line);
-  });
+    if (!now) return;
+    const went = lostWent(before, now, maybe, t);
+    if (openNow.current.rowDelete.asking || openNow.current.confirmMode) askWithNow(now, went);
+    else if (went) setDeletedNote(went.line);
+  }, lost, mayBeOld);
   /** A little later: the next field may take the focus, and a tap on Save or on a trash is done first. */
   const soon = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(soon.current), []);
@@ -420,7 +459,8 @@ export function BulkEditProductsModal({
     const now = await readShelfAgain();
     if (now === null) {
       onAnswerLost(lost);
-      setError(shownFailedLine(done.length, reason, t));
+      shownDone.current = done.length;
+      setError(shownFailedLine(done.length, lost.length > 0 ? t('deleteNoAnswerMany') : reason, t));
       return;
     }
     const went = wentHere(asked, done, maybe, new Set(now.map((p) => p.id)));
@@ -534,7 +574,7 @@ export function BulkEditProductsModal({
       else if (categoryChanged(err)) await askCategoryAgain(selectedCategoryObj, err);
       else {
         if (noAnswer(err)) onAnswerLost([selectedCategoryObj.id, ...confirmRows.map((p) => p.id)]);
-        setError(err instanceof ApiError && err.status < 500 ? err.message : tc('actionFailed'));
+        setError(noAnswer(err) ? t('deleteNoAnswer') : err instanceof ApiError ? err.message : tc('actionFailed'));
       }
     } finally {
       setBusy(false);
@@ -858,7 +898,7 @@ export function BulkEditProductsModal({
                     busy || readFirst.held ? undefined : void (confirmMode === 'category' ? handleDeleteCategoryAndItems() : handleDeleteShown())
                   }
                 >
-                  {busy
+                  {fieldsOff
                     ? t('bulkTable.deleting')
                     : t('bulkTable.confirmYes', {
                         count:
@@ -870,8 +910,8 @@ export function BulkEditProductsModal({
                 <button
                   type="button"
                   className="btn btn-ghost"
-                  aria-disabled={busy}
-                  onClick={() => (busy ? undefined : closeConfirm())}
+                  aria-disabled={fieldsOff}
+                  onClick={() => (fieldsOff ? undefined : closeConfirm())}
                 >
                   {t('bulkTable.confirmCancel')}
                 </button>
@@ -882,8 +922,8 @@ export function BulkEditProductsModal({
           {error || mayBeOld ? (
             <div className="banner banner-danger mnu-notice" role="alert">
               <span>{[error, mayBeOld ? t('shelfMayBeOld') : null].filter(Boolean).join(' ')}</span>
-              {noQuestion && mayBeOld ? (
-                <button type="button" className="mnu-undo" disabled={busy} onClick={() => readIfOwed.current()}>
+              {mayBeOld ? (
+                <button type="button" className="mnu-undo" aria-disabled={busy} onClick={() => (busy ? undefined : readIfOwed.current())}>
                   {t('sizesList.retry')}
                 </button>
               ) : null}

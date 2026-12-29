@@ -5962,7 +5962,9 @@
       "whyDamaged": "Damaged"
     },
     "addedNotice": "Added {name}.",
-    "shelfMayBeOld": "These counts may be out of date. Reload the page to see the latest.",
+    "shelfMayBeOld": "These counts may be out of date.",
+    "deleteNoAnswer": "We got no answer. This may already be deleted.",
+    "deleteNoAnswerMany": "We got no answer. These may already be deleted.",
     "sizeStock": {
       "title": "Stock of each size",
       "total": "{count} in stock",

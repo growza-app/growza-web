@@ -400,7 +400,8 @@ export function ProductsList({
   const readFailed = (read: number) => {
     if (read < reads.current.good) return;
     owed.current = true;
-    setError(t('shelfMayBeOld'));
+    // An open question whose delete got no answer keeps its own words.
+    setError((e) => (e === t('deleteNoAnswer') ? e : t('shelfMayBeOld')));
   };
   useEffect(() => {
     if (firstShelfOfLoad()) return;
@@ -731,9 +732,17 @@ export function ProductsList({
     // "Edit / Delete" was closed while its delete was on the way: no question is left to close.
     readIfOwed.current();
   };
-  const mayBeGone = (err: unknown, ids: readonly string[]) => {
-    if (noAnswer(err)) answerLost(ids);
+  /** The delete was refused, or got no answer: then it may have gone through, and the question says that. */
+  const deleteFailed = (err: unknown, ids: readonly string[]) => {
+    if (!noAnswer(err)) return fail(err);
+    answerLost(ids);
+    setError(t('deleteNoAnswer'));
   };
+  /** Black-box QA, 29 Dec 2026 — the open question's delete got no answer: it is read for by itself (use-read-if-owed.ts). */
+  const lost = error === t('deleteNoAnswer');
+  /** The question as it is when that read has answered: it may have been closed meanwhile. */
+  const openNow = useRef({ deleting, deletingCategory, lost });
+  openNow.current = { deleting, deletingCategory, lost };
   const readIfOwed = useReadIfOwed(deleting === null && deletingCategory === null && !bulkEditOpen, busy || reading, async () => {
     if (!owed.current) return;
     const before = { products: rowsRef.current, categories };
@@ -741,13 +750,39 @@ export function ProductsList({
     setReading(true);
     const now = await readShelfAgain(true);
     setReading(false);
-    const went = now && lostWent(before, now, maybe, t);
-    if (!went) return;
-    // Still this person's own delete, for a question that was opened again before the answer came.
-    unsure.current = new Set([...unsure.current, ...went.ids]);
-    setEditing((e) => (e && e !== 'new' && went.ids.includes(e.id) ? null : e));
-    setNotice({ text: went.line });
-  });
+    if (!now) return;
+    const went = lostWent(before, now, maybe, t);
+    if (went) {
+      // Still this person's own delete, for a question that was opened again before the answer came.
+      unsure.current = new Set([...unsure.current, ...went.ids]);
+      setEditing((e) => (e && e !== 'new' && went.ids.includes(e.id) ? null : e));
+      setNotice({ text: went.line });
+    }
+    const open = openNow.current;
+    // `owed` still: the question's delete was lost after this read was sent, and the next one is about it.
+    if (!open.lost || owed.current) return;
+    // It is gone: nothing is left to ask. Still there: the same question, with the numbers as they are now.
+    const product = now.products.find((p) => p.id === open.deleting?.id) ?? null;
+    const category = now.categories.find((c) => c.id === open.deletingCategory?.id) ?? null;
+    setDeleting(product);
+    setDeletingCategory(category);
+    setError(product || category ? tc('actionFailed') : null);
+    readFirst.lookAgain();
+    setLooks((n) => n + 1);
+  }, lost);
+  /** Not `disabled` while it reads: that would drop the focus out of the dialog. */
+  const tryAgain = (
+    <button type="button" className="mnu-undo" aria-disabled={reading} onClick={() => (reading ? undefined : readIfOwed.current())}>
+      {t('sizesList.retry')}
+    </button>
+  );
+  const refusal = lost ? (
+    <>
+      {error} {tryAgain}
+    </>
+  ) : (
+    error
+  );
   const productIsGone = async (gone: Product) => {
     setRows((prev) => prev.filter((x) => x.id !== gone.id));
     setDeleting(null);
@@ -794,8 +829,7 @@ export function ProductsList({
       if (productGone(err)) await productIsGone(gone);
       else if (productChanged(err)) await askProductAgain(gone, err);
       else {
-        mayBeGone(err, [gone.id]);
-        fail(err);
+        deleteFailed(err, [gone.id]);
       }
     } finally {
       setBusy(false);
@@ -916,8 +950,7 @@ export function ProductsList({
       if (categoryGone(err)) await categoryIsGone(gone);
       else if (deleteProducts && categoryChanged(err)) await askCategoryAgain(gone, err);
       else {
-        mayBeGone(err, [gone.id, ...(named ?? [])]);
-        fail(err);
+        deleteFailed(err, [gone.id, ...(named ?? [])]);
       }
     } finally {
       setBusy(false);
@@ -1819,9 +1852,7 @@ export function ProductsList({
       {error === t('shelfMayBeOld') && !deleting && !deletingCategory && !bulkEditOpen ? (
         <div className="banner banner-danger mnu-notice" role="alert">
           <span>{error}</span>
-          <button type="button" className="mnu-undo" disabled={reading} onClick={() => readIfOwed.current()}>
-            {t('sizesList.retry')}
-          </button>
+          {tryAgain}
         </div>
       ) : null}
       {importNote ? (
@@ -1881,8 +1912,8 @@ export function ProductsList({
           confirmLabel={t('deletePermanently', { action: t('delete') })}
           tone="danger"
           busy={busy}
-          held={readFirst.held}
-          error={error}
+          held={readFirst.held || (lost && reading)}
+          error={refusal}
           onConfirm={() => void remove()}
           onCancel={() => {
             setDeleting(null);
@@ -1944,8 +1975,8 @@ export function ProductsList({
           }
           tone="danger"
           busy={busy}
-          held={readFirst.held}
-          error={error}
+          held={readFirst.held || (lost && reading)}
+          error={refusal}
           onConfirm={() => void removeCategory(deletingCategory.count > 0)}
           onCancel={() => {
             setDeletingCategory(null);

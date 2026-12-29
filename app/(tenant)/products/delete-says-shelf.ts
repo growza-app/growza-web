@@ -98,16 +98,18 @@ const withSizesRead = (product: OnShelf, sizes: SizesRead | null): OnShelf => {
 /**
  * What a question about these products shows, sent with their delete. The keys are added up as the API adds them (`oneShelfKey`,
  * products.ts): one short key however many products there are, in any order. A product without one (an API from before the key, or a
- * count this screen changed itself): the pieces alone.
+ * count this screen changed itself): the pieces, and their worth where the line can say it.
  */
 export function shelfShown(products: readonly OnShelf[]): ShelfShown {
-  const { pieces } = shelfGoing(products);
+  const { pieces, worthMinor, noCost } = shelfGoing(products);
+  // Every piece has a cost or is one of `noCost`: with neither, this login or this API says nothing of cost.
+  const worth = worthMinor !== null ? { worthMinor } : noCost > 0 ? { worthMinor: 0 } : {};
   let sum = 0;
   for (const { shelfKey } of products) {
-    if (shelfKey === undefined) return { pieces };
+    if (shelfKey === undefined) return { pieces, ...worth };
     sum = (sum + parseInt(shelfKey, 16)) % 2 ** 48;
   }
-  return { pieces, shelfKey: sum.toString(16).padStart(12, '0') };
+  return { pieces, ...worth, shelfKey: sum.toString(16).padStart(12, '0') };
 }
 
 /**
