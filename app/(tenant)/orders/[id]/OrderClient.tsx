@@ -17,7 +17,7 @@ import { ReturnProductSheet, type ReturnableSaleBill } from '../../sales/ReturnP
 import { KNOWN_STATES } from '../../lib/orders-filter';
 import { useAreas, useSession, useWritable } from '../../components/SessionProvider';
 import { computeReturnWindow } from '../../sales/sales-helpers';
-import { returnReasonKey } from '../../lib/return-reasons';
+import { returnReasonShown } from '../../lib/return-reasons';
 import { intlLocale } from '../../lib/format';
 import { SwapSizeSheet } from './SwapSizeSheet';
 import { EditBillSheet } from '../../components/EditBillSheet';
@@ -466,12 +466,13 @@ export function OrderClient({
             <section className="ord-d-block" aria-label={t('detail.returnsTitle')}>
               <h2>{t('detail.returnsTitle')}</h2>
               <ul className="ord-d-lines">
-                {(order.returns ?? []).map((r) => (
+                {/* The words typed in the "Reason" box win over "No reason given" and "Something else"; a picked reason keeps its name beside them. */}
+                {(order.returns ?? []).map((r) => ({ r, why: returnReasonShown(r) })).map(({ r, why }) => (
                   <li key={`${r.at}-${r.kind}-${r.reasonCode ?? ''}-${r.units}`}>
                     <span className="ord-d-line-name">
                       {r.kind === 'undelivered' ? t('detail.undelivered') : t('detail.customerReturn')}
-                      {r.kind === 'customer' ? <span className="ord-d-quiet"> · {t(`returnReasons.${returnReasonKey(r.reasonCode)}`)}</span> : null}
-                      {r.reasonText && r.reasonCode === 'other' ? <span className="ord-d-quiet"> · {r.reasonText}</span> : null}
+                      {r.kind === 'customer' && why.key ? <span className="ord-d-quiet"> · {t(`returnReasons.${why.key}`)}</span> : null}
+                      {why.words ? <span className="ord-d-quiet"> · {why.words}</span> : null}
                       {counted && !r.restocked ? <span className="ord-d-quiet"> · {t('detail.notRestocked')}</span> : null}
                       {r.saleableDefaulted ? <span className="ord-d-quiet"> · {t('detail.saleableAssumed')}</span> : null}
                       {/* Owner, 2026-11-14 (returns QA, loophole 2) — who gave it back: their name, else their role. */}
