@@ -3,7 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, formatMoney, type DiningArea, type DiningTable, type OrderDetail } from '../lib/api';
-import { settleOnce, whyNotSettled } from '../lib/sent-again';
+import { refusedForNow, settleOnce, whyNotSettled } from '../lib/sent-again';
 import { useDialog } from '../../shared/a11y/useDialog';
 import { useBackCloses } from '../lib/use-back-closes';
 import { useScrimDismiss } from '../../shared/a11y/scrim-dismiss';
@@ -216,8 +216,11 @@ export function TableBillSheet({
         // On the bill now: a payment sent again does not name them again, which a paid bill refuses.
         nameGiven.current = true;
       }
-      await settleOnce(saleId, { paymentMode: mode }).catch((e: unknown) => {
-        throw new ApiError(e instanceof ApiError ? e.status : 408, whyNotSettled(saleId, e, tPay));
+      await settleOnce(saleId, { paymentMode: mode, dueMinor: totalMinor }).catch(async (e: unknown) => {
+        const why = whyNotSettled(saleId, e, tPay);
+        // QA 2026-12-29 — the dishes and the total under the refusal are the bill's as it is now.
+        if (refusedForNow(e)) await read();
+        throw new ApiError(e instanceof ApiError ? e.status : 408, why);
       });
     }, 'done', t('paidOk', { table: table.name, amount: money(totalMinor) }));
 

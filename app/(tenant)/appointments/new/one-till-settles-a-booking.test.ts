@@ -55,7 +55,8 @@ describe('one till settles a booking too', () => {
   it('fills the screen in from the booking, at the price it was booked at', () => {
     expect(flow).toMatch(/const visitFilled = useRef\(false\);/);
     // The booking carries its own name and price: a catalogue rise does not change what the client was quoted.
-    expect(flow).toMatch(/priceMinor: Number\(a\.priceMinor \?\? 0\),/);
+    expect(flow).toContain('setLines(bookedLines(legs, nv.combo));');
+    expect(readFileSync(resolve(here, 'booked-lines.ts'), 'utf8')).toContain('priceMinor: Number(a.priceMinor ?? 0) };');
     // Review, 2026-12-29 — with their number, for a client who is a number alone, on a login that may open Clients: it said "No name".
     expect(flow).toContain("setClient({ kind: 'named', name: visit.appointment.customerName ?? '', phone: seesClients ? (visit.appointment.customerPhone ?? null) : null });");
     expect(flow).toContain("const seesClients = useMayUse('clients.list');");
@@ -82,7 +83,7 @@ describe('one till settles a booking too', () => {
     // did not have is cancelled, which releases its chair.
     expect(flow).toMatch(/groupMembers\.push\(\{ appointmentId: id, paidAmountMinor: amounts\[i\]!/);
     expect(flow).toMatch(/extraServices\.push\(\{ serviceId: l\.serviceId, paidAmountMinor: amounts\[i\]!/);
-    expect(flow).toMatch(/const cancelMemberIds = \[\.\.\.left\.values\(\)\]\.flat\(\)\.filter\(\(id\) => id !== visit\.appointment\.id\);/);
+    expect(flow).toMatch(/const cancelMemberIds = cancelled\.filter\(\(id\) => id !== visit\.appointment\.id\);/);
     // The walk-in's own write is untouched beside it.
     expect(flow).toMatch(/api\.recordCounterSale\(/);
   });

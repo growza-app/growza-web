@@ -153,6 +153,10 @@ export interface QueueEntry {
   serviceIds: string[];
   serviceNames: string[];
   offerId: string | null;
+  /** QA 2026-12-29 — the package it was issued with: its name, and its price and services as they were then. Absent from an older API. */
+  offerTitle?: string | null;
+  comboPriceMinor?: string | null;
+  offerServiceIds?: string[] | null;
   /** When they were added — which is when they arrived. */
   addedAt: string;
   /** Jira GRW-284 — the number the client is told, per branch per day. */

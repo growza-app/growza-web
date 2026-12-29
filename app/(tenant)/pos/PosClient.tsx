@@ -16,6 +16,7 @@ import { PrinterButton, PrinterSheet, TillPrintActions, useTicketPrinter, type O
 import type { KitchenSlips, VisitRewards } from '../lib/api-types';
 import { receiptRewardsFrom } from '../lib/receipt-rewards';
 import { slipsOf } from '../lib/print/from-api';
+import { useTooLong } from '../lib/use-too-long';
 import { PaymentDone } from '../components/PaymentDone';
 import { DiscountSheet } from '../appointments/new/DiscountSheet';
 import { FreeBillReason } from '../appointments/new/FreeBillReason';
@@ -41,7 +42,7 @@ import { thankYouFrom } from '../lib/social-links';
 import { ANSWER_LIMIT_MS } from '../lib/answer-limit';
 import { billGoesByNumber, billNumberWithin, tokenOnBill } from '../lib/bill-number';
 import { useOnline } from '../lib/offline-till';
-import { settleOnce, whyNotSettled } from '../lib/sent-again';
+import { billChanged, refusedForNow, settleOnce, whyNotSettled } from '../lib/sent-again';
 import { useNewVisitCopy } from '../lib/use-copy';
 import { useRewardQuote } from '../lib/use-reward-quote';
 import { useBillOffers } from '../lib/use-bill-offers';
@@ -57,6 +58,9 @@ import {
   formatTokenNo,
   guestKept,
   guestWhoStays,
+  billMoved,
+  billReadAgain,
+  dishesMinor,
   mayChangeGuest,
   namedAtTable,
   nameOnBill,
@@ -66,6 +70,7 @@ import {
   type PosMode,
   calledBy,
   payingFor,
+  percentAgain,
   rungUpItems,
   saysDrawn,
   settledOff,
@@ -139,6 +144,7 @@ function QueueTokenPayScreen({
   onBack,
   onSettle,
   onPrintAgain,
+  onBillMoved,
   byNameOnly = false,
   guestSkipped = false,
 }: {
@@ -181,6 +187,8 @@ function QueueTokenPayScreen({
    * typed here): print it again, with what is being given. Resolves once the print has been asked for.
    */
   onPrintAgain?: (held: { couponCode?: string; discountMinor?: number }) => Promise<void>;
+  /** Review, 2026-12-29 — the quote is of another bill than the dishes here: read it again. False: it could not be read. */
+  onBillMoved: () => Promise<boolean>;
 }) {
   const tPay = useTranslations('payFlow');
   const tc = useTranslations('chrome');
@@ -204,7 +212,7 @@ function QueueTokenPayScreen({
   // QA of the overnight stack (item 7) — bumped after the bill is printed again, so the quote says whether the paper is current.
   const [printedAgain, setPrintedAgain] = useState(0);
   const [printingAgain, setPrintingAgain] = useState(false);
-  const offers = useBillOffers({ saleId: token.id, couponCode: byNameOnly ? null : couponCode, discountMinor: byNameOnly ? 0 : billOff.offMinor, redeemMinor: redeemMinorAsked }, printedAgain);
+  const offers = useBillOffers({ saleId: token.id, couponCode: byNameOnly ? null : couponCode, discountMinor: byNameOnly ? 0 : billOff.offMinor, redeemMinor: redeemMinorAsked }, printedAgain + (token.readAgain ?? 0));
   const offMinor = offers.couponKept ? (offers.coupon?.offMinor ?? 0) : billOff.offMinor;
   /*
    * Review of the overnight stack (item 1) — the bill before the GST added on top, as the server quotes it: the order's
@@ -212,17 +220,46 @@ function QueueTokenPayScreen({
    * asked of the wrong figure. Until the first quote is in, the order's total (the payment is held while it is asked).
    */
   const foodMinor = offers.billMinor ?? token.totalMinor;
+  // QA 2026-12-29 — "10% off" of a bill that has changed since is 10% of the bill as it is now.
+  const quotedMinor = offers.billMinor;
+  useEffect(() => {
+    if (quotedMinor !== null) setBillOff((was) => percentAgain(was, quotedMinor));
+  }, [quotedMinor]);
+  /*
+   * Review, 2026-12-29 — a dish added on another device since this screen was drawn moved the total by itself, with the first
+   * quote or a discount typed: ₹360 to pay, one dish known. The dishes are read again first, and no way of paying is open until then.
+   */
+  const moved = billMoved(token, quotedMinor);
+  const [readTries, setReadTries] = useState(0);
+  const [readFailed, setReadFailed] = useState(false);
+  const readLate = useTooLong(moved ? `${readTries}:${token.readAgain ?? 0}` : null);
+  const notRead = moved && (readFailed || readLate);
+  const readBill = useRef(onBillMoved);
+  readBill.current = onBillMoved;
+  const paying = saving !== null;
+  useEffect(() => {
+    if (!moved || paying) return;
+    let live = true;
+    setReadFailed(false);
+    void readBill.current().then((read) => live && !read && setReadFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [moved, paying, readTries]);
   // Jira GRW-736 — GST added on top: the server works it out after the discount and the points, and says what is due.
   const billMinor = Math.max(0, foodMinor - offMinor);
   const { rewards, usePoints, toggle: toggleRedeem, redeemPoints, redeemMinor: discountMinor, checking: pointsChecking, late: pointsLate, askAgain: askPointsAgain } = useRewardQuote(token.customerId, billMinor);
   // Jira GRW-735 — and while a typed coupon is being asked about: its amount is not known yet.
   // And while a ₹0 order is being asked about: whether it is a free bill, the owner's to close.
-  const checking = pointsChecking || (token.totalMinor <= 0 && offers.checking) || (couponCode !== null && offers.checking) || (offers.taxOnTop && (offers.checking || redeemMinorAsked !== discountMinor));
+  // QA 2026-12-29 — and while a changed bill is asked about, or the GST left after a discount: the total shown is the one sent.
+  const reworked = Boolean(token.readAgain) || (token.items.some((i) => i.tax) && (billOff.offMinor > 0 || discountMinor > 0));
+  const checking = moved || pointsChecking || (reworked && offers.checking) || (token.totalMinor <= 0 && offers.checking) || (couponCode !== null && offers.checking) || (offers.taxOnTop && (offers.checking || redeemMinorAsked !== discountMinor));
   // QA 2026-12-29 — the ways of paying stay shut while a quote is asked: one that never answers is said, and asked again when told to.
-  const quoteLate = pointsLate || ((couponCode !== null || token.totalMinor <= 0) && offers.late);
+  const quoteLate = notRead || pointsLate || ((couponCode !== null || token.totalMinor <= 0 || reworked) && offers.late);
   const askQuoteAgain = () => {
+    if (notRead) setReadTries((n) => n + 1);
     if (pointsLate) askPointsAgain();
-    if (offers.late) offers.askAgain();
+    if (offers.late || notRead) offers.askAgain();
   };
   // `error` first: a payment that may already be saved is not one of which nothing was saved.
   const said = error ?? (quoteLate ? tPay('noQuote') : null);
@@ -306,15 +343,28 @@ function QueueTokenPayScreen({
   };
 
   const dueLine = (
-    <p className="pf-how-total">
-      <span className="pf-how-total-label">{tPay('total')}</span>
-      <strong>{money(dueMinor)}</strong>
-      {discountMinor > 0 ? (
-        <span className="pf-how-total-off">
-          {tPay('rewards.wasOff', { bill: money(billMinor), amount: money(discountMinor) })}
-        </span>
+    <>
+      <p className="pf-how-total">
+        <span className="pf-how-total-label">{tPay('total')}</span>
+        <strong>{money(dueMinor)}</strong>
+        {discountMinor > 0 ? (
+          <span className="pf-how-total-off">
+            {tPay('rewards.wasOff', { bill: money(billMinor), amount: money(discountMinor) })}
+          </span>
+        ) : null}
+      </p>
+      {/* QA 2026-12-29 — the bill changed under this screen: what is on it now. */}
+      {token.readAgain ? (
+        <ul className="pf-bill-now" aria-label={tPay('billNow')}>
+          {token.items.filter((i) => !i.tax).map((i, n) => (
+            <li key={n}>
+              <span>{i.qty}× {i.name}</span>
+              <span>{money(i.paidMinor)}</span>
+            </li>
+          ))}
+        </ul>
       ) : null}
-    </p>
+    </>
   );
 
   if (qrStep && paymentQr) {
@@ -1116,6 +1166,23 @@ export function PosClient({
     setMode('sell');
   }, []);
 
+  /** An unpaid order's bill as it is now, or null when it could not be read (`payTable` reads a table's the same two ways). */
+  const billNow = useCallback(
+    async (saleId: string): Promise<PosDailyToken | null> => {
+      try {
+        if (waiter) return tableBillToken(await api.order(saleId), '');
+        const rows = await api.appointments(todayISO, todayISO, undefined, undefined, { includeSales: 'queue' });
+        setTodayRows(rows);
+        const legs = rows.filter((r) => (r.bookingGroupId ?? r.id) === saleId).map((r) => ({ ...r, tableName: null }));
+        const tk = buildDailyTokens(legs, location, {}, Date.now())[0];
+        return tk?.paymentPending ? tk : null;
+      } catch {
+        return null;
+      }
+    },
+    [waiter, todayISO, location],
+  );
+
   const settleAndCompleteToken = useCallback(
     async (
       tk: PosDailyToken,
@@ -1143,6 +1210,8 @@ export function PosClient({
         // QA 2026-12-29 — its answer lost, the same payment again is answered as taken: the paid screen and the receipt of that bill.
         const settled = await settleOnce(tk.id, {
           paymentMode: chosen,
+          // QA 2026-12-29 — the total on this screen: an order changed on another device since is refused, never charged unseen.
+          dueMinor: ways.reduce((n, w) => n + w.amountMinor, 0),
           ...(ways.length > 1 ? { payments: ways } : {}),
           // Jira GRW-735 — a kept coupon goes by its code, never with the discount beside it (they do not stack).
           ...(billOff.couponCode ? { couponCode: billOff.couponCode } : billOff.offMinor > 0 ? { discountMinor: billOff.offMinor } : {}),
@@ -1289,6 +1358,14 @@ export function PosClient({
         });
       } catch (e) {
         setSettleError(whyNotSettled(tk.id, e, tPay));
+        if (refusedForNow(e)) {
+          const now = await billNow(tk.id);
+          if (now && (billChanged(e) || now.totalMinor !== tk.totalMinor)) {
+            setPayingToken((prev) => (prev && prev.id === tk.id ? billReadAgain(prev, now) : prev));
+            // Refused for another reason (a discount above what is left of the bill), and the bill has changed too: both are said.
+            if (!billChanged(e)) setSettleError(`${tPay('billChanged')} ${whyNotSettled(tk.id, e, tPay)}`);
+          }
+        }
       } finally {
         setSettlingMode(null);
       }
@@ -1296,6 +1373,7 @@ export function PosClient({
     [
       settlingMode,
       setTokenState,
+      billNow,
       loadTodayTokens,
       t,
       tPay,
@@ -2098,6 +2176,12 @@ export function PosClient({
               setGuestSkippedFor(null);
               setSettleError(null);
               setPayingTable(null);
+            }}
+            onBillMoved={async () => {
+              const now = await billNow(payingToken.id);
+              if (!now || !billMoved(payingToken, dishesMinor(now))) return false;
+              setPayingToken((prev) => (prev && prev.id === payingToken.id ? billReadAgain(prev, now) : prev));
+              return true;
             }}
             byNameOnly={waiter}
             guestSkipped={payingTable === null && guestSkippedFor === payingToken.id}

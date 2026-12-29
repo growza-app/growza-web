@@ -44,6 +44,7 @@ import { guestFromPhoneBook, hasPhoneBook, type PhoneBookOutcome } from '../../l
 import { Keypad } from './Keypad';
 import { ServiceSheet } from '../../components/ServiceSheet';
 import { BillCard, BillRows, lineKey, lineMinor, type BillLine as Line } from './BillCard';
+import { bookedLines, heldBookedLines, payBooked, tokenLines } from './booked-lines';
 import { joinRow, offersOnBill, priceRow, rowPiece, spread, worthMinor } from './row-price';
 import { PosBillRows } from './PosBillRows';
 import { DeskServiceGrid } from './DeskServiceGrid';
@@ -686,7 +687,7 @@ export function PayFlow({
       .catch(() => {
         if (!gone) setServices([]);
       });
-    if (wide && !visit) {
+    if (wide) {
       void api
         .offers(location)
         .then((rows) => {
@@ -788,8 +789,7 @@ export function PayFlow({
   useEffect(() => {
     if (!token || tokenFilled.current || !services) return;
     tokenFilled.current = true;
-    const byId = new Map(services.map((s) => [s.id, s]));
-    setLines(token.serviceIds.map((id) => byId.get(id)).filter((s): s is Service => Boolean(s)).map(toLine));
+    setLines(tokenLines(token, services, nv.combo));
   }, [token, services]);
 
   const toLine = (s: Service): Line => ({ serviceId: s.id, name: s.name, priceMinor: Number(s.priceMinor ?? 0) });
@@ -813,13 +813,7 @@ export function PayFlow({
     if (!visit || visitFilled.current) return;
     visitFilled.current = true;
     const legs = [visit.appointment, ...visit.legs];
-    setLines(
-      legs.map((a) => ({
-        serviceId: a.serviceId ?? '',
-        name: a.serviceName ?? '',
-        priceMinor: Number(a.priceMinor ?? 0),
-      })),
-    );
+    setLines(bookedLines(legs, nv.combo));
     // Review, 2026-12-29 — a client who is a number alone is shown by it, on a login that may open Clients. Shown, never sent.
     setClient({ kind: 'named', name: visit.appointment.customerName ?? '', phone: seesClients ? (visit.appointment.customerPhone ?? null) : null });
   }, [visit, seesClients]);
@@ -1361,6 +1355,8 @@ export function PayFlow({
     id: string; heldAt: number; client: Client; lines: Line[]; override: number | null; from?: string; orderNo?: string;
     key?: string; lost?: LostSend['words']; refused?: string; tab?: typeof orderTab; table?: typeof atTable; guests?: number | null;
     points?: HeldPoints; stylistId?: string | null; coupon?: { code: string; lost: string | null; won?: 'coupon' | 'same' | null }; offers?: OffersAnswer; visit?: typeof visit; token?: typeof token;
+    /** Review 2026-12-29 — its lines say which package they are of. A booking's bill held by an older till does not (`heldBookedLines`). */
+    packaged?: true;
   };
   /** QA 2026-12-29 — a held bill that may be saved: its answer was lost, or it was refused because an earlier version of it is. */
   const heldAs = (h?: HeldBill): LostSend['words'] | undefined => h?.lost ?? (h?.refused ? (h.table ? 'noAnswerTable' : 'noAnswer') : undefined);
@@ -1384,7 +1380,7 @@ export function PayFlow({
     return {
       id: newAttemptKey(), heldAt: heldStamp(), client, lines, override, from: orderFrom, orderNo: appOrderNo,
       key: attemptKey, lost: lostWords, refused: refusedWords, tab: orderTab, table: atTable, guests,
-      points: holdPoints(sent), stylistId, visit, token,
+      points: holdPoints(sent), stylistId, visit, token, packaged: true,
       coupon: couponCode !== null ? { code: couponCode, lost: couponLost, won: couponWon } : undefined,
       offers: billOffers.hold(sent),
     };
@@ -1447,7 +1443,7 @@ export function PayFlow({
     // A bill on the till now takes its place: it was dropped without a word.
     setHeldBills((prev) => [...(lines.length > 0 ? [heldNow()] : []), ...prev.filter((h) => h.id !== id)]);
     setClient(found.client);
-    setLines(found.lines);
+    setLines(found.visit && !found.packaged ? heldBookedLines(found.lines, [found.visit.appointment, ...found.visit.legs], nv.combo, Boolean(heldAs(found))) : found.lines);
     packageSeq.current += found.lines.length; // a package picked next is never taken for one of these
     resumePoints(found.points);
     // The offers are asked with the points on the bill: from the first moment those it was sent with, or its own answer would not fit it.
@@ -1734,27 +1730,23 @@ export function PayFlow({
        *
        * `checkout` takes the ORIGINAL leg's amount directly and everything else as `extraServices`; a leg of
        * the booking the client did not have is `cancelMemberIds`, which releases its chair. The booked legs
-       * still on the bill are matched by service, so a line the desk removed cancels rather than lingering.
+       * still on the bill are matched by service and package (`payBooked`), so a line the desk removed cancels rather than lingering.
        */
       const settled = visit
         ? await (async () => {
-            const booked = [visit.appointment, ...visit.legs];
-            const left = new Map<string, string[]>();
-            for (const a of booked) left.set(a.serviceId ?? '', [...(left.get(a.serviceId ?? '') ?? []), a.id]);
-            const take = (serviceId: string) => left.get(serviceId)?.shift() ?? null;
+            const { legIds, cancelled } = payBooked(lines, [visit.appointment, ...visit.legs]);
             // The leg the checkout is addressed to keeps its own amount; anything matched after it rides as a group member.
-            const originalIdx = lines.findIndex((l) => l.serviceId === visit.appointment.serviceId);
-            if (originalIdx >= 0) take(visit.appointment.serviceId ?? '');
+            const originalIdx = legIds.indexOf(visit.appointment.id);
             const groupMembers: Array<{ appointmentId: string; paidAmountMinor: number; schedulableId?: string }> = [];
-            const extraServices: Array<{ serviceId: string; paidAmountMinor: number; schedulableId?: string }> = [];
+            const extraServices: Array<{ serviceId: string; paidAmountMinor: number; schedulableId?: string; offerId?: string }> = [];
             lines.forEach((l, i) => {
               if (i === originalIdx || l.product) return;
-              const id = take(l.serviceId);
+              const id = legIds[i];
               if (id) groupMembers.push({ appointmentId: id, paidAmountMinor: amounts[i]!, ...(stylistId ? { schedulableId: stylistId } : {}) });
-              else extraServices.push({ serviceId: l.serviceId, paidAmountMinor: amounts[i]!, ...(stylistId ? { schedulableId: stylistId } : {}) });
+              else extraServices.push({ serviceId: l.serviceId, paidAmountMinor: amounts[i]!, ...(l.pkg ? { offerId: l.pkg.id } : {}), ...(stylistId ? { schedulableId: stylistId } : {}) });
             });
             // Whatever of the booking nobody claimed: the client did not have it.
-            const cancelMemberIds = [...left.values()].flat().filter((id) => id !== visit.appointment.id);
+            const cancelMemberIds = cancelled.filter((id) => id !== visit.appointment.id);
             const r = await guard((confirmed) =>
               api.checkout(visit.appointment.id, {
                 ...(originalIdx >= 0 ? { paidAmountMinor: amounts[originalIdx]! } : {}),

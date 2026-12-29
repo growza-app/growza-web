@@ -19,7 +19,7 @@ describe('the Queue says when the printed bill is out of date, and prints it aga
   it('reads the quote’s printedOutOfDate, and asks again after a print', () => {
     expect(hook).toContain('printedOutOfDate: Boolean(fresh?.printedOutOfDate),');
     expect(hook).toContain('export function useBillOffers(ask: OffersAsk, again = 0) {');
-    expect(pos).toMatch(/useBillOffers\(\{ saleId: token\.id,[^\n]*\}, printedAgain\);/);
+    expect(pos).toMatch(/useBillOffers\(\{ saleId: token\.id,[^\n]*\}, printedAgain \+ \(token\.readAgain \?\? 0\)\);/);
   });
 
   it('shows the sentence and a 44px Print bill only while the paper is out of date', () => {
