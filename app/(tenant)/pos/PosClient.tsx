@@ -581,6 +581,7 @@ function QueueTokenPayScreen({
           value={splitAmount}
           hint={tPay('split.restHint')}
           problem={splitOver ? tPay('split.overBill', { amount: money(splitTyped), due: money(dueMinor) }) : splitZero ? tPay('split.zero') : null}
+          zero
           onChange={setSplitAmount}
           onDone={() => {
             if (splitOver || splitZero) return;

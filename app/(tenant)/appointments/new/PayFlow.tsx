@@ -2802,6 +2802,7 @@ export function PayFlow({
         value={splitAmount}
         hint={t('split.restHint')}
         problem={splitOver ? t('split.overBill', { amount: money(splitTyped), due: money(dueMinor) }) : splitZero ? t('split.zero') : null}
+        zero
         onChange={setSplitAmount}
         onDone={() => {
           if (splitOver || splitZero) return;

@@ -1,3 +1,4 @@
+import { pushDigit } from '../appointments/new/Keypad';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -250,6 +251,14 @@ describe('10 — "Paid two ways" with more than the bill typed', () => {
     expect(done.indexOf('if (splitOver || splitZero) return;')).toBeLessThan(done.indexOf('setSplitKeypad(null);'));
     expect(src).toContain('const splitOver = splitTyped > dueMinor;');
     expect(src).toContain("const splitZero = splitAmount !== '' && splitTyped <= 0;");
+  });
+  it('the keypad tells a typed 0, and the next digit takes its place; elsewhere a first 0 is dropped as before', () => {
+    expect(pushDigit('', '0', 7, true)).toBe('0');
+    expect(pushDigit('0', '0', 7, true)).toBe('0');
+    expect(pushDigit('0', '5', 7, true)).toBe('5');
+    expect(pushDigit('', '0', 7)).toBe('');
+    expect(pushDigit('5', '0', 7)).toBe('50');
+    for (const src of [till, pos]) expect(src.slice(src.indexOf("split.howMuch'"), src.indexOf('/>', src.indexOf("split.howMuch'")))).toMatch(/\n\s+zero\n/);
   });
   it('exactly the bill: one way, and the wide till waits for Complete sale', () => {
     expect(till).toMatch(/if \(minor === dueMinor\) \{\s*setFirstWay\(null\);[^{}]*if \(productsOnly && wide\) setSelectedMode\(mode\);\s*else void pay\(mode\);\s*return;/);

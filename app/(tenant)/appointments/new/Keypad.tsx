@@ -59,9 +59,11 @@ export function useTypedDigits(onDigit: (d: string) => void, onBackspace: () => 
   }, [onDigit, onBackspace, onDone, active]);
 }
 
-/** One more digit, or the same value when there is no room: a leading zero never starts a figure. */
+/** One more digit, or the same value when there is no room: a leading zero never starts a figure, but where 0 is itself an answer
+ *  (`leadingZero`) it stays until another digit takes its place. */
 export function pushDigit(value: string, digit: string, max: number, leadingZero = false): string {
   if (!leadingZero && value === '' && digit === '0') return value;
+  if (value === '0') return digit;
   if (value.length >= max) return value;
   return value + digit;
 }
@@ -72,6 +74,7 @@ export function Keypad({
   value,
   hint,
   problem = null,
+  zero = false,
   onChange,
   onDone,
   onClose,
@@ -83,6 +86,8 @@ export function Keypad({
   hint: string | null;
   /** Why this figure cannot be taken, in place of the hint and read out: ✓ does nothing while it stands. */
   problem?: string | null;
+  /** A typed 0 is told to the caller, not dropped: Done on it would look like Done on nothing. */
+  zero?: boolean;
   onChange: (next: string) => void;
   onDone: () => void;
   onClose: () => void;
@@ -93,7 +98,7 @@ export function Keypad({
   useDialog(ref, { onClose, initialFocus: 'container' });
   // Seven digits is ₹99,99,999 — more than any one bill.
   useTypedDigits(
-    (d) => onChange(pushDigit(value, d, 7)),
+    (d) => onChange(pushDigit(value, d, 7, zero)),
     () => onChange(value.slice(0, -1)),
     onDone,
   );
@@ -121,7 +126,7 @@ export function Keypad({
         ) : hint ? (
           <p className="pf-keypad-hint">{hint}</p>
         ) : null}
-        <Keys onDigit={(d) => onChange(pushDigit(value, d, 7))} onBackspace={() => onChange(value.slice(0, -1))} onDone={onDone} />
+        <Keys onDigit={(d) => onChange(pushDigit(value, d, 7, zero))} onBackspace={() => onChange(value.slice(0, -1))} onDone={onDone} />
       </div>
     </div>
   );
