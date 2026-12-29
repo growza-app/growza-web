@@ -233,11 +233,12 @@ export async function nextToken(tx: IDBTransaction, at: { branch: string; day: s
 }
 
 /**
- * Tries that failed and may still land: the till said "could not save", so they are taken off before anything is sent, and are never
- * listed. Each by its bill AND its moment, so the same bill kept by another tab is not touched. In `localStorage` too, for a reload.
+ * Writes that failed and may still land: the till said "could not save", so they are taken off before anything is sent, and are never
+ * listed. Each is one WRITE, by its own id, not one bill: tapped again the bill is written anew, and no tab's older mark fits it.
+ * In `localStorage` too, for a reload.
  */
 const unsaved = new Set<string>();
-const tryOf = (b: { id: string; takenAt: string }) => `${b.id} ${b.takenAt}`;
+const tryOf = (b: { id: string; write?: string }) => `${b.id} ${b.write}`;
 function readUnsaved(): Set<string> {
   return new Set([...unsaved, ...(readLocal(UNSAVED) ?? '').split('\n').filter(Boolean)]);
 }
@@ -253,21 +254,16 @@ function setUnsaved(change: (tries: Set<string>) => void): void {
 async function takeBack(): Promise<void> {
   const tries = [...readUnsaved()];
   if (tries.length === 0) return;
-  const settled = await run(['bills', 'counters'], 'readwrite', async (tx) => {
-    const over: string[] = [];
+  await run(['bills', 'counters'], 'readwrite', async (tx) => {
     for (const t of tries) {
       const had = await get<BillRow>(tx, 'bills', t.slice(0, t.lastIndexOf(' ')));
-      // Tapped again meanwhile (`keep` takes it off the list before it writes): it is a kept bill now.
-      if (!readUnsaved().has(t)) continue;
-      over.push(t);
       if (!had || tryOf(had) !== t) continue;
       await drop(tx, 'bills', had.id);
       const count = await get<Counter>(tx, 'counters', [had.branch, had.day ?? '', had.token.replace(/\d+$/, '')]);
       if (count && count.n === had.tokenNo) await put(tx, 'counters', { ...count, n: count.n - 1 });
     }
-    return over;
   });
-  setUnsaved((all) => settled.forEach((t) => all.delete(t)));
+  setUnsaved((all) => tries.forEach((t) => all.delete(t)));
 }
 
 /**
@@ -285,55 +281,57 @@ export async function keep(bill: NewBill): Promise<KeepResult> {
   const count = Number(readLocal(oldCountKey(branch, day)) ?? 0);
   const floor = Number.isInteger(count) && count > 0 ? count : 0;
   const from = performance.now();
-  // This tap decides: what an earlier try of this bill left is not taken off under it.
-  const earlier = [...readUnsaved()].filter((t) => t.startsWith(`${id} `));
-  if (earlier.length > 0) setUnsaved((all) => earlier.forEach((t) => all.delete(t)));
+  const failed = readUnsaved();
   owed.delete(id);
-  const notKept = (mine: string[] = []) => {
-    if (earlier.length + mine.length > 0) setUnsaved((all) => [...earlier, ...mine].forEach((t) => all.add(t)));
-  };
+  /** Kept before, as far as this tab knows: then a failure now takes nothing off. */
+  let before = false;
   let row: BillRow | undefined;
-  let at: { tokenNo: number; token: string; changed?: true };
+  let at: { tokenNo: number; token: string; changed: boolean };
   try {
     at = await run(['bills', 'counters'], 'readwrite', async (tx) => {
       const had = await get<BillRow>(tx, 'bills', id);
-      if (had && sameBill(had.json, bill)) return { tokenNo: had.tokenNo ?? 0, token: had.token };
-      if (had && !earlier.includes(tryOf(had))) return { tokenNo: 0, token: had.token, changed: true as const };
+      const same = had !== undefined && sameBill(had.json, bill);
+      before = had !== undefined && !failed.has(tryOf(had));
+      if (had && (same || before)) {
+        // As it was, by a write of its own: another tab may hold the last one as failed, and would take it off.
+        row = { ...had, write: crypto.randomUUID() };
+        await put(tx, 'bills', row);
+        return { tokenNo: had.tokenNo ?? 0, token: had.token, changed: !same };
+      }
       const tokenNo = had?.tokenNo ?? (await nextToken(tx, { branch, day, letter, floor }));
       const kept: KeptBill = { v: 1, app: process.env.APP_VERSION ?? 'dev', ...what, tokenNo, body: bodyFor(tokenNo) };
       row = {
         id, tenantId: bill.tenantId, branch, day, tokenNo, token: offlineTokenOf(letter, tokenNo), takenAt: bill.takenAt, totalMinor: bill.totalMinor,
-        state: 'waiting', json: JSON.stringify(kept),
+        state: 'waiting', write: crypto.randomUUID(), json: JSON.stringify(kept),
       };
       await put(tx, 'bills', row);
-      return { tokenNo, token: row.token };
+      return { tokenNo, token: row.token, changed: false };
     });
-    if (at.changed) {
-      notKept();
-      return { ok: false, why: 'changed', token: at.token };
-    }
     // FR-2 — read back, in a transaction of its own. Another tab may have sent it by now: then it is in `gone`.
     const { token } = at;
     const there = await run(['bills', 'gone'], 'readonly', async (tx) => {
       const found = await get<BillRow>(tx, 'bills', id);
-      return found ? found.token === token && (row ? found.json === row.json : readRow(found) !== null) : Boolean(await get(tx, 'gone', id));
+      return found ? found.token === token && found.json === row?.json : Boolean(await get(tx, 'gone', id));
     });
     if (!there) throw new Error('Not read back');
   } catch (e) {
-    notKept(row && [tryOf(row)]);
+    if (row && !before) {
+      const mine = tryOf(row);
+      setUnsaved((all) => all.add(mine));
+    }
     if (e instanceof Error && e.message === TOKENS_USED) return { ok: false, why: 'tokens_used' };
     await takeBack().catch(() => undefined);
     return { ok: false, why: 'write_failed' };
   }
   // A tab from before the update counts on from here.
-  if (row || earlier.length > 0) writeLocal(oldCountKey(branch, day), String(Math.max(floor, at.tokenNo)));
+  if (row?.day === day) writeLocal(oldCountKey(branch, day), String(Math.max(floor, at.tokenNo)));
   announce();
   try {
     performance.measure('offline-bill-keep', { start: from }); // under 100 ms with 200 bills waiting (Playwright reads it)
   } catch {
     // An old browser cannot measure; the bill is kept.
   }
-  return { ok: true, tokenNo: at.tokenNo, token: at.token };
+  return at.changed ? { ok: false, why: 'changed', token: at.token } : { ok: true, tokenNo: at.tokenNo, token: at.token };
 }
 
 /* ---------------------------------------------------------------- read, and what becomes of a bill */

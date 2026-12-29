@@ -54,10 +54,10 @@ describe('FR-1 · FR-2 · FR-10 — keeping a bill', () => {
 
   it('another bill under the key of a kept one (on Hold in two tabs) never takes its place', async () => {
     await (await tab()).keep(aBill('a'));
-    const before = bills();
+    const before = bills().map(({ write: _write, ...b }) => b);
     const other = aBill('a', { bodyFor: (n) => ({ ...aBill('a').bodyFor(n), customerName: 'Asha' }) });
     expect(await (await tab()).keep(other)).toEqual({ ok: false, why: 'changed', token: 'A01' });
-    expect(bills()).toEqual(before);
+    expect(bills().map(({ write: _write, ...b }) => b)).toEqual(before);
   });
 
   it('a bill whose money does not add up is not kept, and the console says only which rule', async () => {
@@ -122,6 +122,8 @@ describe('AC-2 · FR-3 — the store refuses: not kept, no token used, and the n
     expect(device.storage.keys().filter((k) => k.includes('.count.'))).toEqual([]);
     heal();
     expect(await store.keep(aBill('a'))).toEqual({ ok: true, tokenNo: 1, token: 'A01' });
+    expect(tokens()).toEqual(['A01']);
+    await store.catchUp(); // the failed try's mark goes; the bill stays
     expect(tokens()).toEqual(['A01']);
     expect(device.storage.keys()).toEqual(['growza.till.count.mg.2026-12-29']);
   });
@@ -217,6 +219,31 @@ describe('a write that lands after the till said "could not save"', () => {
     expect((await store.list()).bills).toEqual([]);
     expect(await store.keep(changed)).toMatchObject({ ok: true, token: 'A01' });
     expect((await store.list()).bills.map((b) => b.body.customerName)).toEqual(['Asha']);
+  });
+
+  it('another tab already holds the mark of the failed try: tapped again and kept, the bill is not taken off by that tab', async () => {
+    const [a, b] = [await tab(), await tab()];
+    await late(a);
+    device.idb.faults.commit = true;
+    expect(await b.keep(aBill('b'))).toEqual({ ok: false, why: 'write_failed' });
+    heal();
+    expect(await a.keep(aBill('a', { takenAt: '2026-12-29T10:01:00.000Z' }))).toEqual({ ok: true, tokenNo: 1, token: 'A01' });
+    for (const t of [b, a, b]) await t.catchUp();
+    expect(tokens()).toEqual(['A01']);
+    expect((await b.list()).bills.map((x) => [x.id, x.takenAt])).toEqual([['a', '2026-12-29T10:00:00.000Z']]);
+  });
+
+  it.each([
+    ['the same', aBill('a'), { ok: true, tokenNo: 1, token: 'A01' }],
+    ['changed', aBill('a', { bodyFor: (n) => ({ ...aBill('a').bodyFor(n), customerName: 'Asha' }) }), { ok: false, why: 'changed', token: 'A01' }],
+  ])('a held bill, %s, tapped in a second tab that does not know of the first one’s failure: what it says is kept stays kept', async (_name, held, said) => {
+    const [a, b] = [await tab(), await tab()];
+    device.storage.refuses = true; // the mark is in the first tab's memory only
+    await late(a);
+    expect(await b.keep(held)).toEqual(said);
+    await a.catchUp();
+    expect(tokens()).toEqual(['A01']);
+    expect((await a.list()).bills).toHaveLength(1);
   });
 
   it('another tab kept the same bill: this tab’s failed try does not take that one off', async () => {

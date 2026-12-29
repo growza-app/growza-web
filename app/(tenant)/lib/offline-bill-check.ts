@@ -57,6 +57,8 @@ export interface BillRow {
   reason?: string;
   /** And its code: `idempotency_key_in_use` — an earlier version of this bill is saved, so Retry can never send it. */
   code?: string;
+  /** The write that put it here, new each time the till says of it that it is kept: a failed write is taken back by this. */
+  write?: string;
   json: string;
 }
 
