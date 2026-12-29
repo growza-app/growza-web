@@ -83,7 +83,7 @@ describe('Owner, 2026-11-22 — Skip in Pickup: "Who is paying?" may be skipped,
   });
 
   it('only at a kitchen, only for the order being paid in Pickup, never for a waiter', () => {
-    expect(pos).toContain('guestOptional && payingTable === null && !waiter && payingToken && clientSheetTarget.token.id === payingToken.id && isWalkInToken(payingToken)');
+    expect(pos).toContain('guestOptional && !waiter && payingToken && clientSheetTarget.token.id === payingToken.id && isWalkInToken(payingToken)');
     expect(pos).toContain('guestSkipped={payingTable === null && guestSkippedFor === payingToken.id}');
   });
 

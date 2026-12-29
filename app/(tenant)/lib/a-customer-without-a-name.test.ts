@@ -371,7 +371,7 @@ describe('the button that changes an order’s guest is there only where it can 
 describe('a table’s bill names its guest (QA, 2026-12-29)', () => {
   const pos = src('pos/PosClient.tsx');
   it('"Skip" is not offered on it: the server refuses such a payment', () => {
-    expect(pos).toMatch(/\{\.\.\.\(guestOptional && payingTable === null && !waiter && payingToken/);
+    expect(pos).toMatch(/\{\.\.\.\(payingTable !== null\s+\? \{\}\s+: guestOptional && !waiter && payingToken/);
   });
   it('a waiter who types "Walk-in" is told why there is nothing to pay with, in the guest’s own noun', () => {
     expect(pos).toContain("{byNameOnly && anonymous && isNoNameWord(nameDraft) ? <p className=\"field-hint\" role=\"status\">{tPay('wordNeedsName', { word: nameDraft.trim(), client: nounInSentence(clientNoun) })}</p> : null}");
