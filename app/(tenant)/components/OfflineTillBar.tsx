@@ -1,12 +1,13 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
+import { useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { formatMoney } from '../lib/api';
 import {
   dismissRenumbered,
   removeOfflineOrder,
   retryOfflineOrder,
+  sendOfflineOrders,
   tillLetter,
   useHeldTill,
   useOnline,
@@ -16,6 +17,8 @@ import { useNouns } from '../lib/use-nouns';
 import { useSalesMenu } from '../lib/use-sales-menu';
 import { ConfirmDialog } from './ConfirmDialog';
 import { IconAlert, IconUpload } from './icons';
+import { useSession } from './SessionProvider';
+import { SIGN_IN_PATH } from '../lib/session-policy';
 
 /** Review 2026-12-29 — sent before, its answer lost, then changed and kept: that sale is saved. Billed again, it would be sold twice. */
 const savedBefore = (i: StoredBill) => i.code === 'idempotency_key_in_use';
@@ -26,6 +29,34 @@ const IconOffline = () => (
   </svg>
 );
 
+/** The till draws the bar over itself: then the shell does not draw it a second time above the page. */
+let onTill = 0;
+const drawn = new Set<() => void>();
+const count = (by: number) => {
+  onTill += by;
+  for (const l of drawn) l();
+};
+const useOnTill = () =>
+  useSyncExternalStore(
+    (l) => {
+      drawn.add(l);
+      return () => drawn.delete(l);
+    },
+    () => onTill > 0,
+    () => false,
+  );
+
+/** "4:20 pm"; in Hindi "4:20", for "बजे" follows. A next try is never more than half an hour away. */
+export const tryTime = (at: number, locale: string, timeZone?: string): string =>
+  new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone })
+    .formatToParts(at)
+    .filter((p) => locale !== 'hi' || p.type !== 'dayPeriod')
+    .map((p) => p.value)
+    .join('')
+    .toLowerCase()
+    .replace(/\s/g, ' ')
+    .trim();
+
 /**
  * Jira GRW-716 — what the till is holding, said plainly and never in the way: an amber line over the till while it is
  * offline or has orders waiting ("Offline — 3 orders waiting to send"), and under it any order the server refused, with
@@ -33,21 +64,36 @@ const IconOffline = () => (
  *
  * Jira GRW-796 — and what may lose a bill: one that could not be read, a store that does not answer, a full phone, a browser
  * that may clear what waits.
+ *
+ * Jira GRW-797 — and on every signed-in page (`shell`), only while something waits: how far the sending is, when it is tried next, and
+ * "Send now". The progress is outside the live region: a screen reader is told of each change of state, not of each bill.
  */
 export function OfflineTillBar({
   branch,
   branches,
   onReprint,
+  shell = false,
 }: {
   branch: string | null;
   branches: readonly string[];
   /** L2 — print the kitchen slip again, under the number the server gave the order. A kitchen's till only. */
   onReprint?: (saleId: string) => void;
+  /** Above any page, by the shell. */
+  shell?: boolean;
 }) {
   const t = useTranslations('payFlow.offline');
   const { customer } = useNouns();
   const salesMenu = useSalesMenu();
   const online = useOnline();
+  const locale = useLocale();
+  const session = useSession();
+  const tenantId = session?.tenantId ?? null;
+  const covered = useOnTill() && shell;
+  useLayoutEffect(() => {
+    if (shell) return;
+    count(1);
+    return () => count(-1);
+  }, [shell]);
   const till = useHeldTill();
   const held = till.bills.filter((i) => branches.includes(i.branch));
   const renamed = till.notices.filter((r) => branches.includes(r.branch));
@@ -65,6 +111,11 @@ export function OfflineTillBar({
     waiting > 0 && till.mayClear ? t('mayClear') : null,
   ].filter((w): w is string => w !== null);
   if (online && waiting === 0 && needHelp === 0 && renamed.length === 0 && warnings.length === 0) return null;
+  if (covered || (shell && waiting === 0 && failed.length === 0 && renamed.length === 0)) return null;
+  const { round } = till;
+  // Each of them has its time, or the server gave one for all: when the first is tried.
+  const tries = waits.map((i) => i.nextAt ?? 0);
+  const nextTry = till.until ?? (tries.length > 0 && tries.every((at) => at > Date.now()) ? Math.min(...tries) : null);
   const canKeep = branch ? Boolean(tillLetter(branch)) : false;
   const line = !online
     ? waiting > 0
@@ -75,87 +126,116 @@ export function OfflineTillBar({
           ? t('offlineReady')
           : t('offlineCannot')
     : waiting > 0
-      ? t('sending', { n: waiting })
+      ? till.signedOut
+        ? t('signIn', { n: waiting })
+        : !round && nextTry !== null
+          ? t('nextTry', { n: waiting, time: tryTime(nextTry, locale, session?.timezone) })
+          : t('sending', { n: round?.total ?? waiting })
       : null;
+  const mayAsk = online && waiting > 0 && !round && till.until === null;
   return (
-    <div className="otb" role="status" aria-live="polite">
-      {line ? (
-        <p className={`otb-line${online ? ' is-sending' : ''}`}>
-          <span className="otb-icon" aria-hidden="true">
-            {online ? <IconUpload /> : <IconOffline />}
-          </span>
-          <span>
-            {line}
-            {/* L1 (owner, 2026-11-17) — these orders exist only in this browser until they are sent. */}
-            {waiting > 0 ? <span className="otb-keep">{t('keepBrowser')}</span> : null}
-          </span>
-        </p>
-      ) : null}
-      {warnings.map((words) => (
-        <p key={words} className="otb-line">
-          <span className="otb-icon" aria-hidden="true">
-            <IconAlert />
-          </span>
-          <span>{words}</span>
-        </p>
-      ))}
-      {renamed.length > 0 ? (
-        <ul className="otb-failed" aria-label={t('renumberedTitle')}>
-          {renamed.map((r) => (
-            <li key={r.id} className="otb-failed-row">
-              <span className="otb-failed-what">{t('renumbered', { was: r.was, now: r.now, client: customer })}</span>
-              <span className="otb-actions">
-                {onReprint ? (
-                  <button type="button" className="btn btn-ghost otb-retry" disabled={!online} onClick={() => onReprint(r.saleId)}>
-                    {t('printSlip')}
+    <div className={`otb${shell ? ' is-shell' : ''}`}>
+      <div className="otb-live" role="status" aria-live="polite">
+        {line ? (
+          <p className={`otb-line${online ? ' is-sending' : ''}`}>
+            <span className="otb-icon" aria-hidden="true">
+              {online ? <IconUpload /> : <IconOffline />}
+            </span>
+            <span>
+              {line}
+              {/* L1 (owner, 2026-11-17) — these orders exist only in this browser until they are sent. */}
+              {waiting > 0 ? <span className="otb-keep">{t('keepBrowser')}</span> : null}
+            </span>
+          </p>
+        ) : null}
+        {warnings.map((words) => (
+          <p key={words} className="otb-line">
+            <span className="otb-icon" aria-hidden="true">
+              <IconAlert />
+            </span>
+            <span>{words}</span>
+          </p>
+        ))}
+        {renamed.length > 0 ? (
+          <ul className="otb-failed" aria-label={t('renumberedTitle')}>
+            {renamed.map((r) => (
+              <li key={r.id} className="otb-failed-row">
+                <span className="otb-failed-what">
+                  {r.saved ? (
+                    <>
+                      <strong>{r.was}</strong> {t('alreadySaved', { no: r.now })}
+                    </>
+                  ) : (
+                    t('renumbered', { was: r.was, now: r.now, client: customer })
+                  )}
+                </span>
+                <span className="otb-actions">
+                  {onReprint ? (
+                    <button type="button" className="btn btn-ghost otb-retry" disabled={!online} onClick={() => onReprint(r.saleId)}>
+                      {t('printSlip')}
+                    </button>
+                  ) : null}
+                  <button type="button" className="btn otb-retry" onClick={() => void dismissRenumbered(r.id)}>
+                    {t('ok')}
                   </button>
-                ) : null}
-                <button type="button" className="btn otb-retry" onClick={() => void dismissRenumbered(r.id)}>
-                  {t('ok')}
-                </button>
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {needHelp > 0 ? (
-        <p className="otb-line is-help">
-          <span className="otb-icon" aria-hidden="true">
-            <IconAlert />
-          </span>
-          <span>
-            {t('needHelp', { n: needHelp })}
-            {damaged > 0 ? <span className="otb-keep"> {t('damaged', { n: damaged })}</span> : null}
-          </span>
-        </p>
-      ) : null}
-      {failed.length > 0 ? (
-        <ul className="otb-failed" aria-label={t('failedTitle')}>
-          {failed.map((i) => (
-            <li key={i.id} className="otb-failed-row">
-              <span className="otb-failed-what">
-                <strong>{i.token}</strong> · {formatMoney(String(i.totalMinor))}
-                {notRemoved === i.id ? (
-                  <span className="otb-failed-why" role="alert">
-                    {t('removeFailed')}
-                  </span>
-                ) : null}
-                <span className="otb-failed-why">{savedBefore(i) ? t('changedSaved', { menu: salesMenu }) : (i.reason ?? t('failedUnknown'))}</span>
-              </span>
-              <span className="otb-actions">
-                {savedBefore(i) ? null : (
-                  <button type="button" className="btn btn-ghost otb-retry" disabled={!online} onClick={() => void retryOfflineOrder(i.id, branches)}>
-                    {online ? t('retry') : t('needsInternet')}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {needHelp > 0 ? (
+          <p className="otb-line is-help">
+            <span className="otb-icon" aria-hidden="true">
+              <IconAlert />
+            </span>
+            <span>
+              {t('needHelp', { n: needHelp })}
+              {damaged > 0 ? <span className="otb-keep"> {t('damaged', { n: damaged })}</span> : null}
+            </span>
+          </p>
+        ) : null}
+        {failed.length > 0 ? (
+          <ul className="otb-failed" aria-label={t('failedTitle')}>
+            {failed.map((i) => (
+              <li key={i.id} className="otb-failed-row">
+                <span className="otb-failed-what">
+                  <strong>{i.token}</strong> · {formatMoney(String(i.totalMinor))}
+                  {notRemoved === i.id ? (
+                    <span className="otb-failed-why" role="alert">
+                      {t('removeFailed')}
+                    </span>
+                  ) : null}
+                  <span className="otb-failed-why">{i.savedAs ? t('alreadySaved', { no: i.savedAs }) : savedBefore(i) ? t('changedSaved', { menu: salesMenu }) : (i.reason ?? t('failedUnknown'))}</span>
+                </span>
+                <span className="otb-actions">
+                  {savedBefore(i) ? null : (
+                    <button type="button" className="btn btn-ghost otb-retry" disabled={!online} onClick={() => void retryOfflineOrder(i.id, branches, tenantId)}>
+                      {online ? t('retry') : t('needsInternet')}
+                    </button>
+                  )}
+                  {/* L3 (owner, 2026-11-17) — a refusal Retry cannot change: take it off, and bill it again as it should be. */}
+                  <button type="button" className="btn btn-ghost otb-retry" onClick={() => setRemoving(i)}>
+                    {t('remove')}
                   </button>
-                )}
-                {/* L3 (owner, 2026-11-17) — a refusal Retry cannot change: take it off, and bill it again as it should be. */}
-                <button type="button" className="btn btn-ghost otb-retry" onClick={() => setRemoving(i)}>
-                  {t('remove')}
-                </button>
-              </span>
-            </li>
-          ))}
-        </ul>
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+      {online && round ? <p className="otb-progress">{t('progress', { sent: round.sent, total: round.total })}</p> : null}
+      {mayAsk ? (
+        <p className="otb-now">
+          {till.signedOut ? (
+            <a className="btn otb-retry" href={SIGN_IN_PATH}>
+              {t('signInGo')}
+            </a>
+          ) : (
+            <button type="button" className="btn btn-ghost otb-retry" onClick={() => void sendOfflineOrders(branches, tenantId, true)}>
+              {t('sendNow')}
+            </button>
+          )}
+        </p>
       ) : null}
       {removing ? (
         <ConfirmDialog

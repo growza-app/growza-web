@@ -3948,7 +3948,8 @@
     "changed": {
       "bill": "This bill was already sent before you changed it. Look for it in {menu}. If it is there, correct it there, or ring up only what you added. If it is not, ring it up again.",
       "visit": "This visit was already saved before you changed it, but not paid. Look for it in today's bookings. If it is there, change it and take the payment there. If it is not, ring it up again.",
-      "table_order": "This order was already sent before you changed it. Look at the table's bill. If it is there, send only what you added. If it is not, send it again."
+      "table_order": "This order was already sent before you changed it. Look at the table's bill. If it is there, send only what you added. If it is not, send it again.",
+      "saved": "This bill is already saved as No. {no}. Do not bill it again. If you added something, start a new bill for only that."
     },
     "billChanged": "The bill changed on another device. Nothing was saved. Check the new total, then take the payment again.",
     "billNow": "The bill now",
@@ -3994,7 +3995,13 @@
       "changedSaved": "An earlier version of this bill is already saved. Compare it in {menu}, and bill only the difference.",
       "removeSavedBody": "An earlier version of this bill is already saved. Before you remove this one, compare it in {menu}. Then bill only the difference, not the whole bill.",
       "removeGo": "Remove",
-      "removeKeep": "Keep"
+      "removeKeep": "Keep",
+      "alreadySaved": "This bill is already saved as No. {no}. Do not bill it again.",
+      "nextTry": "{n, plural, one {# bill is} other {# bills are}} waiting. Next try at {time}.",
+      "signIn": "Sign in to send {n, plural, one {# waiting bill} other {# waiting bills}}.",
+      "signInGo": "Sign in",
+      "sendNow": "Send now",
+      "progress": "{sent} of {total} sent"
     },
     "choices": {
       "close": "Close",

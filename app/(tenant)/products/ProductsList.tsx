@@ -40,6 +40,7 @@ import { StockTake } from './StockTake';
 import { BulkEditProductsModal } from './BulkEditProductsModal';
 import { ALL_CATEGORIES, NO_CATEGORY, ProductCategoriesDropdown } from './DeskProductCategories';
 import { SearchClear } from '../components/SearchClear';
+import { useKeptSent } from '../lib/use-kept-sent';
 import { ScanBarcodeButton } from '../components/ScanBarcode';
 import { extraSuggestions } from '../lib/service-suggest';
 import { useServiceSuggestions } from '../lib/useServiceSuggestions';
@@ -778,6 +779,11 @@ export function ProductsList({
     readFirst.lookAgain();
     setLooks((n) => n + 1);
   }, lost);
+  // Jira GRW-797 — the bills this device kept are sent, and took their stock: the list is read once, never under an open question.
+  useKeptSent(() => {
+    owed.current = true;
+    readIfOwed.current();
+  });
   /** Not `disabled` while it reads: that would drop the focus out of the dialog. */
   const tryAgain = (
     <button type="button" className="mnu-undo" aria-disabled={reading} onClick={() => (reading ? undefined : readIfOwed.current())}>

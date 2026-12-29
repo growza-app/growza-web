@@ -160,6 +160,6 @@ describe('api.ts sends every request through the renewal, and keeps sign-in wher
     expect(src).toContain("typeof window !== 'undefined' && window.location.pathname !== '/login' && !input.includes('/api/v1/auth/')");
   });
   it('a 401 that survives renewal still sends the browser to /login (unchanged)', () => {
-    expect(src).toContain("if (res.status === 401 && body?.error === 'unauthorized' && typeof window !== 'undefined' && window.location.pathname !== '/login') {");
+    expect(src).toContain("if (!stay && res.status === 401 && body?.error === 'unauthorized' && typeof window !== 'undefined' && window.location.pathname !== '/login') {");
   });
 });

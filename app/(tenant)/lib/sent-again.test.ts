@@ -16,7 +16,7 @@ vi.mock('./api', () => {
   return { ApiError, api: { settleCounterSale: (...a: unknown[]) => settleCounterSale(...a) } };
 });
 
-const t = (key: string, values?: { menu: string }) => (values ? `${key}(${Object.values(values).join()})` : key);
+const t = (key: string, values?: { menu?: string; no?: string }) => (values ? `${key}(${Object.values(values).join()})` : key);
 const cash = { paymentMode: 'cash' as const, dueMinor: 12_000 };
 const keyOfCall = (n: number) => (settleCounterSale.mock.calls[n]![1] as { idempotencyKey: string }).idempotencyKey;
 const dropped = new TypeError('Failed to fetch');

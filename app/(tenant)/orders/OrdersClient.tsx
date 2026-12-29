@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { billGoesByNumber } from '../lib/bill-number';
+import { useKeptSent } from '../lib/use-kept-sent';
 import { api, formatMoney } from '../lib/api';
 import type { OrderListRow, OrdersPage } from '../lib/api-types';
 import { CHANNEL_CHIPS, EMPTY_QUERY, KNOWN_STATES, ORDERS_PAGE_SIZE, STATE_CHIPS, TYPE_CHIPS, isFiltered, readQuery, toSearch, type OrdersQuery } from '../lib/orders-filter';
@@ -121,6 +122,9 @@ export function OrdersClient({
     if (seen && seen.branch === branch && JSON.stringify(seen.q) === JSON.stringify(query)) return;
     load(query, branch);
   }, [query, branch, load]);
+
+  // Jira GRW-797 — the bills this device kept are in the list now.
+  useKeptSent(() => load(query, branch));
 
   // Typing is debounced into `query.q`. Too short a term is not worth asking about; an empty box is "every order" and is.
   useEffect(() => {

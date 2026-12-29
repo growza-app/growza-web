@@ -57,9 +57,20 @@ export interface BillRow {
   reason?: string;
   /** And its code: `idempotency_key_in_use` — an earlier version of this bill is saved, so Retry can never send it. */
   code?: string;
+  /** Jira GRW-797 — the number the sale of this key goes by, when the server said one: this bill is saved already. */
+  savedAs?: string;
+  /** Jira GRW-797 (FR-3) — how often the server failed on it, and when it is sent next (epoch ms). Stored: a reload does not begin the wait again. */
+  tries?: number;
+  nextAt?: number;
   /** The write that put it here, new each time the till says of it that it is kept: a failed write is taken back by this. */
   write?: string;
   json: string;
+}
+
+/** A row or an entry with nothing said of it yet: what the server answered last is written anew, whole. */
+export function unsaid<T extends object>(row: T): Omit<T, 'reason' | 'code' | 'savedAs' | 'tries' | 'nextAt'> {
+  const { reason: _reason, code: _code, savedAs: _savedAs, tries: _tries, nextAt: _nextAt, ...rest } = row as T & Partial<BillRow>;
+  return rest as Omit<T, 'reason' | 'code' | 'savedAs' | 'tries' | 'nextAt'>;
 }
 
 export type StoredBill = Omit<BillRow, 'json'> & {
@@ -146,6 +157,8 @@ export function readOldBills(raw: string): { rows: BillRow[]; damaged: Damaged[]
       state: e.state === 'failed' ? 'refused' : 'waiting',
       ...(typeof e.reason === 'string' ? { reason: e.reason } : {}),
       ...(typeof e.code === 'string' ? { code: e.code } : {}),
+      ...(typeof e.savedAs === 'string' ? { savedAs: e.savedAs } : {}),
+      ...(typeof e.tries === 'number' && typeof e.nextAt === 'number' ? { tries: e.tries, nextAt: e.nextAt } : {}),
       json: JSON.stringify(entry),
     } as BillRow;
     if (readRow(row)) rows.push(row);

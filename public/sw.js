@@ -213,3 +213,121 @@ self.addEventListener('notificationclick', (event) => {
     }),
   );
 });
+
+/*
+ * Jira GRW-797 (FR-1) — the bills a till kept with no internet, sent with the app closed or behind another app, where the browser has
+ * Background Sync. The open app does it otherwise (`app/(tenant)/lib/offline-sender.ts`), and never both: this leaves it to a page that
+ * can be seen, and takes the same lock. A browser without locks does not come here.
+ *
+ * It sends only what the page has said is kept (`sender` › `background`), only under the sign-in that said so, and writes only what the
+ * server HAS: a bill it refuses, or fails on, stays as it is for the page, which knows the words and the waits. The bill's own id is its
+ * key, so one sent here and there is one sale.
+ */
+const SEND = 'growza-till-send';
+const SEND_LIMIT_MS = 15_000;
+const SEND_GAP_MS = 300;
+
+self.addEventListener('sync', (event) => {
+  if (event.tag === SEND) event.waitUntil(sendKeptBills());
+});
+
+const later = () => new Error('Bills still wait'); // the browser calls again, a little later each time
+
+async function sendKeptBills() {
+  const locks = self.navigator?.locks;
+  if (!locks) return;
+  const left = await locks.request(SEND, { ifAvailable: true }, (lock) => (lock ? sendAllowed() : 1));
+  if (left > 0) throw later();
+}
+
+const inView = async () => (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).some((c) => c.visibilityState === 'visible');
+
+async function ours(path, init) {
+  const giveUp = new AbortController();
+  const timer = setTimeout(() => giveUp.abort(), SEND_LIMIT_MS);
+  try {
+    const res = await fetch(path, { credentials: 'same-origin', cache: 'no-store', signal: giveUp.signal, ...init });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The very person who kept them, in the same business; never a support session. The session is renewed once, as a page does. */
+async function sameSignIn(who) {
+  let me = await ours('/api/v1/me');
+  if (me.status === 401 && (await ours('/api/v1/auth/refresh', { method: 'POST' })).status < 300) me = await ours('/api/v1/me');
+  if (me.status >= 500 || me.status === 429) throw later();
+  return me.status === 200 && !me.body?.impersonation && me.body?.member?.userId === who.userId && me.body?.tenant?.id === who.tenantId;
+}
+
+/** Null: this device keeps no bills, and none is made here. */
+const openTill = () =>
+  new Promise((resolve) => {
+    const ask = indexedDB.open('growza-till');
+    ask.onupgradeneeded = () => ask.transaction.abort();
+    ask.onerror = () => resolve(null);
+    ask.onsuccess = () => {
+      ask.result.onversionchange = () => ask.result.close();
+      resolve(ask.result);
+    };
+  });
+/** One transaction; resolves with what `work` asked for, once it is stored. */
+const inStore = (db, stores, mode, work) =>
+  new Promise((resolve, reject) => {
+    const tx = db.transaction(stores, mode, { durability: 'strict' });
+    const asked = work((name) => tx.objectStore(name));
+    tx.oncomplete = () => resolve(asked?.result);
+    tx.onabort = () => reject(tx.error ?? new Error('Not stored'));
+  });
+
+/** How many the server failed on: they are tried again. */
+async function sendAllowed() {
+  const db = await openTill();
+  if (!db) return 0;
+  const tabs = new BroadcastChannel('growza-till');
+  try {
+    if (!db.objectStoreNames.contains('sender')) return 0;
+    const who = await inStore(db, ['sender'], 'readonly', (s) => s('sender').get('background'));
+    if (!who) return 0;
+    if (await inView()) return 1;
+    if (!(await sameSignIn(who))) return 0;
+    const rows = await inStore(db, ['bills'], 'readonly', (s) => s('bills').getAll());
+    const mine = rows
+      .filter((b) => b.state === 'waiting' && b.tenantId === who.tenantId && who.branches.includes(b.branch) && who.bills.includes(`${b.id} ${b.write}`) && !(b.nextAt > Date.now()))
+      .sort((a, b) => a.takenAt.localeCompare(b.takenAt));
+    let left = 0;
+    let sent = 0;
+    for (const bill of mine) {
+      if (await inView()) return 1;
+      let kept = null;
+      try {
+        kept = JSON.parse(bill.json);
+      } catch {
+        // The page sets it aside.
+      }
+      if (kept?.v !== 1) continue;
+      const { status, body } = await ours('/api/v1/counter-sales', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(kept.body) });
+      if ([401, 408, 429, 502, 503, 504].includes(status)) throw later();
+      if (status >= 500) left += 1;
+      if (status >= 200 && status < 300) {
+        // A sign-in page of the network answers 200 too: that is not a sale.
+        if (typeof body?.appointmentId !== 'string') throw later();
+        const now = body.savedAs ?? body.offlineToken ?? (body.tokenNo ? `#${String(body.tokenNo).padStart(2, '0')}` : bill.token);
+        await inStore(db, ['bills', 'gone', 'notices'], 'readwrite', (s) => {
+          s('bills').delete(bill.id);
+          s('gone').put({ id: bill.id, at: Date.now() });
+          if (now !== bill.token) s('notices').put({ id: bill.id, branch: bill.branch, was: bill.token, now, saleId: body.appointmentId, ...(body.savedAs ? { saved: true } : {}) });
+        });
+        tabs.postMessage({ id: bill.id, answer: body });
+        sent += 1;
+      }
+      await new Promise((resolve) => setTimeout(resolve, SEND_GAP_MS));
+    }
+    if (sent > 0) tabs.postMessage('all_sent');
+    return left;
+  } finally {
+    tabs.close();
+    db.close();
+  }
+}

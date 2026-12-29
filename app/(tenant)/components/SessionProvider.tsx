@@ -4,7 +4,7 @@ import { createContext, useContext, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import type { Lang } from '../lib/lang';
 import { canSee, gridCanChange, gridMayUse, mayExportCustomers, mayUse, seesCost, type MemberRole, type UiAction } from '../lib/nav-policy';
-import { DIARY_AREAS, type Areas } from '../lib/areas';
+import { cooksOnly, DIARY_AREAS, servesTablesOnly, type Areas } from '../lib/areas';
 import type { MeBranch } from '../lib/api-types';
 
 /**
@@ -206,6 +206,16 @@ export function ScreenAccess({ children }: { children: ReactNode }) {
   const pages = useSession()?.areas?.pages;
   const pathname = usePathname();
   return <ScreenWritableContext.Provider value={!pages || gridCanChange(pathname, pages)}>{children}</ScreenWritableContext.Provider>;
+}
+
+/**
+ * Jira GRW-797 (BR-3) — may the person signed in ring up a counter bill at all? Asked on every page, so not of the screen in view, as
+ * `useMayUse` is. A waiter and a cook have no till of their own.
+ */
+export function useMayBill(): boolean {
+  const session = useSession();
+  const grid = session?.areas?.pages;
+  return Boolean(session?.writable) && mayUse(session?.role, 'visit.recordPayment', true) && !servesTablesOnly(grid) && !cooksOnly(grid) && (!grid || gridMayUse('visit.recordPayment', grid));
 }
 
 /** Do clients book through WhatsApp here? False when unknown — see `whatsappLive` above. */

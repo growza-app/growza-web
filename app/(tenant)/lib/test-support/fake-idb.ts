@@ -55,7 +55,7 @@ export class FakeIdb {
 
   open(_name: string, version?: number) {
     if (this.faults.open === 'blocked') throw error('SecurityError');
-    const request: Record<string, unknown> & { onsuccess?: () => void; onerror?: () => void; onupgradeneeded?: () => void } = {};
+    const request: Record<string, unknown> & { onsuccess?: () => void; onerror?: () => void; onupgradeneeded?: (e: { oldVersion: number }) => void } = {};
     if (this.faults.open === 'hangs') return request;
     later(() => {
       if (version !== undefined && version < this.disk.version) {
@@ -64,9 +64,16 @@ export class FakeIdb {
         return;
       }
       request.result = this.connection();
-      if (this.disk.version === 0) {
+      const had = this.disk.version;
+      if (had < (version ?? 1)) {
         this.disk.version = version ?? 1;
-        request.onupgradeneeded?.();
+        request.transaction = { abort: () => (this.disk.version = had) };
+        request.onupgradeneeded?.({ oldVersion: had });
+        if (this.disk.version === had) {
+          request.error = error('AbortError');
+          request.onerror?.();
+          return;
+        }
       }
       request.onsuccess?.();
     });
@@ -76,6 +83,7 @@ export class FakeIdb {
   private connection() {
     let closed = false;
     return {
+      objectStoreNames: { contains: (name: string) => this.disk.tables.has(name) },
       createObjectStore: (name: string, o: { keyPath: string | string[]; autoIncrement?: boolean }) =>
         void this.disk.tables.set(name, { keyPath: o.keyPath, auto: o.autoIncrement ? 0 : null, rows: new Map() }),
       close: () => (closed = true),

@@ -538,6 +538,19 @@ describe('FR-7 · FR-8 — the device', () => {
   });
 });
 
+it('Jira GRW-797 — the store of the version before gets its new part, and every bill in it stays', async () => {
+  const before = await tab();
+  await before.keep(aBill('a'));
+  // As version 1 left it: no `sender`.
+  device.idb.disk.version = 1;
+  device.idb.disk.tables.delete('sender');
+  const now = await tab();
+  expect((await now.list()).bills.map((b) => b.token)).toEqual(['A01']);
+  expect(device.idb.disk.version).toBe(2);
+  expect(await now.holdLease('me')).toBe(true);
+  expect(device.idb.rows('sender')).toMatchObject([{ id: 'lease', owner: 'me' }]);
+});
+
 it('no other file opens IndexedDB, and none writes bills to localStorage', () => {
   const app = path.resolve(__dirname, '../..');
   const files = (text: string) => execSync(`grep -rlE "${text}" . --include=*.ts --include=*.tsx --exclude=*.test.ts --exclude-dir=test-support || true`, { cwd: app, encoding: 'utf8' }).trim().split('\n');

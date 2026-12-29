@@ -3,7 +3,7 @@ import { api, ApiError } from './api';
 import { hasLastWord, lostAfter, noAnswer, type LostSend } from './offline-till';
 
 type Sent = 'bill' | 'visit' | 'table_order';
-type Words = (key: 'offline.notKept' | 'billChanged' | LostSend['words'] | `changed.${Sent}`, values?: { menu: string }) => string;
+type Words = (key: 'offline.notKept' | 'billChanged' | LostSend['words'] | `changed.${Sent | 'saved'}`, values?: { menu?: string; no?: string }) => string;
 
 /*
  * QA 2026-12-29 — the payment of an order that is already open (a table's, a Pickup token's) has one key until it is taken, on
@@ -46,6 +46,8 @@ export function whyNotSettled(saleId: string, e: unknown, t: Words): string {
  */
 export function changedWords(e: unknown, t: Words, menu: string): string | null {
   if (!(e instanceof ApiError) || e.code !== 'idempotency_key_in_use') return null;
-  const sent = (e.body as { sent?: unknown } | undefined)?.sent;
+  const { sent, savedAs } = (e.body ?? {}) as { sent?: unknown; savedAs?: unknown };
+  // Jira GRW-797 (FR-7) — the server says which bill it is: its number, and nothing about billing this one again.
+  if (sent === 'bill' && typeof savedAs === 'string') return t('changed.saved', { no: savedAs });
   return sent === 'bill' || sent === 'visit' || sent === 'table_order' ? t(`changed.${sent}`, { menu }) : e.message;
 }
