@@ -1,8 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import en from '../../../messages/en.json';
+import hi from '../../../messages/hi.json';
+import { receiptRows, rowsToText } from '../lib/receipt-text';
 import type { OrderDetail } from '../lib/api-types';
 import { isWalkInToken, tableBillToken, tokenGuest } from './PosClient';
+import { calledBy, payingFor } from './pos-helpers';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({}), useSearchParams: () => new URLSearchParams(), usePathname: () => '/pos' }));
 
@@ -68,5 +72,50 @@ describe('a waiter pays a table on the same screen (owner, 17 Nov)', () => {
     expect(pos).toContain('await api.assignClientToSale(payingToken.id, { name: guestName });');
     expect(pos).toContain('if (!waiter) printer.autoBill(tk.id);');
     expect(pos).toContain("bill={!waiter} />");
+  });
+});
+
+/** QA, 2026-12-29 — a paid table said "Token 0 · Cash · …": a table has no token. */
+describe('a paid table is called by its name', () => {
+  it('"Table T1" in both languages; a name that already says table is left alone; an order keeps its token', () => {
+    const token = (n: number) => `Token ${n}`;
+    const say = (m: typeof en) => (name: string) => m.pos.tableNamed.replace('{name}', name);
+    expect(calledBy({ tokenNo: 0, tokenLabel: 'T1' }, token, say(en))).toBe('Table T1');
+    expect(calledBy({ tokenNo: 0, tokenLabel: 'T1' }, token, say(hi as unknown as typeof en))).toBe('टेबल T1');
+    expect(calledBy({ tokenNo: 0, tokenLabel: 'Family table' }, token, say(en))).toBe('Family table');
+    expect(calledBy({ tokenNo: 8, tokenLabel: '#08' }, token, say(en))).toBe('Token 8');
+  });
+  it('and so does its payment screen, which said "T1"; an order there keeps its number, one taken offline too', () => {
+    const say = (m: typeof en) => (name: string) => m.pos.tableNamed.replace('{name}', name);
+    const at = (tokenNo: number, tokenLabel: string, offlineToken: string | null = null) => ({ tokenNo, tokenLabel, offlineToken });
+    expect(payingFor(at(0, 'T1'), say(en))).toBe('Table T1');
+    expect(payingFor(at(0, 'T1'), say(hi as unknown as typeof en))).toBe('टेबल T1');
+    expect(payingFor(at(0, 'Family table'), say(en))).toBe('Family table');
+    expect(payingFor(at(8, '#08'), say(en))).toBe('#08');
+    expect(payingFor(at(0, 'A12', 'A12'), say(en))).toBe('A12');
+    // Both of its headers: how they pay, and the QR.
+    expect(pos.match(/\{payingFor\(token, tableLabel\)\} · \{guestLabel\}/g)).toHaveLength(2);
+    expect(pos).toContain("tableLabel={(name) => t('tableNamed', { name })}");
+    expect(pos).not.toContain('{token.tokenLabel} · {guestLabel}');
+  });
+  it('is what the receipt screen says', () => {
+    expect(pos).toContain("calledBy(tk, nv.token, (name) => t('tableNamed', { name }))");
+    expect(pos).not.toContain('nv.token(tk.tokenNo)');
+  });
+  it('and the WhatsApp bill has no token line for it', () => {
+    const copy = { title: 'Receipt', thanks: 'T', services: 'S', products: 'Menu', token: (n: number) => `Token ${n}`, stylist: (n: string) => n, packageName: (x: string) => x, separately: () => '', total: (a: string) => a, saved: (a: string) => a, paidBy: (m: string) => m, seeYou: 'Bye' };
+    const text = rowsToText(receiptRows({ businessName: null, branchName: null, when: 'now', tokenNo: 0, stylist: null, singles: [], pkg: null, products: [{ name: 'Dosa', amountMinor: 10000 }], totalMinor: 10000, paidBy: 'Cash' }, copy, String));
+    expect(text).not.toMatch(/Token|🎟/);
+  });
+});
+
+/**
+ * QA, 2026-12-29 — Skip on a table's bill led to "Add guest" (400 `guest_needed`), never to a payment. The rule is the
+ * API's (`QueueBillNeedsAGuestError`, Jira GRW-747): a kitchen's Pickup order may be paid with nobody, a table's names its guest.
+ */
+describe('a table’s bill does not offer Skip', () => {
+  it('Skip is for a Pickup order; the ways to pay stay shut on a table until there is a guest', () => {
+    expect(pos).toMatch(/\{\.\.\.\(payingTable !== null\s+\? \{\}\s+: guestOptional && !waiter && payingToken &&/);
+    expect(pos).toContain('guestSkipped={payingTable === null && guestSkippedFor === payingToken.id}');
   });
 });

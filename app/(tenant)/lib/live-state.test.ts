@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Appointment } from './api-types';
 import { groupBookings } from './appointment-display';
@@ -195,5 +196,81 @@ describe('a combo that is only partly paid', () => {
     const { bookingBill } = await import('./appointment-display');
     const plain = { id: 'colour', bookingGroupId: 'g', status: 'confirmed', serviceName: 'colour', priceMinor: '150000', paidAmountMinor: null, startAt: '2026-09-19T05:00:00.000Z', endAt: '2026-09-19T06:30:00.000Z', offerTitle: null, comboPriceMinor: null } as never;
     expect(bookingBill([leg('hair', '24000', '30000'), leg('facial', null, '80000', 'Weekly glow', '88000', 'confirmed'), plain]).totalMinor).toBe(88000 + 150000);
+  });
+});
+
+/**
+ * QA, 2026-12-29 — Sales › View bill said ₹810 + ₹360 = ₹1,170 and nothing of the 10% off ₹1,300, and named no package.
+ * A service does not keep what it was rung up at, so the discount is said only where the bill itself proves one: the same share off
+ * every line. One line on its own may be a typed price, which is not a discount, so nothing is said there.
+ */
+describe('a paid visit’s bill as it was rung up', () => {
+  const leg = (serviceId: string, price: number, paid: number | null, more: object = {}) =>
+    ({ id: `${serviceId}-${price}-${paid}`, serviceId, status: 'completed', serviceName: serviceId, priceMinor: String(price), paidAmountMinor: paid === null ? null : String(paid), offerTitle: null, comboPriceMinor: null, ...more }) as never;
+  const glow = { offerTitle: 'Glow', comboPriceMinor: '90000' };
+  const oil = (paid: number, drawn: number | null, more: object = {}) => ({ productId: 'oil', name: 'Oil', priceMinor: '10000', qty: 1, paidMinor: String(paid), drawnMinor: drawn === null ? null : String(drawn), ...more });
+  const said = async (legs: never[], products: ReturnType<typeof oil>[] = []) => {
+    const { billAsRungUp } = await import('./appointment-display');
+    const b = billAsRungUp(legs, products);
+    return b && { legs: [...b.legMinor.values()], products: b.productMinor, off: b.discountMinor, points: b.pointsMinor, ...(b.addedMinor > 0 || legs.some((l) => !(l as { serviceName: string }).serviceName) ? { added: b.addedMinor, offers: b.offers } : {}) };
+  };
+
+  it('10% off two services: each at its price, and the ₹130', async () => {
+    expect(await said([leg('colour', 90000, 81000), leg('cut', 40000, 36000)])).toEqual({ legs: [90000, 40000], products: [], off: 13000, points: 0 });
+  });
+  it('10% off a package and a service: the package at its own price, its two services at their shares of it', async () => {
+    const legs = [leg('hair', 30000, 22091, glow), leg('facial', 80000, 58909, glow), leg('cut', 40000, 36000)];
+    expect(await said(legs)).toEqual({ legs: [24545, 65455, 40000], products: [], off: 13000, points: 0 });
+  });
+  it('a service and a product; a cancelled service is not on the bill', async () => {
+    expect(await said([leg('cut', 30000, 27000), leg('spa', 50000, null, { status: 'cancelled' })], [oil(9000, 10000)])).toEqual({ legs: [30000], products: [10000], off: 4000, points: 0 });
+  });
+  it('points are named as points, beside a discount or alone', async () => {
+    const points = { pointsOffMinor: '3000' };
+    expect(await said([leg('colour', 90000, 78923, points), leg('cut', 40000, 35077, points)])).toEqual({ legs: [90000, 40000], products: [], off: 13000, points: 3000 });
+    expect(await said([leg('cut', 40000, 37000, points)])).toEqual({ legs: [40000], products: [], off: 0, points: 3000 });
+  });
+  it('never calls a typed price a discount', async () => {
+    expect(await said([leg('cut', 40000, 36000)])).toBeNull(); // one line: typed ₹360, or 10% off
+    expect(await said([leg('cut', 40000, 36000), leg('cut', 40000, 36000)])).toBeNull(); // the same service twice is one row of the till
+    expect(await said([leg('hair', 30000, 21818, glow), leg('facial', 80000, 58182, glow)])).toBeNull(); // a package typed ₹800
+    expect(await said([leg('colour', 90000, 81000), leg('cut', 40000, 40000)])).toBeNull();
+    expect(await said([leg('cut', 30000, 27000)], [oil(10000, 10000)])).toBeNull();
+    expect(await said([leg('colour', 90000, 90000), leg('cut', 40000, 40000)])).toBeNull();
+  });
+  it('a total typed up, by the same share on every line: each at its price, and what was added', async () => {
+    expect(await said([leg('colour', 90000, 99000), leg('cut', 40000, 44000)])).toMatchObject({ legs: [90000, 40000], off: 0, added: 13000 });
+    expect(await said([leg('cut', 40000, 44000)])).toBeNull(); // one line: typed ₹440, or ₹40 added
+  });
+  // QA, 2026-12-29 — ₹720 + ₹270 = ₹990 and no word of the 10% off ₹1,100. A product says what it was drawn at, so nothing is guessed.
+  it('products alone: 10% off, one of them too; a coupon and points by name; a total typed up; a typed price is not a discount', async () => {
+    const sale = (more: object = {}) => ({ id: 's1', serviceId: null, serviceName: '', status: 'completed', priceMinor: null, paidAmountMinor: null, ...more }) as never;
+    expect(await said([sale()], [oil(72000, 80000), oil(27000, 30000)])).toMatchObject({ products: [80000, 30000], off: 11000, points: 0, added: 0, offers: [] });
+    expect(await said([sale()], [oil(27000, 30000)])).toMatchObject({ products: [30000], off: 3000 });
+    const glow10 = { kind: 'coupon', name: 'GLOW10', code: 'GLOW10', offMinor: 3000 };
+    expect(await said([sale({ pointsOffMinor: '3000', offers: [glow10] })], [oil(24000, 30000)])).toMatchObject({ products: [30000], off: 0, points: 3000, offers: [glow10] });
+    expect(await said([sale()], [oil(40000, 30000)])).toMatchObject({ products: [30000], off: 0, added: 10000 });
+    expect(await said([sale()], [oil(27000, 27000)])).toBeNull();
+    expect(await said([sale()], [oil(27000, null)])).toBeNull();
+  });
+  it('says nothing with no money to see, or a line still to pay', async () => {
+    expect(await said([leg('colour', 90000, 81000, { priceMinor: null, paidAmountMinor: null }), leg('cut', 40000, 36000)])).toBeNull();
+    expect(await said([])).toBeNull();
+  });
+  it('the summary names every package once, and draws the lines, the discount and the points above the total', async () => {
+    const { packagesOf } = await import('./appointment-display');
+    const tidy = { offerTitle: 'Quick Tidy', comboPriceMinor: '25000' };
+    expect(packagesOf([leg('hair', 1, 1, glow), leg('facial', 1, 1, glow), leg('cut', 1, 1, tidy), leg('spa', 1, null, { status: 'cancelled', offerTitle: 'Gone' }), leg('wax', 1, 1)])).toEqual(['Glow', 'Quick Tidy']);
+    const src = readFileSync(new URL('../components/BookingSummary.tsx', import.meta.url), 'utf8');
+    expect(src).toContain('packagesOf(booking.appointments).map(');
+    expect(src).toContain('formatMoney(rung ? String(rung.legMinor.get(a.id) ?? 0) : paidOf(a))');
+    const at = (s: string) => src.indexOf(s);
+    expect(at("t('discount')")).toBeGreaterThan(at("t('subtotal')"));
+    expect(at("t('points')")).toBeGreaterThan(at("t('discount')"));
+    expect(at("t('points')")).toBeLessThan(at("t('total')"));
+    for (const lang of ['en', 'hi']) {
+      const words = JSON.parse(readFileSync(new URL(`../../../messages/${lang}.json`, import.meta.url), 'utf8')).chrome.summary;
+      expect([words.discount, words.points], lang).toEqual(lang === 'en' ? ['Discount', 'Reward points used'] : ['छूट', 'इस्तेमाल किए गए रिवॉर्ड पॉइंट']);
+    }
   });
 });

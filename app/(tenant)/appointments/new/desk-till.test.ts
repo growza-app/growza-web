@@ -101,15 +101,20 @@ describe('the wide till', () => {
   it('prices one row from a tap on its amount, and says the total can be changed (owner, 2026-10-14)', () => {
     const bill = here('./BillCard.tsx');
     expect(bill).toMatch(/export const lineMinor = \(l: BillLine\): number => l\.paidMinor \?\? l\.priceMinor;/);
-    expect(bill).toMatch(/className="pf-bill-amount pf-bill-amount-tap" aria-label=\{t\('desk\.priceFor', \{ name: r\.name \}\)\} onClick=\{\(\) => onPrice\(r\.key\)\}/);
-    // The row's figure is spread over its lines by list price; a package row sets the package price; the whole-bill override clears.
-    expect(flow).toMatch(/const setRowPrice = \(key: string, minor: number\) => \{[\s\S]*?const shares = spread\(at\.map\(\(i\) => prev\[i\]!\), minor\);[\s\S]*?setOverride\(null\);\s*\};/);
+    // Owner, 2026-12-29 — a row of two or more says "one": the figure typed is the price of one piece (`row-price.test.ts`).
+    expect(bill).toMatch(/className="pf-bill-amount pf-bill-amount-tap" aria-label=\{t\(r\.count > 1 && \(r\.even \|\| r\.first\.product\) \? 'desk\.priceForOne' : 'desk\.priceFor', \{ name: r\.name \}\)\} onClick=\{\(\) => onPrice\(r\.key\)\}/);
+    // Owner, 2026-12-29 — the row's figure is what EACH piece costs (it was the row's total, spread over its lines, from
+    // 2026-10-14 until then); a package row sets the package price; the whole-bill override clears.
+    // Done with the figure the keypad opened on writes nothing; a service row of unlike pieces still takes a total (`row-price.ts`).
+    expect(flow).toMatch(/const setRowPrice = \(key: string, minor: number\) => \{[\s\S]{0,200}?if \(rowPiece\(lines, key\)\?\.nowMinor === minor\) return;\s*setLines\(\(prev\) => priceRow\(prev, key, minor\)\);\s*setOverride\(null\);\s*\};/);
     expect(flow).toMatch(/const out = lines\.map\(\(l\) => lineMinor\(l\)\);/);
     // Both bills offer it: the Desk's panel and card, and the phone's card.
     expect((flow.match(/onPrice=\{openRowKeypad\}/g) ?? []).length).toBe(3);
     expect(flow).toMatch(/className="pf-wide-total-edit">\s*<IconEdit \/>\s*\{t\('changeTotal'\)\}/);
     expect(en.payFlow.desk.priceFor).toMatch(/\{name\}/);
     expect(hi.payFlow.desk.priceFor).toMatch(/\{name\}/);
+    expect(en.payFlow.desk.priceForOne).toMatch(/\{name\}/);
+    expect(hi.payFlow.desk.priceForOne).toMatch(/\{name\}/);
   });
 
   it('keeps the phone keyboard rule: the search box lives in the grid file, not in PayFlow', () => {

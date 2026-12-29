@@ -59,6 +59,8 @@ export interface BillWords {
   /** "Paid by UPI ₹462" from the ways it was paid, each with what came in that way; null when none are known. */
   paidBy: (ways: { mode: string; amount: string | null }[]) => string | null;
   discount: string;
+  /** QA, 2026-12-29 — a total typed up at the till: "Added", as the paid screen says it. */
+  added: string;
   points: (n: number) => string;
   /** Owner, 2026-12-01 — the return and exchange line in the reader's language; absent, the bill prints none. */
   returnLine?: (rl: ReturnLine | null | undefined) => string | null;
@@ -104,13 +106,17 @@ function sharedRate(doc: DocumentTicket, half: boolean): number | null {
 /** An issued document as the roll prints it. Every figure is the document's own; nothing is recomputed here. */
 export function billFromDocument(doc: DocumentTicket, words: BillWords, fmt: BillFormat, reprint = false): BillData {
   const adjustments: { label: string; amount: string }[] = [];
+  if (doc.addedMinor) adjustments.push({ label: words.added, amount: `+${fmt.figure(doc.addedMinor)}` });
   // Jira GRW-735 — each coupon and buy-get offer on its own line, by its name; whatever else came off (points) after them.
   const offers = (doc.offers ?? []).filter((o) => o.amountMinor > 0);
   for (const o of offers) adjustments.push({ label: o.name, amount: `-${fmt.figure(o.amountMinor)}` });
   const restMinor = Math.max(0, doc.discountMinor - offers.reduce((s, o) => s + o.amountMinor, 0));
-  if (restMinor > 0) {
-    adjustments.push({ label: doc.rewardPointsUsed > 0 ? words.points(doc.rewardPointsUsed) : words.discount, amount: `-${fmt.figure(restMinor)}` });
-  }
+  // QA, 2026-12-29 — the counter's discount and the points on a line each, as the receipt has them. Without points it is what is
+  // left of `discountMinor`; with them it comes on its own, and an older API (or a tax invoice), which sends none, reads as before.
+  const pointsMinor = doc.rewardPointsUsed > 0 ? restMinor : 0;
+  const discountMinor = doc.rewardPointsUsed > 0 ? (doc.billDiscountMinor ?? 0) : restMinor;
+  if (discountMinor > 0) adjustments.push({ label: words.discount, amount: `-${fmt.figure(discountMinor)}` });
+  if (pointsMinor > 0) adjustments.push({ label: words.points(doc.rewardPointsUsed), amount: `-${fmt.figure(pointsMinor)}` });
   const taxMinor = doc.cgstMinor + doc.sgstMinor + doc.igstMinor;
   // Prices that include tax: what was charged is the sub total less the discount, and the tax is inside it.
   const included = taxMinor > 0 && doc.taxableMinor + taxMinor === doc.subTotalMinor - doc.discountMinor;

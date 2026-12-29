@@ -40,6 +40,11 @@ describe('AC-03 — a combo from search: its lines sum to the combo price', () =
     expect(shares.reduce((sum, s) => sum + Math.round(Number(s) * 100), 0)).toBe(100000);
   });
 
+  // Review, 2026-12-29 — it was sent "-0.01" for the free service.
+  it('a service free by the menu, last in the combo, gets nothing and never the rounding', () => {
+    expect(splitComboRupees([line('10000'), line('10000'), line('10000'), line(null)], '20000')).toEqual(['66.67', '66.67', '66.66', '0']);
+  });
+
   it('with no combo price, each line is its own price', () => {
     expect(splitComboRupees([line('30000'), line(null)], null)).toEqual(['300', '0']);
   });

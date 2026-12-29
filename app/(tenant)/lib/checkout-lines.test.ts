@@ -39,6 +39,12 @@ describe('splitting a price across its services', () => {
     expect(splitByList(9000, [0, 0, 0])).toEqual([3000, 3000, 3000]);
   });
 
+  // Review, 2026-12-29 — as the till's own spread: a service free by the menu gets nothing, and never the rounding.
+  it('the rounding goes to the last part with a price, never to a free one', () => {
+    expect(splitByList(20000, [10000, 10000, 10000, 0])).toEqual([6667, 6667, 6666, 0]);
+    expect(splitByList(10000, [10000, 10000, 10000, 0])).toEqual([3333, 3333, 3334, 0]);
+  });
+
   it('one part takes it all', () => {
     expect(splitByList(500, [123])).toEqual([500]);
   });

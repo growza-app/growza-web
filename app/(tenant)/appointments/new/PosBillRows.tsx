@@ -8,7 +8,7 @@ import { useAreas } from '../../components/SessionProvider';
 import { ProductPhoto } from '../../components/ProductPhoto';
 import { IconMinus, IconPlus, IconTrash } from '../../components/icons';
 import { canAddSize, hasSizes } from '../../lib/till-sizes';
-import { lineKey, lineMinor, type BillLine } from './BillCard';
+import { lineKey, lineMinor, onePrice, type BillLine } from './BillCard';
 
 /**
  * Rich itemized bill rows for the desktop product-only POS terminal (`/pos`, `/orders/new`, `/products/sell`):
@@ -56,6 +56,8 @@ export function PosBillRows({
     product?: Product;
     size?: TillSize;
     line: BillLine;
+    /** Owner, 2026-12-29 — every piece of the row is one price (`onePrice`): only then is there a "₹140 × 2" to write. */
+    even: boolean;
   }> = [];
 
   for (const l of lines) {
@@ -65,6 +67,7 @@ export function PosBillRows({
       same.count += 1;
       same.minor += lineMinor(l);
       same.list += l.priceMinor;
+      same.even = same.even && onePrice([same.line, l]);
     } else {
       const product = l.product ? productById.get(l.product.id) : undefined;
       const size = product && l.product?.variantId && hasSizes(product)
@@ -79,6 +82,7 @@ export function PosBillRows({
         product,
         size,
         line: l,
+        even: true,
       });
     }
   }
@@ -97,7 +101,8 @@ export function PosBillRows({
               : !full && (!counted || p.stock > r.count)
             : false;
           const metaParts: string[] = [];
-          if (r.count > 1) metaParts.push(`${money(Math.round(r.minor / r.count))} × ${r.count}`);
+          // A piece's price × how many — said only when every piece is that price, so the line always multiplies out to the row.
+          if (r.count > 1 && r.even) metaParts.push(`${money(Math.round(r.minor / r.count))} × ${r.count}`);
           if (p?.sku) metaParts.push(`SKU: ${p.sku}`);
 
           return (
@@ -138,7 +143,7 @@ export function PosBillRows({
                   <button
                     type="button"
                     className="pf-bill-amount pf-bill-amount-tap pos-bill-item-amt"
-                    aria-label={t('desk.priceFor', { name: r.name })}
+                    aria-label={t(r.count > 1 && (r.even || r.line.product) ? 'desk.priceForOne' : 'desk.priceFor', { name: r.name })}
                     onClick={() => onEditPrice(r.key)}
                   >
                     {r.minor !== r.list ? <s className="pf-bill-was">{money(r.list)}</s> : null}

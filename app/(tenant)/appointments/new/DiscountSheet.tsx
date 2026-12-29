@@ -5,7 +5,7 @@ import { useRef, useState } from 'react';
 import { useDialog } from '../../../shared/a11y/useDialog';
 import { useScrimDismiss } from '../../../shared/a11y/scrim-dismiss';
 import { formatMoney } from '../../lib/api';
-import { discountFrom, QUICK_PERCENTS, type DiscountKind } from './bill-discount';
+import { discountFrom, putInWhole, QUICK_PERCENTS, typedOver, type DiscountKind } from './bill-discount';
 
 /**
  * Owner, 2026-11-15 — Discount on the whole bill: a percentage or an amount, with 5 · 10 · 15 · 20% a tap away.
@@ -41,6 +41,12 @@ export function DiscountSheet({
   const scrimDismiss = useScrimDismiss(onClose);
   const [kind, setKind] = useState<DiscountKind>(current && current.pct === null ? 'amount' : 'pct');
   const [typed, setTyped] = useState(current ? (current.pct !== null ? String(current.pct) : String(current.offMinor / 100)) : '');
+  // QA, 2026-12-29 — a figure put here for the person (the discount there now, a % tapped): their first digit replaces it.
+  const [filledIn, setFilledIn] = useState(current !== null);
+  const fill = (next: string, forThem: boolean) => {
+    setTyped(next);
+    setFilledIn(forThem);
+  };
   const money = (minor: number) => formatMoney(String(minor));
   const result = discountFrom(kind, typed, listMinor);
   // Jira GRW-725 — the whole bill off is the owner's.
@@ -72,7 +78,7 @@ export function DiscountSheet({
               className={kind === k ? 'is-on' : ''}
               onClick={() => {
                 setKind(k);
-                setTyped('');
+                fill('', false);
               }}
             >
               {k === 'pct' ? t('percent') : t('amount')}
@@ -83,7 +89,7 @@ export function DiscountSheet({
         {kind === 'pct' ? (
           <div className="pf-discount-quick">
             {QUICK_PERCENTS.map((p) => (
-              <button key={p} type="button" className={typed === String(p) ? 'is-on' : ''} onClick={() => setTyped(String(p))}>
+              <button key={p} type="button" className={typed === String(p) ? 'is-on' : ''} onClick={() => fill(String(p), true)}>
                 {t('pctChip', { pct: p })}
               </button>
             ))}
@@ -99,7 +105,11 @@ export function DiscountSheet({
               inputMode={kind === 'pct' ? 'decimal' : 'numeric'}
               autoComplete="off"
               value={typed}
-              onChange={(e) => setTyped(e.target.value.replace(/[^0-9.]/g, ''))}
+              onChange={(e) => {
+                const next = e.target.value.replace(/[^0-9.]/g, '');
+                if (next === typed) return;
+                fill(filledIn && !putInWhole(e.nativeEvent as InputEvent) ? typedOver(typed, next) : next, false);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') apply();
               }}

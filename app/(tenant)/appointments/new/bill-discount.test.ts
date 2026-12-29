@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { receiptRows, rowsToText } from '../../lib/receipt-text';
-import { discountFrom, percentOffMinor, shownPercent } from './bill-discount';
+import { discountFrom, percentOffMinor, shownPercent, putInWhole, typedOver } from './bill-discount';
 
 /** Owner, 2026-11-15 — a discount on the whole bill as a % or ₹, on every business's till, named on the receipt. */
 describe('what a discount takes off', () => {
@@ -103,8 +103,9 @@ describe('the Queue’s payment screen has it too (owner: "when coming from queu
 
   it('sends the discount with the payment, and names it on the receipt', () => {
     expect(pos).toMatch(/discountMinor: billOff\.offMinor/);
-    expect(pos).toMatch(/adjustMinor: -billOff\.offMinor/);
-    expect(pos).toMatch(/discountPct: billOff\.offMinor > 0 \? billOff\.pct : null/);
+    expect(pos).toMatch(/adjustMinor: -off\.restMinor/);
+    // The % only where nothing had come off before: one Discount line says both (QA, 2026-12-29).
+    expect(pos).toMatch(/discountPct: billOff\.offMinor > 0 && off\.restMinor === billOff\.offMinor \? billOff\.pct : null/);
   });
 
   it('points come off what is left after the discount, as at the till', () => {
@@ -118,5 +119,32 @@ describe('only where the money is taken (owner: "final payment screen only")', (
   it('not while payment waits for a guest, not for a delivery app, and not on the first screen', () => {
     expect(payFlow).toMatch(/const discountRow =\s+lines\.length > 0 && !addingTo && !hidePayUntilGuest && !fromApp \?/);
     expect(payFlow).not.toContain('pf-tray-discount');
+  });
+});
+
+/** QA, 2026-12-29 — the sheet opens on the discount already given (₹50): typing 1 0 made ₹5,010, not ₹10. */
+describe('the first digit replaces the discount the sheet opened with', () => {
+  it('wherever the caret is', () => {
+    expect(typedOver('50', '501')).toBe('1');
+    expect(typedOver('50', '150')).toBe('1');
+    expect(typedOver('10', '105')).toBe('5');
+    expect(typedOver('12.5', '12.53')).toBe('3');
+  });
+  it('a backspace, a point, or a part picked out and typed over edits it, as before', () => {
+    expect(typedOver('50', '5')).toBe('5');
+    expect(typedOver('12', '12.')).toBe('12.');
+    expect(typedOver('10', '15')).toBe('15');
+  });
+  it('the sheet does it once, for a figure it filled in: the discount there now, or a % tapped', () => {
+    const sheet = readFileSync(new URL('./DiscountSheet.tsx', import.meta.url), 'utf8');
+    expect(sheet).toContain('const [filledIn, setFilledIn] = useState(current !== null);');
+    expect(sheet).toContain('fill(String(p), true)');
+    expect(sheet).toContain("fill('', false)");
+    // Pasted, or put in whole by the phone: that is the figure.
+    expect(sheet).toContain('fill(filledIn && !putInWhole(e.nativeEvent as InputEvent) ? typedOver(typed, next) : next, false);');
+    expect(putInWhole({ inputType: 'insertFromPaste', data: null })).toBe(true);
+    expect(putInWhole({ inputType: 'insertText', data: '100' })).toBe(true);
+    expect(putInWhole({ inputType: 'insertText', data: '1' })).toBe(false);
+    expect(putInWhole({ inputType: 'insertCompositionText', data: '501' })).toBe(false);
   });
 });

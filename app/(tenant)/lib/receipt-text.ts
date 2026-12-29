@@ -84,6 +84,8 @@ export interface ReceiptInput {
   pkgs?: ReceiptPackage[];
   /** Owner, 2026-10-14 — products sold with the visit, one line per unit; grouped like the singles. */
   products?: ReceiptLine[];
+  /** QA, 2026-12-29 — the coupon and the buy-get offers the bill took: each a row by its name, beside the counter's own discount. */
+  offers?: ReadonlyArray<{ name: string; offMinor: number }>;
   totalMinor: number;
   /**
    * Restaurant QA 2026-10-24 — the whole bill typed to a different figure: the total minus what the lines come to
@@ -272,6 +274,10 @@ export function receiptRows(input: ReceiptInput, copy: ReceiptCopy, money: (mino
   // Owner, 2026-12-01 — the discount is money the customer kept; it goes in "You saved" with a package's saving.
   if (adjust < 0) saving += -adjust;
   if (adjust > 0 && copy.extra) line({ t: copy.extra(money(adjust)) });
+  for (const o of input.offers ?? []) {
+    line({ t: `${plain(o.name)}: −${money(o.offMinor)}` });
+    saving += o.offMinor;
+  }
   // Above the total, where every other thing that changed it sits.
   if (input.rewardPoints && input.rewardMinor && copy.rewardUsed) {
     line({ t: copy.rewardUsed(input.rewardPoints, money(input.rewardMinor)) });

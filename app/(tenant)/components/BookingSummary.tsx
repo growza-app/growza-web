@@ -7,7 +7,7 @@ import { pickNoun } from '../lib/nouns';
 
 import { api, formatMoney, formatTime, type Appointment, type BillEditState, type BookingCorrection, type Service } from '../lib/api';
 import { formatDateWithWeekday } from '../lib/format';
-import { bookingBill, clientNameLabel, formatDuration, type BookingGroup } from '../lib/appointment-display';
+import { billAsRungUp, bookingBill, clientNameLabel, formatDuration, packagesOf, type BookingGroup } from '../lib/appointment-display';
 import { dialable } from './BookingSheet';
 import { CorrectBookingSheet } from './CorrectBookingSheet';
 import { IconCheck, IconClose, IconEdit, IconPackages, IconPhone, IconReturn } from './icons';
@@ -102,7 +102,9 @@ export function BookingSummary({
   const totalPaid = servicesPaid + productsPaid;
   const freeReason = booking.appointments.find((a) => a.discountReason)?.discountReason ?? null;
   const paymentMode = booking.appointments.find((a) => a.paymentMode)?.paymentMode ?? null;
-  const subtotal = totalPaid + savings + productsRefunded;
+  // QA, 2026-12-29 — what the bill took off, as the receipt says it: the lines at their prices, then the discount and the points.
+  const rung = billAsRungUp(booking.appointments, products);
+  const subtotal = totalPaid + savings + productsRefunded + (rung ? rung.discountMinor + rung.pointsMinor + rung.offers.reduce((n, o) => n + o.offMinor, 0) - rung.addedMinor : 0);
   const pricesShown =
     booking.appointments.some((a) => a.priceMinor != null || a.paidAmountMinor != null) || products.length > 0;
   const paidOf = (a: Appointment) => a.paidAmountMinor ?? a.priceMinor ?? '0';
@@ -189,11 +191,12 @@ export function BookingSummary({
               {t('finished')} · {dateLine} · {formatTime(booking.startAt, timezone)}
               {booking.totalMin > 0 ? ` · ${formatDuration(booking.totalMin, locale)}` : ''}
             </div>
-            {booking.offerTitle && (
-              <div className="summary-combo">
-                <span className="chip chip-combo"><IconPackages /> {booking.offerTitle}</span>
+            {/* QA, 2026-12-29 — a bill may carry more than one package (owner, 2026-10-15): each is named. */}
+            {packagesOf(booking.appointments).map((title) => (
+              <div className="summary-combo" key={title}>
+                <span className="chip chip-combo"><IconPackages /> {title}</span>
               </div>
-            )}
+            ))}
           </div>
           {inline && (
             <button type="button" className="icon-btn bk-sheet-close" onClick={onClose} aria-label={tc('close')}>
@@ -224,7 +227,7 @@ export function BookingSummary({
                 {a.status === 'cancelled' ? (
                   <span className="summary-price">{t('cancelled')}</span>
                 ) : pricesShown ? (
-                  <span className="summary-price">{formatMoney(paidOf(a))}</span>
+                  <span className="summary-price">{formatMoney(rung ? String(rung.legMinor.get(a.id) ?? 0) : paidOf(a))}</span>
                 ) : null}
               </div>
             ))}
@@ -236,7 +239,8 @@ export function BookingSummary({
             <div className="summary-section-label">{t('products')}</div>
             {products.map((p, idx) => {
               const retQty = Math.max(0, Number(p.returnedQty || 0));
-              const netMinor = Math.max(0, Number(p.paidMinor || 0) - Number(p.returnedMinor || 0));
+              // QA, 2026-12-29 — what was sold; what went back is its own line below ("Refunded"), so the lines add up to the Subtotal.
+              const soldMinor = Math.max(0, Number(p.paidMinor || 0));
               return (
                 <div className="summary-row" key={`${p.productId ?? p.name}-${idx}`}>
                   <span className="summary-avatar">{p.name.slice(0, 1).toUpperCase()}</span>
@@ -250,7 +254,7 @@ export function BookingSummary({
                       ) : null}
                     </div>
                   </div>
-                  {pricesShown ? <span className="summary-price">{formatMoney(String(netMinor))}</span> : null}
+                  {pricesShown ? <span className="summary-price">{formatMoney(String(rung ? rung.productMinor[idx]! : soldMinor))}</span> : null}
                 </div>
               );
             })}
@@ -259,7 +263,7 @@ export function BookingSummary({
 
         {pricesShown && (
         <div className="summary-totals">
-          {(savings > 0 || productsRefunded > 0) && (
+          {(savings > 0 || productsRefunded > 0 || rung) && (
             <div className="summary-line">
               <span>{t('subtotal')}</span>
               <span>{formatMoney(String(subtotal))}</span>
@@ -269,6 +273,30 @@ export function BookingSummary({
             <div className="summary-line">
               <span><IconPackages /> {t('combo', { title: booking.offerTitle ?? '' })}</span>
               <span className="summary-discount">− {formatMoney(String(savings))}</span>
+            </div>
+          )}
+          {rung && rung.addedMinor > 0 && (
+            <div className="summary-line">
+              <span>{t('added')}</span>
+              <span>+ {formatMoney(String(rung.addedMinor))}</span>
+            </div>
+          )}
+          {rung?.offers.map((o) => (
+            <div className="summary-line" key={`${o.kind}-${o.name}`}>
+              <span>{o.name}</span>
+              <span className="summary-discount">− {formatMoney(String(o.offMinor))}</span>
+            </div>
+          ))}
+          {rung && rung.discountMinor > 0 && (
+            <div className="summary-line">
+              <span>{t('discount')}</span>
+              <span className="summary-discount">− {formatMoney(String(rung.discountMinor))}</span>
+            </div>
+          )}
+          {rung && rung.pointsMinor > 0 && (
+            <div className="summary-line">
+              <span>{t('points')}</span>
+              <span className="summary-discount">− {formatMoney(String(rung.pointsMinor))}</span>
             </div>
           )}
           {productsRefunded > 0 && (
