@@ -324,6 +324,19 @@ export interface Product {
   optionAxes?: SizeAxis[];
   /** How many sizes it has. For a product with sizes, `stock` is their total. */
   variantCount?: number;
+  /**
+   * Code review, 29 Dec 2026 — the pieces a delete would take off the shelf: every live size, on sale or not (`stock` adds up
+   * only the ones on sale); its own count for a product with no sizes. Absent on an API a deploy behind: read `stock` then.
+   */
+  stockAllSizes?: number;
+  /**
+   * Blind QA, 29 Dec 2026 — what those pieces were bought for, by the Stock value's rule (each size at its own cost, else the
+   * product's), and how many of them have no cost. Absent for whoever may not see costs, and on an API a deploy behind.
+   */
+  costAllSizesMinor?: string | null;
+  piecesNoCost?: number;
+  /** Which sizes hold how many, as 12 hex digits: a delete question sends it back (`ShelfShown`). Absent on an API a deploy behind. */
+  shelfKey?: string;
   /** QA 2026-10-23 — sizes at or under the warn line, and sizes with none left (0 for no sizes; absent on an API a deploy behind). */
   sizesLow?: number;
   sizesOut?: number;
@@ -546,6 +559,8 @@ export interface ThrownAwayReport {
   valueMinor?: number;
   unpricedUnits?: number;
   reasons: Array<{ reason: ThrownAwayReason; units: number; valueMinor?: number; unpricedUnits?: number }>;
+  /** Blind QA, 29 Dec 2026 — the pieces that left with a deleted product: in none of the figures above. An older API does not send it. */
+  deleted?: { units: number; valueMinor?: number; unpricedUnits?: number };
 }
 
 /** Jira GRW-786 — Home's expiry counts: batches going off soon and expired, and (to whoever sees cost) what they cost. */
@@ -604,6 +619,19 @@ export interface ProductSizes {
   axes: SizeAxis[];
   variants: Size[];
   version: string;
+  /** The product's `shelfKey`, read with these sizes. Absent on an API a deploy behind. */
+  shelfKey?: string;
+}
+
+/**
+ * What a delete question showed, sent with its delete: the pieces, and which sizes and products hold them (`shelfKey`, blind QA,
+ * 29 Dec 2026: S 5 and M 4 shown, S 6 and M 3 now is a change too). An API from before the key goes by the pieces alone.
+ * `worthMinor` (black-box QA, the same day): what they were bought for, 0 where no cost is known; not there where the line has no word of cost.
+ */
+export interface ShelfShown {
+  pieces: number;
+  worthMinor?: number;
+  shelfKey?: string;
 }
 
 /** Jira GRW-598 — one cell of the grid as the server takes it. What a cell leaves out is left alone; what it sends as null is cleared. */
@@ -1107,6 +1135,8 @@ export interface VisitProductLine {
   returnedMinor?: string;
   sku?: string | null;
   barcode?: string | null;
+  /** The product was deleted since the sale: a return of this line puts nothing back on the shelf. Absent from an older API. */
+  productGone?: boolean;
   /** Jira GRW-747 — chosen with add-ons ("+ Hot, Raita"): one more of it needs its choices, so Pickup's Edit sends it to Add items. */
   hasAddons?: boolean;
 }
@@ -1959,6 +1989,8 @@ export interface OrderDetail {
     kind?: 'item' | 'service_charge' | 'tax';
     sku: string | null;
     barcode: string | null;
+    /** The product was deleted since the sale: a return of this line puts nothing back on the shelf. Absent from an older API. */
+    productGone?: boolean;
     /**
      * Jira GRW-784 — the batches this line took, in the order taken ("Batch B-221 × 6"), from the bill's own copy. Only for the
      * owner and a manager, and only on a line of a product with "Has an expiry date"; absent otherwise (and from an older API).
@@ -2309,6 +2341,9 @@ export interface StockReportQuery {
   pageSize?: number;
   /** Only the styles one chip holds, filtered by the API before its paging. */
   filter?: StockReportFilter;
+  /** For the file only: the days of the "Thrown away" card, whose deleted pieces it then says too. */
+  from?: string;
+  to?: string;
 }
 
 /** Jira GRW-632 — what sells and what sits. */

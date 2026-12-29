@@ -14,5 +14,7 @@ export function stockReportParams(q: StockReportQuery): string {
   if (q.page !== undefined) p.set('page', String(q.page));
   if (q.pageSize !== undefined) p.set('pageSize', String(q.pageSize));
   if (q.filter) p.set('filter', q.filter);
+  if (q.from) p.set('from', q.from);
+  if (q.to) p.set('to', q.to);
   return p.toString();
 }

@@ -36,7 +36,8 @@ describe('a later list reads its rows again', () => {
   });
 
   it('says so when the read fails, in both languages, rather than leaving the old totals to pass for today', () => {
-    expect(effect).toContain("setError(t('shelfMayBeOld'))");
+    expect(effect).toContain('() => readFailed(read)');
+    expect(list).toMatch(/const readFailed = [\s\S]{0,260}setError\(\(e\) => \(e === t\('deleteNoAnswer'\) \? e : t\('shelfMayBeOld'\)\)\);/);
     expect(effect).not.toContain('router.refresh()');
     expect(en.products.shelfMayBeOld).toMatch(/out of date/);
     expect(hi.products.shelfMayBeOld).toBeTruthy();
