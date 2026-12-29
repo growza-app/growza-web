@@ -216,7 +216,7 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
     const named = all.filter((c) => c.kind !== 'other');
     // QA, 29 Dec 2026 — an option renamed by somebody else was "Someone changed these sizes", with no word of what.
     // The same name as here is no news: it may be this very save, with only its answer lost.
-    const renamed = axesNow.flatMap((a, i) => (axesWere[i] && axesWere[i].name !== a.name && state.axes[i]?.name !== a.name ? [t('renamedNow', { from: axesWere[i].name, to: a.name })] : []));
+    const renamed = axesNow.flatMap((a, i) => (axesWere[i] && axesWere[i].name !== a.name && state.axes[i]?.name.trim() !== a.name ? [t('renamedNow', { from: axesWere[i].name, to: a.name })] : []));
     if (named.length === 0) return [...renamed, t('changedKept')].join(' ');
     // The sizes somebody took out are said together, first.
     const gone = named.filter((c) => c.kind === 'gone');

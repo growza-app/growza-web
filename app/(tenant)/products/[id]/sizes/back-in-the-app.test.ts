@@ -119,7 +119,7 @@ describe('what Save does is said', () => {
   it('review: the own new name, saved with its answer lost, is not somebody else’s', async () => {
     const named = (version: string, name: string, stock: number) => ({ ...shirt(version, { '30': stock }), axes: [{ name, values: ['30'] }] });
     const s = open(SizesGrid, named('v1', 'Size', 9));
-    field(s, 'szg-name-0').onChange({ target: { value: 'Waist' } });
+    field(s, 'szg-name-0').onChange({ target: { value: 'Waist ' } });
     s.type(n30, '8');
     server.saveSizeGrid.mockRejectedValue(Object.assign(new ApiError(409, 'changed'), { field: 'version', body: { current: named('v2', 'Waist', 7) } }));
     await s.page.press('Save');
