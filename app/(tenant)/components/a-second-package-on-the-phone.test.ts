@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { nextPackage, packageLines, packagesBeside, splitComboRupees, totalMinor, withPackageAmount, type PickedItem } from './NewVisitSheet';
+import { nextPackage, packageLines, packagesBeside, splitComboRupees, totalMinor, withoutOffer, withPackageAmount, type PickedItem } from './NewVisitSheet';
 import { itemsOnBill } from '../appointments/new/BillCard';
 
 /**
@@ -66,6 +66,15 @@ describe('an offer with no price, tapped with something on the bill', () => {
   });
   it('one with a price is a package still', () => {
     expect(packageLines([spa, facial], offer, 'glow#1')).toEqual(copy('glow#1'));
+  });
+  it('taken off, it takes one copy of its services: the other copy and a Haircut beside it stay', () => {
+    const haircut = item('Haircut', 30_000, { paidRupees: '250' });
+    const names = (lines: PickedItem[]) => lines.map((x) => x.serviceId);
+    const ids = ['Hair Spa', 'Fruit Facial'];
+    expect(names(withoutOffer([spa, facial, haircut, spa, facial], ids))).toEqual(['Hair Spa', 'Fruit Facial', 'Haircut']);
+    expect(withoutOffer([spa, facial, haircut], ids)).toEqual([haircut]);
+    expect(withoutOffer([spa, facial], ids)).toEqual([]);
+    expect(sheet).toMatch(/if \(!comboActive\) \{\s*setPicked\(\[\.\.\.withoutOffer\(picked, combos\.find\(\(o\) => o\.id === offerId\)\?\.serviceIds \?\? \[\]\), \.\.\.extras\]\);\s*return;/);
   });
   it('goes where the bill shows it: beside a package, or among the services when there is none', () => {
     expect(sheet).toMatch(/const lines = packageLines\(items, offer, [^;]*;\s*const add = \(prev: PickedItem\[\]\) => \[\.\.\.prev, \.\.\.lines\];\s*if \(comboActive\) setExtras\(add\);\s*else setPicked\(add\);/);

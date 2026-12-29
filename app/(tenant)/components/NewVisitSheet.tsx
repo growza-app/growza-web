@@ -193,6 +193,16 @@ export function packageLines(items: PickedItem[], offer: Pick<Offer, 'id' | 'tit
   return items.map((item, i) => ({ ...item, paidRupees: shares[i], ...(pkg ? { pkg } : {}) }));
 }
 
+/** An offer with no price is taken off: one of each of its services goes, the one added last first. Its lines are plain, among the others. */
+export function withoutOffer(lines: PickedItem[], serviceIds: string[]): PickedItem[] {
+  const left = [...lines];
+  for (const id of serviceIds) {
+    const at = left.map((x) => x.serviceId).lastIndexOf(id);
+    if (at >= 0) left.splice(at, 1);
+  }
+  return left;
+}
+
 /** The packages beside the first one, each a row of its own. */
 export function packagesBeside(extras: PickedItem[]): Array<NonNullable<PickedItem['pkg']> & { legs: PickedItem[] }> {
   const rows = new Map<string, NonNullable<PickedItem['pkg']> & { legs: PickedItem[] }>();
@@ -1093,6 +1103,11 @@ export function NewVisitSheet({
     setComboPriceMinor(null);
     setComboTitle(null);
     setComboAmountText('');
+    // Review, 2026-12-29 — with no price it is not one row: what was added after it is in `picked` too, and stays.
+    if (!comboActive) {
+      setPicked([...withoutOffer(picked, combos.find((o) => o.id === offerId)?.serviceIds ?? []), ...extras]);
+      return;
+    }
     // One more package beside it is still a package.
     const next = nextPackage(extras);
     if (!next) return;
