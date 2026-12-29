@@ -17,6 +17,8 @@ export function NeedsCheckingList({
   shop,
   busy,
   onMark,
+  loadingMore,
+  onMore,
 }: {
   data: NeedsChecking;
   timezone: string;
@@ -27,6 +29,9 @@ export function NeedsCheckingList({
   /** Flags being marked now. */
   busy: ReadonlySet<string>;
   onMark: (flag: FlagToCheck) => void;
+  /** The list whose next page is being read. */
+  loadingMore: 'bills' | 'notSaved' | null;
+  onMore: (list: 'bills' | 'notSaved') => void;
 }) {
   const t = useTranslations('needsChecking');
   const locale = useLocale();
@@ -35,6 +40,13 @@ export function NeedsCheckingList({
   const when = (iso: string | null) => (iso && !Number.isNaN(Date.parse(iso)) ? clock.format(new Date(iso)) : '');
   const dayOf = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(iso));
   const about = (parts: Array<string | null | undefined | false>) => parts.filter(Boolean).join(' · ');
+  const people = (b: { takenBy: string | null; sentBy: string | null }) => [b.takenBy && t('takenBy', { name: b.takenBy }), b.sentBy && t('sentBy', { name: b.sentBy })];
+  const more = (list: 'bills' | 'notSaved') =>
+    data.more[list] ? (
+      <button type="button" className="btn btn-ghost nc-btn" disabled={loadingMore !== null} onClick={() => onMore(list)}>
+        {t(loadingMore === list ? 'loadingMore' : 'more')}
+      </button>
+    ) : null;
   const returnHref = (b: BillToCheck) => (shop ? `/orders/${b.saleId}?return=1` : `/sales?filter=products&date=${dayOf(b.soldAt)}&to=${dayOf(b.soldAt)}`);
   const countHref = (b: BillToCheck, name: string) => `${shop ? '/stock' : '/products'}?branch=${encodeURIComponent(b.locationId)}&find=${encodeURIComponent(name)}`;
 
@@ -61,10 +73,11 @@ export function NeedsCheckingList({
                 </div>
                 <p className="nc-what">{t(`notSaved.${notSavedWords(b.reason)}`)}</p>
                 {b.lines.length > 0 ? <p className="srp-hint">{b.lines.map((l) => (l.qty > 1 ? `${l.name} × ${l.qty}` : l.name)).join(', ')}</p> : null}
-                <p className="srp-hint">{about([when(b.takenAt ?? b.receivedAt), b.cashier, several && b.branch])}</p>
+                <p className="srp-hint">{about([when(b.takenAt ?? b.receivedAt), ...people(b), several && b.branch])}</p>
               </li>
             ))}
           </ul>
+          {more('notSaved')}
         </section>
       ) : null}
       {data.bills.length > 0 ? (
@@ -86,24 +99,27 @@ export function NeedsCheckingList({
                       </p>
                       {f.checkedAt ? (
                         <p className="srp-hint">{f.checkedBy ? t('checkedBy', { name: f.checkedBy, when: when(f.checkedAt) }) : t('checked', { when: when(f.checkedAt) })}</p>
-                      ) : (
+                      ) : b.own && !words.count ? null : (
                         <div className="nc-actions">
                           {words.count ? (
                             <AppLink className="btn nc-btn" href={countHref(b, words.count.name)}>
                               {t('count')}
                             </AppLink>
                           ) : null}
-                          <button type="button" className={`btn${words.count ? ' btn-ghost' : ''} nc-btn`} disabled={busy.has(f.id)} onClick={() => onMark(f)}>
-                            {t('looksRight')}
-                          </button>
+                          {b.own ? null : (
+                            <button type="button" className={`btn${words.count ? ' btn-ghost' : ''} nc-btn`} disabled={busy.has(f.id)} onClick={() => onMark(f)}>
+                              {t('looksRight')}
+                            </button>
+                          )}
                         </div>
                       )}
                     </li>
                   );
                 })}
               </ul>
+              {b.own ? <p className="srp-hint">{t('own')}</p> : null}
               <div className="nc-foot">
-                <p className="srp-hint">{about([when(b.soldAt), t('till', { letter: b.till }), b.cashier, several && b.branch])}</p>
+                <p className="srp-hint">{about([when(b.soldAt), t('till', { letter: b.till }), ...people(b), several && b.branch])}</p>
                 <AppLink className="btn btn-ghost nc-btn" href={returnHref(b)}>
                   {t('return')}
                 </AppLink>
@@ -112,6 +128,7 @@ export function NeedsCheckingList({
           ))}
         </ul>
       ) : null}
+      {more('bills')}
     </>
   );
 }

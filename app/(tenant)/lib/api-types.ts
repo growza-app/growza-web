@@ -4191,22 +4191,29 @@ export interface BillToCheck {
   locationId: string;
   soldAt: string;
   totalMinor: number;
-  cashier: string | null;
+  /** Who took it, as the till says; null when it does not say. */
+  takenBy: string | null;
+  /** Who sent it; null when that is the same person. */
+  sentBy: string | null;
+  /** This manager took or sent it: the owner marks it. */
+  own: boolean;
   flags: FlagToCheck[];
 }
-/** `count` is of all of them; the lists stop at a hundred each. */
+/** `count` is of all of them; each list is one page, and `more` is what to ask the next one with. */
 export interface NeedsChecking {
   count: number;
   bills: BillToCheck[];
+  more: { bills: string | null; notSaved: string | null };
   notSaved: Array<{
     id: string;
     key: string;
     token: string | null;
-    branch: string | null;
+    branch: string;
     takenAt: string | null;
     receivedAt: string;
     totalMinor: number | null;
-    cashier: string | null;
+    takenBy: string | null;
+    sentBy: string | null;
     reason: string;
     lines: Array<{ name: string; qty: number }>;
   }>;

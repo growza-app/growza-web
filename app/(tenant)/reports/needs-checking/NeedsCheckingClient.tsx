@@ -19,6 +19,7 @@ export function NeedsCheckingClient() {
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [notMarked, setNotMarked] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState<'bills' | 'notSaved' | null>(null);
   const seq = useRef(0);
 
   const load = useCallback(async () => {
@@ -37,6 +38,23 @@ export function NeedsCheckingClient() {
     void load();
   }, [load]);
   useKeptSent(() => void load());
+
+  const more = async (list: 'bills' | 'notSaved') => {
+    const after = data?.more[list];
+    if (!after || loadingMore) return;
+    const mine = seq.current;
+    setLoadingMore(list);
+    setNotMarked(null);
+    try {
+      const page = await api.needsChecking(branch, { [list]: after });
+      // Read again from the start meanwhile: this page is of the list before.
+      if (mine === seq.current) setData((now) => now && { count: page.count, bills: [...now.bills, ...page.bills], notSaved: [...now.notSaved, ...page.notSaved], more: { ...now.more, [list]: page.more[list] } });
+    } catch {
+      if (mine === seq.current) setNotMarked(t('loadError'));
+    } finally {
+      setLoadingMore(null);
+    }
+  };
 
   const mark = async (flag: FlagToCheck) => {
     if (busy.has(flag.id)) return;
@@ -79,7 +97,7 @@ export function NeedsCheckingClient() {
           {notMarked}
         </p>
       ) : null}
-      <NeedsCheckingList data={data} timezone={session?.timezone ?? 'Asia/Kolkata'} several={branches.multi && branch === null} shop={areas.shop} busy={busy} onMark={(f) => void mark(f)} />
+      <NeedsCheckingList data={data} timezone={session?.timezone ?? 'Asia/Kolkata'} several={branches.multi && branch === null} shop={areas.shop} busy={busy} onMark={(f) => void mark(f)} loadingMore={loadingMore} onMore={(list) => void more(list)} />
     </div>
   );
 }

@@ -2137,7 +2137,10 @@ export const api = {
       savedAs?: string;
     }>('/api/v1/counter-sales', input, kept),
   /** Jira GRW-798 — bills taken offline that need checking, of one branch or all this sign-in sees. */
-  needsChecking: (location?: string | null) => get<NeedsChecking>(`/api/v1/offline/needs-checking${location ? `?location=${encodeURIComponent(location)}` : ''}`),
+  needsChecking: (location?: string | null, after: { bills?: string; notSaved?: string } = {}) => {
+    const q = new URLSearchParams({ ...(location ? { location } : {}), ...(after.bills ? { billsAfter: after.bills } : {}), ...(after.notSaved ? { notSavedAfter: after.notSaved } : {}) }).toString();
+    return get<NeedsChecking>(`/api/v1/offline/needs-checking${q ? `?${q}` : ''}`);
+  },
   /** Who marked it, and when: the first of two who did at once. */
   checkFlag: (flagId: string) => post<{ checkedAt: string; checkedBy: string | null }>(`/api/v1/offline/needs-checking/${flagId}/checked`, {}),
   /** Jira GRW-798 (FR-7) — a kept bill that can never be saved, whole: the owner sees it under Needs checking. */

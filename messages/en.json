@@ -9279,7 +9279,22 @@
       "late_counted": "The stock was counted before this bill was sent. Count it again.",
       "clock_wrong": "The time on this phone was wrong. We used the time the bill reached us: {received}.",
       "customer_missing": "The customer could not be saved on this bill.",
-      "unknown": "Something on this bill does not match. Check it."
-    }
+      "unknown": "Something on this bill does not match. Check it.",
+      "item_removed_other": "This product was removed after the sale. In your list its name was {was}.",
+      "item_size_removed": "This size was removed after the sale.",
+      "item_no_size": "The size was not chosen, so the stock did not change. Count it.",
+      "item_off_sale": "This product is not on sale now.",
+      "item_other_branch": "This product is sold at another branch.",
+      "item_addon": "These add-ons do not fit this product now.",
+      "items_changed": "These products changed after the sale. Check them.",
+      "tax_in_price": "This bill had no GST. Your prices include GST now.",
+      "offer_unknown": "{off} was taken off by an offer that is not yours. Ask who took this bill.",
+      "offer_moved": "The offer was given on other products than now. {off} was taken off."
+    },
+    "takenBy": "Taken by {name}",
+    "sentBy": "Sent by {name}",
+    "own": "You took or sent this bill, so the owner must check it.",
+    "more": "Show more",
+    "loadingMore": "Loading…"
   }
 }
