@@ -115,7 +115,7 @@ describe('a paid table is called by its name', () => {
  */
 describe('a table’s bill does not offer Skip', () => {
   it('Skip is for a Pickup order; the ways to pay stay shut on a table until there is a guest', () => {
-    expect(pos).toContain('{...(guestOptional && payingTable === null && !waiter && payingToken &&');
+    expect(pos).toMatch(/\{\.\.\.\(payingTable !== null\s+\? \{\}\s+: guestOptional && !waiter && payingToken &&/);
     expect(pos).toContain('guestSkipped={payingTable === null && guestSkippedFor === payingToken.id}');
   });
 });

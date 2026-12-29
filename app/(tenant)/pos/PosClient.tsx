@@ -2290,7 +2290,9 @@ export function PosClient({
            * waiting, so it is paid as Walk-in. A name or number can still be added from its card or the order later.
            * QA, 2026-12-29 — not a table's bill: that one names its guest (`QueueBillNeedsAGuestError`), and Skip led to "Add guest".
            */
-          {...(guestOptional && payingTable === null && !waiter && payingToken && clientSheetTarget.token.id === payingToken.id && isWalkInToken(payingToken)
+          {...(payingTable !== null
+            ? {}
+            : guestOptional && !waiter && payingToken && clientSheetTarget.token.id === payingToken.id && isWalkInToken(payingToken)
             ? {
                 onSkip: () => {
                   setGuestSkippedFor(payingToken.id);
