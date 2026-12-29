@@ -17,6 +17,7 @@ export function NeedsCheckingList({
   shop,
   busy,
   onMark,
+  onSeen,
   loadingMore,
   onMore,
   onRemove,
@@ -27,9 +28,11 @@ export function NeedsCheckingList({
   several: boolean;
   /** The bill opens on its order page, and the shelf at Stock; elsewhere in the register and at Products. */
   shop: boolean;
-  /** Flags being marked now. */
+  /** Flags, and bills saved differently, being marked now. */
   busy: ReadonlySet<string>;
   onMark: (flag: FlagToCheck) => void;
+  /** A bill saved differently is looked at. */
+  onSeen: (bill: NeedsChecking['notSaved'][number]) => void;
   /** The list whose next page is being read. */
   loadingMore: 'bills' | 'notSaved' | 'removed' | null;
   onMore: (list: 'bills' | 'notSaved' | 'removed') => void;
@@ -53,6 +56,8 @@ export function NeedsCheckingList({
   const countHref = (b: BillToCheck, name: string) => `${shop ? '/stock' : '/products'}?branch=${encodeURIComponent(b.locationId)}&find=${encodeURIComponent(name)}`;
 
   const soldOn = (lines: Array<{ name: string; qty: number }>) => lines.map((l) => (l.qty > 1 ? `${l.name} × ${l.qty}` : l.name)).join(', ');
+  const notSaved = data.notSaved.filter((b) => !b.saved);
+  const differs = data.notSaved.flatMap((b) => (b.saved ? [{ ...b, saved: b.saved }] : []));
   // Nothing to do here, so it is closed until the owner wants it.
   const removed = data.removed?.length ? (
     <details className="nc-removed">
@@ -90,11 +95,11 @@ export function NeedsCheckingList({
   return (
     <>
       <p className="srp-hint">{t('intro')}</p>
-      {data.notSaved.length > 0 ? (
+      {notSaved.length > 0 ? (
         <section aria-labelledby="nc-not-saved">
           <h2 id="nc-not-saved" className="nc-title">{t('notSavedTitle')}</h2>
           <ul className="srp-list">
-            {data.notSaved.map((b) => (
+            {notSaved.map((b) => (
               <li key={b.id} className="srp-card nc-card">
                 <div className="srp-head">
                   <p className="nc-amount">{b.totalMinor === null ? t('amountUnknown') : money(b.totalMinor)}</p>
@@ -114,9 +119,35 @@ export function NeedsCheckingList({
               </li>
             ))}
           </ul>
-          {more('notSaved')}
         </section>
       ) : null}
+      {differs.length > 0 ? (
+        <section aria-labelledby="nc-saved-as">
+          <h2 id="nc-saved-as" className="nc-title">{t('savedAsTitle')}</h2>
+          <ul className="srp-list">
+            {differs.map((b) => (
+              <li key={b.id} className="srp-card nc-card">
+                <div className="srp-head">
+                  <p className="nc-amount">{money(b.saved.totalMinor)}</p>
+                  {b.token ? <p className="nc-token">{b.token}</p> : null}
+                </div>
+                <p className="nc-what">
+                  {t(`savedAs.${b.totalMinor === null ? 'unknown' : b.totalMinor === b.saved.totalMinor ? 'items' : 'total'}`, { saved: money(b.saved.totalMinor), till: money(b.totalMinor ?? 0) })}
+                </p>
+                {b.saved.lines.length > 0 ? <p className="srp-hint">{t('savedAs.savedItems', { items: soldOn(b.saved.lines) })}</p> : null}
+                {b.lines.length > 0 ? <p className="srp-hint">{t('savedAs.tillItems', { items: soldOn(b.lines) })}</p> : null}
+                <div className="nc-foot">
+                  <p className="srp-hint">{about([when(b.takenAt ?? b.receivedAt), ...people(b), several && b.branch])}</p>
+                  <button type="button" className="btn nc-btn" disabled={busy.has(b.id)} onClick={() => onSeen(b)}>
+                    {t('looksRight')}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {more('notSaved')}
       {data.bills.length > 0 ? (
         <ul className="srp-list" aria-label={t('listLabel')}>
           {data.bills.map((b) => (

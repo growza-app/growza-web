@@ -64,20 +64,24 @@ export function NeedsCheckingClient() {
     }
   };
 
-  const mark = async (flag: FlagToCheck) => {
-    if (busy.has(flag.id)) return;
-    setBusy((now) => new Set(now).add(flag.id));
+  const markThen = async (id: string, done: (now: NeedsChecking, by: Pick<FlagToCheck, 'checkedAt' | 'checkedBy'>) => NeedsChecking) => {
+    if (busy.has(id)) return;
+    setBusy((now) => new Set(now).add(id));
     setNotMarked(null);
     try {
-      const by = await api.checkFlag(flag.id);
-      // The card stays until the list is read again, saying who marked it: it may have been somebody else, a moment before.
-      setData((now) => now && { ...now, bills: now.bills.map((b) => ({ ...b, flags: b.flags.map((f) => (f.id === flag.id ? { ...f, ...by } : f)) })) });
+      const by = await api.checkFlag(id);
+      setData((now) => now && done(now, by));
     } catch (e) {
       setNotMarked(e instanceof ApiError && e.status < 500 ? e.message : t('markFailed'));
     } finally {
-      setBusy((now) => new Set([...now].filter((id) => id !== flag.id)));
+      setBusy((now) => new Set([...now].filter((x) => x !== id)));
     }
   };
+  // The card stays until the list is read again, saying who marked it: it may have been somebody else, a moment before.
+  const mark = (flag: FlagToCheck) =>
+    markThen(flag.id, (now, by) => ({ ...now, bills: now.bills.map((b) => ({ ...b, flags: b.flags.map((f) => (f.id === flag.id ? { ...f, ...by } : f)) })) }));
+  const seen = (bill: NeedsChecking['notSaved'][number]) =>
+    markThen(bill.id, (now) => ({ ...now, count: Math.max(0, now.count - 1), notSaved: now.notSaved.filter((b) => b.id !== bill.id) }));
 
   const remove = async (bill: NeedsChecking['notSaved'][number], reason: string) => {
     setRemoving({ bill, busy: true, error: null });
@@ -126,7 +130,7 @@ export function NeedsCheckingClient() {
           {notMarked}
         </p>
       ) : null}
-      <NeedsCheckingList data={data} timezone={session?.timezone ?? 'Asia/Kolkata'} several={branches.multi && branch === null} shop={areas.shop} busy={busy} onMark={(f) => void mark(f)} loadingMore={loadingMore} onMore={(list) => void more(list)} onRemove={(bill) => setRemoving({ bill, busy: false, error: null })} />
+      <NeedsCheckingList data={data} timezone={session?.timezone ?? 'Asia/Kolkata'} several={branches.multi && branch === null} shop={areas.shop} busy={busy} onMark={(f) => void mark(f)} onSeen={(b) => void seen(b)} loadingMore={loadingMore} onMore={(list) => void more(list)} onRemove={(bill) => setRemoving({ bill, busy: false, error: null })} />
       {removing ? (
         <RemoveBillDialog
           token={removing.bill.token}

@@ -9322,6 +9322,14 @@
     "ownUnknown": "This bill does not say who took it, so the owner must check it.",
     "removedTitle": "Removed bills",
     "removedBy": "Removed by {name}, {when}",
-    "removedOn": "Removed, {when}"
+    "removedOn": "Removed, {when}",
+    "savedAsTitle": "Saved with a difference",
+    "savedAs": {
+      "total": "This bill was saved at {saved}. The till had {till}.",
+      "items": "This bill was saved with other items. The total is {saved} on both.",
+      "unknown": "This bill was saved at {saved}. We do not know the amount the till had.",
+      "savedItems": "Saved: {items}",
+      "tillItems": "The till had: {items}"
+    }
   }
 }

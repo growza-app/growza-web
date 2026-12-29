@@ -22,7 +22,7 @@ const draw = (data: NeedsChecking, { lang = 'en', shop = true, several = true }:
   renderToStaticMarkup(
     createElement(NextIntlClientProvider, {
       locale: lang, messages: messages[lang], timeZone: 'Asia/Kolkata',
-      children: createElement(NeedsCheckingList, { data, timezone: 'Asia/Kolkata', several, shop, busy: new Set<string>(), onMark: () => undefined, loadingMore: null, onMore: () => undefined, onRemove: () => undefined }),
+      children: createElement(NeedsCheckingList, { data, timezone: 'Asia/Kolkata', several, shop, busy: new Set<string>(), onMark: () => undefined, onSeen: () => undefined, loadingMore: null, onMore: () => undefined, onRemove: () => undefined }),
     }),
   );
 const words = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -136,6 +136,31 @@ describe('FR-7 — a bill that could not be saved', () => {
     const h = words(draw({ ...of([]), bills: [], notSaved: [{ ...unsaved, totalMinor: null, token: null, lines: [], reason: 'unreadable' }] }));
     expect(h).toContain('Amount not known');
     expect(h).toContain('This bill could not be read, so it is not in your sales.');
+  });
+});
+
+describe('saved, and the till had it differently', () => {
+  const twice = (more: Partial<NeedsChecking['notSaved'][number]> = {}) =>
+    of([], { bills: [], notSaved: [{ ...unsaved, totalMinor: 80_000, saved: { totalMinor: 50_000, lines: [{ name: 'Bat', qty: 1 }] }, ...more }] });
+
+  it('both amounts and what each had, in both languages; one action, and no Remove; it is not said to be out of the sales', () => {
+    const h = draw(twice());
+    for (const said of ['This bill was saved at ₹500. The till had ₹800.', 'Saved: Bat', 'The till had: Bat × 2', 'A07', 'Sunita']) expect(words(h)).toContain(said);
+    expect(words(h)).not.toMatch(/Not saved|not in your sales/);
+    expect([...h.matchAll(/<button[^>]*>([^<]*)</g)].map((m) => m[1])).toEqual(['Looks right']);
+    const hi = words(draw(twice(), { lang: 'hi' }));
+    for (const said of ['यह बिल ₹500 में सेव हुआ। काउंटर पर ₹800 था।', 'सेव हुआ: Bat', 'काउंटर पर था: Bat × 2']) expect(hi).toContain(said);
+  });
+  it('the same total for other goods; an amount nobody knows', () => {
+    expect(words(draw(twice({ totalMinor: 50_000 })))).toContain('This bill was saved with other items. The total is ₹500 on both.');
+    expect(words(draw(twice({ totalMinor: null })))).toContain('This bill was saved at ₹500. We do not know the amount the till had.');
+    expect(words(draw(twice({ totalMinor: 50_000 }), { lang: 'hi' }))).toContain('यह बिल दूसरे सामान के साथ सेव हुआ। दोनों में कुल ₹500 है।');
+    expect(words(draw(twice({ totalMinor: null }), { lang: 'hi' }))).toContain('यह बिल ₹500 में सेव हुआ। काउंटर पर कितनी रकम थी, यह पता नहीं।');
+  });
+  it('beside one that is not saved: each under its own title, and "Show more" once', () => {
+    const h = draw(of([], { bills: [], notSaved: [unsaved, { ...twice().notSaved[0]!, id: 'u2' }], more: { bills: null, notSaved: 'u2' } }));
+    expect(words(h)).toMatch(/Not saved .*Saved with a difference/);
+    expect(h.match(/Show more/g)).toHaveLength(1);
   });
 });
 

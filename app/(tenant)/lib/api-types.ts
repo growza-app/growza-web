@@ -4232,5 +4232,7 @@ export interface NeedsChecking {
     own: boolean;
     reason: string;
     lines: Array<{ name: string; qty: number }>;
+    /** Its number is saved with another total or other goods: the owner sees both, and marks it. */
+    saved?: { totalMinor: number; lines: Array<{ name: string; qty: number }> } | null;
   }>;
 }
