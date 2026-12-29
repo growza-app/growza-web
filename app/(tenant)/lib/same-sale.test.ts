@@ -43,3 +43,21 @@ describe('waitingTwin', () => {
     expect(twin(kept('a', {}), sale({}))).toBeNull();
   });
 });
+
+/** Blind QA, 29 Dec 2026 — on a phone the ways of paying are a screen of their own, and the question was drawn on the one before: Cash did nothing. */
+describe('the question is on every screen money is taken from', () => {
+  const flow = readFileSync(new URL('../appointments/new/PayFlow.tsx', import.meta.url), 'utf8');
+  const screen = (from: string, to: string) => flow.slice(flow.indexOf(from), flow.indexOf(to, flow.indexOf(from)));
+  it.each([
+    ['the QR of a UPI payment', "if (step === 'qr' && paymentQr) {", 'const restMinor ='],
+    ['how did they pay, on a phone', "if (step === 'how') {", '* Owner, 2026-10-24 — Order from'],
+    ['the wide till', '  if (wide) {\n    return (\n      <div className="pf pf-wide">', '\n  return (\n    <div className="pf">'],
+  ])('%s', (_screen, from, to) => {
+    const drawn = screen(from, to);
+    expect(drawn).toMatch(/pay\(|payTiles/);
+    expect(drawn.match(/\{twinDialog\}/g)).toHaveLength(1);
+  });
+  it('the phone’s Back closes it, and bills nothing', () => {
+    expect(flow).toContain('useBackCloses(() => (twin ? notAgain(twin.bill) : setOpened(null)), twin !== null || opened !== null);');
+  });
+});

@@ -45,7 +45,7 @@ describe('the till and the device’s answer', () => {
     for (const after of ['paying.current = true;', 'api.recordCounterSale(', 'await keepOffline()']) expect(save.indexOf(after), after).toBeGreaterThan(asks);
     const dialog = src.slice(src.indexOf('const twinDialog = '), src.indexOf('const queuedPrint ='));
     expect(dialog.slice(dialog.indexOf('onCancel='))).not.toContain('completePay');
-    expect(src.match(/\{twinDialog\}/g), 'the phone and the laptop').toHaveLength(2);
+    expect(src.match(/\{twinDialog\}/g), 'the phone, its two payment screens and the laptop').toHaveLength(4);
     // One that was refused does not go by itself: it is opened, with its reason and Retry.
     expect(dialog).toContain("if (twin.bill.state === 'refused') setOpened(twin.bill.id);");
     expect(dialog).toContain('<RefusedBillDialog');

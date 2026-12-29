@@ -85,6 +85,7 @@ import { changedWords } from '../../lib/sent-again';
 import { useSalesMenu } from '../../lib/use-sales-menu';
 import { hasOrderQueue } from '../../lib/areas';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { useBackCloses } from '../../lib/back-closes';
 import { twinWords, waitingTwin } from '../../lib/same-sale';
 import type { StoredBill } from '../../lib/offline-bill-check';
 import { hasLastWord, lostAfter, neverArrived, noAnswer, type LostSend, tillLetter, deviceKey, useAnsweredAs, useOfflineOrders, useOfflineTill, useOnline, type AnsweredSale } from '../../lib/offline-till';
@@ -1692,6 +1693,11 @@ export function PayFlow({
   const [twin, setTwin] = useState<{ bill: StoredBill; mode: PaymentMode } | null>(null);
   /** Jira GRW-798 — and one of them that was refused, opened: its reason, and Retry. */
   const [opened, setOpened] = useState<string | null>(null);
+  const notAgain = (bill: StoredBill) => {
+    setTwin(null);
+    setError(t(`sameSale.${twinWords(bill).kept}`, { token: bill.token }));
+  };
+  useBackCloses(() => (twin ? notAgain(twin.bill) : setOpened(null)), twin !== null || opened !== null);
   /** The bill somebody said is a new sale. */
   const newSale = useRef<string | null>(null);
   /** The save itself, once what is owed is known. */
@@ -2626,8 +2632,7 @@ export function PayFlow({
         void completePay(twin.mode, false);
       }}
       onCancel={() => {
-        setTwin(null);
-        setError(t(`sameSale.${twinWords(twin.bill).kept}`, { token: twin.bill.token }));
+        notAgain(twin.bill);
         if (twin.bill.state === 'refused') setOpened(twin.bill.id);
       }}
     />
@@ -2867,6 +2872,7 @@ export function PayFlow({
         </button>
         {/* The large-amount question is asked from here too: a typo'd total answered 409 and waited for a dialog nobody drew. */}
         {dialog}
+        {twinDialog}
       </div>
     );
   }
@@ -3062,6 +3068,7 @@ export function PayFlow({
         ) : null}
         {splitKeypadEl}
         {dialog}
+        {twinDialog}
         {/*
           Jira GRW-679 (UX-01) — the guest sheet, on this step too. It was only drawn on the step before, so the
           "Add guest" button above had nothing to open; choosing one here brings the payment tiles up in place.
