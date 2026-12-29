@@ -6392,6 +6392,7 @@
       "damagedOpened": "Damaged, cannot be sold",
       "damagedOpenedHint": "Not added to the count; written off",
       "reasonLabel": "Reason (optional)",
+      "reasonNeeded": "Reason (needed)",
       "reasonPlaceholder": "e.g. Wrong item, seal broken, client exchanged…",
       "refundTotal": "Refund total",
       "unitsSelected": "{n, plural, =0 {Select items to return} one {# unit selected} other {# units selected}}",
@@ -6788,6 +6789,7 @@
       "whyTitle": "Why",
       "fromBill": "Bill #{code} · sold {date}",
       "byShort": "by {name}",
+      "reasonShort": "Reason: {reason}",
       "modeOther": "Other",
       "noItems": "Return",
       "undeliveredShort": "came back undelivered"

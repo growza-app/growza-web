@@ -6392,6 +6392,7 @@
       "damagedOpened": "खराब, बिक नहीं सकता",
       "damagedOpenedHint": "गिनती में नहीं जुड़ेगा; बट्टे खाते में जाएगा",
       "reasonLabel": "वजह (वैकल्पिक)",
+      "reasonNeeded": "वजह (ज़रूरी)",
       "reasonPlaceholder": "जैसे: ग़लत सामान, सील टूटी थी, ग्राहक ने बदला…",
       "refundTotal": "कुल रिफ़ंड",
       "unitsSelected": "{n, plural, =0 {वापस लेने के लिए सामान चुनें} one {# नग चुना गया} other {# नग चुने गए}}",
@@ -6788,6 +6789,7 @@
       "whyTitle": "क्यों",
       "fromBill": "बिल #{code} · {date} को बिका",
       "byShort": "{name} ने दिया",
+      "reasonShort": "कारण: {reason}",
       "modeOther": "अन्य",
       "noItems": "वापसी",
       "undeliveredShort": "बिना पहुँचे लौटा"
