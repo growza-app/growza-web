@@ -660,3 +660,52 @@
     display: none;
   }
 }
+
+/*
+ * Owner, 29 Dec 2026 — a login not sent the sales (a shop's cashier) has no "Total spent" column. The table is then three
+ * columns for a shop (Name, Phone, Last seen) and five where bookings are taken (Name, Phone, Last booking, Visits, Last seen),
+ * and every rule above finds its column by counting. Left alone, the count said: the shop's Phone is the bold figure and its
+ * Last seen has Total spent's width; the five-column table is the shop's four, so "Last booking" came back at 7rem.
+ *
+ * `.cust-desk-nospend` is on the card only then. Each selector carries the `:not(:has(…6))` the rules it answers carry, so it
+ * wins on weight and not on its place in the file.
+ */
+@media (min-width: 1101px) {
+  /* The bold was Total spent's: the figure the owner scans for. Nothing in its place is one. */
+  .cust-desk-table.cust-desk-nospend:not(:has(th:nth-child(6))) tbody td:nth-last-child(2) {
+    font-weight: inherit;
+    font-variant-numeric: inherit;
+    color: inherit;
+  }
+
+  /* Three columns: Last seen is the third, with the width it has in the full table. */
+  .cust-desk-table.cust-desk-nospend:not(:has(th:nth-child(6))):not(:has(th:nth-child(5))) th:nth-child(3) {
+    width: 8.5rem;
+  }
+
+  /* Five columns: the six less one. "Last booking" stays on the card on the right; the others keep their own widths. */
+  .cust-desk-table.cust-desk-nospend:not(:has(th:nth-child(6))):has(th:nth-child(5)) th:nth-child(3),
+  .cust-desk-table.cust-desk-nospend:not(:has(th:nth-child(6))):has(th:nth-child(5)) td:nth-child(3) {
+    display: none;
+  }
+
+  .cust-desk-table.cust-desk-nospend:not(:has(th:nth-child(6))):has(th:nth-child(5)) th:nth-child(2) {
+    width: 10.5rem;
+  }
+
+  .cust-desk-table.cust-desk-nospend:not(:has(th:nth-child(6))):has(th:nth-child(5)) th:nth-child(4) {
+    width: 4.75rem;
+  }
+
+  .cust-desk-table.cust-desk-nospend:not(:has(th:nth-child(6))):has(th:nth-child(5)) th:nth-child(5) {
+    width: 8.5rem;
+  }
+}
+
+/* And its Phone column goes up to 1600, as the six-column table's does. */
+@media (min-width: 1101px) and (max-width: 1600px) {
+  .cust-desk-table.cust-desk-nospend:not(:has(th:nth-child(6))):has(th:nth-child(5)) th:nth-child(2),
+  .cust-desk-table.cust-desk-nospend:not(:has(th:nth-child(6))):has(th:nth-child(5)) td:nth-child(2) {
+    display: none;
+  }
+}

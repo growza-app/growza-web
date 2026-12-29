@@ -3,7 +3,7 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import type { Lang } from '../lib/lang';
-import { canSee, gridCanChange, gridMayUse, mayUse, seesCost, type MemberRole, type UiAction } from '../lib/nav-policy';
+import { canSee, gridCanChange, gridMayUse, mayExportCustomers, mayUse, seesCost, type MemberRole, type UiAction } from '../lib/nav-policy';
 import { DIARY_AREAS, type Areas } from '../lib/areas';
 import type { MeBranch } from '../lib/api-types';
 
@@ -124,6 +124,15 @@ export function useMayOpen(): (href: string) => boolean {
 export function useSeesCost(): boolean {
   const session = useSession();
   return seesCost((session?.role ?? null) as MemberRole | null, session?.reportTabs, session?.areas);
+}
+
+/**
+ * Retail QA, 29 Dec 2026 — may the person signed in take the whole customer list as a file? The API's own rule, from the
+ * session (`mayExportCustomers`): the owner, a manager, a role the owner has opened Reports to. Export is not drawn without it.
+ */
+export function useMayExportCustomers(): boolean {
+  const session = useSession();
+  return mayExportCustomers((session?.role ?? null) as MemberRole | null, session?.areas);
 }
 
 /**

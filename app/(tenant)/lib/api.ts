@@ -368,6 +368,30 @@ export function reasonOr(error: unknown, fallback: string): string {
 /** Jira GRW-230 — `?location=` for a branch's settings, nothing for the business's. */
 const atBranch = (location?: string | null) => (location ? `?location=${encodeURIComponent(location)}` : '');
 
+/** What the customer list is asked for — by the screen (`api.customers`) and by the file (`api.customersExport`). */
+interface CustomerListArgs {
+  search?: string;
+  status?: CustomerStatusFilter;
+  sort?: CustomerSort;
+  direction?: SortDirection;
+  limit?: number;
+  offset?: number;
+  /** Jira GRW-392 — one branch's clients; absent is every branch's (a receptionist always gets their own). */
+  location?: string | null;
+}
+function customerListQuery(args: CustomerListArgs): string {
+  const params = new URLSearchParams();
+  if (args.location) params.set('location', args.location);
+  if (args.search) params.set('search', args.search);
+  if (args.status && args.status !== 'all') params.set('status', args.status);
+  if (args.sort && args.sort !== 'recent') params.set('sort', args.sort);
+  if (args.direction && args.direction !== 'desc') params.set('direction', args.direction);
+  if (args.limit != null) params.set('limit', String(args.limit));
+  if (args.offset != null) params.set('offset', String(args.offset));
+  const qs = params.toString();
+  return qs ? `?${qs}` : '';
+}
+
 /**
  * Owner, 2026-11-24 — every request from the browser goes through here: a "signed out" answer on a page already open
  * renews the session once and repeats the request once before /login (session-renewal.ts says what it will and will
@@ -1910,29 +1934,13 @@ export const api = {
   createOffer: (input: OfferInput) => post<CreatedOffer>('/api/v1/offers', input),
   updateOffer: (id: string, input: Partial<OfferInput>) => patch<Offer>(`/api/v1/offers/${id}`, input),
   deleteOffer: (id: string) => del<void>(`/api/v1/offers/${id}`),
-  customers: (
-    args: {
-      search?: string;
-      status?: CustomerStatusFilter;
-      sort?: CustomerSort;
-      direction?: SortDirection;
-      limit?: number;
-      offset?: number;
-      /** Jira GRW-392 — one branch's clients; absent is every branch's (a receptionist always gets their own). */
-      location?: string | null;
-    } = {},
-  ) => {
-    const params = new URLSearchParams();
-    if (args.location) params.set('location', args.location);
-    if (args.search) params.set('search', args.search);
-    if (args.status && args.status !== 'all') params.set('status', args.status);
-    if (args.sort && args.sort !== 'recent') params.set('sort', args.sort);
-    if (args.direction && args.direction !== 'desc') params.set('direction', args.direction);
-    if (args.limit != null) params.set('limit', String(args.limit));
-    if (args.offset != null) params.set('offset', String(args.offset));
-    const qs = params.toString();
-    return get<CustomerPage>(`/api/v1/customers${qs ? `?${qs}` : ''}`);
-  },
+  customers: (args: CustomerListArgs = {}) => get<CustomerPage>(`/api/v1/customers${customerListQuery(args)}`),
+  /**
+   * Retail QA, 29 Dec 2026 — the rows of the customers file, a hundred a request: the same search, group, order and branch as
+   * the list. The owner's, a manager's, and a role the owner has opened Reports to (`mayExportCustomers`); the API refuses
+   * anyone else in plain words. The list itself hands a login that may not take the file one screen (20 rows) at a time.
+   */
+  customersExport: (args: CustomerListArgs = {}) => get<CustomerPage>(`/api/v1/customers/export${customerListQuery(args)}`),
   customerStats: (location?: string | null) =>
     get<CustomerStats>(`/api/v1/customers/stats${location ? `?location=${encodeURIComponent(location)}` : ''}`),
   /** Jira GRW-392 — `locationId`: the branch whose client this is; absent is the main branch (or the desk's own). */

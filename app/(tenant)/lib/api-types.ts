@@ -1359,7 +1359,8 @@ export interface Customer {
   optIn: boolean;
   firstSeenAt: string | null;
   totalBookings: number;
-  totalSpentMinor: string;
+  /** Owner, 29 Dec 2026 — absent for a login not sent the sales (a desk): left out by the API, never 0. */
+  totalSpentMinor?: string;
   lastBookingAt: string | null;
   lastServiceName: string | null;
   /** The band this client is in, from the backend's own rule. Never re-derived here. */
