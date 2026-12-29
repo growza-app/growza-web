@@ -396,6 +396,10 @@ export function ProductsList({
    */
   const owed = useRef(false);
   const reads = useRef({ sent: 0, good: 0, lost: 0 });
+  /** The last good one, for the size rows of the open sheet. */
+  const [shelfReads, setShelfReads] = useState(0);
+  /** One that nothing else on the screen waits for is on its way. */
+  const [reading, setReading] = useState(false);
   const readFailed = (read: number) => {
     if (read < reads.current.good) return;
     owed.current = true;
@@ -696,6 +700,7 @@ export function ProductsList({
       setRows(nextRows);
       setEditing((e) => (e && e !== 'new' ? (nextRows.find((p) => p.id === e.id) ?? e) : e));
       refreshSizes(nextRows.map((p) => p.id));
+      setShelfReads(read);
       setCategories(nextCategories);
       const there = new Set(nextCategories.map((c) => c.id));
       setSelectedCategories((prev) => prev.filter((id) => there.has(id) || id === NO_CATEGORY || id.startsWith(BRAND_PREFIX)));
@@ -726,11 +731,13 @@ export function ProductsList({
   const mayBeGone = (err: unknown, ids: readonly string[]) => {
     if (noAnswer(err)) answerLost(ids);
   };
-  const readIfOwed = useReadIfOwed(deleting === null && deletingCategory === null && !bulkEditOpen, busy, async () => {
+  const readIfOwed = useReadIfOwed(deleting === null && deletingCategory === null && !bulkEditOpen, busy || reading, async () => {
     if (!owed.current) return;
     const before = { products: rowsRef.current, categories };
     const maybe = unsure.current;
+    setReading(true);
     const now = await readShelfAgain(true);
+    setReading(false);
     const went = now && lostWent(before, now, maybe, t);
     if (!went) return;
     // Still this person's own delete, for a question that was opened again before the answer came.
@@ -1783,6 +1790,7 @@ export function ProductsList({
         key={`${editing === 'new' ? 'new' : editing.id}:${editingPart ?? ''}`}
         product={editing === 'new' ? null : editing}
         initialPart={editingPart}
+        reread={shelfReads}
         branchId={branchId}
         categories={liveCategories}
         onSaved={saved}
@@ -1808,7 +1816,7 @@ export function ProductsList({
       {error === t('shelfMayBeOld') && !deleting && !deletingCategory && !bulkEditOpen ? (
         <div className="banner banner-danger mnu-notice" role="alert">
           <span>{error}</span>
-          <button type="button" className="mnu-undo" onClick={() => readIfOwed.current()}>
+          <button type="button" className="mnu-undo" disabled={reading} onClick={() => readIfOwed.current()}>
             {t('sizesList.retry')}
           </button>
         </div>

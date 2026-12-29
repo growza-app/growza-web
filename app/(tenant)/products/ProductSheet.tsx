@@ -62,6 +62,7 @@ export function ProductSheet({
   initialSaved = false,
   seesCost = true,
   initialPart,
+  reread = 0,
 }: {
   product: Product | null;
   branchId: string;
@@ -79,6 +80,8 @@ export function ProductSheet({
   seesCost?: boolean;
   /** Owner, 2026-11-20 — the Menu's Recipe button opens the dish straight on its recipe. Ignored where there is no Recipe tab. */
   initialPart?: 'recipe' | 'stock';
+  /** Goes up when the list was read again: the size rows on the Stock tab are read with it. */
+  reread?: number;
 }) {
   const t = useTranslations('products.form');
   const tp = useTranslations('products');
@@ -1101,7 +1104,7 @@ export function ProductSheet({
         // The count of a product with sizes lives on each size; the style has no count of its own to move.
         // Owner, 26 Dec 2026 — every size's count, changed here with + and −; the Sizes page is for setting sizes up.
         <div className="sheet-body">
-          <SizeStockRows product={product} onChanged={onSaved} reread={batchesChanged} />
+          <SizeStockRows product={product} onChanged={onSaved} reread={batchesChanged + reread} />
           {sizesOn ? (
             <AppLink className="btn prd-sizes-open" href={`/products/${product.id}/sizes`} onClick={() => rememberSheet(product.id)}>
               {ts('stockOnSizesOpen')}

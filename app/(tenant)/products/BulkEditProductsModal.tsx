@@ -98,6 +98,8 @@ export function BulkEditProductsModal({
   const [confirmMode, setConfirmMode] = useState<'shown' | 'category' | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Confirm review, 29 Dec 2026 — the last read failed. Kept apart from `error`, so an add, a rename or a save does not take the line away. */
+  const [mayBeOld, setMayBeOld] = useState(false);
   const [savedBanner, setSavedBanner] = useState(false);
   /** Retail QA, 29 Dec 2026 — a delete said nothing afterwards: what the last one removed. No Undo; the API cannot bring one back. */
   const [deletedNote, setDeletedNote] = useState<string | null>(null);
@@ -121,12 +123,8 @@ export function BulkEditProductsModal({
    */
   const readBoth = async (): Promise<Shelf | null> => {
     const next = await latest.current.readShelf();
-    if (next === null) {
-      setError(t('shelfMayBeOld'));
-      return null;
-    }
-    // Also where it was said after the reason a delete stopped.
-    setError((e) => (e?.includes(t('shelfMayBeOld')) ? null : e));
+    setMayBeOld(next === null);
+    if (next === null) return null;
     setCatFilter((cur) => {
       const there = cur === 'none' ? next.products.some((p) => p.categoryId === null) : next.categories.some((c) => c.id === cur);
       return there ? cur : 'all';
@@ -229,15 +227,18 @@ export function BulkEditProductsModal({
   const [reading, setReading] = useState(false);
   const waits = useRef(false);
   const noQuestion = rowDelete.asking === null && confirmMode === null;
-  const readIfOwed = useReadIfOwed(noQuestion, busy, async () => {
-    if (!owed.current) return;
+  const readIfOwed = useReadIfOwed(noQuestion, busy, async (itself) => {
+    if (!owed.current) {
+      setMayBeOld(false);
+      return;
+    }
     const at = document.activeElement;
-    waits.current = at?.matches('input, .bulk-edit-table select') ?? false;
+    waits.current = itself && (at?.matches('input, .bulk-edit-table select') ?? false);
     if (waits.current) return;
     const before = { products, categories };
     const maybe = unsure.current;
     // The trash that had the focus is about to be disabled.
-    if (!at?.matches('select')) dialogRef.current?.focus();
+    if (!at?.matches('input, select')) dialogRef.current?.focus();
     setBusy(true);
     setReading(true);
     const now = await readBoth();
@@ -252,9 +253,11 @@ export function BulkEditProductsModal({
   const fieldLeft = () => {
     if (!waits.current) return;
     clearTimeout(soon.current);
-    soon.current = setTimeout(() => readIfOwed.current(), 300);
+    soon.current = setTimeout(() => readIfOwed.current(true), 300);
   };
   const fieldsOff = busy && !reading;
+  /** A category added or renamed while the list is read (a row's delete may read it) would be written over by the answer. */
+  const locked = busy || rowDelete.busy;
   /** The question of the bar closes with no answer; what it was refused with goes too when the list is about to be read. */
   const closeConfirm = () => {
     setConfirmMode(null);
@@ -331,7 +334,7 @@ export function BulkEditProductsModal({
 
   const handleAddCategory = async () => {
     const trimmed = newCatName.trim();
-    if (!trimmed) return;
+    if (!trimmed || locked) return;
     setBusy(true);
     setError(null);
     setSavedBanner(false);
@@ -349,7 +352,7 @@ export function BulkEditProductsModal({
   };
 
   const handleRenameCategory = async () => {
-    if (!selectedCategoryObj) return;
+    if (!selectedCategoryObj || locked) return;
     const trimmed = renameCatValue.trim();
     if (!trimmed || trimmed === selectedCategoryObj.name) {
       setRenamingCat(false);
@@ -395,7 +398,7 @@ export function BulkEditProductsModal({
     const words = shownChangedLine(done.length, t);
     const now = await readShelfAgain();
     if (now === null) {
-      setError(`${words} ${t('shelfMayBeOld')}`);
+      setError(words);
       return;
     }
     if (now.some((p) => asked.includes(p.id) && underFilter(p))) setError(words);
@@ -417,7 +420,7 @@ export function BulkEditProductsModal({
     const now = await readShelfAgain();
     if (now === null) {
       onAnswerLost(lost);
-      setError(`${shownFailedLine(done.length, reason, t)} ${t('shelfMayBeOld')}`);
+      setError(shownFailedLine(done.length, reason, t));
       return;
     }
     const went = wentHere(asked, done, maybe, new Set(now.map((p) => p.id)));
@@ -690,7 +693,7 @@ export function BulkEditProductsModal({
                 <button
                   type="button"
                   className="btn bulk-add-cat-save"
-                  disabled={busy || !newCatName.trim()}
+                  disabled={locked || !newCatName.trim()}
                   onClick={() => void handleAddCategory()}
                 >
                   {t('categories.add')}
@@ -739,7 +742,7 @@ export function BulkEditProductsModal({
                     <button
                       type="button"
                       className="btn bulk-add-cat-save"
-                      disabled={busy || !renameCatValue.trim()}
+                      disabled={locked || !renameCatValue.trim()}
                       onClick={() => void handleRenameCategory()}
                     >
                       {t('bulkTable.renameSave')}
@@ -876,10 +879,10 @@ export function BulkEditProductsModal({
             </div>
           ) : null}
 
-          {error ? (
+          {error || mayBeOld ? (
             <div className="banner banner-danger mnu-notice" role="alert">
-              <span>{error}</span>
-              {noQuestion && error.includes(t('shelfMayBeOld')) ? (
+              <span>{[error, mayBeOld ? t('shelfMayBeOld') : null].filter(Boolean).join(' ')}</span>
+              {noQuestion && mayBeOld ? (
                 <button type="button" className="mnu-undo" disabled={busy} onClick={() => readIfOwed.current()}>
                   {t('sizesList.retry')}
                 </button>
