@@ -9,7 +9,18 @@ export interface OfflineOrderBody {
   [key: string]: unknown;
   idempotencyKey: string;
   location: string;
-  offline: { deviceKey: string; tokenNo: number; takenAt: string };
+  offline: { deviceKey: string; tokenNo: number; takenAt: string; bill?: PaperOfBill };
+}
+
+/** Jira GRW-798 — what the customer's paper says: the server saves this, and puts what it makes of the bill beside it. */
+export interface PaperOfBill {
+  totalMinor: number;
+  offMinor: number;
+  /** What was added to the lines; GST inside the prices adds nothing. */
+  taxMinor: number;
+  taxOnTop: boolean;
+  /** As the body's `products`, in their order: a product deleted since is saved by its name. */
+  lines: Array<{ name: string; size?: string }>;
 }
 
 /** FR-10 — a kept bill, whole. Stored as JSON text, so an app update never reshapes one that waits (BR-2). */
@@ -115,6 +126,18 @@ export function sameBill(kept: string, bill: NewBill): boolean {
   return JSON.stringify(was) === JSON.stringify(now);
 }
 
+/**
+ * What is sent for a kept bill: the body, and what its paper says. Worked out as it is read, so a bill kept before Jira GRW-798 has it too.
+ * One of the old list has no record of its lines, and goes without. `public/sw.js` has the same in its own words.
+ */
+export function toSend(kept: KeptBill): OfflineOrderBody {
+  if (!Array.isArray(kept.lines) || !kept.gst || !kept.offers || !kept.body.offline) return kept.body;
+  const { gst, offers, totalMinor } = kept;
+  const lines = kept.lines.map((l) => ({ name: l.name?.trim().slice(0, 300) || 'Item', ...(l.size?.trim() ? { size: l.size.trim().slice(0, 200) } : {}) }));
+  const bill = { totalMinor, offMinor: offers.offMinor, taxMinor: gst.onTop ? gst.taxMinor : 0, taxOnTop: gst.onTop, lines };
+  return { ...kept.body, offline: { ...kept.body.offline, bill } };
+}
+
 /** A row of the store as a bill, or null when it cannot be read (FR-9). */
 export function readRow(row: unknown): StoredBill | null {
   const r = row as BillRow | null;
@@ -122,10 +145,10 @@ export function readRow(row: unknown): StoredBill | null {
   if (r.state !== 'waiting' && r.state !== 'refused') return null;
   try {
     const { json, ...rest } = r;
-    const kept = JSON.parse(json) as { v?: number; body?: OfflineOrderBody } | null;
+    const kept = JSON.parse(json) as KeptBill | null;
     const newer = (kept?.v ?? 0) > 1;
     if (!newer && (!kept?.body || typeof kept.body !== 'object')) return null;
-    return { ...rest, body: kept!.body!, newer };
+    return { ...rest, body: newer ? kept!.body : toSend(kept!), newer };
   } catch {
     return null;
   }
@@ -134,6 +157,15 @@ export function readRow(row: unknown): StoredBill | null {
 export interface Damaged {
   raw: string;
   branch: string | null;
+}
+/** The business a damaged record still names, when its text can be read at all. */
+export function businessOf({ raw }: Damaged): string | null {
+  try {
+    const { tenantId } = JSON.parse(raw) as { tenantId?: unknown };
+    return text(tenantId) ? tenantId : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

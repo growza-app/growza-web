@@ -15,6 +15,7 @@ let device: ReturnType<typeof offlineDevice>;
 let store: typeof import('./offline-bills');
 let asked: string[];
 let posted: string[];
+let bodies: unknown[];
 let told: unknown[];
 let session: Reply;
 let answer: (key: string) => Reply | Promise<Reply>;
@@ -39,6 +40,7 @@ async function sync(tag = 'growza-till-send'): Promise<'done' | 'later'> {
     }
     const { idempotencyKey } = JSON.parse(String(init.body)) as { idempotencyKey: string };
     posted.push(idempotencyKey);
+    bodies.push(JSON.parse(String(init.body)));
     const { status, body, after } = await answer(idempotencyKey);
     if (status === -1) throw new DOMException('Aborted', 'AbortError'); // the limit ran out
     if (status === 0) throw new TypeError('Failed to fetch');
@@ -61,7 +63,7 @@ beforeEach(async () => {
   vi.resetModules();
   device = offlineDevice();
   store = await import('./offline-bills');
-  [asked, posted, told, windows, lockTaken] = [[], [], [], [], false];
+  [asked, posted, bodies, told, windows, lockTaken] = [[], [], [], [], [], false];
   session = signedIn();
   answer = (key) => ({ status: 201, body: { appointmentId: `sale-${key}`, tokenNo: null, offlineToken: key === 'b' ? 'A07' : null } });
   for (const [i, id] of ['a', 'b'].entries()) await store.keep(aBill(id, { takenAt: `2026-12-29T10:0${i}:00.000Z` }));
@@ -87,6 +89,13 @@ describe('the browser sends the kept bills with the app closed', () => {
     expect(await sync()).toBe('later');
     expect(posted).toEqual([]);
     expect(holds()).toHaveLength(2);
+  });
+
+  it('Jira GRW-798 — with what is on the customer’s paper, the same as the page sends it', async () => {
+    const page = (await store.list()).bills.map((b) => b.body);
+    await sync();
+    expect(bodies).toEqual(page);
+    expect(bodies[0]).toMatchObject({ offline: { bill: { totalMinor: 24_000, lines: [{ name: 'Cricket Bat' }] } } });
   });
 
   it('the app is behind another one: it sends', async () => {

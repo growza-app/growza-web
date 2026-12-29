@@ -289,6 +289,13 @@ const inStore = (db, stores, mode, work) =>
     tx.onabort = () => reject(tx.error ?? new Error('Not stored'));
   });
 
+/** Jira GRW-798 — with what the customer's paper says, as `toSend` in `offline-bill-check.ts`: a test holds the two together. */
+function toSend({ body, lines, gst, offers, totalMinor }) {
+  if (!Array.isArray(lines) || !gst || !offers || !body.offline) return body;
+  const named = lines.map((l) => ({ name: l.name?.trim().slice(0, 300) || 'Item', ...(l.size?.trim() ? { size: l.size.trim().slice(0, 200) } : {}) }));
+  return { ...body, offline: { ...body.offline, bill: { totalMinor, offMinor: offers.offMinor, taxMinor: gst.onTop ? gst.taxMinor : 0, taxOnTop: gst.onTop, lines: named } } };
+}
+
 /** How many the server failed on: they are tried again. */
 async function sendAllowed() {
   const db = await openTill();
@@ -328,7 +335,7 @@ async function sendAllowed() {
       }
       let answer;
       try {
-        answer = await ours('/api/v1/counter-sales', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(kept.body) });
+        answer = await ours('/api/v1/counter-sales', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(toSend(kept)) });
       } catch (e) {
         if (e?.name !== 'AbortError') throw e;
         left += 1; // no answer to this one in time: the others go on

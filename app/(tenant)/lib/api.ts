@@ -2136,6 +2136,9 @@ export const api = {
       /** Jira GRW-797 — and the number it goes by, when it was corrected since: not a bill to ring up again. */
       savedAs?: string;
     }>('/api/v1/counter-sales', input, kept),
+  /** Jira GRW-798 (FR-7) — a kept bill that can never be saved, whole: the owner sees it under Needs checking. */
+  offlineNotSaved: (input: { key: string; location: string; token?: string; totalMinor?: number; takenAt?: string; deviceKey?: string; reason: string; bill: Record<string, unknown> }) =>
+    post<{ kept: true }>('/api/v1/offline/not-saved', input),
   /** Jira GRW-716 — this till's letter at its branch, so it can keep billing if the internet drops. */
   registerTill: (location: string, deviceKey: string) => post<{ letter: string }>('/api/v1/till-devices', { location, deviceKey }),
   /**

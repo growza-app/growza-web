@@ -403,7 +403,7 @@ describe('AC-6 · FR-9 — what cannot be read is kept aside and counted; the re
     for (let i = 0; i < 2; i += 1) {
       const held = await store.list();
       expect(held.bills.map((b) => b.id)).toEqual(['a', 'b', 'd', 'e']);
-      expect(held.damaged).toEqual([{ branch: 'mg' }]);
+      expect(held.damaged).toEqual([{ branch: 'mg', tenantId: 'biz', toGive: true }]);
     }
     expect(damaged()).toEqual([{ raw: JSON.stringify(bad), branch: 'mg' }]);
   });

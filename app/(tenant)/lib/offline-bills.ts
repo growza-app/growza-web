@@ -1,4 +1,4 @@
-import { offlineTokenOf, problemOf, readOldBills, readRow, sameBill, TOKEN_MAX, unsaid, type BillRow, type KeptBill, type NewBill, type StoredBill } from './offline-bill-check';
+import { businessOf, offlineTokenOf, problemOf, readOldBills, readRow, sameBill, TOKEN_MAX, unsaid, type BillRow, type Damaged, type KeptBill, type NewBill, type StoredBill } from './offline-bill-check';
 
 /**
  * Jira GRW-796 — the bills this device keeps while there is no internet, one record each, in IndexedDB.
@@ -36,8 +36,8 @@ export type KeepResult = { ok: true; tokenNo: number; token: string } | { ok: fa
 
 export interface BillList {
   bills: StoredBill[];
-  /** Only how many, and whose: what they hold is for support (Jira GRW-798). */
-  damaged: Array<{ branch: string | null }>;
+  /** Only how many, and whose. `toGive` (Jira GRW-798): the server does not have its text yet. */
+  damaged: Array<{ branch: string | null; tenantId?: string; toGive?: true }>;
   notices: RenumberedOrder[];
   problem: 'storage' | null;
   /** The old list could not be moved: its bills are listed from there, and sent. */
@@ -349,12 +349,15 @@ export async function keep(bill: NewBill): Promise<KeepResult> {
 
 /* ---------------------------------------------------------------- read, and what becomes of a bill */
 
+/** `key`: the store has it. `given`: and so has the server. */
+type DamagedRow = Damaged & { key?: number; sendAs?: string; given?: true };
+
 /** The store as it was last read: shown on when it cannot be read now. */
-let last = { bills: [] as StoredBill[], damaged: [] as Array<{ branch: string | null; raw: string }>, notices: [] as RenumberedOrder[], gone: new Set<string>() };
+let last = { bills: [] as StoredBill[], damaged: [] as DamagedRow[], notices: [] as RenumberedOrder[], gone: new Set<string>() };
 
 async function readStore(): Promise<typeof last> {
   const [rows, damaged, notices, gone] = await run(['bills', 'damaged', 'notices', 'gone'], 'readonly', (tx) =>
-    Promise.all([all<BillRow>(tx, 'bills'), all<{ branch: string | null; raw: string }>(tx, 'damaged'), all<RenumberedOrder>(tx, 'notices'), all<{ id: string }>(tx, 'gone')]),
+    Promise.all([all<BillRow>(tx, 'bills'), all<DamagedRow>(tx, 'damaged'), all<RenumberedOrder>(tx, 'notices'), all<{ id: string }>(tx, 'gone')]),
   );
   const bills: StoredBill[] = [];
   for (const row of rows) {
@@ -394,7 +397,10 @@ export async function list(): Promise<BillList> {
   const said = [...owed.values()].flatMap((m) => (m.state === 'sent' && m.notice ? [m.notice] : []));
   return {
     bills: all.flatMap((b) => (tries.has(tryOf(b)) ? [] : (asAnswered(b) ?? []))),
-    damaged: [...last.damaged, ...old.damaged.filter((d) => !aside.has(d.raw))].map((d) => ({ branch: d.branch })),
+    damaged: [...last.damaged, ...old.damaged.filter((d) => !aside.has(d.raw))].map((d: DamagedRow) => {
+      const tenantId = businessOf(d);
+      return { branch: d.branch, ...(tenantId ? { tenantId } : {}), ...(d.key !== undefined && !d.given && d.branch ? { toGive: true as const } : {}) };
+    }),
     notices: [...last.notices.filter((n) => !said.some((s) => s.id === n.id)), ...said],
     problem,
     unmoved: Boolean(raw) && moveFailed,
@@ -519,6 +525,30 @@ export async function removeRefused(id: string): Promise<boolean> {
   if (owed.get(id)?.state === 'refused') owed.delete(id);
   announce();
   return true;
+}
+
+/**
+ * Jira GRW-798 (FR-7) — the damaged records the server does not have yet, each under an id of its own that is stored first: given twice, it is
+ * one there. One that does not say its branch stays here: nobody can say whose it is.
+ */
+export async function damagedToGive(ofThem: (d: { tenantId: string | null; branch: string }) => boolean): Promise<Array<{ key: number; sendAs: string; raw: string; branch: string }>> {
+  return run(['damaged'], 'readwrite', async (tx) => {
+    const out: Array<{ key: number; sendAs: string; raw: string; branch: string }> = [];
+    for (const d of await all<DamagedRow & { key: number }>(tx, 'damaged')) {
+      if (d.given || !d.branch || !ofThem({ tenantId: businessOf(d), branch: d.branch })) continue;
+      const sendAs = d.sendAs ?? crypto.randomUUID();
+      if (!d.sendAs) await put(tx, 'damaged', { ...d, sendAs });
+      out.push({ key: d.key, sendAs, raw: d.raw, branch: d.branch });
+    }
+    return out;
+  }).catch(() => []);
+}
+export async function markGiven(key: number): Promise<void> {
+  await run(['damaged'], 'readwrite', async (tx) => {
+    const had = await get<DamagedRow>(tx, 'damaged', key);
+    if (had) await put(tx, 'damaged', { ...had, given: true });
+  }).catch(() => undefined);
+  announce();
 }
 
 export async function dismissNotice(id: string): Promise<void> {

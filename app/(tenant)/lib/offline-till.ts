@@ -181,10 +181,11 @@ export function useOnline(): boolean {
  */
 export function useSendKept({ tenantId, branches, userId, heldTo }: Sender): void {
   const online = useOnline();
-  const bills = useOfflineOrders();
+  const { bills, damaged } = useHeldTill();
   const key = branches.join(',');
   const waits = bills.filter((b) => b.state === 'waiting' && maySend(b, { tenantId, userId, heldTo, branches }));
-  const waiting = waits.length > 0;
+  // Jira GRW-798 — or a record that cannot be read is to be given to the server.
+  const waiting = waits.length > 0 || damaged.some(({ toGive, branch, tenantId: of }) => toGive && branch && maySend({ tenantId: of, branch }, { tenantId, userId, heldTo, branches }));
   useEffect(() => {
     if (!online || !waiting) return;
     const who = { tenantId, userId, heldTo, branches: key.split(',') };

@@ -216,6 +216,8 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
   '/pos': ['POST /api/v1/bill-offers/quote', 'POST /api/v1/counter-sales/:id/cancel-items', 'POST /api/v1/tables/:id/move', 'POST /api/v1/tables/:id/join', 'POST /api/v1/counter-sales/:id/service-charge',
     // Jira GRW-716 — the till asks for its letter so it can keep billing offline.
     'POST /api/v1/till-devices',
+    // Jira GRW-798 — and gives the server a kept bill that can never be saved.
+    'POST /api/v1/offline/not-saved',
     // Jira GRW-732 — Seat guests on the till's table strip, and Free again on a Seated table's sheet.
     'POST /api/v1/tables/:id/seat', 'DELETE /api/v1/tables/:id/seat'],
   /*

@@ -3,7 +3,7 @@ import { api, ApiError } from './api';
 import { rememberGstOf } from './gst-on-top';
 import { formatTokenNo } from '../pos/pos-helpers';
 import { ofBusiness, type StoredBill } from './offline-bill-check';
-import { announce, catchUp, heldUntil, holdLease, holdUntil, letGoLease, list, markRefused, markSent, markWaiting, stillWaiting } from './offline-bills';
+import { announce, catchUp, damagedToGive, heldUntil, holdLease, holdUntil, letGoLease, list, markGiven, markRefused, markSent, markWaiting, stillWaiting } from './offline-bills';
 
 /**
  * Jira GRW-797 — sends the bills this device keeps, from whatever page is open: one sender at a time on the device, one request at a
@@ -22,7 +22,7 @@ export interface Sender {
   heldTo: string | null;
 }
 /** Of this business, and not of a branch this member does not work at. */
-export const maySend = (bill: StoredBill, who: Sender): boolean => ofBusiness(bill, who) && (who.heldTo === null || bill.branch === who.heldTo);
+export const maySend = (bill: { tenantId?: string | null; branch: string }, who: Sender): boolean => ofBusiness(bill, who) && (who.heldTo === null || bill.branch === who.heldTo);
 
 /** FR-3 — a bill the server fails on waits this long, longer each time. */
 export const RETRY_MS = [10_000, 30_000, 2 * 60_000, 10 * 60_000, 30 * 60_000];
@@ -49,7 +49,7 @@ const OF_THE_BILL = new Set([
   'invalid_request', 'below_price', 'coupon_refused', 'guest_needed', 'owner_only', 'sell_expired_forbidden', 'amount_unusually_large',
   'idempotency_key_in_use', 'till_unknown', 'already_recorded', 'already_served', 'already_settled', 'bill_changed', 'not_waiting', 'wrong_branch',
   'customer_deleted', 'number_not_usable', 'table_unavailable', 'table_changed',
-  'invalid_identifier', 'value_out_of_range', 'still_referenced', 'invalid_date',
+  'cannot_be_saved', 'invalid_identifier', 'value_out_of_range', 'still_referenced', 'invalid_date',
 ]);
 const saysWhy = (e: ApiError): boolean =>
   OF_THE_BILL.has(e.code!) || (e.status !== 403 && e.code!.includes(' ') && (e.body as { statusCode?: unknown } | undefined)?.statusCode === undefined); // `statusCode`: the web server's own words, not the API's
@@ -239,13 +239,45 @@ async function round(sender: Sender, now: boolean, mine: () => Promise<boolean>)
         await markWaiting(id, { tries, nextAt: Date.now() + Math.max(nextTryMs(tries), e instanceof ApiError ? (e.retryAfterMs ?? 0) : 0), ...(e instanceof ApiError && e.status < 500 ? { reason: e.message } : {}) });
       } else {
         const { code, message, body } = e as ApiError;
-        const savedAs = (body as { savedAs?: unknown } | undefined)?.savedAs;
+        const { savedAs, cannotBeSaved, why } = (body ?? {}) as { savedAs?: unknown; cannotBeSaved?: unknown; why?: unknown };
+        // Jira GRW-798 (FR-7) — no later try can save it: the owner is told of the money, and has the bill whole. No connection: all of it again.
+        if (cannotBeSaved === true) {
+          const { location, offline } = bill.body;
+          const given = { key: id, location, token: bill.token, totalMinor: bill.totalMinor, takenAt: bill.takenAt, deviceKey: offline?.deviceKey, reason: typeof why === 'string' ? why : 'invalid', bill: bill.body };
+          const no = await giveOver(given);
+          if (no) return halt(no.said);
+        }
         await markRefused(id, message, code, typeof savedAs === 'string' ? savedAs : undefined);
       }
     }
   }
+  const damaged = await damagedToGive((d) => maySend(d, who));
+  if (damaged.length > 0) {
+    if (!(await mine())) return;
+    try {
+      who = await whoNow(who);
+    } catch (e) {
+      return halt(e);
+    }
+  }
+  for (const { key, sendAs, raw, branch } of damaged) {
+    if (who.heldTo !== null && branch !== who.heldTo) continue;
+    const no = await giveOver({ key: sendAs, location: branch, reason: 'unreadable', bill: { raw } });
+    if (no) return halt(no.said);
+    await markGiven(key);
+  }
   if (untold) announce('all_sent');
   untold = false;
+}
+
+/** Null: the server has it, or will not take it at any time. Else what stopped it: it is given again. */
+async function giveOver(bill: Parameters<typeof api.offlineNotSaved>[0]): Promise<{ said: unknown } | null> {
+  try {
+    await api.offlineNotSaved(bill);
+    return null;
+  } catch (said) {
+    return whatNow(said) === 'stop' || !(said instanceof ApiError) || said.status >= 500 ? { said } : null;
+  }
 }
 
 async function sendOne(bill: StoredBill): Promise<void> {

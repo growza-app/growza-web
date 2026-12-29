@@ -21,7 +21,8 @@ class ApiError extends Error {
     super(message);
   }
 }
-vi.mock('./api', () => ({ ApiError, api: { recordCounterSale: (...a: unknown[]) => post(...a), registerTill: vi.fn(), meNow: () => me() } }));
+const notSaved = vi.fn();
+vi.mock('./api', () => ({ ApiError, api: { recordCounterSale: (...a: unknown[]) => post(...a), registerTill: vi.fn(), meNow: () => me(), offlineNotSaved: (b: unknown) => notSaved(b) } }));
 
 const NOW = Date.parse('2026-12-29T10:30:00.000Z');
 const SEC = 1_000;
@@ -68,6 +69,8 @@ beforeEach(() => {
   vi.stubGlobal('navigator', { locks: webLocks() });
   post.mockReset();
   post.mockImplementation(async (b) => sale(b));
+  notSaved.mockReset();
+  notSaved.mockResolvedValue({ kept: true });
   me.mockReset();
   me.mockImplementation(async () => signedIn());
 });
@@ -481,6 +484,81 @@ describe('BR-3 · BR-4', () => {
     const { SEND_GAP_MS } = await tab();
     expect(200 * SEND_GAP_MS).toBeLessThanOrEqual(MIN);
     expect(MIN / SEND_GAP_MS).toBeLessThanOrEqual(200);
+  });
+});
+
+describe('Jira GRW-798 — a bill whose money was taken is not lost', () => {
+  const cannot = (why = 'total') => new ApiError(400, 'The bill does not add up.', 'cannot_be_saved', undefined, undefined, { cannotBeSaved: true, why });
+
+  it('it says what is on the customer’s paper, so the server need not judge it anew', async () => {
+    const t = await tab();
+    await keep(t, 'a', 0, {
+      lines: [
+        { productId: 'bat', name: 'Cricket Bat', size: 'Size 5', qty: 2, listMinor: 24_000, paidMinor: 20_000 },
+        { productId: 'cap', name: '', qty: 1, listMinor: 5_000, paidMinor: 5_000 },
+      ],
+      discountMinor: 4_000, offers: { offMinor: 1_000, couponCode: 'NEW10' }, gst: { onTop: true, taxMinor: 1_200, quoted: true }, totalMinor: 25_200,
+      payments: [{ mode: 'cash', amountMinor: 25_200 }],
+    });
+    await t.sendKept(who);
+    expect(post.mock.calls[0]![0]).toMatchObject({
+      idempotencyKey: 'a',
+      offline: { deviceKey: 'dev', tokenNo: 1, bill: { totalMinor: 25_200, offMinor: 1_000, taxMinor: 1_200, taxOnTop: true, lines: [{ name: 'Cricket Bat', size: 'Size 5' }, { name: 'Item' }] } },
+    });
+  });
+
+  it('GST inside the prices adds nothing: none is said to be on top', async () => {
+    const t = await tab();
+    await keep(t, 'a', 0, { gst: { onTop: false, taxMinor: 900, quoted: true } });
+    await t.sendKept(who);
+    expect((post.mock.calls[0]![0] as { offline: { bill: object } }).offline.bill).toMatchObject({ taxMinor: 0, taxOnTop: false });
+  });
+
+  it('one that can never be saved is given to the server whole, and stays here with its reason', async () => {
+    const t = await tab();
+    await keep(t, 'a');
+    post.mockRejectedValue(cannot());
+    await t.sendKept(who);
+    expect(notSaved).toHaveBeenCalledTimes(1);
+    expect(notSaved.mock.calls[0]![0]).toMatchObject({ key: 'a', location: 'mg', token: 'A01', totalMinor: 24_000, takenAt: expect.any(String), deviceKey: 'dev', reason: 'total', bill: { idempotencyKey: 'a', customerName: 'Meena Rao' } });
+    expect(row('a')).toMatchObject({ state: 'refused', code: 'cannot_be_saved' });
+  });
+
+  it('the line drops before the server has it: the bill waits, and both are said again', async () => {
+    const t = await tab();
+    await keep(t, 'a');
+    post.mockRejectedValue(cannot());
+    notSaved.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await t.sendKept(who);
+    expect(holds()).toEqual(['a waiting']);
+    await t.sendKept(who);
+    expect(notSaved).toHaveBeenCalledTimes(2);
+    expect(holds()).toEqual(['a refused']);
+  });
+
+  it('a refusal somebody can put right is not given up', async () => {
+    const t = await tab();
+    await keep(t, 'a');
+    post.mockRejectedValue(new ApiError(400, 'Only 1 left in stock', 'Only 1 left in stock', undefined, undefined, { left: 1 }));
+    await t.sendKept(who);
+    expect(notSaved).not.toHaveBeenCalled();
+    expect(row('a')).toMatchObject({ state: 'refused' });
+  });
+
+  it('a record that cannot be read goes to the server as it is, once — of this business and this branch only', async () => {
+    const t = await tab();
+    const bad = (id: string, tenantId: string, branch: string) => device.idb.poke('bills', { id, tenantId, branch, token: 'A09', takenAt: 'x', totalMinor: 100, state: 'waiting', json: '{"broken' });
+    await t.list();
+    bad('mine', 'biz', 'mg');
+    bad('other-branch', 'biz', 'airport');
+    bad('other-business', 'else', 'far');
+    await t.list();
+    me.mockResolvedValue(desk('mg'));
+    await t.sendKept({ ...who, heldTo: 'mg' });
+    await t.sendKept({ ...who, heldTo: 'mg' });
+    expect(notSaved).toHaveBeenCalledTimes(1);
+    expect(notSaved.mock.calls[0]![0]).toMatchObject({ key: expect.stringMatching(/^[0-9a-f-]{36}$/), location: 'mg', reason: 'unreadable', bill: { raw: expect.stringContaining('broken') } });
+    expect((await t.list()).damaged).toHaveLength(3);
   });
 });
 
