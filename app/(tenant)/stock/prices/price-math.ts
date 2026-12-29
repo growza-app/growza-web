@@ -41,6 +41,19 @@ export function roundPrice(minor: number, rounding: Rounding): number {
   return Math.max(rounding === 'end9' ? 9 : 49, r) * 100;
 }
 
+/**
+ * Bug, 2026-12-29 — the NEXT shop price at or above an amount in whole paise: the rupee above, the next price ending in 9, or
+ * the next ending in 49 / 99. An amount already on one stays (₹49.00 → ₹49). Never below what goes in: for a price that has
+ * to cover a cost (Stock came in). `roundPrice` above goes to the NEAREST, which may be lower — right for Change prices,
+ * where the owner may cut a price on purpose, and wrong for a cost: ₹74.65 went to ₹49 on a piece that cost ₹53.32.
+ */
+export function roundPriceUp(minor: number, rounding: Rounding): number {
+  const rupees = Math.max(0, Math.ceil(minor / 100));
+  if (rounding === 'rupee') return rupees * 100;
+  const step = rounding === 'end9' ? 10 : 50;
+  return (Math.ceil((rupees + 1) / step) * step - 1) * 100;
+}
+
 /** The new price under a rule, or null when the rule cannot apply (a margin with no cost) or the result is out of range. */
 export function newPrice(priceMinor: number, costMinor: number | null, rule: PriceRule): number | null {
   if (!Number.isFinite(rule.value) || rule.value < 0) return null;

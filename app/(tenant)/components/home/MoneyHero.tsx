@@ -23,14 +23,21 @@ const MODE_COLOR: Record<string, string> = {
   not_recorded: '#cbd5e1',
 };
 
+/** Is there a way of paying to name: a day whose only bill was given back another way took ₹0, and UPI in and cash out are both facts. */
+export const anyWay = (slices: ReadonlyArray<{ revenueMinor: number }> | undefined) => (slices ?? []).some((s) => s.revenueMinor !== 0);
+
 export function PaymentBar({ t, slices, total, variant }: { t: HomeCopy; slices: PaymentModeSlice[]; total: number; variant: 'tiles' | 'inline' | 'list' }) {
-  if (slices.length === 0 || total === 0) return <p className={variant === 'list' ? 'hm-empty' : 'hm-hero-empty'}>{t.noMoneyYet}</p>;
-  const share = (n: number) => Math.round((n / total) * 100);
+  if (!anyWay(slices)) return <p className={variant === 'list' ? 'hm-empty' : 'hm-hero-empty'}>{t.noMoneyYet}</p>;
+  // A share is a part of the money that came IN, so what a way gave back over what it took is put back on the total first.
+  const came = slices.filter((s) => s.revenueMinor > 0);
+  const sum = (list: PaymentModeSlice[]) => list.reduce((n, s) => n + s.revenueMinor, 0);
+  const takenIn = Math.max(sum(came), total - sum(slices.filter((s) => s.revenueMinor < 0)));
+  const share = (n: number) => Math.round((n / takenIn) * 100);
   return (
     <>
       <div className="hm-paybar" aria-hidden>
-        {slices.map((s) => (
-          <span key={s.mode} style={{ width: `${(s.revenueMinor / total) * 100}%`, background: MODE_COLOR[s.mode] }} />
+        {came.map((s) => (
+          <span key={s.mode} style={{ width: `${(s.revenueMinor / takenIn) * 100}%`, background: MODE_COLOR[s.mode] }} />
         ))}
       </div>
       <div className={`hm-pay hm-pay-${variant}`}>
@@ -41,7 +48,7 @@ export function PaymentBar({ t, slices, total, variant }: { t: HomeCopy; slices:
               {t.payment[s.mode]}
             </span>
             <span className="hm-pay-value">{rupees(s.revenueMinor)}</span>
-            <span className="hm-pay-share">{share(s.revenueMinor)}%</span>
+            {s.revenueMinor > 0 ? <span className="hm-pay-share">{share(s.revenueMinor)}%</span> : null}
           </div>
         ))}
       </div>
@@ -57,12 +64,14 @@ const BRANCH_DOT = ['#86efac', '#93c5fd', '#fcd34d', '#d8b4fe', '#fda4af'];
  *
  * A phone has no room for a bar and a row per method, and a bar at 100% cash
  * says nothing. One method reads "All cash ₹3,260"; more than three keep the
- * three biggest and a "+N" that opens the same list the ⋯ button does.
+ * three biggest (and any way below zero) and a "+N" that opens the same list the ⋯ button does.
  */
 export function planPaymentLine(slices: PaymentModeSlice[]): { shown: PaymentModeSlice[]; more: number; only: boolean } {
   const sorted = [...slices].sort((a, b) => b.revenueMinor - a.revenueMinor);
-  const shown = sorted.slice(0, 3);
-  return { shown, more: sorted.length - shown.length, only: sorted.length === 1 && sorted[0]!.mode !== 'not_recorded' };
+  // A way below zero is always on the line: behind the "+N" the ways shown would add up to more than the day took.
+  const minus = sorted.filter((s) => s.revenueMinor < 0).slice(-3);
+  const shown = [...sorted.filter((s) => s.revenueMinor >= 0).slice(0, 3 - minus.length), ...minus];
+  return { shown, more: sorted.length - shown.length, only: sorted.length === 1 && sorted[0]!.mode !== 'not_recorded' && sorted[0]!.revenueMinor > 0 };
 }
 
 /**
@@ -84,7 +93,7 @@ export function PaymentLine({
   appsMinor?: number;
 }) {
   const apps = appsMinor && appsMinor > 0 ? appsMinor : 0;
-  if ((slices.length === 0 && apps === 0) || total === 0) return <p className="hm-line hm-line-empty">{t.noMoneyYet}</p>;
+  if (!anyWay(slices) && (apps === 0 || total === 0)) return <p className="hm-line hm-line-empty">{t.noMoneyYet}</p>;
   const { shown, more, only } = planPaymentLine(slices);
   return (
     <div className="hm-line" role="group" aria-label={t.howPaid}>

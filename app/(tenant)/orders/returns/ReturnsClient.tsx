@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { api } from '../../lib/api';
 import type { ReturnsReportPage, SellersRange } from '../../lib/api-types';
 import { formatMoney, intlLocale } from '../../lib/format';
-import { returnReasonKey } from '../../lib/return-reasons';
+import { returnReasonKey, returnReasonShown } from '../../lib/return-reasons';
 import AppLink from '../../../shared/AppLink';
 import { useBranch } from '../../components/BranchProvider';
 import { useAreas, useSession } from '../../components/SessionProvider';
@@ -111,7 +111,7 @@ export function ReturnsClient() {
             <section aria-label={t('listTitle')}>
               <p className="srp-worth-label">{t('listTitle')}</p>
               <ul className="srp-list ret-list">
-                {(data.recent ?? []).map((r) => (
+                {(data.recent ?? []).map((r) => ({ r, why: returnReasonShown(r) })).map(({ r, why }) => (
                   <li key={r.id} className="srp-card ret-row">
                     <div className="srp-head">
                       <h2 className="srp-name">
@@ -122,6 +122,12 @@ export function ReturnsClient() {
                     <p className="srp-hint">
                       {[when.format(new Date(r.returnedAt)), Number(r.refundMinor) > 0 ? modeName(r.refundMode) : null, r.kind === 'undelivered' ? t('undeliveredShort') : null].filter(Boolean).join(' · ')}
                     </p>
+                    {/*
+                      Bug 2026-12-29 — the words the desk typed for this return, on its own row: "Why" below still counts them under
+                      "Something else", and the row says what they were. A reason picked from the list keeps its name before the words.
+                      A reason only picked is said too (QA 2026-12-29); a row with no reason at all says nothing, as it was.
+                    */}
+                    {why.words || why.key !== 'not_said' ? <p className="srp-hint ret-why">{t('reasonShort', { reason: [why.key ? tr(why.key) : null, why.words].filter(Boolean).join(' · ') })}</p> : null}
                     <p className="srp-hint">
                       {r.saleId ? (
                         <AppLink className="ret-bill" href={`/orders/${r.saleId}`}>

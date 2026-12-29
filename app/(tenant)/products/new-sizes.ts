@@ -1,5 +1,9 @@
 import type { SizeAxis, SizeGridCell } from '../lib/api-types';
+import { sizeLabel } from '../lib/till-sizes';
 import { DEFAULT_AXIS_NAMES, MAX_VALUES, norm, SIZE_PRESET_GROUPS } from './[id]/sizes/grid-model';
+import { countProblem, readNewCount } from './typed-count';
+
+export { countProblem, MAX_COUNT, readNewCount } from './typed-count';
 
 /**
  * Retail QA, 25 Dec 2026 — owner: "there is no way to add colours or sizes when we add a new product". Sizes lived on a
@@ -91,23 +95,41 @@ export function newSizeGrid(
 export const countKey = (option1: string, option2: string | null): string => `${norm(option1)}\u0000${option2 === null ? '' : norm(option2)}`;
 
 /**
- * A typed count as a number: blank is 0 ("none yet"), a whole number from 0 is itself (Hindi digits "१०" read as 10),
- * anything else ("1O", "2.5") is null — the form refuses it beside the box rather than saving 0 (code review).
+ * Code review, 29 Dec 2026 — does Save make sizes? The one condition for the add form: with sizes each size has its own count
+ * box and the Opening count box is gone; without, the Opening count box is shown, checked and sent. It is the very test
+ * Save sends its size grid on, so text with no size in it (a lone "," in "Other size") makes none and hides nothing.
  */
-export function readNewCount(text: string): number | null {
-  const typed = text.trim().replace(/[\u0966-\u096F]/g, (d) => String(d.charCodeAt(0) - 0x0966));
-  if (typed === '') return 0;
-  return /^\d+$/.test(typed) && Number(typed) <= 1_000_000 ? Number(typed) : null;
+export function makesSizes(sizes: readonly string[], colours: readonly string[], sizeTyped: string, colourTyped: string): boolean {
+  return newSizeGrid(addTypedSizes(sizes, sizeTyped), addTyped(colours, colourTyped)) !== null;
 }
+
+/**
+ * The count a new product is made with: 0 when it has sizes (each size carries its own), else what the Opening count box
+ * reads. Null for a count the box refuses ("2.5"): nothing is sent — never 0 in its place.
+ */
+export function openingCount(stock: string, hasSizes: boolean): number | null {
+  return hasSizes ? 0 : readNewCount(stock);
+}
+
+/** "Warn me at" as its box shows a saved number: 0 is off, an empty box. One text for the box and for what is kept for the next product. */
+export const lowAtText = (lowStockAt: number): string => (lowStockAt > 0 ? String(lowStockAt) : '');
 
 /** The count typed for a size, 0 when blank or not a count (Save is held back while any box is not a count). */
 export function countOf(counts: Readonly<Record<string, string>>, option1: string, option2: string | null): number {
   return readNewCount(counts[countKey(option1, option2)] ?? '') ?? 0;
 }
 
-/** True while a box for a size still picked holds something that is not a count. */
-export function newCountsBad(counts: Readonly<Record<string, string>>, sizes: readonly string[], colours: readonly string[]): boolean {
-  return countRows(sizes, colours).some((r) => readNewCount(counts[countKey(r.option1, r.option2)] ?? '') === null);
+/** The first size still picked whose box holds something that is not a count, and why it is refused; null when there is none. */
+export function badNewCount(
+  counts: Readonly<Record<string, string>>,
+  sizes: readonly string[],
+  colours: readonly string[],
+): { label: string; why: 'notWhole' | 'tooLarge' } | null {
+  for (const r of countRows(sizes, colours)) {
+    const why = countProblem(counts[countKey(r.option1, r.option2)] ?? '');
+    if (why !== null) return { label: sizeLabel(r), why };
+  }
+  return null;
 }
 
 /**

@@ -53,7 +53,7 @@ describe('the switch (sizes are off for every business until turned on)', () => 
 
 describe('words, in both languages', () => {
   const used = [...grid.matchAll(/\bt\(\s*'([A-Za-z.]+)'/g), ...grid.matchAll(/\bt\(\s*(?:i === 0 \? )?'([A-Za-z]+)'\s*:\s*'([A-Za-z]+)'/g)].flatMap((m) => m.slice(1)).filter(Boolean);
-  const dynamic = ['badCount', 'badPrice', 'optionNamePlaceholder', 'secondNamePlaceholder', 'moveUp', 'moveDown', 'moveLeft', 'moveRight'];
+  const dynamic = ['badPrice', 'optionNamePlaceholder', 'secondNamePlaceholder', 'moveUp', 'moveDown', 'moveLeft', 'moveRight'];
 
   it('every key the screen asks for is in English and in Hindi', () => {
     for (const key of new Set([...used, ...dynamic])) {
@@ -88,6 +88,18 @@ describe('phone first (344px)', () => {
     expect(css).toMatch(/\.szg-card input\[type='text'\]\s*{[^}]*min-height:\s*2\.75rem/);
   });
 
+  it('QA 2026-12-29: a long size name wraps in its column and its chip, so neither the grid nor the page slides sideways', () => {
+    const phone = css.slice(css.indexOf('.szg-save.is-saved'), css.indexOf('.prd-sizes-row'));
+    // Two classes: `.szg-table th` says nowrap, and one class loses to it.
+    expect(phone).toMatch(/\.szg-table \.szg-corner,\s*\.szg-table \.szg-rowhead\s*{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere/);
+    expect(css).toMatch(/\.szg-val-chip-text,\s*\.szg-preset-chip\s*{[^}]*min-width:\s*0;[^}]*overflow-wrap:\s*anywhere/);
+  });
+
+  it('QA 2026-12-29: the Quick add chips are 44px on a phone', () => {
+    const phone = css.slice(css.indexOf('.szg-save.is-saved'), css.indexOf('.prd-sizes-row'));
+    expect(phone).toMatch(/@media \(max-width: 860px\)[\s\S]*\.szg-preset-chip\s*{\s*min-height:\s*2\.75rem;/);
+  });
+
   it('no raw colour: only the design tokens', () => {
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
   });
@@ -99,6 +111,39 @@ describe('phone first (344px)', () => {
 
   it('Save is the pinned bar the Settings screens use, under the thumb', () => {
     expect(grid).toContain('settings-savebar settings-savebar-pinned');
+  });
+});
+
+/**
+ * QA, 29 Dec 2026 — "2.5" in a count box had no word beside it; the words came only after Save, under the table, where at 344px the
+ * Save bar covered them. Now it is said as on "Add a product" (growza-web#683), with its helper and its words.
+ */
+describe('a count that is not one is refused beside its box, at once', () => {
+  it('the box keeps what was typed: no minus, letter or point is taken out', () => {
+    expect(grid).not.toContain('cleanCount');
+    expect(grid).toContain('counts: { ...s.counts, [key]: text }');
+  });
+
+  it('the words are under the box, tied to it, and are the ones "Add a product" uses', () => {
+    expect(grid).toContain('const problem = countProblem(val);');
+    expect(grid).toContain('aria-invalid={problem !== null || undefined}');
+    expect(grid).toContain('aria-describedby={problem !== null ? errId : undefined}');
+    expect(grid).toMatch(/<span id=\{errId\} className="field-error szg-count-error" role="alert">\s*\{countWords\(problem\)\}/);
+    expect(grid).toContain("why === 'notWhole' ? tp('ledger.wholeOnly') : tp('form.countTooLarge', { max: MAX_COUNT })");
+  });
+
+  it('Save is off while a count is refused, and the bar says which size and why', () => {
+    expect(grid).toContain('disabled={busy || !dirty || badCount !== undefined}');
+    expect(grid).toContain('if (busy || !dirty || badCount) return;');
+    expect(grid).toContain("tp('form.countFieldWhy', { field: badCount.label, why: countWords(countProblem(state.counts[badCount.key] ?? '') ?? 'notWhole') })");
+  });
+
+  it('the words wrap under the box, so they do not push a 344px grid sideways', () => {
+    expect(css).toMatch(/\.szg-count-error\s*{[^}]*max-width:\s*12rem;[^}]*white-space:\s*normal/);
+  });
+
+  it('a refused count is in no total', () => {
+    expect(grid).not.toMatch(/Number\((raw|val|state\.counts)/);
   });
 });
 

@@ -500,6 +500,13 @@ export function computeSalesKpis(rows: readonly SaleRow[]): SalesKpis {
   };
 }
 
+/** Each way's part, in %, of the money that came IN. None (null) for a way that gave back more than it took: it is no part of that. */
+export function paymentShares(byMode: SalesKpis['byMode']): Record<keyof SalesKpis['byMode'], number | null> {
+  const cameIn = Object.values(byMode).reduce((sum, v) => sum + Math.max(0, v), 0);
+  const share = (v: number) => (v < 0 ? null : cameIn > 0 ? Math.round((v / cameIn) * 100) : 0);
+  return { upi: share(byMode.upi), cash: share(byMode.cash), card: share(byMode.card), other: share(byMode.other), notRecorded: share(byMode.notRecorded) };
+}
+
 export function computeDeltaPct(curr: number, prev: number): number | null {
   if (prev <= 0) return null;
   return Math.round(((curr - prev) / prev) * 100);
@@ -1168,38 +1175,13 @@ export function SalesClient({
   );
 
   const paymentDonut = useMemo(() => {
-    const total =
-      kpis.byMode.upi + kpis.byMode.cash + kpis.byMode.card + kpis.byMode.other + kpis.byMode.notRecorded;
-    const modes: { key: 'upi' | 'cash' | 'card'; label: string; amountMinor: number; pct: number; cls: string }[] = [
-      {
-        key: 'upi',
-        label: tc('pay.upi'),
-        amountMinor: kpis.byMode.upi,
-        pct: total > 0 ? Math.round((kpis.byMode.upi / total) * 100) : 0,
-        cls: 'is-upi',
-      },
-      {
-        key: 'cash',
-        label: tc('pay.cash'),
-        amountMinor: kpis.byMode.cash,
-        pct: total > 0 ? Math.round((kpis.byMode.cash / total) * 100) : 0,
-        cls: 'is-cash',
-      },
-      {
-        key: 'card',
-        label: tc('pay.card'),
-        amountMinor: kpis.byMode.card,
-        pct: total > 0 ? Math.round((kpis.byMode.card / total) * 100) : 0,
-        cls: 'is-card',
-      },
-    ];
+    const shares = paymentShares(kpis.byMode);
     let offset = 0;
-    const segments = modes.map((m) => {
-      const seg = { ...m, dashOffset: 100 - offset };
-      offset += m.pct;
+    return (['upi', 'cash', 'card'] as const).map((key) => {
+      const seg = { key, label: tc(`pay.${key}`), amountMinor: kpis.byMode[key], pct: shares[key], cls: `is-${key}`, dashOffset: 100 - offset };
+      offset += shares[key] ?? 0;
       return seg;
     });
-    return { total, segments };
   }, [kpis.byMode, tc]);
 
   const pageCount = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
@@ -1828,29 +1810,27 @@ export function SalesClient({
             <div className="sls-pay-donut-row">
               <svg className="sls-pay-donut" viewBox="0 0 42 42" aria-hidden="true">
                 <circle className="sls-donut-track" cx="21" cy="21" r="15.9155" />
-                {paymentDonut.total > 0
-                  ? paymentDonut.segments.map((seg) =>
-                      seg.pct > 0 ? (
-                        <circle
-                          key={seg.key}
-                          className={`sls-donut-seg ${seg.cls}`}
-                          cx="21"
-                          cy="21"
-                          r="15.9155"
-                          strokeDasharray={`${seg.pct} ${100 - seg.pct}`}
-                          strokeDashoffset={seg.dashOffset}
-                        />
-                      ) : null,
-                    )
-                  : null}
+                {paymentDonut.map((seg) =>
+                  seg.pct ? (
+                    <circle
+                      key={seg.key}
+                      className={`sls-donut-seg ${seg.cls}`}
+                      cx="21"
+                      cy="21"
+                      r="15.9155"
+                      strokeDasharray={`${seg.pct} ${100 - seg.pct}`}
+                      strokeDashoffset={seg.dashOffset}
+                    />
+                  ) : null,
+                )}
               </svg>
               <div className="sls-pay-modes">
-                {paymentDonut.segments.map((seg) => (
+                {paymentDonut.map((seg) => (
                   <div key={seg.key} className="sls-pay-line">
                     <span className={`sls-pay-dot ${seg.cls}`} aria-hidden="true" />
                     <span className="sls-pay-name">{seg.label}</span>
                     <strong>{formatMoney(String(seg.amountMinor))}</strong>
-                    <span className="sls-pay-pct">{seg.pct}%</span>
+                    <span className="sls-pay-pct">{seg.pct === null ? null : `${seg.pct}%`}</span>
                   </div>
                 ))}
               </div>
