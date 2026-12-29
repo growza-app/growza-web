@@ -116,6 +116,28 @@ it('the sign-in service is down: the page stays, and the next tick asks again an
   expect(refresh).toHaveBeenCalledTimes(1);
 });
 
+it('the sign-in service is down but the session is still good: the next tick reads the page (review)', async () => {
+  comeBack();
+  answer.ok(401, { error: 'provider_unavailable' });
+  await pass(30_500);
+  expect(asked).toHaveLength(2);
+  expect(refresh).not.toHaveBeenCalled();
+  answer.ok(401, { error: 'provider_unavailable' });
+  await pass(0);
+  expect(refresh).toHaveBeenCalledTimes(1);
+});
+
+it('and with the session run out it stays as it is', async () => {
+  other = signedOut;
+  comeBack();
+  answer.ok(401, { error: 'provider_unavailable' });
+  await pass(30_500);
+  answer.ok(401, { error: 'provider_unavailable' });
+  await pass(5_000);
+  expect(refresh).not.toHaveBeenCalled();
+  expect(went).toEqual([]);
+});
+
 it('no network: the read that was dropped is made when it is back', async () => {
   online();
   expect(asked).toHaveLength(0);

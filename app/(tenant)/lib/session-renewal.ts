@@ -16,6 +16,8 @@
  *   - renewal that could not be made now (no answer, the sign-in service down) is not "signed out": the caller gets a 503, says that it
  *     did not work, and the page and what is typed in it stay.
  */
+/** This 503 is the browser's own: the request was refused before anything was done, so it is not "maybe saved". */
+export const NOT_RENEWED = 'session_not_renewed';
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 export function withSessionRenewal(fetchFn: FetchLike, renew: () => Promise<boolean | 'notYet'>, mayRenew: (input: string) => boolean): FetchLike {
@@ -25,7 +27,7 @@ export function withSessionRenewal(fetchFn: FetchLike, renew: () => Promise<bool
     const body = (await res.clone().json().catch(() => null)) as { error?: unknown } | null;
     if (body?.error !== 'unauthorized') return res;
     const renewed = await renew();
-    if (renewed === 'notYet') return new Response(null, { status: 503 });
+    if (renewed === 'notYet') return new Response(JSON.stringify({ error: NOT_RENEWED }), { status: 503 });
     if (!renewed) return res;
     return fetchFn(input, init);
   };

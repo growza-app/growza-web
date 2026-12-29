@@ -54,6 +54,8 @@ describe('a request that meets "signed out" renews once, then tries once more', 
     const f = scripted(signedOut);
     const res = await withSessionRenewal(f.fn, async () => 'notYet', always)('/api/v1/home');
     expect(res.status).toBe(503);
+    // Refused before anything was done: a screen must not say "this may already be saved".
+    expect(await res.clone().json()).toEqual({ error: 'session_not_renewed' });
     expect(f.calls).toHaveLength(1);
   });
 

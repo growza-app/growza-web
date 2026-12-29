@@ -149,7 +149,13 @@ export function LiveRefresh({ initialVersion = null }: { initialVersion?: string
   // on a deliberate action, not a standing timer. The timer itself only runs
   // where the screen is about right now.
   useVisibleInterval(async (reason: VisibleReason) => {
-    if (reason === 'visible' || owed.current) return readPage();
+    if (reason === 'visible') return readPage();
+    // Review, 29 Dec 2026 — still not renewed: the session may be good all the same (a look away of ten seconds while the sign-in
+    // service was down), so the check below goes on, or Home and Bookings stood still until a renewal worked.
+    if (owed.current) {
+      await readPage();
+      if (!owed.current) return;
+    }
     if (busy.current) return;
     busy.current = true;
     const mine = generation.current;
@@ -159,6 +165,13 @@ export function LiveRefresh({ initialVersion = null }: { initialVersion?: string
       const version = await api.liveVersion(VERSION_TIMEOUT_MS).catch(() => null);
       // The page was redrawn or left while this was in flight: the answer is about a page that is gone.
       if (mine !== generation.current) return;
+      if (owed.current && version !== null) {
+        // It answered, so the session is good: the page that is owed can be read.
+        owed.current = false;
+        generation.current += 1;
+        router.refresh();
+        return;
+      }
       const next = decideTick({ tick: thisTick, version, baseline: baseline.current });
       baseline.current = next.baseline;
       // Told to the bell and the badge on every screen; only a live screen redraws itself.
