@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { nextPackage, packagesBeside, splitComboRupees, totalMinor, withPackageAmount, type PickedItem } from './NewVisitSheet';
+import { nextPackage, packageLines, packagesBeside, splitComboRupees, totalMinor, withPackageAmount, type PickedItem } from './NewVisitSheet';
 import { itemsOnBill } from '../appointments/new/BillCard';
 
 /**
@@ -46,10 +46,29 @@ describe('the same package tapped again while taking payment', () => {
     expect(nextPackage([manicure])).toBeNull();
   });
   it('from the search, the Packages chip or the row of chips; each is sent with its package', () => {
-    expect(sheet).toContain('if (forPayment && comboActive && !instead) {');
+    expect(sheet).toContain('if (forPayment && !instead && (comboActive || (picked.length > 0 && !offer.comboPriceMinor))) {');
     expect(sheet).toContain('onClick={() => (on && !forPayment ? removeCombo() : applyCombo(o))}');
     expect(sheet).toMatch(/const extraServices = extras\.map\(\(item\) => \(\{[^}]*\.\.\.\(item\.pkg \? \{ offerId: item\.pkg\.id \} : \{\}\)/);
     expect(sheet.match(/\.\.\.billedLegs\(\),/g)).toHaveLength(2);
+  });
+});
+
+/**
+ * Review, 2026-12-29 — an offer with no price of its own ("2 services") as the second package: checkout refuses one named on an extra
+ * (`OfferUnavailableError`), after the visit is saved, and the bill can no longer be changed.
+ */
+describe('an offer with no price, tapped with something on the bill', () => {
+  const offer = { id: 'glow', title: 'Glow Package', comboPriceMinor: '180000' };
+  it('adds its services as plain ones, at their own prices, naming no offer', () => {
+    const lines = packageLines([spa, facial], { ...offer, comboPriceMinor: null }, 'glow#1');
+    expect(lines.map((x) => [x.serviceId, x.paidRupees, x.pkg])).toEqual([['Hair Spa', '900', undefined], ['Fruit Facial', '1200', undefined]]);
+    expect(packagesBeside(lines)).toEqual([]);
+  });
+  it('one with a price is a package still', () => {
+    expect(packageLines([spa, facial], offer, 'glow#1')).toEqual(copy('glow#1'));
+  });
+  it('goes where the bill shows it: beside a package, or among the services when there is none', () => {
+    expect(sheet).toMatch(/const lines = packageLines\(items, offer, [^;]*;\s*const add = \(prev: PickedItem\[\]\) => \[\.\.\.prev, \.\.\.lines\];\s*if \(comboActive\) setExtras\(add\);\s*else setPicked\(add\);/);
   });
 });
 

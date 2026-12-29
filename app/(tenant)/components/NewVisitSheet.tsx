@@ -149,7 +149,7 @@ export interface PickedItem {
    * QA 2026-12-29 (F6) — Record payment only: this line is a service of one more package on the bill, beside the first (`offerId`).
    * `key` — one per package on the bill. `typed` — the amount for the whole package, as typed.
    */
-  pkg?: { id: string; key: string; title: string; priceMinor: string | null; typed: string };
+  pkg?: { id: string; key: string; title: string; priceMinor: string; typed: string };
 }
 
 /** Rupees as typed → minor units, or null when it is not a usable amount (BR-02: 0 is fine, blank or negative is not). */
@@ -180,6 +180,17 @@ export function totalMinutes(items: PickedItem[]): number {
 export function totalMinor(items: PickedItem[], comboPriceMinor: string | null, beside: PickedItem[] = []): string {
   const list = (of: PickedItem[]) => of.reduce((sum, i) => sum + Number(i.priceMinor ?? 0), 0);
   return String((comboPriceMinor ? Number(comboPriceMinor) : list(items)) + list(beside));
+}
+
+/**
+ * The lines one more package puts on the bill (Record payment). Review, 2026-12-29 — an offer with no price of its own is its services as
+ * plain lines: checkout refuses such an offer on an extra, and by then the visit is saved and its lines are locked.
+ */
+export function packageLines(items: PickedItem[], offer: Pick<Offer, 'id' | 'title' | 'comboPriceMinor'>, key: string): PickedItem[] {
+  const priceMinor = offer.comboPriceMinor;
+  const shares = splitComboRupees(items, priceMinor);
+  const pkg = priceMinor ? { id: offer.id, key, title: offer.title, priceMinor, typed: String(Number(priceMinor) / 100) } : null;
+  return items.map((item, i) => ({ ...item, paidRupees: shares[i], ...(pkg ? { pkg } : {}) }));
 }
 
 /** The packages beside the first one, each a row of its own. */
@@ -1021,15 +1032,17 @@ export function NewVisitSheet({
      * as extras, with the amounts already typed for them. New booking keeps replacing: it books one package.
      *
      * QA 2026-12-29 (F6) — and a second package joins the first, the same one included, as on the desk's till (`pickPackage`).
+     * Review, 2026-12-29 — an offer with no price joins what is on the bill as plain services (`packageLines`), in the list the bill shows.
      */
-    if (forPayment && comboActive && !instead) {
+    if (forPayment && !instead && (comboActive || (picked.length > 0 && !offer.comboPriceMinor))) {
       if (picked.length + extras.length + items.length > BILL_MAX_LINES) {
         setBillFull(true);
         return;
       }
-      const typed = String(Number(offer.comboPriceMinor ?? totalMinor(items, null)) / 100);
-      const pkg = { id: offer.id, key: `${offer.id}#${++packageSeq.current}`, title: offer.title, priceMinor: offer.comboPriceMinor, typed };
-      setExtras((prev) => [...prev, ...items.map((item, i) => ({ ...item, paidRupees: shares[i], pkg }))]);
+      const lines = packageLines(items, offer, `${offer.id}#${++packageSeq.current}`);
+      const add = (prev: PickedItem[]) => [...prev, ...lines];
+      if (comboActive) setExtras(add);
+      else setPicked(add);
       setServiceTerm('');
       return;
     }
@@ -1086,7 +1099,7 @@ export function NewVisitSheet({
     setPicked(next.legs);
     setExtras(next.rest);
     setOfferId(next.pkg.id);
-    setComboPriceMinor(next.pkg.priceMinor ?? totalMinor(next.legs, null));
+    setComboPriceMinor(next.pkg.priceMinor);
     setComboTitle(next.pkg.title);
     setComboAmountText(next.pkg.typed);
   };
