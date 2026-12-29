@@ -1,6 +1,10 @@
 import { stopHolding } from './held-bills';
 import { SIGN_IN_PATH } from './session-policy';
 
+/** Review, 2026-12-29 — what a screen still has on its way (To buy's numbers): waited for before the session ends, a few seconds at most. */
+export const beforeSignOut = new Set<() => Promise<unknown>>();
+const SAVES_WAIT_MS = 4000;
+
 /**
  * Jira GRW-66 · GRW-160 — ending a session, in one place.
  *
@@ -19,6 +23,9 @@ import { SIGN_IN_PATH } from './session-policy';
  */
 export async function signOut(): Promise<void> {
   stopHolding(); // before the clear below: the page parks an unanswered bill as it closes
+  // A field still being typed in saves as it is left, and that save needs the session (an iPhone keeps the focus on a tap).
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  await Promise.race([Promise.allSettled([...beforeSignOut].map((done) => done())), new Promise((late) => setTimeout(late, SAVES_WAIT_MS))]);
   try {
     await fetch('/api/v1/auth/logout', { method: 'POST' });
   } catch {
@@ -31,17 +38,35 @@ export async function signOut(): Promise<void> {
      * still the right place to be.
      */
   }
-  /*
-   * Security audit 2026-11-14 (#14) — what this tab kept about people goes with the session: the client remembered
-   * on the booking grid (`wa-booking:rememberedCustomer`, a name and a number) and the bills held at the till
-   * (`growza.heldBills.*`, naming guests). On a shared counter tablet the next person to sign in used the same tab.
-   */
+  forgetKept();
+  // A number still in a field of To buy is kept once more as the page closes: this listener, added last, runs after that.
+  window.addEventListener('pagehide', forgetKept);
+  window.location.assign(SIGN_IN_PATH);
+}
+
+/*
+ * Security audit 2026-11-14 (#14) — what this tab kept about people goes with the session: the client remembered
+ * on the booking grid (`wa-booking:rememberedCustomer`, a name and a number) and the bills held at the till
+ * (`growza.heldBills.*`, naming guests). On a shared counter tablet the next person to sign in used the same tab.
+ * Review, 2026-12-29 — and what To buy keeps: the numbers not saved yet, and this device's id (the next number typed makes a new one).
+ */
+const KEPT_IN_THIS_TAB = ['wa-booking:', 'growza.heldBills.', 'growza.toBuyUnsaved.'];
+function forgetKept(): void {
   try {
     for (const key of Object.keys(sessionStorage)) {
-      if (key.startsWith('wa-booking:') || key.startsWith('growza.heldBills.')) sessionStorage.removeItem(key);
+      if (KEPT_IN_THIS_TAB.some((prefix) => key.startsWith(prefix))) sessionStorage.removeItem(key);
+    }
+    // QA 2026-12-29 — and the request id of a product file whose answer was lost (`growza.importSent.*`, an id and a time, kept
+    // on the device so that it outlives the tab): the next person's import is their own.
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('growza.importSent.')) localStorage.removeItem(key);
     }
   } catch {
     // Storage can be unavailable (a private window, blocked site data); leaving is still right.
   }
-  window.location.assign(SIGN_IN_PATH);
+  try {
+    localStorage.removeItem('growza:order-typed');
+  } catch {
+    // The same.
+  }
 }

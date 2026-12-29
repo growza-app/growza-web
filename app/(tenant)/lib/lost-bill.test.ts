@@ -296,7 +296,8 @@ describe('11 — signing out leaves nobody’s name on the device', () => {
     expect(kept.size).toBe(1);
     // The session ends, the page is told to go, and `pagehide` puts the unanswered bill on Hold.
     vi.stubGlobal('fetch', async () => saveHeldBills(key, [bill]));
-    vi.stubGlobal('window', { location: { assign: () => saveHeldBills(key, [bill]) } });
+    vi.stubGlobal('window', { location: { assign: () => saveHeldBills(key, [bill]) }, addEventListener: () => undefined });
+    vi.stubGlobal('document', {});
     await signOut();
     expect([...kept.keys()]).toEqual([]);
   });

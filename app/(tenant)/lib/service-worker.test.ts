@@ -169,6 +169,28 @@ describe('the service worker', () => {
     });
   });
 
+  /*
+   * Blind QA (3), 2026-12-29 — a number typed in To buy was never sent when the page was reloaded: Chromium asks the worker about
+   * every request, and the closing page is gone before "not mine" comes back. The browser is told at install not to ask for a write.
+   */
+  describe('a write never waits for the worker', () => {
+    it('is routed straight to the network by the browser itself: POST, PUT, PATCH and DELETE, and no read', async () => {
+      const w = makeWorker(() => ok());
+      const addRoutes = vi.fn(async () => undefined);
+      await w.dispatch('install', { addRoutes });
+      expect(addRoutes.mock.calls).toEqual([
+        [{ condition: { or: ['POST', 'PUT', 'PATCH', 'DELETE'].map((requestMethod) => ({ requestMethod })) }, source: 'network' }],
+      ]);
+    });
+
+    it('a browser that refuses the rule, or has none (Safari), still installs the worker', async () => {
+      const w = makeWorker(() => ok('offline notice'));
+      await w.dispatch('install', { addRoutes: async () => Promise.reject(new TypeError('no such condition')) });
+      expect([...(w.stores.get(CURRENT)?.keys() ?? [])]).toEqual([`${ORIGIN}/offline.html`]);
+      await makeWorker(() => ok()).dispatch('install');
+    });
+  });
+
   describe('build assets (AC-04)', () => {
     it('serves a cached chunk without asking the network again', async () => {
       const w = makeWorker(() => ok('chunk'));

@@ -210,7 +210,8 @@ describe('a product already on the shelf with sizes (AC-03)', () => {
         brand: 'Nivia',
         sizes: [
           { row: 1, option1: 'M', barcode: '8904567000012', stock: 2, addStock: 2 },
-          { row: 2, option1: 'L', priceMinor: 64900, stock: 7, addStock: 7 },
+          // A size the screen takes for new opens with its count and is sent no "add": if somebody opened it meanwhile, 7 stays 7.
+          { row: 2, option1: 'L', priceMinor: 64900, stock: 7 },
         ],
       },
     ]);
