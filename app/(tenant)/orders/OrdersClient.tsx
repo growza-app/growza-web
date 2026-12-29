@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
+import { offlineChip } from '../lib/offline-words';
 import { billGoesByNumber } from '../lib/bill-number';
 import { useKeptSent } from '../lib/use-kept-sent';
 import { api, formatMoney } from '../lib/api';
@@ -401,7 +402,7 @@ export function OrdersClient({
                             ) : r.tokenNo ? (
                               <span className="ord-token">{formatTokenNo(r.tokenNo)}</span>
                             ) : null}
-                            {r.sentLate ? <span className="ord-late">{t('list.sentLate')}</span> : null}
+                            {offlineChip(r) ? <span className="ord-late">{t(offlineChip(r)!)}</span> : null}
                             {whoOf(r)}
                           </span>
                           {showMoney && r.amountMinor !== undefined ? <span className="ord-amount">{formatMoney(r.amountMinor, 'INR', locale)}</span> : null}
@@ -485,7 +486,7 @@ export function OrdersClient({
                             ) : null}
                             {tokenOf(r) ? null : <span className="ord-code">{t('list.orderCode', { code: r.code.toUpperCase() })}</span>}
                             {isDeliveryApp(r.channel) && r.externalRef ? <span className="ord-code">{t('list.appOrder', { ref: r.externalRef })}</span> : null}
-                            {r.sentLate ? <span className="ord-late">{t('list.sentLate')}</span> : null}
+                            {offlineChip(r) ? <span className="ord-late">{t(offlineChip(r)!)}</span> : null}
                           </span>
                         </div>
                       </div>

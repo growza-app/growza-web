@@ -1998,6 +1998,8 @@ export interface OrderListRow {
   offlineToken?: string | null;
   /** Jira GRW-716 BR-04 — sent more than a day after it was taken, or with a time that could not be believed. */
   sentLate?: boolean;
+  /** Jira GRW-798 — why its time was not believed; null when it was. Absent from an older API. */
+  timeDoubt?: 'ahead' | 'before_till' | null;
   /** QA 2026-11-14 — when it was handed over the counter; null while it waits. Absent from an older API. */
   handedOverAt?: string | null;
 }
@@ -2057,6 +2059,8 @@ export interface OrderDetail {
   offlineToken?: string | null;
   /** Jira GRW-716 BR-04 — sent more than a day after it was taken, or with a time that could not be believed. */
   sentLate?: boolean;
+  /** Jira GRW-798 — why its time was not believed; null when it was. Absent from an older API. */
+  timeDoubt?: 'ahead' | 'before_till' | null;
   /** Jira GRW-641 — the branch the order is booked against, by name. */
   branchName: string | null;
   status: string;

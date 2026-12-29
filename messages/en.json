@@ -6804,7 +6804,8 @@
       },
       "today": "Today",
       "yesterday": "Yesterday",
-      "billTitle": "Bill {no}"
+      "billTitle": "Bill {no}",
+      "checkTime": "Check the time"
     },
     "detail": {
       "paidOn": "Paid on {channel}",
@@ -6936,7 +6937,9 @@
       "offlineLate": "Taken while the till was offline, and sent more than a day later. Check it.",
       "appOrderRef": "order {ref}",
       "takenOff": "Taken off: {reason}",
-      "orderChanged": "Order changed"
+      "orderChanged": "Order changed",
+      "offlineAhead": "Taken while the till was offline. The till’s clock was ahead, so the time here is when the bill reached us. Check it.",
+      "offlineBeforeTill": "Taken while the till was offline. The time on the bill is before that till was set up, so the time here is when the bill reached us. Check it."
     },
     "import": {
       "title": "Import orders",
@@ -9288,7 +9291,7 @@
       "free_bill": "This bill was free. The list price is {list}.",
       "late": "This bill was sent late. It reached us on {received}.",
       "late_counted": "The stock was counted before this bill was sent. Count it again.",
-      "clock_wrong": "The time on this phone was wrong. We used the time the bill reached us: {received}.",
+      "clock_wrong": "The till’s clock was ahead. We used the time the bill reached us: {received}.",
       "customer_missing": "The customer could not be saved on this bill.",
       "unknown": "Something on this bill does not match. Check it.",
       "item_removed_other": "This product was removed after the sale. In your list its name was {was}.",
@@ -9304,7 +9307,8 @@
       "short_stock": "Sold {n} more than the stock had. {products, plural, one {Count this product.} other {Count these products.}}",
       "expired_sold": "{n, plural, one {# piece was past its date when it was sold.} other {# pieces were past their date when they were sold.}}",
       "expired_held": "{n, plural, one {# piece was from a batch that is on hold.} other {# pieces were from a batch that is on hold.}}",
-      "expired_or_held": "{n} pieces were past their date, or from a batch that is on hold."
+      "expired_or_held": "{n} pieces were past their date, or from a batch that is on hold.",
+      "clock_before_till": "The time on this bill is before this till was set up. We used the time the bill reached us: {received}."
     },
     "takenBy": "Taken by {name}",
     "sentBy": "Sent by {name}",

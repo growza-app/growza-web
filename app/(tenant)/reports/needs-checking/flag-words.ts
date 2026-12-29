@@ -2,7 +2,7 @@ import type { FlagToCheck } from '../../lib/api-types';
 
 /** What a flag says, as a message and its figures. Plain, so it is tested without a screen. */
 export interface FlagWords {
-  key: 'item_removed' | 'item_removed_other' | 'item_size_removed' | 'item_no_size' | 'item_off_sale' | 'item_other_branch' | 'item_addon' | 'items_changed' | 'tax_in_price' | 'offer_unknown' | 'offer_moved' | 'price_differs' | 'tax_differs' | 'offer_ended' | 'offer_ended_none' | 'coupon_over_limit' | 'large_amount' | 'branch_closed' | 'free_bill' | 'late' | 'late_counted' | 'clock_wrong' | 'customer_missing' | 'short_stock' | 'expired_sold' | 'expired_held' | 'expired_or_held' | 'unknown';
+  key: 'item_removed' | 'item_removed_other' | 'item_size_removed' | 'item_no_size' | 'item_off_sale' | 'item_other_branch' | 'item_addon' | 'items_changed' | 'tax_in_price' | 'offer_unknown' | 'offer_moved' | 'price_differs' | 'tax_differs' | 'offer_ended' | 'offer_ended_none' | 'coupon_over_limit' | 'large_amount' | 'branch_closed' | 'free_bill' | 'late' | 'late_counted' | 'clock_wrong' | 'clock_before_till' | 'customer_missing' | 'short_stock' | 'expired_sold' | 'expired_held' | 'expired_or_held' | 'unknown';
   values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
@@ -52,7 +52,7 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
     case 'free_bill':
       return { key: code, names: [], values: { list: money(d.listMinor) } };
     case 'clock_wrong':
-      return { key: code, names: [], values: { received: say.when(text(d.receivedAt)) } };
+      return { key: Date.parse(text(d.takenAt)) < Date.parse(text(d.receivedAt)) ? 'clock_before_till' : code, names: [], values: { received: say.when(text(d.receivedAt)) } };
     case 'late': {
       const counted = list(d.counted).map((c) => text(c.name)).filter(Boolean);
       return counted.length > 0

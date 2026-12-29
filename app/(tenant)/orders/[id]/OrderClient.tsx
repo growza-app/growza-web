@@ -14,6 +14,7 @@ import { DocumentAction } from '../../components/DocumentAction';
 import { PrinterButton, PrintStatusLine, useTicketPrinter } from '../../components/TicketPrinter';
 import { IconPrint } from '../../components/icons';
 import { billOff, linesAreAsDrawn, orderLineAmounts, pointsSpentOn } from '../../lib/order-discount';
+import { offlineNote } from '../../lib/offline-words';
 import { ReturnProductSheet, type ReturnableSaleBill } from '../../sales/ReturnProductSheet';
 import { KNOWN_STATES } from '../../lib/orders-filter';
 import { useAreas, useSession, useWritable } from '../../components/SessionProvider';
@@ -351,8 +352,8 @@ export function OrderClient({
               {order.externalRef ? ` · ${fromApp ? t('detail.appOrderRef', { ref: order.externalRef }) : order.externalRef}` : ''}
             </span>
           </section>
-          {/* Jira GRW-716 — taken while the till was offline; BR-04 says so plainly when it reached us more than a day later. */}
-          {order.offlineToken ? <p className={`ord-offline-note${order.sentLate ? ' is-late' : ''}`}>{order.sentLate ? t('detail.offlineLate') : t('detail.offline')}</p> : null}
+          {/* Jira GRW-716 — taken while the till was offline; BR-04 says so plainly when it reached us more than a day later, or its time could not be believed. */}
+          {order.offlineToken ? <p className={`ord-offline-note${order.sentLate ? ' is-late' : ''}`}>{t(offlineNote(order))}</p> : null}
 
           {!isCounter && !fromApp ? (
             <OrderMarketplaceLine
