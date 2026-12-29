@@ -6265,6 +6265,7 @@
     "takeOffDish": "Take off a dish",
     "doneTakingOff": "Done taking off",
     "serviceChargeRow": "Service charge {rate}%",
+    "serviceChargeOnBill": "Service charge ({rate}%)",
     "serviceChargeHint": "Only if the guest agrees",
     "serviceChargeAddShort": "Add",
     "takenOff": "Taken off: {reason}",
@@ -6653,7 +6654,10 @@
       "offerKept": "{free, plural, one {The free one stays only with} other {The free ones stay only with}} {n, plural, =2 {two} =3 {three} other {#}}, so less goes back.",
       "quoteFailed": "Could not work out the refund.",
       "tryAgain": "Try again",
-      "refundChanged": "The refund changed: something on this bill was returned just now. Check the new amount and confirm again."
+      "refundChanged": "The refund changed: something on this bill was returned just now. Check the new amount and confirm again.",
+      "allBackNow": "Everything on this bill has already been returned. There is nothing left to give back, so you can close this.",
+      "someBackNow": "Some of this bill was returned on another screen. The bill below is as it is now. Check what is coming back, then continue.",
+      "openBillAgain": "Some of this bill was returned on another screen. Close this and open the bill again."
     }
   },
   "orders": {

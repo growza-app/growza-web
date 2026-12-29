@@ -12,7 +12,7 @@ import type {
   RestaurantSalesPage,
   ReturnsReportPage,
 } from '../lib/api-types';
-import { intlLocale } from '../lib/format';
+import { formatMoney, intlLocale } from '../lib/format';
 import { useBranch } from '../components/BranchProvider';
 import { useAreas, useMayOpen, useSession } from '../components/SessionProvider';
 import { sellsOnMarketplaces } from '../lib/order-channels';
@@ -222,7 +222,7 @@ export function ShopReports({ initialTab = 'overview', from, to }: { initialTab?
             ) : null}
           </>
         ) : (
-          <ReturnsTab data={data as ReturnsReportPage} money={money} ships={sellsOnMarketplaces(areas) && mayOpen('/orders/refunds')} />
+          <ReturnsTab data={data as ReturnsReportPage} ships={sellsOnMarketplaces(areas) && mayOpen('/orders/refunds')} />
         )}
       </div>
     </ReportWordsContext.Provider>
@@ -232,9 +232,11 @@ export function ShopReports({ initialTab = 'overview', from, to }: { initialTab?
 const MODE_KEYS = new Set(['cash', 'upi', 'card', 'other', 'not_recorded']);
 
 /** The money given back in these dates, how, and the last five things that came back. */
-function ReturnsTab({ data, money, ships }: { data: ReturnsReportPage; money: Money; ships: boolean }) {
+function ReturnsTab({ data, ships }: { data: ReturnsReportPage; ships: boolean }) {
   const t = useTranslations('shopReports');
   const locale = useLocale();
+  // QA, 2026-12-29 — money handed back is said as it was: ₹67.53, not ₹68. (The other tabs' figures are whole rupees.)
+  const exact = (minor: string | null | undefined) => formatMoney(minor ?? '0', 'INR', locale);
   const day = new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'short' });
   const recent = (data.recent ?? []).slice(0, 5);
   const returns = data.customer.returns;
@@ -248,13 +250,13 @@ function ReturnsTab({ data, money, ships }: { data: ReturnsReportPage; money: Mo
           <section className="cr-card rr-card" aria-labelledby="shr-ret-h">
             <div className="rr-lead">
               <h2 className="cr-label" id="shr-ret-h">{t('returns.givenBack')}</h2>
-              <p className="cr-hero">{money(Number(data.refundMinor ?? 0))}</p>
+              <p className="cr-hero">{exact(data.refundMinor)}</p>
               <p className="rr-more">{t('returns.line', { returns, items })}</p>
             </div>
             {(data.byMode ?? []).length > 0 ? (
               <div className="rr-smalls">
                 {(data.byMode ?? []).slice(0, 3).map((m) => (
-                  <Small key={m.mode} label={MODE_KEYS.has(m.mode) ? t(`mode.${m.mode as 'cash'}`) : m.mode} value={money(Number(m.refundMinor))} />
+                  <Small key={m.mode} label={MODE_KEYS.has(m.mode) ? t(`mode.${m.mode as 'cash'}`) : m.mode} value={exact(m.refundMinor)} />
                 ))}
               </div>
             ) : null}
@@ -266,7 +268,7 @@ function ReturnsTab({ data, money, ships }: { data: ReturnsReportPage; money: Mo
                 key: r.id,
                 name: r.items.map((i) => (i.qty > 1 ? `${i.qty} × ${i.name}` : i.name)).join(', '),
                 note: day.format(new Date(r.returnedAt)),
-                value: money(Number(r.refundMinor)),
+                value: exact(r.refundMinor),
               }))}
             />
           </div>
