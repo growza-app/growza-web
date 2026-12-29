@@ -31,8 +31,8 @@ export function NeedsCheckingList({
   busy: ReadonlySet<string>;
   onMark: (flag: FlagToCheck) => void;
   /** The list whose next page is being read. */
-  loadingMore: 'bills' | 'notSaved' | null;
-  onMore: (list: 'bills' | 'notSaved') => void;
+  loadingMore: 'bills' | 'notSaved' | 'removed' | null;
+  onMore: (list: 'bills' | 'notSaved' | 'removed') => void;
   onRemove: (bill: NeedsChecking['notSaved'][number]) => void;
 }) {
   const t = useTranslations('needsChecking');
@@ -43,7 +43,7 @@ export function NeedsCheckingList({
   const dayOf = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(iso));
   const about = (parts: Array<string | null | undefined | false>) => parts.filter(Boolean).join(' · ');
   const people = (b: { takenBy: string | null; sentBy: string | null }) => [b.takenBy && t('takenBy', { name: b.takenBy }), b.sentBy && t('sentBy', { name: b.sentBy })];
-  const more = (list: 'bills' | 'notSaved') =>
+  const more = (list: 'bills' | 'notSaved' | 'removed') =>
     data.more[list] ? (
       <button type="button" className="btn btn-ghost nc-btn" disabled={loadingMore !== null} onClick={() => onMore(list)}>
         {t(loadingMore === list ? 'loadingMore' : 'more')}
@@ -52,12 +52,39 @@ export function NeedsCheckingList({
   const returnHref = (b: BillToCheck) => (shop ? `/orders/${b.saleId}?return=1` : `/sales?filter=products&date=${dayOf(b.soldAt)}&to=${dayOf(b.soldAt)}`);
   const countHref = (b: BillToCheck, name: string) => `${shop ? '/stock' : '/products'}?branch=${encodeURIComponent(b.locationId)}&find=${encodeURIComponent(name)}`;
 
+  const soldOn = (lines: Array<{ name: string; qty: number }>) => lines.map((l) => (l.qty > 1 ? `${l.name} × ${l.qty}` : l.name)).join(', ');
+  // Nothing to do here, so it is closed until the owner wants it.
+  const removed = data.removed?.length ? (
+    <details className="nc-removed">
+      <summary>{t('removedTitle')}</summary>
+      <ul className="srp-list">
+        {data.removed.map((b) => (
+          <li key={b.id} className="srp-card nc-card">
+            <div className="srp-head">
+              <p className="nc-amount">{b.totalMinor === null ? t('amountUnknown') : money(b.totalMinor)}</p>
+              {b.token ? <p className="nc-token">{b.token}</p> : null}
+            </div>
+            <p className="nc-what">{b.reason}</p>
+            {b.lines.length > 0 ? <p className="srp-hint">{soldOn(b.lines)}</p> : null}
+            <p className="srp-hint">
+              {about([b.removedBy ? t('removedBy', { name: b.removedBy, when: when(b.removedAt) }) : t('removedOn', { when: when(b.removedAt) }), b.takenBy && t('takenBy', { name: b.takenBy }), several && b.branch])}
+            </p>
+          </li>
+        ))}
+      </ul>
+      {more('removed')}
+    </details>
+  ) : null;
+
   if (data.bills.length === 0 && data.notSaved.length === 0) {
     return (
-      <div className="srp-empty" role="status">
-        <p className="srp-empty-title">{t('none')}</p>
-        <p className="srp-hint">{t('noneHint')}</p>
-      </div>
+      <>
+        <div className="srp-empty" role="status">
+          <p className="srp-empty-title">{t('none')}</p>
+          <p className="srp-hint">{t('noneHint')}</p>
+        </div>
+        {removed}
+      </>
     );
   }
   return (
@@ -74,8 +101,8 @@ export function NeedsCheckingList({
                   {b.token ? <p className="nc-token">{b.token}</p> : null}
                 </div>
                 <p className="nc-what">{t(`notSaved.${notSavedWords(b.reason)}`)}</p>
-                {b.lines.length > 0 ? <p className="srp-hint">{b.lines.map((l) => (l.qty > 1 ? `${l.name} × ${l.qty}` : l.name)).join(', ')}</p> : null}
-                {b.own ? <p className="srp-hint">{t('own')}</p> : null}
+                {b.lines.length > 0 ? <p className="srp-hint">{soldOn(b.lines)}</p> : null}
+                {b.own ? <p className="srp-hint">{t(b.takenBy ? 'own' : 'ownUnknown')}</p> : null}
                 <div className="nc-foot">
                   <p className="srp-hint">{about([when(b.takenAt ?? b.receivedAt), ...people(b), several && b.branch])}</p>
                   {b.own ? null : (
@@ -127,7 +154,7 @@ export function NeedsCheckingList({
                   );
                 })}
               </ul>
-              {b.own ? <p className="srp-hint">{t('own')}</p> : null}
+              {b.own ? <p className="srp-hint">{t(b.takenBy ? 'own' : 'ownUnknown')}</p> : null}
               <div className="nc-foot">
                 <p className="srp-hint">{about([when(b.soldAt), t('till', { letter: b.till }), ...people(b), several && b.branch])}</p>
                 <AppLink className="btn btn-ghost nc-btn" href={returnHref(b)}>
@@ -139,6 +166,7 @@ export function NeedsCheckingList({
         </ul>
       ) : null}
       {more('bills')}
+      {removed}
     </>
   );
 }

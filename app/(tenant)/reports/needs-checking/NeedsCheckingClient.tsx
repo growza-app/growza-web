@@ -9,7 +9,8 @@ import { useAreas, useSession } from '../../components/SessionProvider';
 import { useKeptSent } from '../../lib/use-kept-sent';
 import { RemoveBillDialog } from '../../components/RemoveBillDialog';
 import { formatMoney } from '../../lib/format';
-import { deviceKey, removeRefused } from '../../lib/offline-bills';
+import { deviceKey, list as keptHere, removeRefused } from '../../lib/offline-bills';
+import { isHeld } from '../../lib/offline-sender';
 import { useOnline } from '../../lib/offline-till';
 import { NeedsCheckingList } from './NeedsCheckingList';
 
@@ -23,7 +24,7 @@ export function NeedsCheckingClient() {
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [notMarked, setNotMarked] = useState<string | null>(null);
-  const [loadingMore, setLoadingMore] = useState<'bills' | 'notSaved' | null>(null);
+  const [loadingMore, setLoadingMore] = useState<'bills' | 'notSaved' | 'removed' | null>(null);
   const [removing, setRemoving] = useState<{ bill: NeedsChecking['notSaved'][number]; busy: boolean; error: string | null } | null>(null);
   const online = useOnline();
   const locale = useLocale();
@@ -46,7 +47,7 @@ export function NeedsCheckingClient() {
   }, [load]);
   useKeptSent(() => void load());
 
-  const more = async (list: 'bills' | 'notSaved') => {
+  const more = async (list: 'bills' | 'notSaved' | 'removed') => {
     const after = data?.more[list];
     if (!after || loadingMore) return;
     const mine = seq.current;
@@ -55,7 +56,7 @@ export function NeedsCheckingClient() {
     try {
       const page = await api.needsChecking(branch, { [list]: after });
       // Read again from the start meanwhile: this page is of the list before.
-      if (mine === seq.current) setData((now) => now && { count: page.count, bills: [...now.bills, ...page.bills], notSaved: [...now.notSaved, ...page.notSaved], more: { ...now.more, [list]: page.more[list] } });
+      if (mine === seq.current) setData((now) => now && { count: page.count, bills: [...now.bills, ...page.bills], notSaved: [...now.notSaved, ...page.notSaved], removed: [...(now.removed ?? []), ...(page.removed ?? [])], more: { ...now.more, [list]: page.more[list] } });
     } catch {
       if (mine === seq.current) setNotMarked(t('loadError'));
     } finally {
@@ -86,8 +87,10 @@ export function NeedsCheckingClient() {
       if (typeof done?.removedAt !== 'string') throw new Error('Not our answer');
       setRemoving(null);
       setData((now) => now && { ...now, count: Math.max(0, now.count - 1), notSaved: now.notSaved.filter((b) => b.id !== bill.id) });
-      // The till it waits on may be this very device.
-      void removeRefused(bill.key);
+      // The till it waits on may be this very device. Only the bill that was removed goes from it.
+      const here = (await keptHere()).bills.find((b) => b.id === bill.key);
+      if (here && isHeld(here, done.was)) void removeRefused(bill.key);
+      void load();
     } catch (e) {
       if (e instanceof ApiError && (e.code === 'already_saved' || e.status === 404)) {
         setRemoving(null);

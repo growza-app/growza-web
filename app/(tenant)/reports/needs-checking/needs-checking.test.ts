@@ -127,7 +127,7 @@ describe('FR-7 — a bill that could not be saved', () => {
     expect(h).toMatch(/<button[^>]*class="btn btn-ghost nc-btn"[^>]*>Remove<\/button>/);
   });
   it('D4: a manager’s own has no Remove: why is said', () => {
-    const own = (lang: 'en' | 'hi') => draw({ ...of([]), bills: [], notSaved: [{ ...unsaved, own: true }] }, { lang });
+    const own = (lang: 'en' | 'hi') => draw({ ...of([]), bills: [], notSaved: [{ ...unsaved, takenBy: 'Asha', own: true }] }, { lang });
     expect(own('en')).not.toContain('<button');
     expect(words(own('en'))).toContain('You took or sent this bill, so the owner must check it.');
     expect(words(own('hi'))).toContain('मालिक');
@@ -136,6 +136,30 @@ describe('FR-7 — a bill that could not be saved', () => {
     const h = words(draw({ ...of([]), bills: [], notSaved: [{ ...unsaved, totalMinor: null, token: null, lines: [], reason: 'unreadable' }] }));
     expect(h).toContain('Amount not known');
     expect(h).toContain('This bill could not be read, so it is not in your sales.');
+  });
+});
+
+describe('what was removed, for the owner', () => {
+  const removed = { id: 'r1', token: 'F12', branch: 'MG Road', totalMinor: 42_000, takenBy: 'Sunita', removedBy: 'Asha', reason: 'Billed again as A09', removedAt: '2026-12-29T05:30:00.000Z', lines: [{ name: 'Bat', qty: 2 }] };
+  const none = { ...of([]), count: 0, bills: [] };
+  it('its amount, who removed it, when and why, in both languages; also when nothing is to be checked', () => {
+    const h = draw({ ...none, removed: [removed] });
+    expect(words(h)).toContain('No bills need checking.');
+    expect(words(h)).toMatch(/Removed bills .*₹420 F12 Billed again as A09 .*Removed by Asha, 29 Dec/);
+    expect(words(h)).toContain('Taken by Sunita');
+    expect(words(h)).toContain('Bat × 2');
+    expect(h).not.toMatch(/<button|danger|rose/);
+    expect(words(draw({ ...none, removed: [removed] }, { lang: 'hi' }))).toMatch(/हटाए गए बिल .*Asha ने हटाया, 29/);
+  });
+  it('none, or a manager: no such part; more than a page: "Show more"', () => {
+    expect(draw(none)).not.toContain('Removed bills');
+    expect(draw({ ...none, removed: [] })).not.toContain('Removed bills');
+    expect(draw({ ...none, removed: [removed], more: { bills: null, notSaved: null, removed: 'r1' } })).toContain('Show more');
+  });
+  it('a bill that does not say who took it is not a manager’s to mark, and that is what is said', () => {
+    const h = words(draw({ ...of([]), bills: [{ ...bill([flag('branch_closed')]), own: true, takenBy: null, sentBy: 'Sunita' }] }));
+    expect(h).toContain('This bill does not say who took it, so the owner must check it.');
+    expect(h).not.toContain('You took or sent');
   });
 });
 

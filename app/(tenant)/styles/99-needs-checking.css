@@ -117,3 +117,14 @@
   /* iOS zooms into a field of less. */
   font-size: 16px;
 }
+
+.nc-removed summary {
+  padding: 0.75rem 0;
+  line-height: 1.25rem;
+  color: var(--muted);
+  font-weight: 600;
+  cursor: pointer;
+}
+.nc-removed .srp-list {
+  margin-bottom: var(--sp-2);
+}
