@@ -4,7 +4,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { api, ApiError } from './api';
 import { formatTokenNo } from '../pos/pos-helpers';
 import type { StoredBill } from './offline-bill-check';
-import { askToLast, dismissNotice, health, list, markRefused, markSent, markWaiting, moveOldBills, readLocal, removeRefused, tidy, watch, writeLocal, type BillList, type RenumberedOrder } from './offline-bills';
+import { askToLast, catchUp, dismissNotice, health, list, markRefused, markSent, markWaiting, readLocal, removeRefused, stillWaiting, tidy, watch, writeLocal, type BillList, type RenumberedOrder } from './offline-bills';
 
 /**
  * Jira GRW-716 — the till keeps billing when the internet drops.
@@ -80,12 +80,12 @@ export function lostAfter(was: LostSend | null, sent: LostSend, e: unknown, know
 
 /* ---------------------------------------------------------------- what this device holds */
 
-/** The store as this tab last read it. `problem`: it could not be read now, and what it held before stays on the screen. */
+/** What this device holds, as this tab last read it, and how the device is. */
 export interface HeldTill extends BillList {
   lowSpace: boolean;
   mayClear: boolean;
 }
-const NOTHING: HeldTill = { bills: [], damaged: [], notices: [], problem: null, lowSpace: false, mayClear: false };
+const NOTHING: HeldTill = { bills: [], damaged: [], notices: [], problem: null, unmoved: false, again: false, lowSpace: false, mayClear: false };
 let held = NOTHING;
 /** QA 2026-12-29 — the sale each kept bill became, while the tab is open: its paid screen may still be up. */
 export type AnsweredSale = Awaited<ReturnType<typeof api.recordCounterSale>>;
@@ -102,12 +102,12 @@ async function refresh(): Promise<void> {
   const [now, device] = await Promise.all([list(), health()]);
   if (read < shown) return; // a later read was quicker
   shown = read;
-  held = { ...(now.problem ? { ...held, problem: now.problem } : now), ...device };
+  held = { ...now, ...device };
   for (const l of listeners) l();
-  if (!now.problem || readAgain) return;
+  if (!now.again || readAgain) return;
   readAgain = setTimeout(() => {
     readAgain = undefined;
-    void moveOldBills().then(refresh);
+    void catchUp().then(refresh);
   }, RESEND_MS);
 }
 function open(): void {
@@ -117,7 +117,7 @@ function open(): void {
     if (sent?.answer) answered.set(sent.id, sent.answer as AnsweredSale);
     void refresh();
   });
-  void moveOldBills().then(() => tidy()).then(refresh);
+  void catchUp().then(refresh).then(() => tidy());
 }
 function subscribe(l: () => void): () => void {
   open();
@@ -130,9 +130,11 @@ export async function sendOfflineOrders(branches: readonly string[]): Promise<vo
   if (sending) return;
   sending = true;
   try {
+    await catchUp();
     const { bills } = await list();
-    for (const bill of bills.sort((a, b) => a.takenAt.localeCompare(b.takenAt))) {
-      if (bill.state !== 'waiting' || bill.newer || !branches.includes(bill.branch)) continue;
+    for (const { id } of bills.filter((b) => b.state === 'waiting' && branches.includes(b.branch)).sort((a, b) => a.takenAt.localeCompare(b.takenAt))) {
+      const bill = await stillWaiting(id);
+      if (!bill) continue;
       try {
         const done = await api.recordCounterSale(bill.body as unknown as Parameters<typeof api.recordCounterSale>[0]);
         if (done) answered.set(bill.id, done);
@@ -140,14 +142,11 @@ export async function sendOfflineOrders(branches: readonly string[]): Promise<vo
         const now = done?.offlineToken ?? (done?.tokenNo ? formatTokenNo(done.tokenNo) : null);
         await markSent(bill.id, done, done && now && now !== bill.token ? { id: bill.id, branch: bill.branch, was: bill.token, now, saleId: done.appointmentId } : undefined);
       } catch (e) {
-        // Nobody answered, or not signed in right now (the session ran out while offline): wait, and send it later. So too when
-        // the store did not take it off: the server answers the same bill again with the same sale.
+        // Nobody answered, or not signed in right now (the session ran out while offline): wait, and send it later.
         if (noAnswer(e) || (e instanceof ApiError && (e.status === 401 || e.status === 429))) return;
         await markRefused(bill.id, e instanceof Error ? e.message : String(e), e instanceof ApiError ? e.code : undefined);
       }
     }
-  } catch {
-    // The store did not answer: the bill waits as it is, and the next round sends it.
   } finally {
     sending = false;
   }
@@ -155,12 +154,13 @@ export async function sendOfflineOrders(branches: readonly string[]): Promise<vo
 
 /** Retry one the server refused: back in line, and sent now. */
 export async function retryOfflineOrder(id: string, branches: readonly string[]): Promise<void> {
-  await markWaiting(id).catch(() => undefined);
+  await markWaiting(id);
   await sendOfflineOrders(branches);
 }
-export const removeOfflineOrder = (id: string): Promise<void> => removeRefused(id).catch(() => undefined);
+/** False when this phone could not take it off: it is still here. */
+export const removeOfflineOrder = (id: string): Promise<boolean> => removeRefused(id);
 /** L2 — the notice is read: it goes. */
-export const dismissRenumbered = (id: string): Promise<void> => dismissNotice(id).catch(() => undefined);
+export const dismissRenumbered = (id: string): Promise<void> => dismissNotice(id);
 
 /** What this device holds, for the bar. */
 export function useHeldTill(): HeldTill {

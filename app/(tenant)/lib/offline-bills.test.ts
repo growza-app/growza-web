@@ -18,7 +18,7 @@ const bills = () => device.idb.rows<BillRow>('bills');
 const tokens = () => bills().map((b) => b.token);
 const counts = () => device.idb.rows<{ day: string; n: number }>('counters').map((c) => `${c.day} ${c.n}`);
 const damaged = () => device.idb.rows<{ raw: string; branch: string | null }>('damaged').map(({ raw, branch }) => ({ raw, branch }));
-const heal = () => Object.assign(device.idb.faults, { open: null, put: null, commit: false, readBack: null, crashAfter: null });
+const heal = () => Object.assign(device.idb.faults, { open: null, put: null, commit: false, stall: false, readBack: null, crashAfter: null });
 
 beforeEach(() => {
   device = offlineDevice();
@@ -56,7 +56,7 @@ describe('FR-1 · FR-2 · FR-10 — keeping a bill', () => {
     await (await tab()).keep(aBill('a'));
     const before = bills();
     const other = aBill('a', { bodyFor: (n) => ({ ...aBill('a').bodyFor(n), customerName: 'Asha' }) });
-    expect(await (await tab()).keep(other)).toEqual({ ok: false, why: 'changed' });
+    expect(await (await tab()).keep(other)).toEqual({ ok: false, why: 'changed', token: 'A01' });
     expect(bills()).toEqual(before);
   });
 
@@ -119,10 +119,11 @@ describe('AC-2 · FR-3 — the store refuses: not kept, no token used, and the n
     // Tapped again: the old till said "kept" now, of a bill that was only in memory.
     expect(await store.keep(aBill('a'))).toEqual({ ok: false, why: 'write_failed' });
     expect(bills()).toEqual([]);
-    expect(device.storage.keys()).toEqual([]);
+    expect(device.storage.keys().filter((k) => k.includes('.count.'))).toEqual([]);
     heal();
     expect(await store.keep(aBill('a'))).toEqual({ ok: true, tokenNo: 1, token: 'A01' });
     expect(tokens()).toEqual(['A01']);
+    expect(device.storage.keys()).toEqual(['growza.till.count.mg.2026-12-29']);
   });
 
   it('a store that never answers is given up after 3 seconds', async () => {
@@ -157,6 +158,75 @@ describe('AC-2 · FR-3 — the store refuses: not kept, no token used, and the n
     device.idb.crash();
     expect(bills()).toEqual([]);
     expect(await (await tab()).keep(aBill('b'))).toMatchObject({ token: 'A01' });
+  });
+});
+
+describe('a write that lands after the till said "could not save"', () => {
+  /** The commit hangs until the till gives up on it (5 s), and gives up on taking it back too; then it lands. */
+  const late = async (store: Awaited<ReturnType<typeof tab>>, bill = aBill('a')) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    device.idb.faults.stall = true;
+    let said: unknown;
+    void store.keep(bill).then((r) => (said = r));
+    for (let i = 0; i < 200 && said === undefined; i += 1) {
+      await new Promise((r) => setImmediate(r));
+      await vi.advanceTimersByTimeAsync(200);
+    }
+    vi.useRealTimers();
+    expect(said).toEqual({ ok: false, why: 'write_failed' });
+    device.idb.faults.stall = false;
+    await vi.waitFor(() => expect(tokens()).toEqual(['A01']));
+  };
+
+  it('is not listed, is taken off with its token before anything is sent, and the next bill is A01', async () => {
+    const store = await tab();
+    await late(store);
+    expect((await store.list()).bills).toEqual([]);
+    expect(await store.stillWaiting('a')).toBeNull();
+    await store.catchUp();
+    expect(bills()).toEqual([]);
+    expect(await store.keep(aBill('b'))).toMatchObject({ token: 'A01' });
+    expect((await store.list()).again).toBe(false);
+  });
+
+  it('also after the page was loaded again', async () => {
+    await late(await tab());
+    const again = await tab();
+    expect((await again.list()).bills).toEqual([]);
+    await again.catchUp();
+    expect(bills()).toEqual([]);
+  });
+
+  it('tapped again, it is kept: nothing takes it off after that', async () => {
+    const store = await tab();
+    await late(store);
+    expect(await store.keep(aBill('a', { takenAt: '2026-12-29T10:01:00.000Z' }))).toEqual({ ok: true, tokenNo: 1, token: 'A01' });
+    for (const t of [store, await tab()]) {
+      await t.catchUp();
+      expect((await t.list()).bills.map((b) => b.token)).toEqual(['A01']);
+    }
+  });
+
+  it('tapped again and changed, with the store failing once more: neither try is sent', async () => {
+    const store = await tab();
+    await late(store);
+    device.idb.faults.commit = true;
+    const changed = aBill('a', { takenAt: '2026-12-29T10:01:00.000Z', bodyFor: (n) => ({ ...aBill('a').bodyFor(n), customerName: 'Asha' }) });
+    expect(await store.keep(changed)).toEqual({ ok: false, why: 'write_failed' });
+    heal();
+    expect((await store.list()).bills).toEqual([]);
+    expect(await store.keep(changed)).toMatchObject({ ok: true, token: 'A01' });
+    expect((await store.list()).bills.map((b) => b.body.customerName)).toEqual(['Asha']);
+  });
+
+  it('another tab kept the same bill: this tab’s failed try does not take that one off', async () => {
+    const [a, b] = [await tab(), await tab()];
+    device.idb.faults.commit = true;
+    await a.keep(aBill('a'));
+    heal();
+    expect(await b.keep(aBill('a', { takenAt: '2026-12-29T10:02:00.000Z' }))).toMatchObject({ ok: true });
+    await a.catchUp();
+    expect((await a.list()).bills).toHaveLength(1);
   });
 });
 
@@ -214,6 +284,23 @@ describe('FR-6 — the bills that waited in the old store', () => {
     await store.moveOldBills();
     expect(bills()).toHaveLength(12);
     expect(device.storage.getItem(OLD)).toBeNull();
+  });
+
+  it.each([
+    ['the phone is full', () => (device.idb.faults.put = '*')],
+    ['the store is blocked', () => (device.idb.faults.open = 'blocked')],
+  ])('%s: until they are moved they are listed from the old key, damaged ones counted, and a new store then holds each once', async (_name, fail) => {
+    seed([...twelve, { branch: 'mg' }]);
+    const store = await tab();
+    fail();
+    await store.moveOldBills();
+    expect(await shown(store)).toHaveLength(12);
+    expect(await store.list()).toMatchObject({ unmoved: true, again: true, damaged: [{ branch: 'mg' }] });
+    heal();
+    await store.catchUp();
+    expect(await shown(store)).toHaveLength(12);
+    expect(await store.list()).toMatchObject({ unmoved: false, again: false, damaged: [{ branch: 'mg' }] });
+    expect(bills()).toHaveLength(12);
   });
 
   it('two new tabs move at once: 12', async () => {
@@ -306,7 +393,7 @@ describe('AC-6 · FR-9 — what cannot be read is kept aside and counted; the re
   it('a store that cannot be read says so: it is not an empty one', async () => {
     const store = await tab();
     device.idb.faults.open = 'blocked';
-    expect(await store.list()).toEqual({ bills: [], damaged: [], notices: [], problem: 'storage' });
+    expect(await store.list()).toEqual({ bills: [], damaged: [], notices: [], problem: 'storage', unmoved: false, again: true });
   });
 
   it('BR-2 — a store made by a newer app is opened as it is', async () => {

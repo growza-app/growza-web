@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { ApiError } from '../../lib/api';
+import { hasLastWord } from '../../lib/offline-till';
+import { changedWords } from '../../lib/sent-again';
 
 /**
  * Jira GRW-796 (AC-2, FR-3) — a bill the device could not keep stays open and is never shown as done. The store's own answer is in
@@ -22,6 +25,22 @@ describe('the till and the device’s answer', () => {
     expect(save).toContain('e instanceof BillNotKept ? t(`offline.${e.words}`)');
     // A TypeError, so that "may already be saved" is said only when a send really left the till (`lostAfter`).
     expect(src).toContain('class BillNotKept extends TypeError {');
+  });
+
+  it('a bill kept already and changed since (on Hold in two tabs): its own words, with its token and what to do, never "ring it up again"', () => {
+    expect(save).toContain("if (!kept.ok && kept.why === 'changed') throw new ApiError(409, t('offline.keptAlready', { token: kept.token }), 'idempotency_key_in_use');");
+    // With no `sent`, the till shows these words themselves, and "Clear and start a new bill" beside them.
+    const e = new ApiError(409, 'kept as A05', 'idempotency_key_in_use');
+    expect([changedWords(e, (k) => k, 'Orders'), hasLastWord(e)]).toEqual(['kept as A05', true]);
+    for (const [lang, never] of [['en', /look for it|menu|(?<!Do not )ring it up again/i], ['hi', /में देखें|मेन्यू/]] as const) {
+      const words = (JSON.parse(readFileSync(resolve(__dirname, `../../../../messages/${lang}.json`), 'utf8')) as { payFlow: { offline: Record<string, string> } }).payFlow.offline.keptAlready;
+      expect(words).toContain('{token}');
+      expect(words).not.toMatch(never);
+    }
+  });
+
+  it('security — a customer on file is kept as their id, with no name or phone; one typed now, as typed', () => {
+    expect(save).toContain("customer: client.kind === 'none' ? {} : client.kind === 'existing' ? { id: client.id } : { ...(client.name");
   });
 
   it('a second tap in the same moment does nothing, and the till is free again whatever happens', () => {

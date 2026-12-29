@@ -1850,11 +1850,13 @@ export function PayFlow({
                 gst: { onTop: taxOnTopNow, taxMinor: billOffers.taxMinor, quoted: billOffers.quoted },
                 totalMinor: dueMinor,
                 payments: ways,
-                customer: client.kind === 'none' ? {} : { ...(client.kind === 'existing' ? { id: client.id } : {}), ...(client.name ? { name: client.name } : {}), ...(client.phone ? { phone: client.phone } : {}) },
+                // Security 2026-12-29 — a customer on file is their id: no name or phone is left on the device.
+                customer: client.kind === 'none' ? {} : client.kind === 'existing' ? { id: client.id } : { ...(client.name ? { name: client.name } : {}), ...(client.phone ? { phone: client.phone } : {}) },
                 bodyFor: (tokenNo) => ({ ...common, noStylist: true, location: tillAt, idempotencyKey: attemptKey, offline: { deviceKey: device, tokenNo, takenAt: takenAt.toISOString() } }),
               });
-              // Kept before as another bill (on Hold, opened in two tabs): what the server would say of it, and the way on beside it.
-              if (!kept.ok && kept.why === 'changed') throw new ApiError(409, '', 'idempotency_key_in_use', undefined, undefined, { sent: 'bill' });
+              // Kept before as another bill (on Hold, opened in two tabs): refused, as the server would, in words of its own. It is not in
+              // the menu yet, and rung up again it is sold twice. The way on, a new bill, is beside it.
+              if (!kept.ok && kept.why === 'changed') throw new ApiError(409, t('offline.keptAlready', { token: kept.token }), 'idempotency_key_in_use');
               if (!kept.ok) throw new BillNotKept(kept.why === 'write_failed' ? 'writeFailed' : 'keepFailed');
               const offlineToken = kept.token;
               // Jira GRW-730 — the slip printed offline names whoever is at this till, as the server's would.

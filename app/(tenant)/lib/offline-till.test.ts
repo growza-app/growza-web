@@ -260,20 +260,122 @@ describe('Jira GRW-796 — what is sent from the store', () => {
     expect(holds()).toEqual(['a waiting']);
   });
 
-  it('the server took it and the store then failed: it waits, is not refused, and is sent again under its key', async () => {
+  const asked = () => recordCounterSale.mock.calls.map((c) => (c[0] as { idempotencyKey: string }).idempotencyKey);
+  const three = async () => {
+    for (const [i, id] of ['a', 'b', 'c'].entries()) await keep(id, 'mg', `2026-11-16T10:0${i}:00.000Z`);
+  };
+  const listed = async () => (await (await import('./offline-bills')).list()).bills.map((b) => `${b.id} ${b.state}`);
+  const OLD = 'growza.till.offline.v1';
+
+  it.each([
+    ['nothing new is taken: the phone is full', () => (device.idb.faults.put = '*'), []],
+    ['nothing at all is written', () => (device.idb.faults.commit = true), ['a waiting', 'b waiting', 'c waiting']],
+  ])('three bills, and %s: all three are sent, once each, and are not listed', async (_name, fail, left) => {
     const m = await load();
-    await keep('a');
-    recordCounterSale.mockImplementationOnce(async () => {
-      device.idb.faults.commit = true;
-      return { appointmentId: 's', tokenNo: null, offlineToken: 'A01' };
-    });
+    await three();
+    recordCounterSale.mockImplementation(async (b: { idempotencyKey: string }) => ({ appointmentId: `s-${b.idempotencyKey}`, tokenNo: 7, offlineToken: null }));
+    fail();
     await m.sendOfflineOrders(['mg']);
-    expect(holds()).toEqual(['a waiting']);
-    device.idb.faults.commit = false;
-    recordCounterSale.mockResolvedValue({ appointmentId: 's', tokenNo: null, offlineToken: 'A01' });
     await m.sendOfflineOrders(['mg']);
+    expect(asked()).toEqual(['a', 'b', 'c']);
+    expect(holds()).toEqual(left);
+    expect(await listed()).toEqual([]);
+    const store = await import('./offline-bills');
+    expect((await store.list()).notices.map((n) => n.id)).toEqual(['a', 'b', 'c']);
+    Object.assign(device.idb.faults, { put: null, commit: false });
+    await m.sendOfflineOrders(['mg']);
+    expect(asked()).toHaveLength(3);
     expect(holds()).toEqual([]);
-    expect(new Set(recordCounterSale.mock.calls.map((c) => (c[0] as { idempotencyKey: string }).idempotencyKey))).toEqual(new Set(['a']));
+    expect(device.idb.rows('gone')).toHaveLength(3);
+    expect((await store.list()).again).toBe(false);
+  });
+
+  it('the first is refused and the phone cannot write it down: the others are sent, it is shown as refused, and is not sent again', async () => {
+    const m = await load();
+    const { ApiError } = await import('./api');
+    await three();
+    recordCounterSale.mockRejectedValueOnce(new ApiError(400, 'That price changed')).mockResolvedValue({});
+    device.idb.faults.put = '*';
+    await m.sendOfflineOrders(['mg']);
+    await m.sendOfflineOrders(['mg']);
+    expect(asked()).toEqual(['a', 'b', 'c']);
+    expect(await listed()).toEqual(['a refused']);
+    // Remove needs the store: it says so, and the order stays.
+    expect(await m.removeOfflineOrder('a')).toBe(false);
+    expect(await listed()).toEqual(['a refused']);
+    // Retry goes by this tab.
+    await m.retryOfflineOrder('a', ['mg']);
+    expect(asked()).toEqual(['a', 'b', 'c', 'a']);
+    expect(await listed()).toEqual([]);
+  });
+
+  it('Remove, once the phone has space: gone', async () => {
+    const m = await load();
+    const { ApiError } = await import('./api');
+    await keep('a');
+    recordCounterSale.mockRejectedValueOnce(new ApiError(400, 'That price changed'));
+    await m.sendOfflineOrders(['mg']);
+    device.idb.faults.commit = true;
+    expect(await m.removeOfflineOrder('a')).toBe(false);
+    device.idb.faults.commit = false;
+    expect(await m.removeOfflineOrder('a')).toBe(true);
+    expect(await listed()).toEqual([]);
+  });
+
+  describe.each([
+    ['the phone is full', () => (device.idb.faults.put = '*')],
+    ['the store is blocked', () => (device.idb.faults.open = 'blocked')],
+  ])('the old list cannot be moved: %s', (_name, fail) => {
+    const old = [anOldBill('o1', 1), { id: 'bad', branch: 'mg' }, anOldBill('o2', 2), anOldBill('o3', 3)];
+    beforeEach(() => {
+      storage.setItem(OLD, JSON.stringify(old));
+      fail();
+    });
+
+    it('its bills are sent from there, once; the one refused stays with its reason, the one that cannot be read is kept', async () => {
+      const m = await load();
+      const { ApiError } = await import('./api');
+      recordCounterSale.mockResolvedValueOnce({ appointmentId: 's' }).mockRejectedValueOnce(new ApiError(400, 'That price changed')).mockResolvedValue({ appointmentId: 's' });
+      await m.sendOfflineOrders(['mg']);
+      await m.sendOfflineOrders(['mg']);
+      expect(asked()).toEqual(['o1', 'o2', 'o3']);
+      expect(await listed()).toEqual(['o2 refused']);
+      expect(JSON.parse(storage.getItem(OLD)!)).toEqual([{ id: 'bad', branch: 'mg' }, { ...anOldBill('o2', 2), state: 'failed', reason: 'That price changed' }]);
+    });
+
+    it('sent, written again by an older tab, and then the move works: not one comes back or is sent twice', async () => {
+      const m = await load();
+      recordCounterSale.mockResolvedValue({ appointmentId: 's' });
+      await m.sendOfflineOrders(['mg']);
+      storage.setItem(OLD, JSON.stringify(old));
+      await m.sendOfflineOrders(['mg']);
+      Object.assign(device.idb.faults, { put: null, open: null });
+      await m.sendOfflineOrders(['mg']);
+      storage.setItem(OLD, JSON.stringify(old));
+      await m.sendOfflineOrders(['mg']);
+      expect(asked()).toEqual(['o1', 'o2', 'o3']);
+      expect(await listed()).toEqual([]);
+      expect(holds()).toEqual([]);
+      expect(storage.getItem(OLD)).toBeNull();
+      expect(device.idb.rows('damaged')).toHaveLength(1);
+    });
+  });
+
+  it.each([
+    ['sent by another tab', { drop: true }],
+    ['refused in another tab', { state: 'refused' }],
+  ])('%s while an earlier one was being sent: it is read again, and not sent', async (_name, now) => {
+    const m = await load();
+    await three();
+    recordCounterSale.mockImplementationOnce(async () => {
+      const b = device.idb.rows<BillRow>('bills').find((r) => r.id === 'b')!;
+      if ('drop' in now) device.idb.disk.tables.get('bills')!.rows.delete(JSON.stringify(['b']));
+      else device.idb.poke('bills', { ...b, ...now });
+      return {};
+    });
+    recordCounterSale.mockResolvedValue({});
+    await m.sendOfflineOrders(['mg']);
+    expect(asked()).toEqual(['a', 'c']);
   });
 });
 
@@ -355,6 +457,10 @@ describe('UX — plain words, both languages', () => {
     const bar = readFileSync(path.join(__dirname, '../components/OfflineTillBar.tsx'), 'utf8');
     expect(bar).toContain("t('offlineWaiting', { n: waiting, total: formatMoney(");
     expect(bar).toContain('const needHelp = failed.length + damaged;');
+    // Old bills that could not be moved, and a Remove that failed, are said.
+    expect(bar).toContain("till.problem ? t('storageProblem') : till.unmoved ? t('unmoved') : null,");
+    expect(bar).toMatch(/\{notRemoved === i\.id \? \(\s*<span className="otb-failed-why" role="alert">\s*\{t\('removeFailed'\)\}/);
+    expect(bar).toContain('void removeOfflineOrder(id).then((gone) => setNotRemoved(gone ? null : id));');
     // Only while a bill waits; and a till online with nothing to say draws nothing, as before.
     expect(bar).toContain("waiting > 0 && till.mayClear ? t('mayClear') : null,");
     expect(bar).toContain('if (online && waiting === 0 && needHelp === 0 && renamed.length === 0 && warnings.length === 0) return null;');

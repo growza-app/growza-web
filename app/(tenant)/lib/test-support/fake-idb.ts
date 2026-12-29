@@ -16,10 +16,12 @@ type Tables = Map<string, Table>;
 export interface Faults {
   /** `open` never answers, or throws as a browser that blocks storage does. */
   open: 'hangs' | 'blocked' | null;
-  /** The store this write is refused in: the phone is full. */
+  /** The store this write is refused in, or `*` for every one: the phone is full. What is taken out is still taken out. */
   put: string | null;
   /** Everything is taken, then the commit fails: how "full" often comes. */
   commit: boolean;
+  /** The commit has begun and does not end: it cannot be aborted any more, and lands when this is false again. */
+  stall: boolean;
   /** What is read back is not what was written: the nth read of this store on. */
   readBack: ((store: string, value: unknown) => unknown) | null;
   /** The page goes away after this many more commits: nothing after it is answered. */
@@ -32,7 +34,7 @@ const error = (name: string) => Object.assign(new Error(name), { name });
 
 export class FakeIdb {
   disk: { version: number; tables: Tables } = { version: 0, tables: new Map() };
-  faults: Faults = { open: null, put: null, commit: false, readBack: null, crashAfter: null };
+  faults: Faults = { open: null, put: null, commit: false, stall: false, readBack: null, crashAfter: null };
   commits = 0;
   private queue: Tx[] = [];
 
@@ -105,6 +107,7 @@ class Tx {
   running = false;
   dead = false;
   private finished = false;
+  private committing = false;
   private asked: Array<() => void> = [];
   private work: Tables = new Map();
 
@@ -130,6 +133,10 @@ class Tx {
       later(() => this.step());
       return;
     }
+    if (this.idb.faults.stall && this.mode === 'readwrite') {
+      this.committing = true;
+      return void later(() => this.step());
+    }
     if (this.idb.faults.commit && this.mode === 'readwrite') return this.fail(error('QuotaExceededError'));
     this.finished = true;
     if (this.mode === 'readwrite') {
@@ -147,7 +154,7 @@ class Tx {
     this.onabort?.();
   }
   abort(): void {
-    if (this.finished) throw error('InvalidStateError');
+    if (this.finished || this.committing) throw error('InvalidStateError');
     this.finished = true;
     later(() => this.fail(this.error));
   }
@@ -173,7 +180,7 @@ class Tx {
     const read = (v: unknown) => (this.idb.faults.readBack && this.mode === 'readonly' ? this.idb.faults.readBack(name, copy(v)) : copy(v));
     const write = () => {
       if (this.mode !== 'readwrite') throw error('ReadOnlyError');
-      if (this.idb.faults.put === name) throw error('QuotaExceededError');
+      if ([name, '*'].includes(this.idb.faults.put ?? '')) throw error('QuotaExceededError');
     };
     return {
       get: (key: unknown) => request((t) => read(t.rows.get(JSON.stringify([key].flat())))),

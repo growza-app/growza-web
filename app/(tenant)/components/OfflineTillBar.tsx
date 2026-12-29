@@ -52,6 +52,7 @@ export function OfflineTillBar({
   const held = till.bills.filter((i) => branches.includes(i.branch));
   const renamed = till.notices.filter((r) => branches.includes(r.branch));
   const [removing, setRemoving] = useState<StoredBill | null>(null);
+  const [notRemoved, setNotRemoved] = useState<string | null>(null);
   const waits = held.filter((i) => i.state === 'waiting');
   const waiting = waits.length;
   const failed = held.filter((i) => i.state === 'refused');
@@ -59,7 +60,7 @@ export function OfflineTillBar({
   const damaged = till.damaged.filter((d) => d.branch === null || branches.includes(d.branch)).length;
   const needHelp = failed.length + damaged;
   const warnings = [
-    till.problem ? t('storageProblem') : null,
+    till.problem ? t('storageProblem') : till.unmoved ? t('unmoved') : null,
     till.lowSpace ? t('lowSpace') : null,
     waiting > 0 && till.mayClear ? t('mayClear') : null,
   ].filter((w): w is string => w !== null);
@@ -134,6 +135,11 @@ export function OfflineTillBar({
             <li key={i.id} className="otb-failed-row">
               <span className="otb-failed-what">
                 <strong>{i.token}</strong> · {formatMoney(String(i.totalMinor))}
+                {notRemoved === i.id ? (
+                  <span className="otb-failed-why" role="alert">
+                    {t('removeFailed')}
+                  </span>
+                ) : null}
                 <span className="otb-failed-why">{savedBefore(i) ? t('changedSaved', { menu: salesMenu }) : (i.reason ?? t('failedUnknown'))}</span>
               </span>
               <span className="otb-actions">
@@ -163,7 +169,9 @@ export function OfflineTillBar({
           cancelLabel={t('removeKeep')}
           tone="danger"
           onConfirm={() => {
-            void removeOfflineOrder(removing.id);
+            const { id } = removing;
+            setNotRemoved(null);
+            void removeOfflineOrder(id).then((gone) => setNotRemoved(gone ? null : id));
             setRemoving(null);
           }}
           onCancel={() => setRemoving(null)}

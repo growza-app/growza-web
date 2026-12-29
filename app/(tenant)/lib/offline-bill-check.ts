@@ -32,7 +32,7 @@ export interface KeptBill {
   gst: { onTop: boolean; taxMinor: number; quoted: boolean };
   totalMinor: number;
   payments: Array<{ mode: PaymentMode; amountMinor: number }>;
-  /** As typed. */
+  /** A customer on file: the id alone. A new one, as typed: the server makes them from it. */
   customer: { id?: string; name?: string; phone?: string };
   /** What is sent to the server. */
   body: OfflineOrderBody;

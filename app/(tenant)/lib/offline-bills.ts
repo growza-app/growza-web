@@ -9,6 +9,9 @@ import { offlineTokenOf, problemOf, readOldBills, readRow, sameBill, TOKEN_MAX, 
  * A bill is kept when it was written in one transaction with its token AND read back; anything less is `write_failed`, with no
  * token used. Nothing here throws a bill's content into the console.
  *
+ * What the store cannot take now (a full phone) waits in this tab and is written later (`catchUp`): the server's answers (`owed`),
+ * tries that may have landed after the till said no (`unsaved`), and the old list, whose bills are shown and sent from where they are.
+ *
  * Fix forward only: an older dashboard cannot read this store, so going back to one hides the bills that wait.
  */
 
@@ -26,7 +29,7 @@ export interface RenumberedOrder {
 }
 
 /** `changed` — this very bill is kept already, and this one differs from it: a bill on Hold opened in two tabs. */
-export type KeepResult = { ok: true; tokenNo: number; token: string } | { ok: false; why: 'write_failed' | 'invalid' | 'tokens_used' | 'changed' };
+export type KeepResult = { ok: true; tokenNo: number; token: string } | { ok: false; why: 'write_failed' | 'invalid' | 'tokens_used' } | { ok: false; why: 'changed'; token: string };
 
 export interface BillList {
   bills: StoredBill[];
@@ -34,6 +37,10 @@ export interface BillList {
   damaged: Array<{ branch: string | null }>;
   notices: RenumberedOrder[];
   problem: 'storage' | null;
+  /** The old list could not be moved: its bills are listed from there, and sent. */
+  unmoved: boolean;
+  /** Something is still to be written: `catchUp` again. */
+  again: boolean;
 }
 
 const DB = 'growza-till';
@@ -41,6 +48,7 @@ const VERSION = 1;
 const OLD_BILLS = 'growza.till.offline.v1';
 const OLD_NOTICES = 'growza.till.renumbered.v1';
 const COUNT = 'growza.till.count.';
+const UNSAVED = 'growza.till.unsaved';
 const LASTING = 'growza.till.lasting';
 const OPEN_LIMIT_MS = 3_000;
 const TX_LIMIT_MS = 5_000;
@@ -224,19 +232,42 @@ export async function nextToken(tx: IDBTransaction, at: { branch: string; day: s
   return n;
 }
 
-/** Written by a try that could not be read back, nor taken off again: nobody was told that it is kept, so the next try may replace it. */
-const unsure = new Set<string>();
+/**
+ * Tries that failed and may still land: the till said "could not save", so they are taken off before anything is sent, and are never
+ * listed. Each by its bill AND its moment, so the same bill kept by another tab is not touched. In `localStorage` too, for a reload.
+ */
+const unsaved = new Set<string>();
+const tryOf = (b: { id: string; takenAt: string }) => `${b.id} ${b.takenAt}`;
+function readUnsaved(): Set<string> {
+  return new Set([...unsaved, ...(readLocal(UNSAVED) ?? '').split('\n').filter(Boolean)]);
+}
+function setUnsaved(change: (tries: Set<string>) => void): void {
+  const tries = readUnsaved();
+  change(tries);
+  unsaved.clear();
+  for (const t of tries) unsaved.add(t);
+  writeLocal(UNSAVED, tries.size > 0 ? [...tries].join('\n') : null);
+}
 
-/** Takes off exactly what this try wrote, with its token, if it is there. */
-async function takeBack(row: BillRow, letter: string): Promise<void> {
-  unsure.add(row.id);
-  await run(['bills', 'counters'], 'readwrite', async (tx) => {
-    if ((await get<BillRow>(tx, 'bills', row.id))?.json !== row.json) return;
-    await drop(tx, 'bills', row.id);
-    const count = await get<Counter>(tx, 'counters', [row.branch, row.day!, letter]);
-    if (count?.n === row.tokenNo) await put(tx, 'counters', { ...count, n: count!.n - 1 });
+/** Takes off what a failed try wrote, with its token, if it is there. */
+async function takeBack(): Promise<void> {
+  const tries = [...readUnsaved()];
+  if (tries.length === 0) return;
+  const settled = await run(['bills', 'counters'], 'readwrite', async (tx) => {
+    const over: string[] = [];
+    for (const t of tries) {
+      const had = await get<BillRow>(tx, 'bills', t.slice(0, t.lastIndexOf(' ')));
+      // Tapped again meanwhile (`keep` takes it off the list before it writes): it is a kept bill now.
+      if (!readUnsaved().has(t)) continue;
+      over.push(t);
+      if (!had || tryOf(had) !== t) continue;
+      await drop(tx, 'bills', had.id);
+      const count = await get<Counter>(tx, 'counters', [had.branch, had.day ?? '', had.token.replace(/\d+$/, '')]);
+      if (count && count.n === had.tokenNo) await put(tx, 'counters', { ...count, n: count.n - 1 });
+    }
+    return over;
   });
-  unsure.delete(row.id);
+  setUnsaved((all) => settled.forEach((t) => all.delete(t)));
 }
 
 /**
@@ -254,13 +285,20 @@ export async function keep(bill: NewBill): Promise<KeepResult> {
   const count = Number(readLocal(oldCountKey(branch, day)) ?? 0);
   const floor = Number.isInteger(count) && count > 0 ? count : 0;
   const from = performance.now();
+  // This tap decides: what an earlier try of this bill left is not taken off under it.
+  const earlier = [...readUnsaved()].filter((t) => t.startsWith(`${id} `));
+  if (earlier.length > 0) setUnsaved((all) => earlier.forEach((t) => all.delete(t)));
+  owed.delete(id);
+  const notKept = (mine: string[] = []) => {
+    if (earlier.length + mine.length > 0) setUnsaved((all) => [...earlier, ...mine].forEach((t) => all.add(t)));
+  };
   let row: BillRow | undefined;
-  let at: { tokenNo: number; token: string } | null;
+  let at: { tokenNo: number; token: string; changed?: true };
   try {
     at = await run(['bills', 'counters'], 'readwrite', async (tx) => {
       const had = await get<BillRow>(tx, 'bills', id);
       if (had && sameBill(had.json, bill)) return { tokenNo: had.tokenNo ?? 0, token: had.token };
-      if (had && !unsure.has(id)) return null;
+      if (had && !earlier.includes(tryOf(had))) return { tokenNo: 0, token: had.token, changed: true as const };
       const tokenNo = had?.tokenNo ?? (await nextToken(tx, { branch, day, letter, floor }));
       const kept: KeptBill = { v: 1, app: process.env.APP_VERSION ?? 'dev', ...what, tokenNo, body: bodyFor(tokenNo) };
       row = {
@@ -270,7 +308,10 @@ export async function keep(bill: NewBill): Promise<KeepResult> {
       await put(tx, 'bills', row);
       return { tokenNo, token: row.token };
     });
-    if (!at) return { ok: false, why: 'changed' };
+    if (at.changed) {
+      notKept();
+      return { ok: false, why: 'changed', token: at.token };
+    }
     // FR-2 — read back, in a transaction of its own. Another tab may have sent it by now: then it is in `gone`.
     const { token } = at;
     const there = await run(['bills', 'gone'], 'readonly', async (tx) => {
@@ -279,92 +320,201 @@ export async function keep(bill: NewBill): Promise<KeepResult> {
     });
     if (!there) throw new Error('Not read back');
   } catch (e) {
+    notKept(row && [tryOf(row)]);
     if (e instanceof Error && e.message === TOKENS_USED) return { ok: false, why: 'tokens_used' };
-    if (row) await takeBack(row, letter).catch(() => undefined);
+    await takeBack().catch(() => undefined);
     return { ok: false, why: 'write_failed' };
   }
-  unsure.delete(id);
   // A tab from before the update counts on from here.
-  if (row) writeLocal(oldCountKey(branch, day), String(Math.max(floor, at.tokenNo)));
+  if (row || earlier.length > 0) writeLocal(oldCountKey(branch, day), String(Math.max(floor, at.tokenNo)));
   announce();
   try {
     performance.measure('offline-bill-keep', { start: from }); // under 100 ms with 200 bills waiting (Playwright reads it)
   } catch {
     // An old browser cannot measure; the bill is kept.
   }
-  return { ok: true, ...at };
+  return { ok: true, tokenNo: at.tokenNo, token: at.token };
 }
 
 /* ---------------------------------------------------------------- read, and what becomes of a bill */
 
+/** The store as it was last read: shown on when it cannot be read now. */
+let last = { bills: [] as StoredBill[], damaged: [] as Array<{ branch: string | null; raw: string }>, notices: [] as RenumberedOrder[], gone: new Set<string>() };
+
+async function readStore(): Promise<typeof last> {
+  const [rows, damaged, notices, gone] = await run(['bills', 'damaged', 'notices', 'gone'], 'readonly', (tx) =>
+    Promise.all([all<BillRow>(tx, 'bills'), all<{ branch: string | null; raw: string }>(tx, 'damaged'), all<RenumberedOrder>(tx, 'notices'), all<{ id: string }>(tx, 'gone')]),
+  );
+  const bills: StoredBill[] = [];
+  for (const row of rows) {
+    const bill = readRow(row);
+    if (bill) bills.push(bill);
+    else {
+      const aside = { raw: JSON.stringify(row), branch: typeof row.branch === 'string' ? row.branch : null };
+      damaged.push(aside);
+      // Counted even when it cannot be moved: it stays where it is.
+      await run(['bills', 'damaged'], 'readwrite', async (tx) => {
+        const found = await get(tx, 'bills', row.id);
+        if (!found || readRow(found)) return; // another tab was first
+        await put(tx, 'damaged', { ...aside, foundAt: new Date().toISOString(), from: 'store' });
+        await drop(tx, 'bills', row.id);
+      }).catch(() => undefined);
+    }
+  }
+  return { bills, damaged, notices, gone: new Set(gone.map((g) => g.id)) };
+}
+
+const oldRow = (id: string): BillRow | undefined => readOldBills(readLocal(OLD_BILLS) ?? '[]').rows.find((r) => r.id === id);
+
 /** Everything this device holds. A record that cannot be read is set aside with its text, and the rest is listed (FR-9). */
 export async function list(): Promise<BillList> {
+  let problem: BillList['problem'] = null;
   try {
-    const { rows, damaged, notices } = await run(['bills', 'damaged', 'notices'], 'readonly', async (tx) => {
-      const [bills, aside, said] = await Promise.all([all<BillRow>(tx, 'bills'), all<{ branch: string | null }>(tx, 'damaged'), all<RenumberedOrder>(tx, 'notices')]);
-      return { rows: bills, damaged: aside.map((d) => ({ branch: d.branch })), notices: said };
-    });
-    const bills: StoredBill[] = [];
-    for (const row of rows) {
-      const bill = readRow(row);
-      if (bill) bills.push(bill);
-      else {
-        const branch = typeof row.branch === 'string' ? row.branch : null;
-        damaged.push({ branch });
-        // Counted even when it cannot be moved: it stays where it is.
-        await run(['bills', 'damaged'], 'readwrite', async (tx) => {
-          const found = await get(tx, 'bills', row.id);
-          if (!found || readRow(found)) return; // another tab was first
-          await put(tx, 'damaged', { raw: JSON.stringify(found), branch, foundAt: new Date().toISOString(), from: 'store' });
-          await drop(tx, 'bills', row.id);
-        }).catch(() => undefined);
-      }
-    }
-    return { bills, damaged, notices, problem: null };
+    last = await readStore();
   } catch {
-    return { bills: [], damaged: [], notices: [], problem: 'storage' };
+    problem = 'storage';
   }
+  const raw = readLocal(OLD_BILLS);
+  const old = raw ? readOldBills(raw) : { rows: [], damaged: [] };
+  const stored = new Set([...last.bills.map((b) => b.id), ...last.gone]);
+  const aside = new Set(last.damaged.map((d) => d.raw));
+  const tries = readUnsaved();
+  const all = [...last.bills, ...old.rows.filter((r) => !stored.has(r.id)).map((r) => readRow(r)!)];
+  const said = [...owed.values()].flatMap((m) => (m.state === 'sent' && m.notice ? [m.notice] : []));
+  return {
+    bills: all.flatMap((b) => (tries.has(tryOf(b)) ? [] : (asAnswered(b) ?? []))),
+    damaged: [...last.damaged, ...old.damaged.filter((d) => !aside.has(d.raw))].map((d) => ({ branch: d.branch })),
+    notices: [...last.notices.filter((n) => !said.some((s) => s.id === n.id)), ...said],
+    problem,
+    unmoved: Boolean(raw) && moveFailed,
+    again: problem !== null || Boolean(raw) || owed.size > 0 || tries.size > 0,
+  };
+}
+
+/** The bill as it is now, read just before it is sent: another tab may have sent or removed it. Null: not to be sent. */
+export async function stillWaiting(id: string): Promise<StoredBill | null> {
+  let row: BillRow | undefined;
+  try {
+    row = await run(['bills', 'gone'], 'readonly', async (tx) => (await get<BillRow>(tx, 'bills', id)) ?? ((await get(tx, 'gone', id)) ? undefined : oldRow(id)));
+  } catch {
+    row = oldRow(id); // the store cannot be read; a bill of the old list is sent from there
+  }
+  const bill = row ? readRow(row) : null;
+  if (!bill || readUnsaved().has(tryOf(bill))) return null;
+  const now = asAnswered(bill);
+  return now?.state === 'waiting' && !now.newer ? now : null;
+}
+
+/** What the server, or the cashier, said of a bill. `owed` until the store has it: this tab goes by it, and does not send the bill again. */
+type Mark = { state: 'sent'; answer: unknown; notice?: RenumberedOrder } | { state: 'refused'; reason: string; code?: string } | { state: 'waiting' };
+const owed = new Map<string, Mark>();
+
+/** The bill with what is owed to it; null when it is sent. */
+function asAnswered(bill: StoredBill): StoredBill | null {
+  const m = owed.get(bill.id);
+  if (!m) return bill;
+  if (m.state === 'sent') return null;
+  const { reason: _reason, code: _code, ...rest } = bill;
+  return { ...rest, ...m };
+}
+
+/** Changes, or with null takes out, one bill of the old list. The other entries stay as they are, also those that cannot be read. */
+function changeOld(id: string, change: ((entry: Record<string, unknown>) => Record<string, unknown>) | null): boolean {
+  if (!oldRow(id)) return true;
+  const entries = JSON.parse(readLocal(OLD_BILLS)!) as Array<Record<string, unknown> | null>;
+  const next = change ? entries.map((e) => (e?.id === id ? change(e) : e)) : entries.filter((e) => e?.id !== id);
+  return writeLocal(OLD_BILLS, next.length > 0 ? JSON.stringify(next) : null);
+}
+
+async function write(id: string, m: Mark): Promise<void> {
+  if (m.state === 'sent') {
+    changeOld(id, null);
+    await run(['bills', 'gone', 'notices'], 'readwrite', async (tx) => {
+      await get(tx, 'bills', id);
+      if (owed.get(id) !== m) return; // kept again meanwhile
+      await drop(tx, 'bills', id);
+      await put(tx, 'gone', { id, at: Date.now() });
+      if (m.notice) await put(tx, 'notices', m.notice);
+    }).catch(async (e: unknown) => {
+      // A full phone takes nothing new, and may still let go of the bill: that frees the space. The rest is owed.
+      await run(['bills'], 'readwrite', async (tx) => {
+        await get(tx, 'bills', id);
+        if (owed.get(id) === m) await drop(tx, 'bills', id);
+      }).catch(() => undefined);
+      throw e;
+    });
+    last.bills = last.bills.filter((b) => b.id !== id);
+    return;
+  }
+  // Its state, and nothing else of it. Not of a bill that is gone: another tab may have sent it.
+  const there = await run(['bills'], 'readwrite', async (tx) => {
+    const had = await get<BillRow>(tx, 'bills', id);
+    if (!had || owed.get(id) !== m) return Boolean(had);
+    const { reason: _reason, code: _code, ...row } = had;
+    await put(tx, 'bills', { ...row, ...m });
+    return true;
+  }).catch((e: unknown) => {
+    if (oldRow(id)) return false;
+    throw e;
+  });
+  if (there) return;
+  const kept = changeOld(id, ({ reason: _reason, code: _code, ...entry }) => ({ ...entry, ...m, state: m.state === 'refused' ? 'failed' : 'waiting' }));
+  if (!kept) throw new Error('Not stored');
+}
+
+const settle = (id: string, m: Mark): Promise<void> =>
+  write(id, m).then(
+    () => {
+      if (owed.get(id) === m) owed.delete(id);
+    },
+    () => undefined,
+  );
+/** Never throws: what the store does not take is owed, and this tab goes by it already. */
+async function mark(id: string, m: Mark): Promise<void> {
+  owed.set(id, m);
+  await settle(id, m);
+  announce(m.state === 'sent' ? { id, answer: m.answer } : null);
+}
+
+/** What could not be written before, again: before each round of sending, and every few seconds while something is left. Never throws. */
+export async function catchUp(): Promise<void> {
+  await takeBack().catch(() => undefined);
+  await Promise.all([...owed].map(([id, m]) => settle(id, m)));
+  await moveOldBills();
 }
 
 /** The server has the bill: it leaves the device (BR-1). `notice` when it goes by another number there than on the guest's slip. */
-export async function markSent(id: string, answer: unknown, notice?: RenumberedOrder): Promise<void> {
-  await run(['bills', 'gone', 'notices'], 'readwrite', async (tx) => {
-    await put(tx, 'gone', { id, at: Date.now() });
-    await drop(tx, 'bills', id);
-    if (notice) await put(tx, 'notices', notice);
-  });
-  announce({ id, answer });
-}
-
-/** Its state, and nothing else of it. Not of a bill that is gone: another tab may have sent it. */
-async function setState(id: string, state: Pick<BillRow, 'state' | 'reason' | 'code'>): Promise<void> {
-  await run(['bills'], 'readwrite', async (tx) => {
-    const had = await get<BillRow>(tx, 'bills', id);
-    if (!had) return;
-    const { reason: _reason, code: _code, ...row } = had;
-    await put(tx, 'bills', { ...row, ...state });
-  });
-  announce();
-}
-export const markRefused = (id: string, reason: string, code?: string): Promise<void> => setState(id, { state: 'refused', reason, ...(code ? { code } : {}) });
+export const markSent = (id: string, answer: unknown, notice?: RenumberedOrder): Promise<void> => mark(id, { state: 'sent', answer, ...(notice ? { notice } : {}) });
+export const markRefused = (id: string, reason: string, code?: string): Promise<void> => mark(id, { state: 'refused', reason, ...(code ? { code } : {}) });
 /** Retry one the server refused: back in line. */
-export const markWaiting = (id: string): Promise<void> => setState(id, { state: 'waiting' });
+export const markWaiting = (id: string): Promise<void> => mark(id, { state: 'waiting' });
 
 /**
  * L3 (owner, 2026-11-17) — an order the server refused for good (Retry only brings the same answer) is taken off this
  * device, so it can be billed again as it should be. Only a refused one: an order still waiting to send is never dropped.
+ * False when the store did not take it: the order is still here, and may not be billed again yet.
  */
-export async function removeRefused(id: string): Promise<void> {
-  await run(['bills', 'gone'], 'readwrite', async (tx) => {
-    if ((await get<BillRow>(tx, 'bills', id))?.state !== 'refused') return;
-    await put(tx, 'gone', { id, at: Date.now() });
-    await drop(tx, 'bills', id);
-  });
+export async function removeRefused(id: string): Promise<boolean> {
+  try {
+    await run(['bills', 'gone'], 'readwrite', async (tx) => {
+      const had = (await get<BillRow>(tx, 'bills', id)) ?? oldRow(id);
+      if (!had || (owed.get(id)?.state ?? had.state) !== 'refused') return;
+      await drop(tx, 'bills', id);
+      await put(tx, 'gone', { id, at: Date.now() });
+    });
+  } catch {
+    return false;
+  }
+  if ((owed.get(id)?.state ?? oldRow(id)?.state) === 'refused') changeOld(id, null);
+  if (owed.get(id)?.state === 'refused') owed.delete(id);
   announce();
+  return true;
 }
 
 export async function dismissNotice(id: string): Promise<void> {
-  await run(['notices'], 'readwrite', (tx) => drop(tx, 'notices', id));
+  const m = owed.get(id);
+  if (m?.state === 'sent') delete m.notice;
+  await run(['notices'], 'readwrite', (tx) => drop(tx, 'notices', id)).catch(() => undefined);
   announce();
 }
 
@@ -372,14 +522,16 @@ export async function dismissNotice(id: string): Promise<void> {
 
 /**
  * FR-6 — the bills that waited in `localStorage` when this version came, moved. The old key goes only when every one was read
- * back here and no older tab has written it since; a crash before that and the next try finds each by its id. Never throws.
+ * back here and no older tab has written it since; until then `list` reads its bills from there. A crash before that and the next try finds each by its id. Never throws.
  */
+let moveFailed = false;
 export async function moveOldBills(): Promise<void> {
   await moveOldNotices().catch(() => undefined);
   for (let tries = 0; tries < 3; tries += 1) {
     const raw = readLocal(OLD_BILLS);
     if (!raw) return;
-    const { rows, damaged } = readOldBills(raw);
+    const { rows: found, damaged } = readOldBills(raw);
+    const rows = found.filter((r) => owed.get(r.id)?.state !== 'sent'); // sent from there, and an older tab wrote it again
     try {
       const added = await run(['bills', 'gone', 'damaged'], 'readwrite', async (tx) => {
         const texts = new Set((await all<{ raw: string }>(tx, 'damaged')).map((d) => d.raw));
@@ -400,19 +552,21 @@ export async function moveOldBills(): Promise<void> {
         if (!damaged.every((d) => texts.has(d.raw))) return false;
         for (const { id } of rows) {
           if (await get(tx, 'gone', id)) continue;
-          const found = await get<BillRow>(tx, 'bills', id);
-          if (!found || (added.has(id) && found.json !== added.get(id))) return false;
+          const now = await get<BillRow>(tx, 'bills', id);
+          if (!now || (added.has(id) && now.json !== added.get(id))) return false;
         }
         return true;
       });
       if (added.size > 0 || damaged.length > 0) announce();
+      moveFailed = !there;
       if (!there) return;
       if (readLocal(OLD_BILLS) === raw) {
         writeLocal(OLD_BILLS, null);
         return;
       }
     } catch {
-      return; // the old key is as it was
+      moveFailed = true; // the old key is as it was
+      return;
     }
   }
 }
