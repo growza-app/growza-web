@@ -29,6 +29,7 @@ import { BillingBanner } from './components/BillingBanner';
 import { HomeOnly } from './components/HomeOnly';
 import { PaymentReceived } from './components/PaymentReceived';
 import { SetupBanner } from './components/SetupBanner';
+import { ToBuyNote } from './components/ToBuyNote';
 import { isLive } from './lib/go-live';
 import { isWritable } from './lib/read-only';
 import { ImpersonationBanner } from './components/ImpersonationBanner';
@@ -193,6 +194,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   let memberName: string | null = null;
   /** Owner, 2026-11-26 — the picture this person picked; null: the face drawn from their number. */
   let memberAvatar: string | null = null;
+  let memberUserId: string | null = null;
   /** Jira GRW-90 · GRW-137 — null on every ordinary session. */
   let impersonation: { businessName: string; role: string } | null = null;
   /** GRW-164 — set when the API says this account may not operate. */
@@ -260,6 +262,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     memberPhone = me.member?.phone ?? null;
     memberName = me.member?.name?.trim() || null;
     memberAvatar = me.member?.avatar ?? null;
+    memberUserId = me.member?.userId ?? null;
     branches = me.branches ?? [];
     share = { tone: me.share?.tone === 'casual' ? 'casual' : 'neutral', businessPhone: me.tenant?.phone ?? null };
     memberLocationId = me.member?.locationId ?? null;
@@ -353,6 +356,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             phone: memberPhone,
             name: memberName,
             avatar: memberAvatar,
+            userId: memberUserId,
             businessName: tenantName ?? null,
             tenantId,
             locationName: role === 'owner' && branchCount > 1 ? null : locationName,
@@ -415,6 +419,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                 ) : (
                   <SetupBanner setup={setup} lang={lang} />
                 )}
+                <ToBuyNote />
               </div>
               {/*
                 * Jira GRW-192 — one `<main>`, in the shell, for every screen.
