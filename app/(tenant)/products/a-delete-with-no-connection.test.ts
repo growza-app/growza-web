@@ -25,6 +25,8 @@ const { ConfirmDialog } = await import('../components/ConfirmDialog');
 const { ProductCategoriesDropdown } = await import('./DeskProductCategories');
 const { ProductSheet } = await import('./ProductSheet');
 const { SizeStockRows } = await import('./SizeStockRows');
+const { PageHeader } = await import('../components/PageHeader');
+const { ExpiringBatches } = await import('./ExpiringBatches');
 const { MenuKebab } = await import('./MenuKebab');
 
 // Many draws: over vitest's 5 s on a busy machine.
@@ -1008,5 +1010,60 @@ describe('that read, and the rest of the screen', () => {
     expect(screen.button(again).props.disabled).toBe(false);
     await screen.press(again);
     expect(said(screen)).toBe('Deleted Flask 0.');
+  });
+
+  it('a late answer about a product deleted meanwhile does not put it back; a new product is added', async () => {
+    const screen = open(shelf(2));
+    await screen.press(/^Flask 0/);
+    const { onSaved, onDelete } = screen.all(ProductSheet)[0]!.props as { onSaved: (p: Product) => void; onDelete: (p: Product) => void };
+    onDelete(product(0));
+    await screen.settle();
+    await screen.press('Delete permanently');
+    onSaved({ ...product(0), stock: 1 });
+    await screen.settle();
+    expect(screen.words().replace('Deleted Flask 0.', '')).not.toContain('Flask 0');
+    await screen.press(/^Flask 1/);
+    (screen.all(ProductSheet)[0]!.props.onSaved as (p: Product) => void)({ ...product(1), stock: 7 });
+    (screen.all(ProductSheet)[0]!.props.onClose as () => void)();
+    await screen.settle();
+    expect(screen.words()).toContain('7 left');
+    // Add is in the header's `actions`, which are not drawn here.
+    type El = { props?: { className?: string; onClick?: () => void; children?: unknown } } | null;
+    const inside = (el: unknown): El[] => (Array.isArray(el) ? el.flatMap(inside) : el && typeof el === 'object' ? [el as El, ...inside((el as El)?.props?.children)] : []);
+    inside(screen.all(PageHeader)[0]!.props.actions).find((el) => el?.props?.className === 'btn')!.props!.onClick!();
+    await screen.settle();
+    (screen.all(ProductSheet)[0]!.props.onSaved as (p: Product) => void)(product(5));
+    await screen.settle();
+    expect(screen.words().match(/Flask 5/g)!.length).toBeGreaterThan(1);
+  });
+
+  it('a throw-away on the Expired list while a read is owed for a lost delete: "Deleted …" is said; one sent before it does not settle it', async () => {
+    for (const midway of [false, true]) {
+      shop = { products: shelf(2), categories: [] };
+      const props = { branchId: 'b', products: shop.products, categories: [], counted: true, canStockTake: true, heading: 'Stock', initialFilter: 'all', initialDates: 'expired' } as unknown as Parameters<typeof ProductsList>[0];
+      const screen = run(ProductsList, props, { inside: [ConfirmDialog] });
+      const expired = () => screen.all(ExpiringBatches)[0]!.props as { onOpen: (id: string) => void; onShelfChanged: () => void };
+      expired().onOpen('p0');
+      (screen.all(ProductSheet)[0]!.props.onDelete as (p: Product) => void)(product(0));
+      await screen.settle();
+      [next, down] = [['late'], true];
+      await screen.press('Delete permanently');
+      await screen.press('Cancel');
+      expect(said(screen)).toBe(old + again);
+      down = false;
+      if (midway) {
+        const { held, go } = hold<'ok'>();
+        heldReads = [held];
+        await screen.press(again);
+        shop.products = [{ ...product(1), stock: 1, stockAllSizes: 1 }];
+        expired().onShelfChanged();
+        go('ok');
+      } else expired().onShelfChanged();
+      await screen.settle();
+      expect(said(screen)).toBe('Deleted Flask 0.');
+      if (!midway) continue;
+      expired().onOpen('p1');
+      expect((screen.all(ProductSheet)[0]!.props.product as Product).stock).toBe(1);
+    }
   });
 });
