@@ -7,6 +7,7 @@ import type { HomeCopy } from '../../lib/home-copy';
 import { IconArrowLeft, IconClose } from '../icons';
 import { Avatar } from './parts';
 import { useDialog } from '../../../shared/a11y/useDialog';
+import { queueName } from '../../lib/name-or-number';
 
 /**
  * Jira GRW-222 — "Give to staff": the one tap that starts a queued walk-in.
@@ -147,7 +148,7 @@ export function GiveToStaffSheet({
       <div className="hm-sheet hm-sheet-narrow" role="dialog" aria-modal="true" aria-labelledby="hm-give-title" ref={dialogRef} onClick={(e) => e.stopPropagation()}>
         <div className="hm-sheet-head">
           <div className="hm-give-title">
-            <h2 id="hm-give-title">{t.giveTitle(entry.customerName)}</h2>
+            <h2 id="hm-give-title">{t.giveTitle(queueName(entry))}</h2>
             <p>
               {[entry.tokenNo ? `#${entry.tokenNo}` : null, entry.serviceNames.join(' + ')].filter(Boolean).join(' · ')}
             </p>

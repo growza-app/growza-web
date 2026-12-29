@@ -49,7 +49,7 @@ describe('the people waiting, on Bookings', () => {
   it('shows the token, the name, the services and how long they have waited', () => {
     // "#2", not "2" — a bare number beside a name reads as a count of something.
     expect(list).toMatch(/\{w\.tokenNo === null \? '—' : `#\$\{w\.tokenNo\}`\}/);
-    expect(list).toMatch(/className="bk-waiting-name">\{w\.customerName\}/);
+    expect(list).toMatch(/className="bk-waiting-name">\{queueName\(w\)\}/);
     expect(list).toMatch(/w\.serviceNames\.join\(' · '\)/);
     expect(list).toMatch(/t\('waitingMin', \{ count: wholeMinutes\(w\.addedAt, now\) \}\)/);
   });

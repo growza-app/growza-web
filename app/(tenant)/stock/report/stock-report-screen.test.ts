@@ -27,7 +27,7 @@ describe('one answer, on the screen and in the file (BR-04)', () => {
   });
 
   it('the file is the server’s own, made with the same filters — not built from the page in hand', () => {
-    expect(client).toContain('api.stockReportCsv({ location: branch || undefined, categoryId: liveCategory || undefined, q })');
+    expect(client).toContain('api.stockReportCsv({ location: branch || undefined, categoryId: liveCategory || undefined, q, from: lostDates.fromISO, to: lostDates.toISO })');
     expect(api).toContain('/api/v1/reports/stock/export?');
     expect(api).toContain('/api/v1/reports/stock?');
   });

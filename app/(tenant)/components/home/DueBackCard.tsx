@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 
 import { api, type TodoClient } from '../../lib/api';
+import { greetByName, listedClient } from '../../lib/name-or-number';
 import { whatsappHref } from '../../lib/receipt-text';
 import { MessageClientsSheet } from '../../reports/MessageClientsSheet';
 import { waDigits } from '../BookingSheet';
@@ -25,6 +26,7 @@ type Load = { state: 'loading' } | { state: 'failed' } | ({ state: 'ready' } & D
 export function DueBackCard({ branch, business }: { branch: string | null; business: string }) {
   const t = useTranslations('reports.todo');
   const h = useTranslations('reports.todo.homeCard');
+  const r = useTranslations('reports');
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [stamp, setStamp] = useState(0);
   const [open, setOpen] = useState(false);
@@ -68,7 +70,7 @@ export function DueBackCard({ branch, business }: { branch: string | null; busin
     };
   }, [branch, stamp, desktop]);
 
-  const text = (client: TodoClient) => t('dueBack.text', { name: client.name, business });
+  const text = (client: TodoClient) => greetByName(client.name, (name) => t('dueBack.text', { name, business }));
   const ready = load.state === 'ready' ? load : null;
 
   return (
@@ -97,12 +99,12 @@ export function DueBackCard({ branch, business }: { branch: string | null; busin
         <>
           <p className="hm-v3-dueback-hint">{t('dueBack.hint')}</p>
           <ul className="td-people hm-v3-dueback-list">
-            {ready.clients.slice(0, DUE_BACK_SHOWN).map((c) => (
+            {ready.clients.slice(0, DUE_BACK_SHOWN).map((c) => ({ c, who: listedClient(c, r('noName')) })).map(({ c, who }) => (
               <li key={c.customerId} className="td-person">
                 <span className="td-person-who">
-                  <span className="rp-avatar">{c.initial}</span>
+                  <span className={who.nobody ? 'rp-avatar is-nobody' : 'rp-avatar'}>{who.initial}</span>
                   <span className="td-person-text">
-                    <span className="td-person-name">{c.name}</span>
+                    <span className="td-person-name">{who.text}</span>
                     <span className="td-person-meta">{c.lastVisitDays === null ? '' : t('sheet.lastIn', { n: c.lastVisitDays })}</span>
                   </span>
                 </span>
@@ -112,7 +114,7 @@ export function DueBackCard({ branch, business }: { branch: string | null; busin
                     <span>{t('sheet.whatsapp')}</span>
                   </a>
                 ) : (
-                  <span className="td-person-quiet">{t(c.optedOut ? 'sheet.noNumber' : 'sheet.noPhone')}</span>
+                  <span className="td-person-quiet">{t(c.optedOut ? 'sheet.noNumber' : c.numberHidden ? 'sheet.numberHidden' : 'sheet.noPhone')}</span>
                 )}
               </li>
             ))}

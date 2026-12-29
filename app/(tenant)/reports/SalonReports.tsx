@@ -34,6 +34,7 @@ import { useExpensesTotal } from './money/useExpensesTotal';
 import { Heatmap } from './charts/Heatmap';
 import { fetchOnce, freshFor, isFresh, peek } from './report-cache';
 import { type ChangedEnd, clampReportRange, defaultReportRange, todayInZone } from '../lib/report-dates';
+import { greetByName, nameOrNumber } from '../lib/name-or-number';
 
 export type { SalonTab };
 
@@ -744,18 +745,18 @@ function Overdue({ overdue }: { overdue: SalonClientsPage['overdue'] }) {
       <ul>
         {rows.map((g) => (
           <li key={g.customerId}>
-            <Avatar name={g.name} id={g.customerId} size={36} />
+            <Avatar name={g.name ?? g.phone} id={g.customerId} size={36} />
             <span className="rr-list-name">
-              {g.name ?? t('hidden')}
+              {nameOrNumber(g.name, g.phone, t('hidden'))}
               <span className="rr-list-note">{t('overdueUsual', { gap: g.usualGapDays })}</span>
             </span>
             <span className="rr-away">{t('overdueAway', { n: g.lastSeenDaysAgo })}</span>
             <a
               className="rr-wa"
-              href={whatsappHref(g.phone.replace(/\D/g, ''), t('overdueHello', { name: g.name ?? '' }).trim())}
+              href={whatsappHref(g.phone.replace(/\D/g, ''), greetByName(g.name, (name) => t('overdueHello', { name })))}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={t('overdueWaAria', { name: g.name ?? t('hidden') })}
+              aria-label={t('overdueWaAria', { name: nameOrNumber(g.name, g.phone, t('hidden')) })}
             >
               <IconWhatsApp />
             </a>
@@ -784,9 +785,9 @@ function TopClients({ top, money }: { top: SalonClientsPage['top']; money: Money
         {top.map((g, i) => (
           <li key={g.customerId ?? String(i)}>
             <span className="rr-rank" aria-hidden="true">{i + 1}</span>
-            <Avatar name={g.name} id={g.customerId ?? `hidden-${i}`} size={36} nobody={g.name === null} />
+            <Avatar name={g.name ?? g.phone ?? null} id={g.customerId ?? `hidden-${i}`} size={36} nobody={g.name === null && !g.phone} />
             <span className="rr-list-name">
-              {g.name ?? t('hidden')}
+              {nameOrNumber(g.name, g.phone, t('hidden'))}
               <span className="rr-list-note">{t('visits', { n: g.visits })}</span>
             </span>
             {g.salesMinor === null ? null : <span className="rr-list-value">{money(g.salesMinor)}</span>}

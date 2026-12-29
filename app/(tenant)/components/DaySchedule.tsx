@@ -17,6 +17,7 @@ import {
 import { BookingSheet, dialable } from './BookingSheet';
 import { BookingSummary } from './BookingSummary';
 import { IconChevronRight, IconPhone } from './icons';
+import { nameOrNumber } from '../lib/name-or-number';
 
 /**
  * One time-ordered list for the whole day — deliberately NOT two lists.
@@ -87,6 +88,7 @@ export function DaySchedule({
   const locale = useLocale();
   const ts = useTranslations('status');
   const tc = useTranslations('chrome');
+  const noName = useTranslations('orders')('list.noName');
   // Seeded from the server value, then switched to the real device clock
   // after mount and ticked every minute so the "now" line stays honest.
   const [now, setNow] = useState(() => new Date(nowISO));
@@ -127,7 +129,7 @@ export function DaySchedule({
       <a
         className={`call ${strong ? 'call-strong' : ''}`}
         href={`tel:${dialable(booking.customerPhone)}`}
-        aria-label={tc('callName', { name: booking.customerName ?? tc('customerLower') })}
+        aria-label={tc('callName', { name: nameOrNumber(booking.customerName, booking.customerNumber, tc('customerLower')) })}
         onClick={(e) => e.stopPropagation()}
       >
         <IconPhone />
@@ -140,9 +142,9 @@ export function DaySchedule({
   /** Finished, missed or cancelled — nothing left to do, so it recedes. */
   const renderSettled = (booking: BookingGroup) => (
     <div className="sched-card sched-done" key={booking.key} onClick={() => setOpen(booking)}>
-      <Avatar name={booking.customerName ?? null} muted />
+      <Avatar name={booking.customerName ?? booking.customerNumber ?? null} muted />
       <div className="sched-main">
-        <div className="sched-name">{clientNameLabel(booking)}</div>
+        <div className="sched-name">{clientNameLabel(booking, noName)}</div>
         <div className="sched-meta">{metaLine(booking, locale)}</div>
       </div>
       <span className="status-note">{ts(statusChip(booking).key)}</span>
@@ -153,9 +155,9 @@ export function DaySchedule({
     const chip = statusChip(booking);
     return (
       <div className="sched-card" key={booking.key} onClick={() => setOpen(booking)}>
-        <Avatar name={booking.customerName ?? null} />
+        <Avatar name={booking.customerName ?? booking.customerNumber ?? null} />
         <div className="sched-main">
-          <div className="sched-name">{clientNameLabel(booking)}</div>
+          <div className="sched-name">{clientNameLabel(booking, noName)}</div>
           <div className="sched-meta">{metaLine(booking, locale)}</div>
         </div>
         <div className="sched-actions">
@@ -210,7 +212,7 @@ export function DaySchedule({
                     <span className="ld" />
                   </span>
                   <span className="ln">
-                    {b.customerName ?? tc('unknown')} <span className="muted">· {summarizeServices(b.serviceNames, locale)}</span>
+                    {nameOrNumber(b.customerName, b.customerNumber, tc('unknown'))} <span className="muted">· {summarizeServices(b.serviceNames, locale)}</span>
                   </span>
                   {settled ? <span className="status-note">{ts(statusChip(b).key)}</span> : callButton(b, false)}
                 </div>

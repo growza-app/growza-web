@@ -10,6 +10,7 @@ import AppLink from '../../../shared/AppLink';
 import { useBranch } from '../../components/BranchProvider';
 import { useAreas, useSession } from '../../components/SessionProvider';
 import { sellsOnMarketplaces } from '../../lib/order-channels';
+import { nameOrNumber } from '../../lib/name-or-number';
 
 const RANGES: readonly SellersRange[] = ['last_7_days', 'this_month', 'last_month', 'last_3_months', 'this_year'];
 
@@ -134,7 +135,7 @@ export function ReturnsClient() {
                           {t('fromBill', { code: r.code ?? '', date: r.soldAt ? day.format(new Date(r.soldAt)) : '' })}
                         </AppLink>
                       ) : null}
-                      {r.customerName ? ` · ${r.customerName}` : ''}
+                      {r.customerName || r.customerPhone ? ` · ${nameOrNumber(r.customerName, r.customerPhone, '')}` : ''}
                       {r.by ? ` · ${t('byShort', { name: r.by })}` : ''}
                     </p>
                   </li>

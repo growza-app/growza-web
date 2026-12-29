@@ -259,6 +259,8 @@ export interface Me {
     addons?: boolean;
     /** Jira GRW-737 — kitchen stock and recipes may exist here (a restaurant). Absent reads as no. */
     recipes?: boolean;
+    /** Owner, 2026-12-29 — a shop: a bill of products needs no customer name, and a number alone is a customer. Absent from an older API. */
+    saleNeedsNoName?: boolean;
     providerSelection: boolean;
     maxProviders: number;
   };
@@ -324,6 +326,19 @@ export interface Product {
   optionAxes?: SizeAxis[];
   /** How many sizes it has. For a product with sizes, `stock` is their total. */
   variantCount?: number;
+  /**
+   * Code review, 29 Dec 2026 — the pieces a delete would take off the shelf: every live size, on sale or not (`stock` adds up
+   * only the ones on sale); its own count for a product with no sizes. Absent on an API a deploy behind: read `stock` then.
+   */
+  stockAllSizes?: number;
+  /**
+   * Blind QA, 29 Dec 2026 — what those pieces were bought for, by the Stock value's rule (each size at its own cost, else the
+   * product's), and how many of them have no cost. Absent for whoever may not see costs, and on an API a deploy behind.
+   */
+  costAllSizesMinor?: string | null;
+  piecesNoCost?: number;
+  /** Which sizes hold how many, as 12 hex digits: a delete question sends it back (`ShelfShown`). Absent on an API a deploy behind. */
+  shelfKey?: string;
   /** QA 2026-10-23 — sizes at or under the warn line, and sizes with none left (0 for no sizes; absent on an API a deploy behind). */
   sizesLow?: number;
   sizesOut?: number;
@@ -546,6 +561,8 @@ export interface ThrownAwayReport {
   valueMinor?: number;
   unpricedUnits?: number;
   reasons: Array<{ reason: ThrownAwayReason; units: number; valueMinor?: number; unpricedUnits?: number }>;
+  /** Blind QA, 29 Dec 2026 — the pieces that left with a deleted product: in none of the figures above. An older API does not send it. */
+  deleted?: { units: number; valueMinor?: number; unpricedUnits?: number };
 }
 
 /** Jira GRW-786 — Home's expiry counts: batches going off soon and expired, and (to whoever sees cost) what they cost. */
@@ -604,6 +621,19 @@ export interface ProductSizes {
   axes: SizeAxis[];
   variants: Size[];
   version: string;
+  /** The product's `shelfKey`, read with these sizes. Absent on an API a deploy behind. */
+  shelfKey?: string;
+}
+
+/**
+ * What a delete question showed, sent with its delete: the pieces, and which sizes and products hold them (`shelfKey`, blind QA,
+ * 29 Dec 2026: S 5 and M 4 shown, S 6 and M 3 now is a change too). An API from before the key goes by the pieces alone.
+ * `worthMinor` (black-box QA, the same day): what they were bought for, 0 where no cost is known; not there where the line has no word of cost.
+ */
+export interface ShelfShown {
+  pieces: number;
+  worthMinor?: number;
+  shelfKey?: string;
 }
 
 /** Jira GRW-598 — one cell of the grid as the server takes it. What a cell leaves out is left alone; what it sends as null is cleared. */
@@ -1023,6 +1053,15 @@ export interface Appointment {
    */
   customerPhone: string | null;
   /**
+   * QA, 2026-12-29 — the number to show where there is no name, sent only to a login that may open Customers. The name's
+   * place is this one's, never `customerPhone`'s: that is sent to every login that sees the booking.
+   */
+  customerNumber?: string;
+  /** QA, 2026-12-29 — an order or a booking with a customer whose number this login is not sent: there is a guest, and it is not a walk-in. */
+  guestOnFile?: boolean;
+  /** Review, 2026-12-29 — with `guestOnFile`, on an unpaid order: this login added that guest, and may change them. */
+  guestMayChange?: boolean;
+  /**
    * Jira GRW-648 — WHICH client, so the till can ask what they have in reward points before settling the bill.
    *
    * Absent — not null — for a staff session a salon withholds client identity from, exactly as the name and
@@ -1107,6 +1146,8 @@ export interface VisitProductLine {
   returnedMinor?: string;
   sku?: string | null;
   barcode?: string | null;
+  /** The product was deleted since the sale: a return of this line puts nothing back on the shelf. Absent from an older API. */
+  productGone?: boolean;
   /** Jira GRW-747 — chosen with add-ons ("+ Hot, Raita"): one more of it needs its choices, so Pickup's Edit sends it to Add items. */
   hasAddons?: boolean;
 }
@@ -1433,6 +1474,10 @@ export interface SearchResult {
     branchName: string;
     customerName: string | null;
     customerPhone: string | null;
+    /** The number to show where there is no name, as on `Appointment`. */
+    customerNumber?: string;
+    /** There is a customer, whose number this login is not sent, as on `Appointment`. */
+    guestOnFile?: boolean;
     serviceName: string;
     providerName: string | null;
     createdVia: 'whatsapp' | 'dashboard';
@@ -1847,7 +1892,8 @@ export interface OrderListRow {
   externalRef: string | null;
   locationId: string;
   /** The client if it has one, else the buyer. */
-  who: { kind: 'client' | 'buyer'; name: string | null } | null;
+  /** `phone` — owner, 2026-12-29: sent only for a client with no name, who is shown by the number. Absent from an older API. */
+  who: { kind: 'client' | 'buyer'; name: string | null; phone?: string } | null;
   items: number;
   /** QA 2026-11-14, F14 — units rung up before anything came back; absent from an older API. */
   itemsSold?: number;
@@ -1937,7 +1983,8 @@ export interface OrderDetail {
   buyer: { name: string | null; contact: string | null; address: string | null } | null;
   buyerRedactedAt: string | null;
   /** `anonymous` — Jira GRW-747: the branch's shared Walk-in row. Absent from an older API, read as a named client. */
-  client: { id: string; name: string | null; anonymous?: boolean } | null;
+  /** `phone` — owner, 2026-12-29: sent only where the client has no name, who is then shown by the number. */
+  client: { id: string; name: string | null; anonymous?: boolean; phone?: string; /** As `Appointment.guestMayChange`. */ mayChange?: true } | null;
   lines: Array<{
     id: string;
     productId: string | null;
@@ -1959,6 +2006,8 @@ export interface OrderDetail {
     kind?: 'item' | 'service_charge' | 'tax';
     sku: string | null;
     barcode: string | null;
+    /** The product was deleted since the sale: a return of this line puts nothing back on the shelf. Absent from an older API. */
+    productGone?: boolean;
     /**
      * Jira GRW-784 — the batches this line took, in the order taken ("Batch B-221 × 6"), from the bill's own copy. Only for the
      * owner and a manager, and only on a line of a product with "Has an expiry date"; absent otherwise (and from an older API).
@@ -2309,6 +2358,9 @@ export interface StockReportQuery {
   pageSize?: number;
   /** Only the styles one chip holds, filtered by the API before its paging. */
   filter?: StockReportFilter;
+  /** For the file only: the days of the "Thrown away" card, whose deleted pieces it then says too. */
+  from?: string;
+  to?: string;
 }
 
 /** Jira GRW-632 — what sells and what sits. */
@@ -2611,6 +2663,8 @@ export interface ReturnsReportPage {
   byMode?: Array<{ mode: string; returns: number; refundMinor: string }>;
   recent?: Array<{
     id: string; returnedAt: string; saleId: string | null; code: string | null; soldAt: string | null; customerName: string | null;
+    /** Only where there is no name, for a login that may see it (owner, 2026-12-29). */
+    customerPhone?: string;
     kind: string; refundMinor: string; refundMode: string | null; by: string | null; items: Array<{ name: string; qty: number; refundMinor: string }>;
     /** Why this one came back: the picked reason, its own text, and the words the desk typed. Absent from an older API. */
     reasonCode?: string | null; reasonText?: string | null; note?: string | null;
@@ -2785,6 +2839,8 @@ export interface DocumentTicket {
   };
   /** The name on the document; "Walk-in" for an unnamed guest, which the bill leaves off. */
   customerName: string;
+  /** Owner, 2026-12-29 — sent only where the bill has a number and no name: it is printed on the Name line. Absent from an older API. */
+  customerPhone?: string;
   /** Who issued it — printed as the bill's Cashier. Null when the member has no name. */
   cashierName: string | null;
   /** `amountMinor`: the line's own amount before the bill's discount — the lines add up to `subTotalMinor` exactly. */
@@ -3622,7 +3678,8 @@ export interface RestaurantCustomersPage {
   capturePct: number;
   bills: number;
   lowCapture: boolean;
-  top: Array<{ customerId: string | null; name: string | null; visits: number; salesMinor: number | null }>;
+  /** `phone` only on a row with no name, for a login that may see it (owner, 2026-12-29). Absent from an older API. */
+  top: Array<{ customerId: string | null; name: string | null; phone?: string; visits: number; salesMinor: number | null }>;
   guestCount: number;
   /**
    * Owner, 2026-11-24 — "think like a data scientist". The top fifth of guests' share of Sales (null under 5 guests); new
@@ -3747,7 +3804,8 @@ export interface SalonClientsPage {
   returnByMonth: Array<{ month: string; newGuests: number; cameBack: number; pct: number | null; partial: boolean }>;
   returnDays: number;
   overdue: { count: number; rows: Array<{ customerId: string; name: string | null; phone: string; usualGapDays: number; lastSeenDaysAgo: number; favouriteDish?: string | null }> };
-  top: Array<{ customerId: string | null; name: string | null; visits: number; salesMinor: number | null }>;
+  /** `phone` only on a row with no name, for a login that may see it (owner, 2026-12-29). Absent from an older API. */
+  top: Array<{ customerId: string | null; name: string | null; phone?: string; visits: number; salesMinor: number | null }>;
 }
 
 export type SalonTipPayload =

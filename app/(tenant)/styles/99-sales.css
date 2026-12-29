@@ -2508,6 +2508,11 @@ button.sls-ret-step-pill:not(:disabled) {
   color: var(--muted);
 }
 
+.sls-ret-review-item-info .sls-ret-gone-note {
+  font-weight: 600;
+  color: var(--amber-ink);
+}
+
 .sls-ret-review-item-right {
   display: flex;
   flex-direction: column;
@@ -2899,12 +2904,49 @@ button.sls-ret-step-pill:not(:disabled) {
     display: none;
   }
 
-  .sls-return-sheet.is-step-2 .sls-ret-left.is-review-left {
-    flex: none;
-    max-height: 36dvh;
+  /*
+   * Blind QA, 29 Dec 2026 — the review had two scrolling halves: the bill's was 36dvh, its list of items was given what was left of that
+   * (0px of 166 at 344px), and neither an item nor "nothing goes back on the shelf" could be read. Now the whole review is one
+   * scroll, every item at its full height, and the two answers stay at the bottom of the sheet. `contents`: the right half is no
+   * box of its own, so the answers stick to the bottom of the scroll from its top on, not only once the right half is reached.
+   *
+   * Review, 29 Dec 2026 — with Confirm in view from the start, a return was confirmed with "back on the shelf" and the way the money
+   * goes back unseen below the items. What is still to choose comes first; the bill and its items, picked one step ago, follow. They
+   * hold nothing to tap, so the keyboard's order is the order on the screen.
+   */
+  .sls-ret-split.is-step-2 {
     overflow-y: auto;
+    overscroll-behavior: contain;
+    /* What the keyboard moves to stops above the answers, not under them. */
+    scroll-padding-bottom: 5rem;
+    background: var(--surface);
+  }
+
+  .sls-return-sheet.is-step-2 .sls-ret-left.is-review-left {
+    order: 1;
+    flex: none;
     border-right: 0;
-    border-bottom: 1px solid var(--border);
+    border-top: 1px solid var(--border);
+  }
+
+  .is-step-2 .sls-ret-review-items-list,
+  .is-step-2 .sls-ret-scroll {
+    flex: none;
+    overflow: visible;
+  }
+
+  .sls-ret-split.is-step-2 .sls-ret-right {
+    display: contents;
+  }
+
+  .sls-ret-review-item-info {
+    overflow-wrap: anywhere;
+  }
+
+  .sheet .modal-actions.sls-ret-foot.is-step-2-foot {
+    order: 2;
+    position: sticky;
+    bottom: 0;
   }
 
   .sls-ret-left {

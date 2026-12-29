@@ -12,9 +12,9 @@ const productsAll = vi.hoisted(() => vi.fn());
 vi.mock('../lib/api', () => ({ api: { productsAll } }));
 const { productAfterBatches } = await import('./product-again');
 
-const OLD = { id: 'p1', locationId: 'b1', name: 'Protein bar', stock: 10, lowStockAt: 2, active: true, expiredUnits: 5, heldUnits: 0, costMinor: '4000', sizesOut: 1 } as unknown as Product;
+const OLD = { id: 'p1', locationId: 'b1', name: 'Protein bar', stock: 10, stockAllSizes: 10, lowStockAt: 2, active: true, expiredUnits: 5, heldUnits: 0, costMinor: '4000', sizesOut: 1 } as unknown as Product;
 const FRESH = { ...OLD, stock: 5, expiredUnits: 0, costMinor: '4200', sizesOut: 0 } as Product;
-const batches = (stock: number) => ({ stock }) as ProductBatches;
+const batches = (stock: number) => ({ stock, groups: [{ stock }] }) as unknown as ProductBatches;
 beforeEach(() => {
   productsAll.mockReset();
 });
@@ -48,7 +48,7 @@ describe('every way a batch leaves the shelf or changes its date uses it', () =>
     expect(panel).not.toContain('{ ...product, stock:');
   });
   it('the size rows beside it are read again', () => {
-    expect(src('./ProductSheet.tsx')).toContain('<SizeStockRows product={product} onChanged={onSaved} reread={batchesChanged} />');
+    expect(src('./ProductSheet.tsx')).toContain('<SizeStockRows product={product} onChanged={onSaved} reread={batchesChanged + reread} />');
     expect(src('./SizeStockRows.tsx')).toMatch(/if \(reread > 0\) void load\(\);/);
   });
   it('a throw-away from the Expired list, and its undo, read the shelf behind it again', () => {
@@ -58,6 +58,7 @@ describe('every way a batch leaves the shelf or changes its date uses it', () =>
   it('an answer that comes late neither closes a new product’s form nor covers a newer save', () => {
     const list = src('./ProductsList.tsx');
     expect(list).toContain("cur === 'new' && editing === 'new' ? p : cur");
-    expect(list).toMatch(/const rereadShelf = [\s\S]*?if \(rowsRef\.current !== asked\) return read\(\);\s*setRows\(next\);\s*setEditing\(/);
+    expect(list).toMatch(/const rereadShelf = \(\) => \{\s*if \(!owed\.current\) return void readShelfAgain\(true\);/);
+    expect(list).toMatch(/if \(unlessChanged && \(rowsRef\.current !== asked \|\| [^\n]*return readShelfAgain\(true\);[\s\S]*?setRows\(nextRows\);\s*setEditing\(/);
   });
 });
