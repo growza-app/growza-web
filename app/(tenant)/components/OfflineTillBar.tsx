@@ -195,12 +195,12 @@ export function OfflineTillBar({
     ? waiting === 0 && shell
       ? null
       : waiting > 0
-      ? t('offlineWaiting', { n: waiting, total: formatMoney(String(waits.reduce((n, i) => n + i.totalMinor, 0))) })
-      : till.problem
-        ? null
-        : canKeep
-          ? t('offlineReady')
-          : t('offlineCannot')
+        ? t('offlineWaiting', { n: waiting, total: formatMoney(String(waits.reduce((n, i) => n + i.totalMinor, 0))) })
+        : till.problem
+          ? null
+          : canKeep
+            ? t('offlineReady')
+            : t('offlineCannot')
     : waiting > 0
       ? till.signedOut
         ? t('signIn', { n: waiting })
