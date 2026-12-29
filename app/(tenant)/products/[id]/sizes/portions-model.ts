@@ -69,7 +69,19 @@ export type PortionProblem =
   | { kind: 'twice'; id: string; name: string }
   | { kind: 'tooLong'; id: string };
 
-const PRICE = /^\d{1,7}(\.\d{1,2})?$/;
+/** The most the API takes for a price: ₹10,00,000. */
+const MAX_PRICE = 1_000_000;
+
+/**
+ * Why a typed price is refused, said beside its box (QA, 29 Dec 2026 — "-5" was saved as ₹5, and 99999999 said "Type a price"). Null for
+ * one that can be saved, and for a blank, a 0 or "12." still being typed: Save asks for those.
+ */
+export function priceProblem(text: string): 'notPrice' | 'tooHigh' | null {
+  const typed = text.trim();
+  if (typed === '') return null;
+  if (!/^\d+(\.\d{0,2})?$/.test(typed)) return 'notPrice';
+  return Number(typed) > MAX_PRICE ? 'tooHigh' : null;
+}
 
 /** The first thing wrong with the list, in the order the owner reads it — or that the list is empty. */
 export function firstProblem(rows: readonly PortionRow[]): PortionProblem | null {
@@ -81,8 +93,7 @@ export function firstProblem(rows: readonly PortionRow[]): PortionProblem | null
     if (name.length > MAX_PORTION_NAME) return { kind: 'tooLong', id: r.id };
     if (seen.has(norm(name))) return { kind: 'twice', id: r.id, name };
     seen.add(norm(name));
-    const price = r.price.trim();
-    if (!PRICE.test(price) || Number(price) <= 0) return { kind: 'price', id: r.id, name };
+    if (priceProblem(r.price) || Number(r.price) <= 0) return { kind: 'price', id: r.id, name };
   }
   return null;
 }
@@ -91,6 +102,41 @@ export function firstProblem(rows: readonly PortionRow[]): PortionProblem | null
 export function portionsChanged(rows: readonly PortionRow[], loaded: readonly PortionRow[]): boolean {
   if (rows.length !== loaded.length) return true;
   return rows.some((r, i) => norm(r.name) !== norm(loaded[i]!.name) || Number(r.price) !== Number(loaded[i]!.price) || r.price.trim() === '');
+}
+
+/** What somebody else did to a portion while this list was open. */
+export type PortionChange = { name: string } & ({ kind: 'price'; priceMinor: string } | { kind: 'off' });
+
+/**
+ * QA, 29 Dec 2026 — a save refused because somebody else changed the portions: what was typed here is put on top of the list as it is now
+ * (`putOnTop` does the same for the shop's grid). A portion not touched here follows theirs; a price typed, a portion added and one taken
+ * off here stay so. `changes` names everything they changed, except what this person asked for too.
+ */
+export function portionsOnTop(mine: readonly PortionRow[], current: ProductSizes, latest: ProductSizes): { rows: PortionRow[]; changes: PortionChange[] } {
+  const byName = (list: readonly PortionRow[]) => new Map(list.map((r) => [norm(r.name), r]));
+  const [was, now] = [portionsFrom(current), portionsFrom(latest)];
+  const [mineBy, wasBy, nowBy] = [byName(mine), byName(was), byName(now)];
+  const samePrice = (a: PortionRow, b: PortionRow) => a.price.trim() !== '' && Number(a.price) === Number(b.price);
+  const typedIn = (r: PortionRow) => {
+    const before = wasBy.get(norm(r.name));
+    return !before || !samePrice(r, before);
+  };
+
+  const rows: PortionRow[] = [];
+  const changes: PortionChange[] = [];
+  for (const n of now) {
+    const [m, before] = [mineBy.get(norm(n.name)), wasBy.get(norm(n.name))];
+    if (m) rows.push(typedIn(m) ? { ...n, price: m.price } : n);
+    else if (!before) rows.push(n);
+    const theirs = !before || !samePrice(n, before);
+    if (theirs && !(m && samePrice(m, n))) changes.push({ name: n.name, kind: 'price', priceMinor: String(Math.round(Number(n.price) * 100)) });
+  }
+  for (const r of mine) {
+    if (nowBy.has(norm(r.name))) continue;
+    if (typedIn(r)) rows.push(r);
+    if (wasBy.has(norm(r.name))) changes.push({ name: r.name, kind: 'off' });
+  }
+  return { rows, changes };
 }
 
 /**

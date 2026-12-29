@@ -1,18 +1,18 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { api, ApiError } from '../lib/api';
 import { isStockRepeat, newRequestKey } from '../lib/request-key';
-import type { ManualMovementKind, Product, StockMovement } from '../lib/api-types';
-import { formatMoney, intlLocale } from '../lib/format';
+import type { ManualMovementKind, Product } from '../lib/api-types';
+import { formatMoney } from '../lib/format';
 import { mayMoveStock, showsAlertLine, stockMoneyLine } from './stock-money';
 import { autoFocusField } from '../../shared/a11y/soft-keyboard';
 import { useSession } from '../components/SessionProvider';
 import { stockTone } from './ProductsList';
 import { ReceiveDates } from '../components/ReceiveDates';
 import { blankDate, DATE_REFUSALS, readDates, type DateDraft } from '../lib/receive-dates';
-import { ledgerKindKey } from './throw-away-words';
+import { StockHistory } from './StockHistory';
 import { businessToday } from '../lib/kitchen-units';
 import { IconMinus, IconPlus } from '../components/icons';
 
@@ -97,8 +97,8 @@ export function StockPanel({
   // Owner, 27 Dec 2026 — "Move stock" only for a business with 2 or more branches: with one there is nowhere to move it to.
   const canTransfer = mayMoveStock({ role: session?.role, branches, productBranchId: product.locationId });
 
-  const [ledger, setLedger] = useState<StockMovement[] | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  /** Goes up when the history has a new line to read. */
+  const [historyStamp, setHistoryStamp] = useState(0);
   const [group, setGroup] = useState<TileGroup | null>(null);
   const [kind, setKind] = useState<ActionKind | null>(null);
   const [toBranchId, setToBranchId] = useState('');
@@ -116,20 +116,6 @@ export function StockPanel({
    * answer was lost, tapped again, is the same request and adds 8 once. A new action after a success gets a new id.
    */
   const requestKey = useRef<string | null>(null);
-
-  const load = () =>
-    api
-      .productMovements(product.id)
-      .then((rows) => {
-        setLoadFailed(false);
-        setLedger(rows);
-      })
-      // Said, not shown as an empty history: "Nothing has happened" is a claim a failed load cannot make.
-      .catch(() => setLoadFailed(true));
-  useEffect(() => {
-    void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [product.id]);
 
   const activeGroup: TileGroup | null = kind === null ? null : group;
   const reasonOptions = activeGroup === 'add' ? ADD_KINDS : activeGroup === 'remove' ? REMOVE_KINDS : null;
@@ -196,7 +182,7 @@ export function StockPanel({
       setQty('');
       setNote('');
       setDates([blankDate()]);
-      await load();
+      setHistoryStamp((v) => v + 1);
     } catch (err) {
       // Jira GRW-783 — a date refused by the API is said in the reader's language.
       const reason = err instanceof ApiError ? (err.body as { reason?: string } | undefined)?.reason : undefined;
@@ -205,7 +191,7 @@ export function StockPanel({
       // Already saved, or still being saved: show the count as it is now, and the next tap is a new action.
       if (isStockRepeat(err)) {
         requestKey.current = null;
-        void load();
+        setHistoryStamp((v) => v + 1);
       }
     } finally {
       setBusy(false);
@@ -215,14 +201,6 @@ export function StockPanel({
   const tone = stockTone(product);
   const money = stockMoneyLine(product, seesCost);
   const rupees = (minor: number) => formatMoney(minor, 'INR', locale);
-  // Retail QA, 25 Dec 2026 — Hindi read "7:45 pm": the hour is said the Hindi way, "शाम 7:45", from the locale's own day periods.
-  const when = new Intl.DateTimeFormat(intlLocale(locale), {
-    day: 'numeric',
-    month: 'short',
-    hour: 'numeric',
-    minute: '2-digit',
-    ...(locale === 'hi' ? { dayPeriod: 'short' as const } : {}),
-  });
   const afterCount =
     kind === 'adjusted' ? n : kind === 'received' || kind === 'returned' ? shelfStock + n : Math.max(0, shelfStock - n);
   /** Retail QA, 25 Dec 2026 — the main button says what it does: "Add 5", "Remove 3", "Move 2", "Set the count to 12". */
@@ -471,37 +449,7 @@ export function StockPanel({
 
       {children}
 
-      <h3 className="prd-ledger-h">{t('history')}</h3>
-      {loadFailed ? (
-        <div role="alert" className="sheet-foot sheet-foot-error">
-          {t('loadFailed')}
-        </div>
-      ) : ledger === null ? (
-        <div className="sheet-foot">{tc('loading')}</div>
-      ) : ledger.length === 0 ? (
-        <div className="sheet-foot">{t('noHistory')}</div>
-      ) : (
-        <ul className="prd-ledger">
-          {ledger.map((m) => (
-            <li key={m.id} className="prd-ledger-row">
-              {/* Retail QA, 25 Dec 2026 — a sale is the shelf doing its job, not a loss: red is kept for damaged and thrown away. */}
-              <span className={`prd-ledger-qty ${m.qty > 0 ? 'prd-ledger-in' : m.kind === 'damaged' ? 'prd-ledger-loss' : 'prd-ledger-out'}`}>
-                {m.qty > 0 ? '+' : '−'}
-                {Math.abs(m.qty)}
-              </span>
-              <span className="prd-ledger-what">
-                <span className="prd-ledger-kind">{t(`kind.${ledgerKindKey(m)}`)}</span>
-                {m.note ? <span className="prd-ledger-note">{m.note}</span> : null}
-              </span>
-              <span className="prd-ledger-when">
-                {when.format(new Date(m.createdAt))}
-                {m.byName ? ` · ${m.byName}` : ''}
-              </span>
-              <span className="prd-ledger-after">{t('afterShort', { n: m.stockAfter })}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <StockHistory productId={product.id} stamp={historyStamp} />
     </div>
   );
 }

@@ -601,6 +601,7 @@ export const API_MESSAGES_HI: Record<string, string> = {
   // Jira GRW-598 — the sizes grid, and the switch that hides it.
   'Sizes are not switched on for this business.': 'इस बिज़नेस के लिए साइज़ चालू नहीं हैं।',
   'The sizes were changed while you were editing': 'आपके बदलाव करते समय साइज़ किसी और ने बदल दिए',
+  'The count of a size changed while you were editing': 'आपके बदलाव करते समय एक साइज़ की गिनती बदल गई',
   'Add at least one size': 'कम से कम एक साइज़ जोड़ें',
   'Send the sizes as a list': 'साइज़ सूची के रूप में भेजें',
   'That is too many sizes for one product': 'एक सामान के लिए साइज़ बहुत ज़्यादा हैं',

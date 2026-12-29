@@ -1822,12 +1822,14 @@ export function PayFlow({
         // sizes), and the shelf is read again so the sizes shown are the ones that are really there. Only when the server
         // named a SIZE (its `variantId`): any other refusal about a product keeps its own words (review of GRW-585).
         const sizeRefused = e instanceof ApiError && e.field === 'products' && typeof (e.body as { variantId?: unknown } | undefined)?.variantId === 'string';
+        // QA, 29 Dec 2026 — which one it is, by its name on the bill: until it is taken off, every tap is refused.
+        const refusedLine = sizeRefused ? lines.find((l) => l.product?.variantId === (e.body as { variantId: string }).variantId)?.name : undefined;
         // Jira GRW-785 — a batch went off while the bill was open: checked at save, said under the line (the shelf is read again below).
         const expired = e instanceof ApiError ? expiredRefusal(e.body) : null;
         if (expired) askExpiry(expired.productId, expired.variantId);
         // Jira GRW-716 — no internet, and this is not an order the till can keep (the Queue, a table, points, a service):
         // said plainly, so the counter knows to take it as a paid counter order or wait for the connection.
-        setError(expired ? t(expired.held ? 'expiry.atSaveHeld' : 'expiry.atSave') : sizeRefused ? ts('changed') : neverArrived(e) ? t('offline.notKept') : e instanceof ApiError ? e.message : nv.saveUnknown);
+        setError(expired ? t(expired.held ? 'expiry.atSaveHeld' : 'expiry.atSave') : sizeRefused ? (refusedLine ? ts('refused', { name: refusedLine }) : ts('changed')) : neverArrived(e) ? t('offline.notKept') : e instanceof ApiError ? e.message : nv.saveUnknown);
         if (e instanceof ApiError && e.field === 'products') void api.products(location).then(setProducts).catch(() => {});
       }
     } finally {

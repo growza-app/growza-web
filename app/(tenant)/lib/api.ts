@@ -219,6 +219,7 @@ import type {
   Size,
   SizeAxis,
   SizeGridCell,
+  SizeSeen,
   ReturnSaleProductsResponse,
   StockMovement,
   StockTakeDraft,
@@ -1135,7 +1136,7 @@ export const api = {
   /** Owner, 26 Dec 2026 — one size's own price or cost, from "Price by size" on the product (null = follow the product). */
   updateSize: (id: string, variantId: string, body: { priceMinor?: number | null; costMinor?: number | null }) =>
     patch<Size>(`/api/v1/products/${id}/variants/${variantId}`, body),
-  saveSizeGrid: (id: string, body: { axes: SizeAxis[]; cells: SizeGridCell[]; version?: string }) => put<ProductSizes>(`/api/v1/products/${id}/variants`, body),
+  saveSizeGrid: (id: string, body: { axes: SizeAxis[]; cells: SizeGridCell[]; version?: string; seen?: SizeSeen[] }) => put<ProductSizes>(`/api/v1/products/${id}/variants`, body),
   /** Jira GRW-574 (0123) — the branch's shelf for a stock take pass, and saving the pass in one transaction. */
   stockTakeProducts: (location: string) => get<Product[]>(`/api/v1/products/stock-take?location=${encodeURIComponent(location)}`),
   saveStockTake: (location: string, body: { counts: { productId: string; count: number }[]; sizes?: { variantId: string; count: number }[]; note?: string }) =>

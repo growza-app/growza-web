@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProductSizes, Size } from '../../../lib/api-types';
-import { addAxisValues, addSecondAxis, addValues, anyStocked, cellKey, countOk, fillUncounted, initialState, isDirty, layout, lockedValues, moveValue, parseValues, priceOk, problems, removeSecondAxis, removeValue, rowKey, secondOptionBlocked, setCostText, setPriceText, toRequest, willRetire, type GridState } from './grid-model';
+import { addAxisValues, addSecondAxis, addValues, anyStocked, cellKey, countOk, fillUncounted, initialState, isDirty, layout, lockedValues, moveValue, offSale, parseValues, priceOk, problems, putOnTop, removeSecondAxis, removeValue, rowKey, secondOptionBlocked, setCostText, setPriceText, toRequest, willRetire, type GridState } from './grid-model';
 
 /**
  * Jira GRW-598 — the sizes grid's rules, without a browser.
@@ -502,5 +502,255 @@ describe('a business that does not count what it sells (a kitchen): names and pr
   it('a count the server already holds is never overwritten with 0', () => {
     const loaded = stateOf(dish([size({ option1: 'Half', stock: 7 })]));
     expect(fillUncounted(loaded.state).counts[cellKey('Half', null)]).toBe('7');
+  });
+});
+
+/**
+ * QA, 29 Dec 2026 — L (7 pieces) emptied by mistake and saved showed a grey 7: typing 7 again left Save off, and the page said 36 in
+ * stock where Stock and the product sheet said 29.
+ */
+describe('a size off sale', () => {
+  const loaded = sizes([size({ option1: 'S', stock: 29 }), size({ option1: 'L', stock: 7, active: false })]);
+  const L = cellKey('L', null);
+
+  it('has a blank box, so its pieces are in no total, and is listed with what is still on the shelf', () => {
+    const { state, baseline } = stateOf(loaded);
+    expect(state.counts[L]).toBe('');
+    expect(offSale(state, baseline).get(L)).toMatchObject({ option1: 'L', stock: 7 });
+    expect(isDirty(state, baseline)).toBe(false);
+  });
+
+  it('comes back with the number it had: Save lights, and its count is not sent again', () => {
+    const { state, baseline } = stateOf(loaded);
+    state.counts[L] = '7';
+    expect(isDirty(state, baseline)).toBe(true);
+    expect(offSale(state, baseline).size).toBe(0);
+    expect(toRequest(state, baseline)).toMatchObject({ cells: [{ option1: 'S' }, { option1: 'L' }], seen: [{ variantId: 'id-L-', stock: 7 }] });
+    expect(toRequest(state, baseline).cells[1]).toEqual({ option1: 'L' });
+  });
+
+  it('keeps its place when the product gets its first colour, and its blank box when the colours go again', () => {
+    const { state, baseline } = stateOf(loaded);
+    const coloured = addAxisValues(state, 1, 'Navy').state;
+    expect([...offSale(coloured, baseline).keys()]).toEqual([cellKey('L', 'Navy')]);
+    expect(toRequest(coloured, baseline).cells).toEqual([{ option1: 'S', option2: 'Navy' }]);
+    expect(removeSecondAxis(coloured, baseline).counts[L]).toBe('');
+  });
+
+  it('does not go back on a kitchen’s menu by itself', () => {
+    const { state, baseline } = stateOf(sizes([size({ option1: 'Half' }), size({ option1: 'Full', active: false })]));
+    const filled = fillUncounted(state, baseline);
+    expect(isDirty(filled, baseline)).toBe(false);
+    expect(toRequest(filled, baseline).cells).toEqual([{ option1: 'Half' }]);
+  });
+});
+
+/** QA, 29 Dec 2026 — A counted size 30 as 20 while B, still seeing 9, saved 8: B was told it was saved, and A's 20 was lost. */
+describe('two people change the sizes of one product', () => {
+  const nine = sizes([size({ option1: '30', stock: 9 }), size({ option1: '32', stock: 5 }), size({ option1: '34', stock: 7 })]);
+  const key = (s: string) => cellKey(s, null);
+  const typed = (counts: Record<string, string>) => {
+    const { state, baseline } = stateOf(nine);
+    for (const [s, n] of Object.entries(counts)) state.counts[key(s)] = n;
+    return { state, baseline };
+  };
+  const now = (over: Record<string, Partial<Size>>, version = 'v1'): ProductSizes => ({ ...nine, version, variants: nine.variants.map((v) => ({ ...v, ...over[v.option1] })) });
+
+  it('a save says which count the screen showed, for the sizes it counts or takes off sale, and for no other', () => {
+    const { state, baseline } = typed({ '30': '8', '34': '' });
+    expect(toRequest(state, baseline).seen).toEqual([
+      { variantId: 'id-34-', stock: 7 },
+      { variantId: 'id-30-', stock: 9 },
+    ]);
+    const untouched = stateOf(nine);
+    expect(toRequest(untouched.state, untouched.baseline)).not.toHaveProperty('seen');
+  });
+
+  it('what was typed stays, a box not touched shows the new number, and the size both changed is named', () => {
+    const { state, baseline } = typed({ '30': '8', '32': '6' });
+    const next = putOnTop(state, baseline, now({ '30': { stock: 20 }, '34': { stock: 3 } }));
+    expect(next.state.counts).toEqual({ [key('30')]: '8', [key('32')]: '6', [key('34')]: '3' });
+    expect(next.clashes).toEqual([{ key: key('30'), label: '30', kind: 'count', count: 20 }]);
+    // The next save is made from the new number, so it goes through on purpose.
+    expect(toRequest(next.state, next.baseline).seen).toContainEqual({ variantId: 'id-30-', stock: 20 });
+    expect(toRequest(next.state, next.baseline).cells).toEqual([{ option1: '30', stock: 8 }, { option1: '32', stock: 6 }, { option1: '34' }]);
+  });
+
+  it('a save whose answer was lost: everything is already there, so nothing is left to save', () => {
+    const { state, baseline } = typed({ '30': '20', '34': '' });
+    const next = putOnTop(state, baseline, now({ '30': { stock: 20 }, '34': { active: false } }, 'v2'));
+    expect(next.clashes).toEqual([]);
+    expect(isDirty(next.state, next.baseline)).toBe(false);
+  });
+
+  it('a size put off sale by the other person: not touched here, it is off here too; counted here, it is named', () => {
+    const off = now({ '34': { active: false } }, 'v2');
+    const elsewhere = typed({ '30': '8' });
+    const a = putOnTop(elsewhere.state, elsewhere.baseline, off);
+    expect(a.clashes).toEqual([]);
+    expect(toRequest(a.state, a.baseline).cells.map((c) => c.option1)).toEqual(['30', '32']);
+    const here = typed({ '34': '6' });
+    expect(putOnTop(here.state, here.baseline, off).clashes).toEqual([{ key: key('34'), label: '34', kind: 'off' }]);
+  });
+
+  it('a size taken off sale here whose count moved: the box stays blank and the new count is named', () => {
+    const { state, baseline } = typed({ '34': '' });
+    const next = putOnTop(state, baseline, now({ '34': { stock: 12 } }));
+    expect(willRetire(next.state, next.baseline).map((s) => s.option1)).toEqual(['34']);
+    expect(next.clashes).toEqual([{ key: key('34'), label: '34', kind: 'count', count: 12 }]);
+  });
+
+  it('both add sizes: every size is there, and one both added is named', () => {
+    const mine = addAxisValues(typed({}).state, 0, '36, 38').state;
+    mine.counts[key('36')] = '4';
+    mine.counts[key('38')] = '2';
+    const theirs = sizes([...nine.variants, size({ option1: '36', stock: 10 }), size({ option1: '40', stock: 1 })]);
+    const next = putOnTop(mine, stateOf(nine).baseline, theirs);
+    expect(next.state.axes[0]!.values).toEqual(['30', '32', '34', '36', '38', '40']);
+    expect(next.state.counts).toMatchObject({ [key('36')]: '4', [key('38')]: '2', [key('40')]: '1' });
+    expect(next.clashes).toEqual([{ key: key('36'), label: '36', kind: 'count', count: 10 }]);
+  });
+
+  it('the other person adds the first colour: what was typed goes with its size into that colour', () => {
+    const { state, baseline } = typed({ '30': '8' });
+    const coloured: ProductSizes = { ...nine, version: 'v2', axes: [...nine.axes, { name: 'Colour', values: ['Navy'] }], variants: nine.variants.map((v) => ({ ...v, option2: 'Navy' })) };
+    const next = putOnTop(state, baseline, coloured);
+    expect(toRequest(next.state, next.baseline).cells).toEqual([
+      { option1: '30', option2: 'Navy', stock: 8 },
+      { option1: '32', option2: 'Navy' },
+      { option1: '34', option2: 'Navy' },
+    ]);
+    expect(next.clashes).toEqual([]);
+  });
+
+  it('a price both changed is named with what it is now; one only the other person changed is taken', () => {
+    const start = stateOf(nine);
+    const state = setPriceText(start.state, start.baseline, '30', '899');
+    const next = putOnTop(state, start.baseline, now({ '30': { priceMinor: '99900' }, '32': { priceMinor: '50000' } }, 'v2'));
+    expect(next.state.prices[rowKey('30')]).toBe('899');
+    expect(next.state.prices[rowKey('32')]).toBe('500');
+    expect(next.clashes).toEqual([{ key: rowKey('30'), label: '30', kind: 'price', priceMinor: '99900' }]);
+    expect(toRequest(next.state, next.baseline).cells[0]).toEqual({ option1: '30', priceMinor: 89_900 });
+  });
+});
+
+/**
+ * Review, 29 Dec 2026 — 34 is a size in the list that no size uses yet. One person took it out while the other typed 5 in it, or took it
+ * out while the other changed a price: the refused save put theirs in place, and said "All changes saved" with nothing written.
+ */
+describe('a change to the list of sizes is not dropped by a refused save', () => {
+  const key = (s: string) => cellKey(s, null);
+  const list = (values: string[], over: Partial<Size> = {}, more: Size[] = [], version = 'v2'): ProductSizes => ({
+    ...sizes([size({ option1: '30', stock: 9, ...over }), size({ option1: '32', stock: 5 }), ...more]),
+    axes: [{ name: 'Size', values }],
+    version,
+  });
+  const open = () => stateOf(list(['30', '32', '34', '36'], {}, [], 'v1'));
+  const values = (s: GridState) => s.axes[0]!.values;
+
+  it('a count typed in a size the other person took out: the size stays, in its place, with the count, to be saved', () => {
+    const { state, baseline } = open();
+    state.counts[key('34')] = '5';
+    const next = putOnTop(state, baseline, list(['30', '32', '36']));
+    expect(values(next.state)).toEqual(['30', '32', '34', '36']);
+    expect(isDirty(next.state, next.baseline)).toBe(true);
+    expect(toRequest(next.state, next.baseline).cells).toContainEqual({ option1: '34', stock: 5 });
+    expect(next.clashes).toEqual([{ key: key('34'), label: '34', kind: 'gone' }]);
+  });
+
+  it('a size the other person took out is named when nothing was typed in it too, and a colour like a size', () => {
+    const { state, baseline } = open();
+    state.counts[key('30')] = '8';
+    const next = putOnTop(state, baseline, list(['30', '32', '36']));
+    expect(values(next.state)).toEqual(['30', '32', '36']);
+    expect(next.clashes).toEqual([{ key: key('34'), label: '34', kind: 'gone' }]);
+  });
+
+  it('the same for a price typed on it, and when this person changed the list too', () => {
+    const start = open();
+    const priced = setPriceText(start.state, start.baseline, '34', '899');
+    expect(values(putOnTop(priced, start.baseline, list(['30', '32', '36'])).state)).toContain('34');
+    const mine = addAxisValues(start.state, 0, '38').state;
+    mine.counts[key('34')] = '5';
+    mine.counts[key('38')] = '2';
+    // 36 was touched by nobody here: the other person's removal of it holds.
+    expect(values(putOnTop(mine, start.baseline, list(['30', '32'])).state)).toEqual(['30', '32', '34', '38']);
+  });
+
+  it('a size this person took out stays out while the other changed a price, and is still to be saved', () => {
+    const { state, baseline } = open();
+    const next = putOnTop(removeValue(state, 0, '34'), baseline, list(['30', '32', '34', '36'], { priceMinor: '99900' }));
+    expect(values(next.state)).toEqual(['30', '32', '36']);
+    expect(next.state.prices[rowKey('30')]).toBe('999');
+    expect(next.clashes).toEqual([]);
+    expect(isDirty(next.state, next.baseline)).toBe(true);
+  });
+
+  it('a size this person took out and the other has counted: it is back with its count, and said', () => {
+    const { state, baseline } = open();
+    const next = putOnTop(removeValue(state, 0, '34'), baseline, list(['30', '32', '34', '36'], {}, [size({ option1: '34', stock: 4 })]));
+    expect(values(next.state)).toContain('34');
+    expect(next.state.counts[key('34')]).toBe('4');
+    expect(next.clashes).toEqual([{ key: key('34'), label: '34', kind: 'stays' }]);
+  });
+
+  it('both took it out: that is done, with nothing to save and nothing to say', () => {
+    const { state, baseline } = open();
+    const next = putOnTop(removeValue(state, 0, '34'), baseline, list(['30', '32', '36']));
+    expect(next.clashes).toEqual([]);
+    expect(isDirty(next.state, next.baseline)).toBe(false);
+  });
+
+  it('a colour is a value like any other: one typed in is kept, one taken out stays out', () => {
+    const two = (colours: string[], version: string): ProductSizes => ({
+      ...sizes([size({ option1: 'S', option2: 'Navy', stock: 3 })]),
+      axes: [{ name: 'Size', values: ['S'] }, { name: 'Colour', values: colours }],
+      version,
+    });
+    const { state, baseline } = stateOf(two(['Navy', 'White', 'Red'], 'v1'));
+    const mine = removeValue(state, 1, 'Red');
+    mine.counts[cellKey('S', 'White')] = '6';
+    const next = putOnTop(mine, baseline, two(['Navy', 'Red'], 'v2'));
+    expect(next.state.axes[1]!.values).toEqual(['Navy', 'White']);
+    expect(toRequest(next.state, next.baseline).cells).toContainEqual({ option1: 'S', option2: 'White', stock: 6 });
+    expect(next.clashes).toEqual([{ key: cellKey('', 'White'), label: 'White', kind: 'gone' }]);
+  });
+});
+
+/**
+ * Review, 29 Dec 2026 — a dish with two options (the only grid with a price box) and a size off sale: its box is blank, so a price typed
+ * on its row was not sent, and the page said "All changes saved".
+ */
+describe('a price typed on a row whose size is off sale', () => {
+  const loaded = sizes(
+    [size({ option1: 'Half', option2: 'Veg', priceMinor: '20000' }), size({ option1: 'Full', option2: 'Veg', priceMinor: '34000', active: false })],
+    [{ name: 'Size', values: ['Half', 'Full'] }, { name: 'Kind', values: ['Veg'] }],
+  );
+  const open = () => {
+    const { state, baseline } = stateOf(loaded);
+    return { state: fillUncounted(state, baseline), baseline };
+  };
+
+  it('is sent without a count, and the size stays off sale', () => {
+    const { state, baseline } = open();
+    const next = setCostText(setPriceText(state, baseline, 'Full', '360'), baseline, 'Full', '150');
+    const req = toRequest(next, baseline);
+    expect(req.cells).toEqual([
+      { option1: 'Half', option2: 'Veg' },
+      { option1: 'Full', option2: 'Veg', active: false, priceMinor: 36_000, costMinor: 15_000 },
+    ]);
+    expect(req).not.toHaveProperty('seen');
+  });
+
+  it('goes with a size taken off sale in the same save', () => {
+    const { state, baseline } = stateOf(sizes([size({ option1: 'S', stock: 3 }), size({ option1: 'L', stock: 7 })]));
+    const next = setPriceText({ ...state, counts: { ...state.counts, [cellKey('L', null)]: '' } }, baseline, 'L', '899');
+    expect(toRequest(next, baseline)).toMatchObject({ cells: [{ option1: 'S' }, { option1: 'L', active: false, priceMinor: 89_900 }], seen: [{ variantId: 'id-L-', stock: 7 }] });
+  });
+
+  it('is not a size on sale: a save with nothing else is still refused', () => {
+    const { state, baseline } = stateOf(sizes([size({ option1: 'L', stock: 7, active: false })]));
+    const next = setPriceText(state, baseline, 'L', '899');
+    expect(anyStocked(next, baseline)).toBe(false);
   });
 });

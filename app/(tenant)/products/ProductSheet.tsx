@@ -31,6 +31,7 @@ import { ExpiryPanel } from './ExpiryPanel';
 import { SalesPanel } from './SalesPanel';
 import { RecipePanel } from './RecipePanel';
 import { SizeStockRows } from './SizeStockRows';
+import { StockHistory } from './StockHistory';
 import { rememberSheet } from './shelf-fresh';
 import { stockTone } from './ProductsList';
 import { ShareOnWhatsAppButton } from '../components/ShareOnWhatsApp';
@@ -136,6 +137,14 @@ export function ProductSheet({
   const [typedCost, setTypedCost] = useState<Record<string, string>>({});
   const [pricesOpen, setPricesOpen] = useState(false);
   const [costFix, setCostFix] = useState(false);
+  /** The product as the list has it now, its sizes counted in. If it cannot be read, the one in hand: the list reads again on its next visit. */
+  const readAgain = async (saved: Product): Promise<Product> => {
+    const fresh = await api.productsAll(saved.locationId ?? branchId).then(
+      (all) => all.find((p) => p.id === saved.id),
+      () => undefined,
+    );
+    return fresh ?? saved;
+  };
   const reloadSizes = (id: string | null = productId): Promise<boolean> => {
     if (!id || !sizesOn || !counted) return Promise.resolve(false);
     return api.productSizes(id).then(
@@ -431,12 +440,7 @@ export function ProductSheet({
           // The product came back before its sizes existed (stock 0, no sizes): read it again so the list shows its
           // total and size count, not "Out of stock" (owner's check, 26 Dec 2026). If that read fails, the list's own
           // re-read on its next visit puts it right.
-          const madeId = saved.id;
-          const fresh = await api.productsAll(saved.locationId ?? branchId).then(
-            (all) => all.find((p) => p.id === madeId),
-            () => undefined,
-          );
-          if (fresh) saved = fresh;
+          saved = await readAgain(saved);
         } catch {
           openSizesAfter = true;
         }
@@ -465,7 +469,7 @@ export function ProductSheet({
           }
         } catch (err) {
           // What was typed stays: after the re-read, Save sends only the sizes that still differ (code review).
-          setPending(saved);
+          setPending(await readAgain(saved));
           setError(err instanceof ApiError && err.status < 500 ? err.message : t('sizePricesFailed'));
           if (!(await reloadSizes(saved.id))) applySaved(done);
           return;
@@ -474,6 +478,8 @@ export function ProductSheet({
         setTypedPrice({});
         setTypedCost({});
         setCostFix(false);
+        // `saved` came back before its sizes' prices did: the list's "Worth at selling price" is made from them (review, 29 Dec 2026).
+        saved = await readAgain(saved);
       }
       setName(saved.name);
       setPrice(String(Number(saved.priceMinor) / 100));
@@ -1101,6 +1107,7 @@ export function ProductSheet({
           <MoveSizesEntry product={product} onChanged={onSaved} />
           {/* Owner, 27 Dec 2026 — the stock by date stays here; the "Has an expiry date" switch is on Details. */}
           <ExpiryPanel product={product} onChanged={onSaved} part="dates" />
+          <StockHistory productId={product.id} stamp={product} />
         </div>
       ) : counted && part === 'stock' && product ? (
         <StockPanel

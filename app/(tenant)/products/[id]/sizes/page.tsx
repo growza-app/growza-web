@@ -22,9 +22,9 @@ export const metadata = screenTitle('Sizes');
  * answer every request here with a refusal, and a screen of controls that all fail is worse than no screen.
  */
 export default async function ProductSizesPage({ params }: { params: Promise<{ id: string }> }) {
-  // The same people who may see Products may see this; the API refuses the writes to anyone else.
-  await guardScreen('/products');
   const { id } = await params;
+  // The people who may change products; anyone else lands on Home.
+  await guardScreen(`/products/${encodeURIComponent(id)}/sizes`);
   const t = await getTranslations('products.sizes');
 
   let sizesOn = false;
@@ -72,7 +72,7 @@ export default async function ProductSizesPage({ params }: { params: Promise<{ i
           }
         />
         <div className="page-body">
-          {portions ? <PortionsList key={sizes.version} sizes={sizes} /> : <SizesGrid key={sizes.version} sizes={sizes} counted={counted} />}
+          {portions ? <PortionsList key={sizes.version} sizes={sizes} /> : <SizesGrid key={`${sizes.version}:${sizes.product.stock ?? ''}`} sizes={sizes} counted={counted} />}
           {marketplaceCodes ? (
             <div className="szg-codes-foot">
               <AppLink className="btn btn-ghost" href={`/products/${id}/codes`}>

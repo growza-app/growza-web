@@ -91,7 +91,7 @@ describe('the unmapped sizes are obvious (FR-05) and a retired size’s code is 
 
 describe('the screen', () => {
   it('is the Products screen’s: guarded the same, and bounced to Products when sizes are not switched on or the business has a diary (the API answers it 404)', () => {
-    expect(page).toContain("guardScreen('/products')");
+    expect(page).toContain("guardScreen(`/products/${encodeURIComponent(id)}/codes`)");
     expect(page).toContain("redirect('/products')");
     expect(page).toContain("shop = me.surface === 'shop'");
     expect(page).toContain('!sizesOn || !shop');

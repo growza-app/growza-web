@@ -1,13 +1,15 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../../lib/api';
+import AppLink from '../../../../shared/AppLink';
 import type { ProductSizes } from '../../../lib/api-types';
 import { formatMoney } from '../../../lib/format';
 import { codeHolder } from '../../../lib/product-match';
 import { autoFocusField } from '../../../../shared/a11y/soft-keyboard';
 import { IconArrowDown, IconArrowLeft, IconArrowRight, IconArrowUp, IconCheck, IconClose, IconPlus } from '../../../components/icons';
+import { LeaveAsk } from '../../../components/LeaveAsk';
 import { useWritable } from '../../../components/SessionProvider';
 import {
   addAxisValues,
@@ -26,8 +28,10 @@ import {
   MAX_VALUES,
   moveValue,
   norm,
+  offSale,
   PORTION_PRESET_GROUPS,
   problems,
+  putOnTop,
   removeSecondAxis,
   removeValue as dropValue,
   rowKey,
@@ -37,8 +41,10 @@ import {
   toRequest,
   willRetire,
   type Baseline,
+  type Clash,
   type GridState,
 } from './grid-model';
+import { rememberSheet } from '../../shelf-fresh';
 import { countProblem, MAX_COUNT, readNewCount } from '../../typed-count';
 
 const SWATCH_KEYS = new Set(['black', 'white', 'brown', 'navy', 'grey', 'gray', 'blue', 'red', 'green', 'beige', 'pink', 'yellow', 'orange', 'maroon', 'olive', 'cream']);
@@ -66,7 +72,7 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
   const writable = useWritable();
   const initial = useMemo(() => {
     const loaded = initialState(sizes);
-    return counted ? loaded : { ...loaded, state: fillUncounted(loaded.state) };
+    return counted ? loaded : { ...loaded, state: fillUncounted(loaded.state, loaded.baseline) };
   }, [sizes, counted]);
   const [state, setState] = useState<GridState>(initial.state);
   const [baseline, setBaseline] = useState<Baseline>(initial.baseline);
@@ -77,6 +83,35 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
   const [error, setError] = useState<string | null>(null);
   const [justSaved, setJustSaved] = useState(false);
   const [marked, setMarked] = useState<Set<string>>(new Set());
+  /** What somebody else changed under a number typed here, after a refused save: said in full above Save, and beside each box. */
+  const [clashes, setClashes] = useState<Clash[]>([]);
+  /**
+   * QA, 29 Dec 2026 — a product with 40 in stock and no sizes said "0 in stock", and only Save, after every count was typed, said the
+   * stock must be 0 first. Said now as the page opens, in place of boxes that could not be saved.
+   */
+  const [ownStock, setOwnStock] = useState(counted ? (sizes.product.stock ?? 0) : 0);
+  useEffect(() => {
+    if (ownStock === 0) return;
+    // Back from setting it to 0, the router may show the page it kept: ask for the count as it is now.
+    api.productSizes(sizes.product.id).then(
+      (s) => setOwnStock(s.product.stock ?? 0),
+      () => undefined,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sizes.product.id]);
+
+  /** A save refused for that stock: its words are brought onto the screen each time, as an error is. */
+  const [stockRefusals, setStockRefusals] = useState(0);
+  const ownStockRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (stockRefusals > 0) ownStockRef.current?.scrollIntoView({ block: 'center' });
+  }, [stockRefusals]);
+
+  /** With many sizes on a phone the words above Save are off the screen: they are brought onto it. */
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ block: 'center' });
+  }, [error]);
 
   const { rows, columns } = layout(state);
   const dirty = isDirty(state, baseline);
@@ -86,8 +121,7 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
   const retiring = willRetire(state, baseline);
   const locked: [Set<string>, Set<string>] = [lockedValues(baseline, 0), lockedValues(baseline, 1)];
   const secondLocked = baseline.sizes.some((s) => s.option2 !== null);
-  const firstCol = (state.axes[1]?.values.length ?? 0) > 0 ? state.axes[1]!.values[0]! : null;
-  const offSale = new Set(baseline.sizes.filter((s) => !s.active).map((s) => cellKey(s.option1, s.option2 ?? firstCol)));
+  const off = offSale(state, baseline);
   const names: [string, string] = [state.axes[0]?.name || DEFAULT_AXIS_NAMES[0], state.axes[1]?.name || DEFAULT_AXIS_NAMES[1]];
   /**
    * Owner's review, 26 Dec 2026 — the default option names are saved in English ("Size", "Colour"), so a Hindi screen read
@@ -111,7 +145,7 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
   }, [rows, columns, state.counts]);
 
   const edit = (change: (s: GridState) => GridState) => {
-    setState((s) => (counted ? change(s) : fillUncounted(change(s))));
+    setState((s) => (counted ? change(s) : fillUncounted(change(s), baseline)));
     setJustSaved(false);
     setError(null);
     setMarked(new Set());
@@ -156,6 +190,26 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
     setMarked(new Set(keys));
   };
 
+  /** "Size 30 is now 20. Look again before you save." — three sizes by name at most, so it is read. */
+  const clashWords = (all: readonly Clash[], left: boolean): string => {
+    if (all.length === 0) return t('changedKept');
+    // The sizes somebody took out are said together, first.
+    const gone = all.filter((c) => c.kind === 'gone');
+    const rest = all.filter((c) => c.kind !== 'gone').slice(0, 3);
+    const more = all.length - Math.min(gone.length, 3) - rest.length;
+    const each = rest.map((c) => {
+      if (c.kind === 'off') return t('offNow', { name: c.label });
+      if (c.kind === 'stays') return t('staysNow', { name: c.label });
+      if (c.kind === 'price') return t('priceNow', { name: c.label, price: formatMoney(c.priceMinor ?? sizes.product.priceMinor) });
+      return t('countNow', { name: c.label, count: c.count });
+    });
+    const goneWords =
+      gone.length > 0
+        ? t('goneNow', { name: gone.slice(0, 3).map((c) => c.label).join(', ') })
+        : '';
+    return [goneWords, ...each, more > 0 ? t('moreNow', { count: more }) : '', left ? t('lookAgain') : ''].filter(Boolean).join(' ');
+  };
+
   const save = async () => {
     if (busy || !dirty || badCount) return;
     const bad = problems(state);
@@ -170,23 +224,37 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
     try {
       const saved = await api.saveSizeGrid(sizes.product.id, toRequest(state, baseline));
       const next = initialState(saved);
-      setState(counted ? next.state : fillUncounted(next.state));
+      setState(counted ? next.state : fillUncounted(next.state, next.baseline));
       setBaseline(next.baseline);
+      setClashes([]);
+      setOwnStock(0);
       setJustSaved(true);
       setNote(null);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409 && err.field === 'version') {
-        // Someone else changed the sizes: show what is there now, keep nothing half-applied, and say so.
+      if (err instanceof ApiError && err.status === 409 && (err.field === 'version' || err.field === 'counts')) {
+        // Someone else changed the sizes: nothing was saved. Show what is there now under what was typed here, and say what changed.
         const current = (err.body as { current?: ProductSizes } | undefined)?.current;
         if (current) {
-          const next = initialState(current);
-          setState(counted ? next.state : fillUncounted(next.state));
+          const next = putOnTop(state, baseline, current);
+          setState(counted ? next.state : fillUncounted(next.state, next.baseline));
           setBaseline(next.baseline);
-          setError(t('changedUnder'));
+          setClashes(next.clashes);
+          // Saved is said only when all that was asked for is there: this very save had gone through and only its answer was lost, or
+          // the other person did the same. A change that could not be kept is said, with nothing left to save too.
+          const left = isDirty(next.state, next.baseline);
+          if (left || next.clashes.length > 0) setError(clashWords(next.clashes, left));
+          else setJustSaved(true);
         } else {
           // No copy of what is there now to show: reload, so the next save is made from the sizes as they are.
           window.location.reload();
         }
+      } else if (err instanceof ApiError && err.status === 409 && err.field === 'stock') {
+        // Stock came onto the product itself while the sizes were typed: they stay, with how to clear it.
+        const held = (err.body as { stock?: number } | undefined)?.stock;
+        if (held) {
+          setOwnStock(held);
+          setStockRefusals((n) => n + 1);
+        } else setError(err.message);
       } else if (err instanceof ApiError && err.status < 500) {
         const holder = codeHolder(err);
         const cell = (err.body as { cell?: string } | undefined)?.cell;
@@ -383,24 +451,61 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
     );
   };
 
+  const blocked = ownStock !== 0 && rows.length === 0;
+  const ownStockNote =
+    ownStock !== 0 ? (
+      <section className="szg-card szg-own-stock" aria-labelledby="szg-own-stock">
+        <h2 id="szg-own-stock" className="szg-title">
+          {t('ownStockTitle', { count: ownStock })}
+        </h2>
+        <p className="szg-own-stock-text">{t('ownStockWhy')}</p>
+        {writable ? (
+          <>
+            <p className="szg-own-stock-text">{t('ownStockHow')}</p>
+            {blocked ? null : (
+              <p id="szg-own-stock-lost" className="szg-own-stock-text is-warn">
+                {t('ownStockLost')}
+              </p>
+            )}
+            <AppLink className="btn szg-own-stock-open" href="/products" aria-describedby={blocked ? undefined : 'szg-own-stock-lost'} onClick={() => rememberSheet(sizes.product.id)}>
+              {t('ownStockOpen')}
+            </AppLink>
+          </>
+        ) : null}
+      </section>
+    ) : null;
+
+  const summary = (
+    <div className="szg-summary-bar">
+      <div className="szg-summary-main">
+        <span className="szg-summary-product">{sizes.product.name}</span>
+        {counted ? <span className="szg-summary-price">{t('basePriceLabel', { price: formatMoney(sizes.product.priceMinor) })}</span> : null}
+        {seesCost ? (
+          <span className="szg-summary-price">{sizes.product.costMinor ? t('baseCostLabel', { cost: formatMoney(sizes.product.costMinor) }) : t('baseCostNone')}</span>
+        ) : null}
+      </div>
+      <div className="szg-summary-pills">
+        {blocked ? null : <span className="szg-summary-pill">{t('summarySizes', { count: rows.length })}</span>}
+        {colourValues.length > 0 ? (
+          <span className="szg-summary-pill">{t('summaryColours', { count: colourValues.length })}</span>
+        ) : null}
+        {counted ? <span className="szg-summary-pill is-stock">{t('summaryUnits', { count: blocked ? ownStock : grandTotal })}</span> : null}
+      </div>
+    </div>
+  );
+  if (blocked) {
+    return (
+      <div className="szg-page">
+        {summary}
+        {ownStockNote}
+      </div>
+    );
+  }
+
   return (
     <div className="szg-page">
-      <div className="szg-summary-bar">
-        <div className="szg-summary-main">
-          <span className="szg-summary-product">{sizes.product.name}</span>
-          {counted ? <span className="szg-summary-price">{t('basePriceLabel', { price: formatMoney(sizes.product.priceMinor) })}</span> : null}
-          {seesCost ? (
-            <span className="szg-summary-price">{sizes.product.costMinor ? t('baseCostLabel', { cost: formatMoney(sizes.product.costMinor) }) : t('baseCostNone')}</span>
-          ) : null}
-        </div>
-        <div className="szg-summary-pills">
-          <span className="szg-summary-pill">{t('summarySizes', { count: rows.length })}</span>
-          {colourValues.length > 0 ? (
-            <span className="szg-summary-pill">{t('summaryColours', { count: colourValues.length })}</span>
-          ) : null}
-          {counted ? <span className="szg-summary-pill is-stock">{t('summaryUnits', { count: grandTotal })}</span> : null}
-        </div>
-      </div>
+      <LeaveAsk when={dirty} />
+      {summary}
 
       <div className="szg-options-grid">
         {optionCard(0)}
@@ -505,19 +610,24 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
                       const val = state.counts[key] ?? '';
                       const problem = countProblem(val);
                       const errId = `szg-count-err-${at}-${columns.indexOf(col)}`;
+                      const offSize = off.get(key);
+                      const offId = `szg-off-${at}-${columns.indexOf(col)}`;
+                      // Gone once the box says the same as the shelf.
+                      const clash = clashes.find((c) => c.key === key && c.kind !== 'stays' && c.kind !== 'gone' && (c.kind === 'count' ? val.trim() === '' || readNewCount(val) !== c.count : val.trim() !== ''));
+                      const clashId = `szg-now-${at}-${columns.indexOf(col)}`;
+                      const said = [problem !== null ? errId : '', clash ? clashId : '', offSize ? offId : ''].filter(Boolean).join(' ');
                       return (
                         <td key={key}>
                           <input
                             type="text"
                             inputMode="numeric"
                             pattern="[0-9]*"
-                            className={`szg-input ${offSale.has(key) ? 'is-off' : ''} ${(readNewCount(val) ?? 0) > 0 ? 'is-stocked' : ''}`}
+                            className={`szg-input ${offSize ? 'is-off' : ''} ${(readNewCount(val) ?? 0) > 0 ? 'is-stocked' : ''}`}
                             value={val}
                             placeholder="—"
                             aria-label={t('countOf', { name: cellLabel(row, col) })}
                             aria-invalid={problem !== null || undefined}
-                            aria-describedby={problem !== null ? errId : undefined}
-                            title={offSale.has(key) ? t('offSale') : undefined}
+                            aria-describedby={said || undefined}
                             disabled={!writable}
                             onChange={(e) => setCount(key, e.target.value)}
                           />
@@ -525,6 +635,23 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
                             <span id={errId} className="field-error szg-count-error" role="alert">
                               {countWords(problem)}
                             </span>
+                          ) : null}
+                          {clash ? (
+                            <span id={clashId} className="szg-cell-note is-changed">
+                              {clash.kind === 'count' ? t('boxNow', { count: clash.count }) : t('boxOffNow')}
+                            </span>
+                          ) : null}
+                          {offSize ? (
+                            <>
+                              <span id={offId} className="szg-cell-note">
+                                {t('offWords', { count: offSize.stock })}
+                              </span>
+                              {writable ? (
+                                <button type="button" className="btn btn-ghost szg-sell-again" aria-label={t('sellAgainOf', { name: cellLabel(row, col) })} onClick={() => setCount(key, String(offSize.stock))}>
+                                  {t('sellAgain')}
+                                </button>
+                              ) : null}
+                            </>
                           ) : null}
                         </td>
                       );
@@ -577,8 +704,13 @@ export function SizesGrid({ sizes, counted = true }: { sizes: ProductSizes; coun
           {t('retiring', { count: retiring.length })}
         </p>
       ) : null}
+      {ownStockNote ? (
+        <div ref={ownStockRef} role="alert">
+          {ownStockNote}
+        </div>
+      ) : null}
       {error ? (
-        <p className="szg-error" role="alert">
+        <p ref={errorRef} className="szg-error" role="alert">
           {error}
         </p>
       ) : null}

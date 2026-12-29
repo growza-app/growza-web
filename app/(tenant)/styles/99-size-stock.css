@@ -12,6 +12,11 @@
   gap: var(--sp-3);
 }
 
+/* The last size card and "Set up sizes" touched on a phone (QA, 29 Dec 2026). */
+.pss + .prd-sizes-open {
+  margin-top: var(--sp-4);
+}
+
 .pss-head {
   display: flex;
   align-items: baseline;
@@ -73,17 +78,19 @@
   min-height: 3rem;
 }
 
+/* QA, 29 Dec 2026 — a long size name ("Extra long 46 inch") wraps beside its count; unshrunk, it pushed + off a 344px screen. */
 .pss-size {
-  flex: none;
+  flex: 0 1 auto;
   min-width: 2.5rem;
   font-size: var(--fs-5);
   font-weight: 700;
   overflow-wrap: anywhere;
 }
 
+/* As wide as its words at least: a long name beside it left "9 left" 12px. */
 .pss-count {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 auto;
+  min-width: min-content;
   min-height: 2.75rem;
   display: flex;
   align-items: center;
@@ -282,11 +289,6 @@ button.pss-count strong {
 /* Owner, 26 Dec 2026 — the add form's count per size: the same row, with a box between − and + to type a number. */
 .prd-new-counts .pss-rows {
   margin-top: var(--sp-1);
-}
-
-/* QA, 29 Dec 2026 — a long size name ("Extra long 46 inch") wraps beside its count; unshrunk, it pushed + off a 344px screen. */
-.prd-new-counts .pss-size {
-  flex: 0 1 auto;
 }
 
 .prd-new-count-step {

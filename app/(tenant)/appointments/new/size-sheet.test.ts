@@ -100,6 +100,13 @@ describe('a size sold out or retired meanwhile (AC-02)', () => {
     expect(payFlow).toContain('?.variantId === \'string\'');
   });
 
+  it('and names the product and size on the bill and says to take it off (QA, 29 Dec 2026)', () => {
+    expect(payFlow).toMatch(/const refusedLine = sizeRefused \? lines\.find\(\(l\) => l\.product\?\.variantId === /);
+    expect(payFlow).toContain("ts('refused', { name: refusedLine })");
+    expect(en.payFlow.size.refused).toBe('{name} is sold out or off sale now. Take it off the bill.');
+    expect(hi.payFlow.size.refused).toContain('{name}');
+  });
+
   it('a refusal on products reads the shelf again, so the sizes shown are the ones there', () => {
     expect(payFlow).toMatch(/e\.field === 'products'\) void api\.products\(location\)\.then\(setProducts\)/);
   });

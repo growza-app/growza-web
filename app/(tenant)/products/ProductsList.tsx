@@ -89,9 +89,12 @@ export const stockTone = (p: Pick<Product, 'stock' | 'lowStockAt' | 'active'> & 
 const lowWords = (p: Product, t: (k: 'lowStock' | 'sizesShort', v: Record<string, number>) => string): string =>
   p.lowStockAt > 0 && p.stock <= p.lowStockAt ? t('lowStock', { n: p.stock }) : t('sizesShort', { n: p.stock, count: sizesShort(p) });
 
-/** What the shelf is worth at the shelf price, counting only what is actually there. */
-export const shelfWorthMinor = (rows: readonly Pick<Product, 'stock' | 'priceMinor' | 'active'>[]): number =>
-  rows.reduce((sum, p) => sum + (p.active && p.stock > 0 ? p.stock * Number(p.priceMinor) : 0), 0);
+/**
+ * What the shelf is worth at the shelf price, counting only what is actually there. A product with sizes is worth its sizes, each at
+ * its own price (QA, 29 Dec 2026: Small ₹1,000 x 1 and Large ₹3,000 x 2 said ₹3,000).
+ */
+export const shelfWorthMinor = (rows: readonly (Pick<Product, 'stock' | 'priceMinor' | 'active'> & Partial<Pick<Product, 'sizesWorthMinor'>>)[]): number =>
+  rows.reduce((sum, p) => sum + (p.active ? Number(p.sizesWorthMinor ?? Math.max(0, p.stock) * Number(p.priceMinor)) : 0), 0);
 
 /** Retail QA, 25 Dec 2026 — the shelf's two worth figures in whole rupees: "₹6,15,839.10" beside "₹9,77,815" read as two kinds of number. */
 export const wholeRupees = (minor: number | string): number => Math.round(Number(minor) / 100) * 100;
@@ -384,11 +387,12 @@ export function ProductsList({
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
   useEffect(() => {
-    if (firstShelfOfLoad()) return;
-    // Owner, 26 Dec 2026 — back from the Sizes page, the product it was opened from is open again, on its Stock tab.
+    // Owner, 26 Dec 2026 — back from the Sizes page, the product it was opened from is open again, on its Stock tab. Before the
+    // first-list check: a Sizes page opened by its address and then "Open its stock" makes this the first list (29 Dec 2026).
     const back = takeSheet();
     const from = back ? rowsRef.current.find((p) => p.id === back) : undefined;
     if (from) openDish(from, 'stock');
+    if (firstShelfOfLoad()) return;
     const asked = rowsRef.current;
     api.productsAll(branchId).then(
       (next) => {
