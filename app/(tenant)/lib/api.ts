@@ -4,6 +4,7 @@
 // it to the API. One origin means the app works identically over localhost, a
 // LAN IP, or an HTTPS tunnel, with no port juggling or mixed-content blocking
 // (the latter is what a PWA install over HTTPS requires).
+import { withinAnswerLimit } from './answer-limit';
 import type { ReturnLine } from './return-line';
 import type { AlertKind, DeviceSubscription } from './push-alerts';
 import { announceOrdersChanged, changesOrders } from './orders-changed';
@@ -480,7 +481,7 @@ function sellersParams(q: SellersQuery): string {
 
 /* ---- Reports (GRW-48) ------------------------------------------------- */
 
-async function send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
+async function send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await apiFetch(`${API_URL}${path}`, {
     method,
     headers: {
@@ -488,6 +489,7 @@ async function send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string
       ...(await authHeaders()),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
+    ...(signal ? { signal } : {}),
   });
   if (res.status === 409) {
     // Read once: the body is consumed by `extractError`, so it hands back what it parsed (GRW-442).
@@ -575,6 +577,8 @@ export function countFilters(filters: ReportFilters): number {
 }
 
 const post = <T>(path: string, body: unknown) => send<T>('POST', path, body);
+/** A sale or a payment: the till stops waiting after `ANSWER_LIMIT_MS`. */
+const postInTime = <T>(path: string, body: unknown) => withinAnswerLimit((signal) => send<T>('POST', path, body, signal));
 const patch = <T>(path: string, body: unknown) => send<T>('PATCH', path, body);
 // PUT, not PATCH: an attendance row is identified by (provider, date), so the
 // same request twice has to mean the same thing (GRW-170).
@@ -1878,8 +1882,11 @@ export const api = {
       confirmLargeAmount?: boolean;
       /** Jira GRW-725 — why the owner gives the whole bill free. Only an owner may, and only with one (3–200 letters). */
       discountReason?: string;
+      /** QA 2026-12-29 — this payment's key: sent again under it, the same payment is answered as taken. */
+      idempotencyKey?: string;
     },
-  ) => post<CheckoutResponse>(`/api/v1/appointments/${appointmentId}/checkout`, args),
+    // QA 2026-12-29 — `replayed`: this payment was taken before, at `paidAt`; nothing was taken now.
+  ) => postInTime<CheckoutResponse & { replayed?: boolean; paidAt?: string }>(`/api/v1/appointments/${appointmentId}/checkout`, args),
   /**
    * Jira GRW-219 — move a booking to another time.
    *
@@ -2038,7 +2045,7 @@ export const api = {
       // The route refuses to guess: exactly one of these (GRW-293). A named stylist only when paying a token (GRW-403).
     } & ({ noStylist: true; schedulableId?: never } | { schedulableId: string; noStylist?: never }),
   ) =>
-    post<{
+    postInTime<{
       appointmentId: string;
       /** Jira GRW-403 — the token paid, or the one this sale was given. */
       tokenNo: number | null;
@@ -2060,6 +2067,8 @@ export const api = {
       /** Jira GRW-716 — an offline order's token ("A12"; `tokenNo` is then null), and whether it was flagged for the owner. */
       offlineToken?: string;
       sentLate?: boolean;
+      /** QA 2026-12-29 — this key had saved the bill before, at `startAt`: nothing was sold now. */
+      replayed?: boolean;
     }>('/api/v1/counter-sales', input),
   /** Jira GRW-716 — this till's letter at its branch, so it can keep billing if the internet drops. */
   registerTill: (location: string, deviceKey: string) => post<{ letter: string }>('/api/v1/till-devices', { location, deviceKey }),
@@ -2080,9 +2089,11 @@ export const api = {
       discountReason?: string;
       /** Jira GRW-735 — a coupon typed at payment; never sent with `discountMinor` (the larger is kept, BR-01). */
       couponCode?: string;
+      /** QA 2026-12-29 — the same when the payment is sent again (`settleOnce`). */
+      idempotencyKey?: string;
     },
   ) =>
-    post<{
+    postInTime<{
       saleId: string;
       paymentMode: PaymentMode;
       paidAmountMinor: number;

@@ -124,11 +124,12 @@ export function PaymentDone({
 
   // Said, chimed and felt, once, as the screen arrives. The sound box owners trust says the amount; so does this.
   // Read from storage here rather than from `sound`, which is still its default on the first render.
-  // Once per sale, however often React mounts the screen (dev mode mounts it twice on purpose).
-  const said = useRef<string | null>(null);
+  // Once per sale, however often React mounts the screen (dev mode mounts it twice on purpose) — and one screen is one sale: a
+  // bill kept on this device changes its id here when it is sent (QA 2026-12-29).
+  const said = useRef(false);
   useEffect(() => {
-    if (said.current === appointmentId) return;
-    said.current = appointmentId;
+    if (said.current) return;
+    said.current = true;
     if (!(soundProp ?? soundIsOn())) return;
     buzz(BUZZ.done);
     chime();
@@ -166,6 +167,11 @@ export function PaymentDone({
    */
   const [billNow, setBillNow] = useState(bill);
   const [earnedLate, setEarnedLate] = useState(0);
+  // QA 2026-12-29 — another bill from the till is the same sale sent since: its number is on it, and a client can be kept on it now.
+  useEffect(() => {
+    setBillNow(bill);
+    setKept(null);
+  }, [bill]);
   const keepClient = async (typed: string): Promise<ReceiptRow[] | null> => {
     if (kept) return null;
     setKept('saving');

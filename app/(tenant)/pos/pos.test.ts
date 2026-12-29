@@ -176,8 +176,8 @@ describe('the POS screen', () => {
     expect(payFlow).toContain('guideMode');
     expect(payFlow).toContain('guideReady');
     expect(payFlow).toContain("t('desk.needPaymentMode')");
-    // Owner, 2026-11-03 — `&& lines.length > 0`: with nothing to clear, Back goes Home instead of nowhere.
-    expect(payFlow).toContain('if (productsOnly && lines.length > 0) {\n      nextCustomer();\n      return;\n    }');
+    // Owner, 2026-11-03 — with nothing to clear, Back goes Home instead of nowhere. QA 2026-12-29 — only a paid bill is cleared.
+    expect(payFlow).toContain("if (productsOnly && lines.length > 0 && (addingTo || step === 'done')) {\n      nextCustomer();\n      return;\n    }");
     expect(posBill).toContain('pos-bill-stepper');
     expect(css).toContain('.pos-shell.is-fullscreen');
     expect(css).toContain('.pos-cat-pills-wrap');
@@ -188,7 +188,7 @@ describe('the POS screen', () => {
   it('gives Back somewhere to arrive when there is no bill to clear', () => {
     // Owner, 2026-11-03 — reported as "the Sell back button is not working". It cleared the bill, and on an
     // empty till that clears nothing and goes nowhere, so an arrow at the top of the screen looked broken.
-    expect(src('../appointments/new/PayFlow.tsx')).toContain('if (productsOnly && lines.length > 0) {');
+    expect(src('../appointments/new/PayFlow.tsx')).toContain('if (productsOnly && lines.length > 0 && (');
   });
 
   it('gives every control on the Queue board a 44px target', () => {
@@ -363,7 +363,7 @@ describe('the POS screen', () => {
     expect(payFlow).toContain('setQueuedBanner({ tokenNo, amountMinor: paidMinor, saleId: result.appointmentId, kot: result.kot, channel })');
     expect(payFlow).toContain('pos-charge-queued');
     expect(client).toContain('settleAndCompleteToken');
-    expect(client).toContain('const settled = await api.settleCounterSale(tk.id, {');
+    expect(client).toContain('const settled = await settleOnce(tk.id, {');
     expect(client).toContain('QueueTokenPayScreen');
     expect(client).toContain('setSettledReceipt({');
     // A table's receipt returns to the tables; Pickup's says how many still wait ("Back to pickup (2)", owner 2026-11-23).

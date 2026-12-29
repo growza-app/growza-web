@@ -1,3 +1,4 @@
+import { stopHolding } from './held-bills';
 import { SIGN_IN_PATH } from './session-policy';
 
 /**
@@ -17,6 +18,7 @@ import { SIGN_IN_PATH } from './session-policy';
  * where `refresh()` only approximates it.
  */
 export async function signOut(): Promise<void> {
+  stopHolding(); // before the clear below: the page parks an unanswered bill as it closes
   try {
     await fetch('/api/v1/auth/logout', { method: 'POST' });
   } catch {

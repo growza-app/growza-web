@@ -368,7 +368,7 @@ describe('Record payment in three taps', () => {
     // A sale is taken at one counter, so the picker offers branches and never "All".
     expect(routes).toMatch(/const ONE_BRANCH_ONLY = \[[^\]]*'\/appointments\/new'\]/);
     // A service and a stylist belong to ONE branch, so a bill built at the old one cannot follow.
-    expect(flow).toMatch(/if \(token \|\| branchWas\.current === location\) return;\s*branchWas\.current = location;\s*setLines\(\[\]\);/);
+    expect(flow).toMatch(/if \(token \|\| branchWas\.current === location\) return;[\s\S]{0,200}branchWas\.current = location;\s*setLines\(\[\]\);/);
     expect(flow).toMatch(/setStylistId\(null\);/);
     // A token's branch is the token's: it keeps the plain line and is never offered the picker.
     expect(flow).toMatch(/branchName \? <span className="pf-at">\{t\('at', \{ branch: branchName \}\)\}<\/span> : null/);
@@ -540,7 +540,7 @@ describe('Record payment in three taps', () => {
     // QA of the overnight stack (item 1) — points still being asked hold the tap rather than drop it (pay-tap-waits-for-the-quote.test.ts).
     expect(flow).toMatch(/if \(saving \|\| lines\.length === 0 \|\| freeBlock \|\| splitTooBig\) return;\s*felt\(BUZZ\.paid\);/);
     expect(done).toMatch(/if \(!\(soundProp \?\? soundIsOn\(\)\)\) return;\s*buzz\(BUZZ\.done\);/);
-    expect(done).toMatch(/if \(said\.current === appointmentId\) return;/);
+    expect(done).toMatch(/if \(said\.current\) return;\s*said\.current = true;/);
     // The person's own switch covers touch as well as sound; and a phone without `vibrate` is not an error.
     expect(flow).toMatch(/const felt = \(pattern: number \| readonly number\[\]\) => \{\s*if \(sound\) buzz\(pattern\);/);
     expect(feedback).toMatch(/navigator\.vibrate\?\.\(/);
@@ -650,13 +650,14 @@ describe('the stylist the screen is holding is one it is showing', () => {
  */
 describe('a bill paid two ways', () => {
   it('is one extra question, asked only by "Paid two ways": a first way and how much, then the next tile saves', () => {
-    expect(flow).toMatch(/className="pf-split-link" onClick=\{\(\) => setSplitting\(true\)\}/);
+    expect(flow).toMatch(/className="pf-split-link" onClick=\{startSplit\}/);
     expect(flow).toMatch(/if \(splitting && !firstWay\) \{\s*setSplitKeypad\(mode\);/);
     expect(flow).toMatch(/title=\{t\('split\.howMuch', \{ mode: modeWord\(splitKeypad\) \}\)\}/);
     // Enough for the whole bill is a bill paid one way: no split is held, the tap just pays.
     // Jira GRW-648 — against what is DUE, not what the bill comes to: reward points are not a way of paying,
     // so a first way that covers everything left is still the whole of it.
-    expect(flow).toMatch(/if \(minor >= dueMinor\) \{\s*setFirstWay\(null\);\s*void pay\(mode\);/);
+    // QA 2026-12-29 — exactly what is due; more is refused, and the wide till waits for Complete sale (lost-bill.test.ts, 10).
+    expect(flow).toMatch(/if \(minor === dueMinor\) \{\s*setFirstWay\(null\);/);
   });
   it('goes to the API as `payments`, the legs\' one word being the larger way, and the done screen says both', () => {
     expect(flow).toMatch(/const howPaid = ways\.length > 1 \? \{ paymentMode: mainMode, payments: ways \} : \{ paymentMode: mode \};/);

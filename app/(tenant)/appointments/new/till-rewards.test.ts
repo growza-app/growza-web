@@ -205,7 +205,8 @@ describe('what the client is told', () => {
   });
 
   it('says it on the done screen too, in the one sentence the desk reads out', () => {
-    expect(flow).toMatch(/result\.earnedPoints > 0 \? t\('rewards\.earnedDone', \{ points: result\.earnedPoints \}\) : null/);
+    expect(flow).toMatch(/earnedPoints > 0 \? t\('rewards\.earnedDone', \{ points: earnedPoints \}\) : null/);
+    expect(flow).toMatch(/summary: summaryOf\([^\n]*, result\.earnedPoints, /);
   });
 });
 

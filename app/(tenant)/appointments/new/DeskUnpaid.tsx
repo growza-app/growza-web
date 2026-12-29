@@ -40,6 +40,7 @@ export function DeskUnpaid({
   title,
   empty,
   still = false,
+  readAgain = 0,
 }: {
   location: string | null;
   timezone: string;
@@ -54,6 +55,8 @@ export function DeskUnpaid({
    * to a tap on who else is in today. The till keeps the tap — opening the next sale is its whole point.
    */
   still?: boolean;
+  /** Raised to have the list read again: a payment here failed, and may be taken. */
+  readAgain?: number;
 }) {
   const t = useTranslations('payFlow');
   const nv = useNewVisitCopy();
@@ -111,7 +114,7 @@ export function DeskUnpaid({
     return () => {
       gone = true;
     };
-  }, [location, timezone, currentTokenId, currentVisitId]);
+  }, [location, timezone, currentTokenId, currentVisitId, readAgain]);
 
   return (
     <section className="pf-wide-unpaid" aria-label={t('desk.unpaid')}>

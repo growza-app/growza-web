@@ -543,6 +543,14 @@ export const API_MESSAGES_HI: Record<string, string> = {
   'Those services are sold at different branches. Book them separately.': 'ये सेवाएँ अलग-अलग ब्रांच में दी जाती हैं। इन्हें अलग-अलग बुक करें।',
   'This booking is already closed, so it can\'t be changed.': 'यह बुकिंग बंद हो चुकी है, इसलिए इसे बदला नहीं जा सकता।',
   'This visit is already against a client': 'यह विज़िट पहले से किसी ग्राहक के नाम है',
+  'The system is busy. Wait a moment and try again.': 'सिस्टम अभी व्यस्त है। थोड़ी देर बाद फिर से कोशिश करें।',
+  'This bill was already saved, and then cancelled or returned. Look for it in Orders. For a new customer, start a new bill.': 'यह बिल पहले ही सेव हो चुका था, और बाद में रद्द या वापस किया गया। इसे ऑर्डर में देखें। नए ग्राहक के लिए नया बिल शुरू करें।',
+  'Someone else just took payment for this order.': 'इस ऑर्डर का भुगतान अभी किसी और ने ले लिया है।',
+  'Payment for this order was already taken, the way you first sent it. What you changed since was not saved. Open the bill to see how it was paid.': 'इस ऑर्डर का भुगतान पहले ही लिया जा चुका है, जैसा आपने पहली बार भेजा था। बाद में जो बदला, वह सेव नहीं हुआ। भुगतान कैसे हुआ, यह बिल में देखें।',
+  "This bill was already sent before you changed it. Look for it in today's bills. Then clear this bill and reload the page. If it was there, correct it there, or ring up only what you added. If it was not, ring it up again.": 'यह बिल बदलने से पहले भेजा जा चुका था। इसे आज के बिलों में देखें। फिर यह बिल हटाएँ और पेज फिर से खोलें। बिल वहाँ था, तो उसे वहीं ठीक करें, या सिर्फ़ वही बिल करें जो बाद में जोड़ा था। नहीं था, तो फिर से बिल करें।',
+  "This visit was already saved before you changed it, but not paid. Look for it in today's bookings. Then clear this bill and reload the page. If it was there, change it and take the payment there. If it was not, ring it up again.": 'यह विज़िट बदलने से पहले सेव हो चुकी थी, पर भुगतान नहीं हुआ था। इसे आज की बुकिंग में देखें। फिर यह बिल हटाएँ और पेज फिर से खोलें। विज़िट वहाँ थी, तो उसे वहीं बदलें और भुगतान लें। नहीं थी, तो फिर से बिल करें।',
+  "This order was already sent before you changed it. Open the table's bill. Then clear this order and reload the page. If it was there, send only what you added. If it was not, send it again.": 'यह ऑर्डर बदलने से पहले भेजा जा चुका था। टेबल का बिल खोलें। फिर यह ऑर्डर हटाएँ और पेज फिर से खोलें। ऑर्डर वहाँ था, तो सिर्फ़ वही भेजें जो बाद में जोड़ा था। नहीं था, तो फिर से भेजें।',
+  "This visit was already saved before you changed it. Close this and look in today's bookings. If it is there, change it there. If it is not, add it again.": 'यह विज़िट बदलने से पहले सेव हो चुकी थी। इसे बंद करें और आज की बुकिंग में देखें। वहाँ हो, तो वहीं बदलें। न हो, तो फिर से जोड़ें।',
   'That request key was already used for another visit. Try again.': 'यह अनुरोध किसी दूसरी विज़िट के लिए पहले ही इस्तेमाल हो चुका है। फिर कोशिश करें।',
   'That amount is far more than this visit usually costs. Check it, or confirm it is right.': 'यह रकम इस विज़िट की आम कीमत से कहीं ज़्यादा है। इसे देख लें, या सही होने की पुष्टि करें।',
   'Only a finished booking can be corrected': 'सिर्फ़ पूरी हो चुकी बुकिंग ही ठीक की जा सकती है',
@@ -871,6 +879,8 @@ const TABLE_MESSAGES: Array<[RegExp, (m: RegExpExecArray) => string]> = [
   // Owner, 2026-12-26 — a paid bill edited: the two refusals that carry a number.
   [/^A bill can be changed for (\d+) days after it was made$/s, (m) => `बिल बनने के ${m[1]} दिन तक ही बदला जा सकता है`],
   [/^The discount can be at most what is left of the bill, (₹[\d,.]+)$/s, (m) => `छूट बिल की बची रकम से ज़्यादा नहीं हो सकती, ${m[1]}`],
+  // QA 2026-12-29 — a booking's payment changed and sent again, in the business's own word for a booking.
+  [/^Payment for this (.+) was already taken, the way you first sent it\. What you changed since was not saved\. Open the \1 to see how it was paid\.$/s, () => 'यह भुगतान पहले ही लिया जा चुका है, जैसा आपने पहली बार भेजा था। बाद में जो बदला, वह सेव नहीं हुआ। भुगतान कैसे हुआ, यह बुकिंग में देखें।'],
 ];
 
 function localiseTableMessage(message: string): string | null {

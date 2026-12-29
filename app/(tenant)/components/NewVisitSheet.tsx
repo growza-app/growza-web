@@ -21,6 +21,9 @@ function newAttemptKey(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+import { lostAfter, noAnswer, type LostSend } from '../lib/offline-till';
+import { changedWords } from '../lib/sent-again';
+import { useSalesMenu } from '../lib/use-sales-menu';
 import Link from '../../shared/AppLink';
 import { useNewVisitCopy } from '../lib/use-copy';
 import { useLocale, useTranslations } from 'next-intl';
@@ -32,7 +35,6 @@ import {
   ApiError,
   BookingConflictError,
   formatMoney,
-  type Appointment,
   type AvailabilityResponse,
   type ChairNow,
   type Customer,
@@ -235,7 +237,8 @@ type Stage =
   | { step: 'done'; client: PickedClient; result: WalkInDone; confirm: ReceiptRow[] | null }
   /** Jira GRW-222 — waiting in the queue; no stylist and no visit yet. */
   | { step: 'queued'; client: PickedClient; tokenNo: number | null; confirm: ReceiptRow[] | null }
-  | { step: 'error'; client: PickedClient; message: string }
+  /** `changed`: this form's bill was sent before and changed since; only a new one can be taken. */
+  | { step: 'error'; client: PickedClient; message: string; changed?: boolean }
   /** Jira GRW-290 — Record payment settled in one go. */
   | {
       step: 'paid';
@@ -420,6 +423,8 @@ export function NewVisitSheet({
   const tcr = useTranslations('chrome');
   /** Points are the till's words wherever a bill is settled, so both screens say the same thing. */
   const tRewards = useTranslations('payFlow.rewards');
+  const tPay = useTranslations('payFlow');
+  const salesMenu = useSalesMenu();
   const tw = useTranslations('staffWizard');
   const router = useRouter();
   const clientNoun = useLabel('customer', 'Client');
@@ -457,6 +462,10 @@ export function NewVisitSheet({
    * value only has to be unique within one tenant.
    */
   const [attemptKey] = useState(newAttemptKey);
+  /** QA 2026-12-29 — the visit's payment was sent and nobody answered: it may be saved, whatever goes wrong next. */
+  const payLost = useRef<LostSend | null>(null);
+  // What the last send under that key left behind: it may be saved, or (`changed`) an earlier version of it is.
+  const sentBefore = useRef<{ message: string; changed?: boolean } | null>(null);
 
   // Stage 1 — find them
   const [term, setTerm] = useState('');
@@ -1151,7 +1160,7 @@ export function NewVisitSheet({
    * Only while taking money: a booking for later earns and spends nothing until somebody pays for it.
    */
   const rewardClientId = forPayment ? (selectedId ?? paysToken?.customerId ?? savedVisit?.customerId ?? null) : null;
-  const { rewards, usePoints, toggle: toggleRedeem, redeemPoints, redeemMinor, checking: pointsChecking } = useRewardQuote(rewardClientId, billTotalMinor);
+  const { rewards, usePoints, toggle: toggleRedeem, redeemPoints, redeemMinor, checking: pointsChecking, late: pointsLate, askAgain: askPointsAgain } = useRewardQuote(rewardClientId, billTotalMinor);
   /*
    * Record payment: what is being charged sits beside Mark done. The bill's lines are under the menu, and with the
    * tray pinned over the bottom of the page they were a scroll below it — the person was asked to take money for an
@@ -1528,22 +1537,8 @@ export function NewVisitSheet({
    * later. The same attempt key as a walk-in, so a retried tap is one place in
    * line.
    */
-  /**
-   * Jira GRW-290 — this visit's rows as the API has them now.
-   *
-   * Today AND tomorrow, because a late visit's legs can run past local midnight: a walk-in recorded at 22:02
-   * for three services put two of them after midnight, and a one-day read returned one row. (The till that
-   * taught us this is gone — `openCheckout`, which this comment used to point at — but the window is the
-   * same, and `appointments/new/page.tsx` asks the same question of one day with the same care.)
-   */
-  const visitRows = async (visit: WalkInDone): Promise<Appointment[]> => {
-    const zoned = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(d);
-    const now = new Date();
-    const all = await api.appointments(zoned(now), zoned(new Date(now.getTime() + 24 * 60 * 60 * 1000)), undefined, visit.customerId);
-    const byId = new Map(all.map((a) => [a.id, a]));
-    return visit.legIds.map((id) => byId.get(id)).filter((a): a is Appointment => Boolean(a));
-  };
-
+  /** Why the visit's payment failed: "may already be saved" stays until the server has answered. */
+  const payFailed = (reason: string | null) => [payLost.current && tPay(payLost.current.words), reason].filter(Boolean).join(' ') || nv.paymentNotSaved;
   /**
    * Jira GRW-290 — settle the visit with the amounts and mode on this screen.
    *
@@ -1551,10 +1546,9 @@ export function NewVisitSheet({
    * group members, exactly as the till did. Lines and legs are in the same
    * order — `recordWalkIn` writes one leg per `serviceIds` entry, in order.
    *
-   * A 409 is checkout refusing a visit that is no longer `confirmed`. After a
-   * lost response that is OUR first attempt having succeeded, so the rows are
-   * read back: every leg completed means paid, and it is shown as paid rather
-   * than as an error that invites a third try.
+   * QA 2026-12-29 — it goes with this form's key, so after a lost response the
+   * same payment is answered as taken. A 409 is then somebody else's payment,
+   * or this one changed since: said as it is, never shown as paid.
    */
   const payFor = async (client: PickedClient, visit: WalkInDone) => {
     // QA 2026-11-17 (finding 1) — not while this bill's points are still being asked.
@@ -1572,12 +1566,13 @@ export function NewVisitSheet({
      * mechanism for something sold in the chair beyond what was booked.
      * `checkoutAppointment` refuses the whole request unless `first` is
      * still `confirmed`, so a retry either creates these exactly once or
-     * not at all — nothing here needs its own idempotency key.
+     * not at all.
      */
     const extraServices = extras.map((item) => ({
       serviceId: item.serviceId,
       paidAmountMinor: rupeesToMinor(item.paidRupees) ?? 0,
     }));
+    const knownOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
     try {
       /*
        * Jira GRW-648 — the lines go in at their own prices and the points come off them server-side, the
@@ -1592,28 +1587,23 @@ export function NewVisitSheet({
               groupMembers: rest.map((appointmentId, i) => ({ appointmentId, paidAmountMinor: amounts[i + 1]! })),
               ...(extraServices.length > 0 ? { extraServices } : {}),
               ...(redeemPoints > 0 ? { redeemPoints } : {}),
+              idempotencyKey: attemptKey,
               ...(confirmed ? { confirmLargeAmount: true } : {}),
             }),
           )
         ).rewards ?? null;
     } catch (error) {
       if (error instanceof LargeAmountDeclined) {
-        setStage({ step: 'error', client, message: nv.amountNotSaved });
+        setStage({ step: 'error', client, message: payLost.current ? payFailed(null) : nv.amountNotSaved });
         return;
       }
-      const settled =
-        error instanceof BookingConflictError &&
-        (await visitRows(visit)
-          .then((rows) => rows.length === visit.legIds.length && rows.every((r) => r.status === 'completed'))
-          .catch(() => false));
-      if (!settled) {
-        setStage({
-          step: 'error',
-          client,
-          message: error instanceof ApiError && error.status < 500 ? error.message : nv.paymentNotSaved,
-        });
-        return;
-      }
+      payLost.current = lostAfter(payLost.current, { key: attemptKey, words: 'noAnswerVisit' }, error, knownOffline);
+      setStage({
+        step: 'error',
+        client,
+        message: payFailed(error instanceof ApiError && !noAnswer(error) ? error.message : null),
+      });
+      return;
     }
     router.refresh();
     const billNo = billGoesByNumber(areas) ? await billNumberWithin(visit.appointmentId, { issue: true }) : null;
@@ -1739,6 +1729,13 @@ export function NewVisitSheet({
   };
 
   const submit = async (client: PickedClient) => {
+    // QA 2026-12-29 — the points never answered: said, and asked again. An earlier send that may be saved keeps its own words.
+    if (pointsLate) {
+      askPointsAgain();
+      const kept = savedVisit ? { message: payFailed(null) } : (sentBefore.current ?? { message: tPay('noQuote') });
+      setStage({ step: 'error', client, ...kept });
+      return;
+    }
     if (pointsChecking) return;
     if (picked.length === 0) return;
     if (later && !slotUtc) return;
@@ -1956,10 +1953,14 @@ export function NewVisitSheet({
         setSlotError(nv.slotTaken);
         return;
       }
+      const changed = changedWords(error, tPay, salesMenu);
+      if (changed) sentBefore.current = { message: changed, changed: true };
+      else if (noAnswer(error) && !sentBefore.current?.changed) sentBefore.current = { message: nv.saveUnknown };
       setStage({
         step: 'error',
         client,
-        message: error instanceof ApiError ? error.message : nv.saveUnknown,
+        message: changed ?? (error instanceof ApiError ? error.message : nv.saveUnknown),
+        ...(changed ? { changed: true } : {}),
       });
     }
   };
@@ -3601,6 +3602,19 @@ export function NewVisitSheet({
               ) : null}
     </>
   );
+  /** Why it was not saved; QA 2026-12-29 — and, beside a refusal that stands for this bill, a new one. */
+  const errorBox =
+    stage.step === 'error' ? (
+      <div role="alert" className="wi-error">
+        {stage.message}
+        {stage.changed && onAnother ? (
+          <button type="button" className="btn pf-error-go" onClick={onAnother}>
+            {tPay('clearAndNew')}
+          </button>
+        ) : null}
+      </div>
+    ) : null;
+
   /*
    * The title names the MODE only once the mode can no longer be changed here (owner, 2026-10-04).
    *
@@ -3843,11 +3857,7 @@ export function NewVisitSheet({
                 {nv.billFull(BILL_MAX_LINES)}
               </div>
             ) : null}
-            {stage.step === 'error' ? (
-              <div role="alert" className="wi-error">
-                {stage.message}
-              </div>
-            ) : null}
+            {errorBox}
             <div className="wi-desk2-row">
               <button type="button" className="wi-desk2-sum" onClick={() => setDetailsOpen((o) => !o)} disabled={billCount === 0} aria-expanded={detailsOpen && billCount > 0}>
                 <span>{billCount > 0 ? nv.rowPicked(billCount, formatMoney(bookTotalMinor)) : nv.deskEmpty}</span>
@@ -3934,7 +3944,7 @@ export function NewVisitSheet({
         {/* ---------- Stage 1: find them ---------- */}
         {(stage.step === 'client' || (pageForm && onForm)) && (
           <div className="wi-body" id="wi-client-panel">
-            {pageForm && stage.step === 'error' && <div role="alert" className="wi-error">{stage.message}</div>}
+            {pageForm && errorBox}
             {pageForm && tokenGone && <div role="alert" className="wi-error">{nv.tokenGone}</div>}
             {/*
               Jira GRW-520 — a combobox: the matches float in a dropdown under the box instead of pushing the
@@ -4126,7 +4136,7 @@ export function NewVisitSheet({
         {/* ---------- Stage 2: what are they having ---------- */}
         {!pageForm && (stage.step === 'details' || stage.step === 'saving' || stage.step === 'error') && (
           <div className="wi-body">
-            {stage.step === 'error' && <div role="alert" className="wi-error">{stage.message}</div>}
+            {errorBox}
 
             {/* Jira GRW-453 — once the branch is settled it is said, not asked: the client was picked from this
                 branch's own list, and a token's visit is already at its branch. Changing it here would leave the

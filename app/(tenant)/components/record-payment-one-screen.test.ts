@@ -75,13 +75,13 @@ describe('AC-02 — a failed payment is retried against the same visit', () => {
     expect(sheet).toMatch(/if \(forPayment && savedVisit\) \{\s*await payFor\(client, savedVisit\);\s*return;/);
   });
 
-  it('a 409 whose legs are all completed is shown as paid, not as an error', () => {
-    expect(payFor).toMatch(/error instanceof BookingConflictError/);
-    expect(payFor).toMatch(/rows\.every\(\(r\) => r\.status === 'completed'\)/);
+  it('its own payment sent again is known by its key; a 409 is somebody else’s, and is said, not shown as paid', () => {
+    expect(payFor).toContain('idempotencyKey: attemptKey,');
+    expect(payFor).not.toMatch(/BookingConflictError/);
   });
 
   it('otherwise says the visit is saved and the payment is not, in our words for a network failure', () => {
-    expect(payFor).toMatch(/error instanceof ApiError && error\.status < 500 \? error\.message : nv\.paymentNotSaved/);
+    expect(payFor).toContain('payFailed(error instanceof ApiError && !noAnswer(error) ? error.message : null)');
     expect(en.newVisit.paymentNotSaved).toMatch(/saved/);
   });
 });

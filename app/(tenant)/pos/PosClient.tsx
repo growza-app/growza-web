@@ -34,7 +34,10 @@ import { displayPhone } from '../lib/phone';
 import { nounInSentence, pickNoun } from '../lib/nouns';
 import { receiptRows, type ReceiptRow } from '../lib/receipt-text';
 import { thankYouFrom } from '../lib/social-links';
-import { billGoesByNumber, billNumberOf, tokenOnBill } from '../lib/bill-number';
+import { ANSWER_LIMIT_MS } from '../lib/answer-limit';
+import { billGoesByNumber, billNumberWithin, tokenOnBill } from '../lib/bill-number';
+import { useOnline } from '../lib/offline-till';
+import { settleOnce, whyNotSettled } from '../lib/sent-again';
 import { useNewVisitCopy } from '../lib/use-copy';
 import { useRewardQuote } from '../lib/use-reward-quote';
 import { useBillOffers } from '../lib/use-bill-offers';
@@ -175,9 +178,27 @@ function QueueTokenPayScreen({
   const foodMinor = offers.billMinor ?? token.totalMinor;
   // Jira GRW-736 — GST added on top: the server works it out after the discount and the points, and says what is due.
   const billMinor = Math.max(0, foodMinor - offMinor);
-  const { rewards, usePoints, toggle: toggleRedeem, redeemPoints, redeemMinor: discountMinor, checking: pointsChecking } = useRewardQuote(token.customerId, billMinor);
+  const { rewards, usePoints, toggle: toggleRedeem, redeemPoints, redeemMinor: discountMinor, checking: pointsChecking, late: pointsLate, askAgain: askPointsAgain } = useRewardQuote(token.customerId, billMinor);
   // Jira GRW-735 — and while a typed coupon is being asked about: its amount is not known yet.
   const checking = pointsChecking || (couponCode !== null && offers.checking) || (offers.taxOnTop && (offers.checking || redeemMinorAsked !== discountMinor));
+  // QA 2026-12-29 — the ways of paying stay shut while a quote is asked: one that never answers is said, and asked again when told to.
+  const quoteLate = pointsLate || (couponCode !== null && offers.late);
+  const askQuoteAgain = () => {
+    if (pointsLate) askPointsAgain();
+    if (offers.late) offers.askAgain();
+  };
+  // `error` first: a payment that may already be saved is not one of which nothing was saved.
+  const said = error ?? (quoteLate ? tPay('noQuote') : null);
+  const errorBox = said ? (
+    <div role="alert" className="pf-error">
+      {said}
+      {quoteLate ? (
+        <button type="button" className="btn pf-error-go" onClick={askQuoteAgain} disabled={saving !== null}>
+          {tPay('askAgain')}
+        </button>
+      ) : null}
+    </div>
+  ) : null;
   useEffect(() => setRedeemMinorAsked(discountMinor), [discountMinor]);
   /** Money is not taken while the points for this bill are still being asked (QA 2026-11-17, finding 1). */
   const busy = saving !== null || checking;
@@ -212,6 +233,9 @@ function QueueTokenPayScreen({
   const [splitting, setSplitting] = useState(false);
   const [splitKeypad, setSplitKeypad] = useState<PaymentMode | null>(null);
   const [splitAmount, setSplitAmount] = useState('');
+  const splitTyped = Math.round((Number(splitAmount) || 0) * 100);
+  /** QA 2026-12-29 — more than the bill typed as the first way: the keypad says so, and nothing is saved. */
+  const splitOver = splitTyped > dueMinor;
   const [firstWay, setFirstWay] = useState<{ mode: PaymentMode; minor: number } | null>(null);
   /** The first part is not less than the (new) total: nothing is left for a second way. Shown, never dropped silently. */
   const splitTooBig = firstWay !== null && firstWay.minor >= dueMinor;
@@ -274,11 +298,7 @@ function QueueTokenPayScreen({
           <span className="pf-head-gap" aria-hidden="true" />
         </header>
         {dueLine}
-        {error ? (
-          <div role="alert" className="pf-error">
-            {error}
-          </div>
-        ) : null}
+        {errorBox}
         <div className="pf-qr">
           {qrBroken ? (
             <div className="pf-qr-missing">
@@ -474,11 +494,7 @@ function QueueTokenPayScreen({
       {!anonymous && !byNameOnly ? (
         <RedeemRow rewards={rewards} usePoints={usePoints} onToggle={handleToggleRedeem} disabled={saving !== null} checking={checking} />
       ) : null}
-      {error ? (
-        <div role="alert" className="pf-error">
-          {error}
-        </div>
-      ) : null}
+      {errorBox}
       {named ? (
         <>
           <div className="pf-pay" role="group" aria-label={tPay('howTitle')}>
@@ -562,10 +578,11 @@ function QueueTokenPayScreen({
           title={tPay('split.howMuch', { mode: modeWord(splitKeypad) })}
           value={splitAmount}
           hint={tPay('split.restHint')}
+          problem={splitOver ? tPay('split.overBill', { amount: money(splitTyped), due: money(dueMinor) }) : null}
           onChange={setSplitAmount}
           onDone={() => {
-            const rupees = Number(splitAmount);
-            const minor = Number.isFinite(rupees) && splitAmount !== '' ? Math.round(rupees * 100) : 0;
+            if (splitOver) return;
+            const minor = splitTyped;
             const mode = splitKeypad;
             setSplitKeypad(null);
             setSplitAmount('');
@@ -684,6 +701,11 @@ export function PosClient({
   const [guestSkippedFor, setGuestSkippedFor] = useState<string | null>(null);
   const [settlingMode, setSettlingMode] = useState<PaymentMode | null>(null);
   const [settleError, setSettleError] = useState<string | null>(null);
+  // "No internet" goes when the till is online again.
+  const online = useOnline();
+  useEffect(() => {
+    if (online) setSettleError((was) => was?.replace(tPay('offline.notKept'), '').trim() || null);
+  }, [online, tPay]);
   /** Owner, 9 Nov 2026 — the unpaid order the Sell tab is adding to ("Add items"), and the one being cancelled. */
   const [addingToToken, setAddingToToken] = useState<PosDailyToken | null>(null);
   const [cancelTarget, setCancelTarget] = useState<PosDailyToken | null>(null);
@@ -1046,7 +1068,8 @@ export function PosClient({
       setSettlingMode(chosen);
       setSettleError(null);
       try {
-        const settled = await api.settleCounterSale(tk.id, {
+        // QA 2026-12-29 — its answer lost, the same payment again is answered as taken: the paid screen and the receipt of that bill.
+        const settled = await settleOnce(tk.id, {
           paymentMode: chosen,
           ...(ways.length > 1 ? { payments: ways } : {}),
           // Jira GRW-735 — a kept coupon goes by its code, never with the discount beside it (they do not stack).
@@ -1082,7 +1105,7 @@ export function PosClient({
         setPayingToken(null);
         setLastKot(null);
         // Owner, 2026-12-01 — the bill's own number for the WhatsApp bill, asked before the till prints the same bill.
-        const billNo = await billNumberOf(tk.id, { issue: countedShelf });
+        const billNo = await billNumberWithin(tk.id, { issue: countedShelf }, ANSWER_LIMIT_MS);
         // Jira GRW-713 — the guest's bill, printed by itself where this till is set to.
         // A waiter prints no bill (owner decision 2026-11-16).
         if (!waiter) printer.autoBill(tk.id);
@@ -1117,7 +1140,7 @@ export function PosClient({
             branchName,
             when,
             // Owner, 2026-12-02 — a shop's bill goes by its bill number (billGoesByNumber); a kitchen's by its token.
-            tokenNo: tokenOnBill(countedShelf, billNo, tk.tokenNo),
+            tokenNo: tokenOnBill(countedShelf, billNo, tk.tokenNo || null),
             stylist: null,
             singles: [],
             products: tk.items.flatMap((item) => {
@@ -1177,7 +1200,8 @@ export function PosClient({
           modeLabel: paidBy,
           summary: [
             // Owner, 2026-12-02 — the desk reads the same number the shop's customer got: the bill's, where it has one.
-            tk.offlineToken ?? (countedShelf && billNo ? nv.receiptBillNo(billNo) : nv.token(tk.tokenNo)),
+            // QA 2026-12-29 — a table has no token ("Token 0"): it goes by its name.
+            tk.offlineToken ?? (countedShelf && billNo ? nv.receiptBillNo(billNo) : (tk.tokenNo > 0 ? nv.token(tk.tokenNo) : tk.tokenLabel)),
             paidBy,
             tk.items.map((i) => i.name).join(' + '),
             (settled.rewards?.earnedPoints ?? 0) > 0
@@ -1191,7 +1215,7 @@ export function PosClient({
           phone: tk.customerPhone,
         });
       } catch (e) {
-        setSettleError(e instanceof Error && e.message ? e.message : t('settleFailed'));
+        setSettleError(whyNotSettled(tk.id, e, tPay));
       } finally {
         setSettlingMode(null);
       }
@@ -2009,6 +2033,8 @@ export function PosClient({
                 if (guestName) {
                   try {
                     await api.assignClientToSale(payingToken.id, { name: guestName });
+                    // On the bill now: a payment sent again does not name them again, which a paid bill refuses.
+                    setPayingToken((prev) => (prev && prev.id === payingToken.id ? { ...prev, customerName: guestName } : prev));
                   } catch (e) {
                     setSettleError(e instanceof ApiError ? e.message : t('tablePayFailed'));
                     return;
