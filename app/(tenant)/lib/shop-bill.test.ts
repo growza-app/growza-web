@@ -126,10 +126,10 @@ describe('the till asks for the number before it prints the same bill', () => {
   const pay = readFileSync(new URL('../appointments/new/PayFlow.tsx', import.meta.url), 'utf8');
   const pos = readFileSync(new URL('../pos/PosClient.tsx', import.meta.url), 'utf8');
   it('on the pay screen and in the queue', () => {
-    expect(pay.indexOf('await billNumberOf(result.appointmentId, { issue: countedShelf })')).toBeGreaterThan(-1);
-    expect(pay.indexOf('await billNumberOf(result.appointmentId, { issue: countedShelf })')).toBeLessThan(pay.indexOf('printer.autoBill(result.appointmentId)'));
-    expect(pos.indexOf('await billNumberOf(tk.id, { issue: countedShelf })')).toBeGreaterThan(-1);
-    expect(pos.indexOf('await billNumberOf(tk.id, { issue: countedShelf })')).toBeLessThan(pos.indexOf('printer.autoBill(tk.id)'));
+    expect(pay.indexOf('await billNumberWithin(result.appointmentId, { issue: countedShelf }, ANSWER_LIMIT_MS)')).toBeGreaterThan(-1);
+    expect(pay.indexOf('await billNumberWithin(result.appointmentId, { issue: countedShelf }, ANSWER_LIMIT_MS)')).toBeLessThan(pay.indexOf('printer.autoBill(result.appointmentId)'));
+    expect(pos.indexOf('await billNumberWithin(tk.id, { issue: countedShelf }, ANSWER_LIMIT_MS)')).toBeGreaterThan(-1);
+    expect(pos.indexOf('await billNumberWithin(tk.id, { issue: countedShelf }, ANSWER_LIMIT_MS)')).toBeLessThan(pos.indexOf('printer.autoBill(tk.id)'));
   });
 });
 

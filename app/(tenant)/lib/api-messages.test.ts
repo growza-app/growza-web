@@ -85,3 +85,18 @@ describe('the sentences a salon screen can be sent', () => {
     expect([...new Set(untranslated)].sort()).toEqual([]);
   });
 });
+
+describe('QA 2026-12-29 — a bill sent, changed and sent again says what to do next', () => {
+  it.each([
+    ['the counter sale’s refusal', "This bill was already sent before you changed it. Look for it in today's bills. Then clear this bill and reload the page. If it was there, correct it there, or ring up only what you added. If it was not, ring it up again.", 'यह बिल बदलने से पहले भेजा जा चुका था। इसे आज के बिलों में देखें। फिर यह बिल हटाएँ और पेज फिर से खोलें। बिल वहाँ था, तो उसे वहीं ठीक करें, या सिर्फ़ वही बिल करें जो बाद में जोड़ा था। नहीं था, तो फिर से बिल करें।'],
+    ['a visit saved but not paid', "This visit was already saved before you changed it, but not paid. Look for it in today's bookings. Then clear this bill and reload the page. If it was there, change it and take the payment there. If it was not, ring it up again.", 'यह विज़िट बदलने से पहले सेव हो चुकी थी, पर भुगतान नहीं हुआ था। इसे आज की बुकिंग में देखें। फिर यह बिल हटाएँ और पेज फिर से खोलें। विज़िट वहाँ थी, तो उसे वहीं बदलें और भुगतान लें। नहीं थी, तो फिर से बिल करें।'],
+    ['a table order’s refusal', "This order was already sent before you changed it. Open the table's bill. Then clear this order and reload the page. If it was there, send only what you added. If it was not, send it again.", 'यह ऑर्डर बदलने से पहले भेजा जा चुका था। टेबल का बिल खोलें। फिर यह ऑर्डर हटाएँ और पेज फिर से खोलें। ऑर्डर वहाँ था, तो सिर्फ़ वही भेजें जो बाद में जोड़ा था। नहीं था, तो फिर से भेजें।'],
+    ['a walk-in’s refusal', "This visit was already saved before you changed it. Close this and look in today's bookings. If it is there, change it there. If it is not, add it again.", 'यह विज़िट बदलने से पहले सेव हो चुकी थी। इसे बंद करें और आज की बुकिंग में देखें। वहाँ हो, तो वहीं बदलें। न हो, तो फिर से जोड़ें।'],
+    ['somebody else’s payment', 'Someone else just took payment for this order.', 'इस ऑर्डर का भुगतान अभी किसी और ने ले लिया है।'],
+    ['a cancelled order’s payment', 'This order was cancelled or returned, so payment cannot be taken for it.', 'यह ऑर्डर रद्द या वापस हो चुका है, इसलिए इसका भुगतान नहीं लिया जा सकता।'],
+    ['a payment changed and sent again', 'Payment for this order was already taken, the way you first sent it. What you changed since was not saved. Open the bill to see how it was paid.', 'इस ऑर्डर का भुगतान पहले ही लिया जा चुका है, जैसा आपने पहली बार भेजा था। बाद में जो बदला, वह सेव नहीं हुआ। भुगतान कैसे हुआ, यह बिल में देखें।'],
+    ['a booking’s payment changed and sent again', 'Payment for this booking was already taken, the way you first sent it. What you changed since was not saved. Open the booking to see how it was paid.', 'यह भुगतान पहले ही लिया जा चुका है, जैसा आपने पहली बार भेजा था। बाद में जो बदला, वह सेव नहीं हुआ। भुगतान कैसे हुआ, यह बुकिंग में देखें।'],
+  ])('has %s in Hindi', (_what, en, hi) => {
+    expect(localiseApiMessage(en, 'hi')).toBe(hi);
+  });
+});

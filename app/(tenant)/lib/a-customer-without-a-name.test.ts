@@ -294,25 +294,28 @@ describe('a deleted customer’s number is where they are restored (QA, 2026-12-
   it('is on "Add customer", the guest sheet, the till’s own refusal and the payment screen, and each goes on after it', () => {
     expect(src('customers/CustomersClient.tsx')).toContain('<RestoreCustomer refused={refused} shown={error} />');
     expect(src('appointments/new/ClientSheet.tsx')).toContain('<RestoreCustomer refused={refused} shown={error} />');
-    // Paid by one tap: the three places the till's payment step says a refusal.
+    // Paid by one tap: in the one box every step of the till says a refusal in.
     // QA, 2026-12-29 — "Restore customer" took the payment with no word of it.
-    expect(src('appointments/new/PayFlow.tsx').match(/<RestoreCustomer refused=\{refused\} shown=\{error\} finishes=\{!refusedPending\} \/>/g)).toHaveLength(4);
+    expect(src('appointments/new/PayFlow.tsx').match(/<RestoreCustomer refused=\{deletedGuest\} shown=\{reason\} finishes=\{!refusedPending\} \/>/g)).toHaveLength(1);
+    expect(src('appointments/new/PayFlow.tsx').match(/\{errorBox\((true)?\)\}/g)).toHaveLength(4);
     expect(src('appointments/new/PayFlow.tsx')).toMatch(/deletedCustomer\(e, \(\) => \{\s+setError\(null\);\s+setSaving\(mode\);\s+setHeldTap\(\{ mode, pending \}\);/);
     expect(src('pos/PosClient.tsx')).toContain('deletedCustomer(e, () => void attachClientToToken(tk, picked))');
-    expect(src('pos/PosClient.tsx').match(/<RestoreCustomer refused=\{refused\} shown=\{error\} \/>/g)).toHaveLength(2);
+    expect(src('pos/PosClient.tsx').match(/<RestoreCustomer refused=\{refused\} shown=\{error\} \/>/g)).toHaveLength(1);
+    expect(src('pos/PosClient.tsx').match(/^ *\{errorBox\}$/gm)).toHaveLength(2);
   });
 
   it('a refusal is over, with its button, once the way of paying, the customer or the lines change: the payment after Restore is the one on screen', () => {
     const pay = src('appointments/new/PayFlow.tsx');
-    expect(pay).toMatch(/if \(!refused\) return;\s+setRefused\(null\);\s+setError\(\(now\) => \(now === refused\.message \? null : now\)\);[\s\S]{0,300}\}, \[selectedMode, splitting, firstWay, client, lines\]\);/);
+    expect(pay).toMatch(/if \(!deletedGuest\) return;\s+setDeletedGuest\(null\);\s+setError\(\(now\) => \(now === deletedGuest\.message \? null : now\)\);[\s\S]{0,300}\}, \[selectedMode, splitting, firstWay, client, lines\]\);/);
     // On a phone the tile is the payment: a second tap lets go of the first one's Restore.
-    expect(pay).toMatch(/setSaving\(mode\);\s+setError\(null\);\s+setRefused\(null\);\s+if \(quoting\)/);
+    expect(pay).toMatch(/setSaving\(mode\);\s+setError\(null\);\s+if \(quoteLate\) askQuoteAgain\(\);\s+setDeletedGuest\(null\);\s+if \(quoting\)/);
     // And one that was still restoring when the refusal went does not pay after all.
     expect(src('components/RestoreCustomer.tsx')).toContain('if (open.current === refused) refused.again();');
   });
 
   it('is on a visit’s form, a new token and an order’s "Add number" too: there the form stays as typed, to be saved again', () => {
-    expect(src('components/NewVisitSheet.tsx').match(/<RestoreCustomer refused=\{refused\} shown=\{stage\.message\} \/>/g)).toHaveLength(3);
+    expect(src('components/NewVisitSheet.tsx').match(/<RestoreCustomer refused=\{refused\} shown=\{stage\.message\} \/>/g)).toHaveLength(1);
+    expect(src('components/NewVisitSheet.tsx').match(/\{(pageForm && )?errorBox\}/g)).toHaveLength(3);
     expect(src('components/NewVisitSheet.tsx').match(/setRefused\(deletedCustomer\(error, \(\) => keepForm\(client\)\)\);/g)).toHaveLength(2);
     expect(src('components/home/NewTokenSheet.tsx')).toContain('<RestoreCustomer refused={refused} shown={error} />');
     expect(src('orders/[id]/AddNumberSheet.tsx')).toContain('<RestoreCustomer refused={refused} shown={error} />');

@@ -13,7 +13,12 @@ import {
   useRenumbered,
   type OfflineItem,
 } from '../lib/offline-till';
+import { useNouns } from '../lib/use-nouns';
+import { useSalesMenu } from '../lib/use-sales-menu';
 import { ConfirmDialog } from './ConfirmDialog';
+
+/** Review 2026-12-29 — sent before, its answer lost, then changed and kept: that sale is saved. Billed again, it would be sold twice. */
+const savedBefore = (i: OfflineItem) => i.code === 'idempotency_key_in_use';
 
 /**
  * Jira GRW-716 — what the till is holding, said plainly and never in the way: an amber line over the till while it is
@@ -27,10 +32,12 @@ export function OfflineTillBar({
 }: {
   branch: string | null;
   branches: readonly string[];
-  /** L2 — print the kitchen slip again, under the number the server gave the order. */
+  /** L2 — print the kitchen slip again, under the number the server gave the order. A kitchen's till only. */
   onReprint?: (saleId: string) => void;
 }) {
   const t = useTranslations('payFlow.offline');
+  const { customer } = useNouns();
+  const salesMenu = useSalesMenu();
   const online = useOnline();
   const held = useOfflineOrders().filter((i) => branches.includes(i.branch));
   const renamed = useRenumbered().filter((r) => branches.includes(r.branch));
@@ -73,7 +80,7 @@ export function OfflineTillBar({
         <ul className="otb-failed" aria-label={t('renumberedTitle')}>
           {renamed.map((r) => (
             <li key={r.id} className="otb-failed-row">
-              <span className="otb-failed-what">{t('renumbered', { was: r.was, now: r.now })}</span>
+              <span className="otb-failed-what">{t('renumbered', { was: r.was, now: r.now, client: customer })}</span>
               <span className="otb-actions">
                 {onReprint ? (
                   <button type="button" className="btn btn-ghost otb-retry" disabled={!online} onClick={() => onReprint(r.saleId)}>
@@ -94,12 +101,14 @@ export function OfflineTillBar({
             <li key={i.id} className="otb-failed-row">
               <span className="otb-failed-what">
                 <strong>{i.token}</strong> · {formatMoney(String(i.totalMinor))}
-                <span className="otb-failed-why">{i.reason ?? t('failedUnknown')}</span>
+                <span className="otb-failed-why">{savedBefore(i) ? t('changedSaved', { menu: salesMenu }) : (i.reason ?? t('failedUnknown'))}</span>
               </span>
               <span className="otb-actions">
-                <button type="button" className="btn btn-ghost otb-retry" disabled={!online} onClick={() => retryOfflineOrder(i.id, branches)}>
-                  {online ? t('retry') : t('needsInternet')}
-                </button>
+                {savedBefore(i) ? null : (
+                  <button type="button" className="btn btn-ghost otb-retry" disabled={!online} onClick={() => retryOfflineOrder(i.id, branches)}>
+                    {online ? t('retry') : t('needsInternet')}
+                  </button>
+                )}
                 {/* L3 (owner, 2026-11-17) — a refusal Retry cannot change: take it off, and bill it again as it should be. */}
                 <button type="button" className="btn btn-ghost otb-retry" onClick={() => setRemoving(i)}>
                   {t('remove')}
@@ -112,7 +121,11 @@ export function OfflineTillBar({
       {removing ? (
         <ConfirmDialog
           title={t('removeTitle', { token: removing.token })}
-          body={t('removeBody', { amount: formatMoney(String(removing.totalMinor)) })}
+          body={
+            savedBefore(removing)
+              ? t('removeSavedBody', { menu: salesMenu })
+              : t('removeBody', { client: customer, amount: formatMoney(String(removing.totalMinor)) })
+          }
           confirmLabel={t('removeGo')}
           cancelLabel={t('removeKeep')}
           tone="danger"

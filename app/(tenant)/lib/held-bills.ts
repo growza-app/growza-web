@@ -42,9 +42,15 @@ export function loadHeldBills<T extends { id: string }>(key: string | null, now:
   }
 }
 
+/** Security 2026-12-29 — signing out: from here on this page keeps no bill. Its `pagehide` wrote one back, client's name and all, after the clear. */
+let signingOut = false;
+export const stopHolding = (): void => {
+  signingOut = true;
+};
+
 /** Writes the list as it is now; an empty list leaves nothing behind. */
 export function saveHeldBills<T extends { id: string; heldAt: number }>(key: string | null, bills: readonly T[], s: Storage | null = store()): void {
-  if (!key || !s) return;
+  if (!key || !s || signingOut) return;
   try {
     if (bills.length === 0) s.removeItem(key);
     else s.setItem(key, JSON.stringify(bills.slice(0, HELD_BILLS_MAX)));
