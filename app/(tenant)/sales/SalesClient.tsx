@@ -35,12 +35,14 @@ import { queueScan, SCAN_RUN_END_MS } from '../lib/scan-queue';
 import { ReturnProductSheet } from './ReturnProductSheet';
 import { SearchClear } from '../components/SearchClear';
 import {
+  cameBack,
   clampSalesDateRange,
   computeReturnWindow,
   DEFAULT_PRODUCT_RETURN_WINDOW_DAYS,
   findProductLineByCode,
   lineNetPaidMinor,
   lineRefundMinorForQty,
+  itemLines,
   lineRemainingQty,
   lineReturnId,
   MAX_SALES_DATE_YEARS,
@@ -183,6 +185,8 @@ export interface SaleRow {
   paymentModes: string[];
   servicesMinor: number;
   productsMinor: number;
+  /** What was paid for the products before anything came back, the GST added on top and the service charge with them. */
+  productsPaidMinor: number;
   returnedMinor: number;
   totalMinor: number;
 }
@@ -208,12 +212,15 @@ export function buildSaleRows(appointments: readonly Appointment[], timezone: st
       continue;
     }
     const completedLegs = g.appointments.filter((a) => a.status === 'completed');
-    const products = g.products ?? [];
-    if (completedLegs.length === 0 && products.length === 0) continue;
+    // QA, 2026-12-29 — the GST added on top and the service charge are in the money, and never among the products sold or counted.
+    const charged = g.products ?? [];
+    const products = itemLines(charged);
+    if (completedLegs.length === 0 && charged.length === 0) continue;
 
     const { totalMinor: servicesMinor } = completedLegs.length > 0 ? bookingBill(completedLegs) : { totalMinor: 0 };
-    const productsMinor = products.reduce((sum, p) => sum + lineNetPaidMinor(p), 0);
-    const returnedMinor = products.reduce((sum, p) => sum + Math.max(0, Number(p.returnedMinor || 0)), 0);
+    const productsMinor = charged.reduce((sum, p) => sum + lineNetPaidMinor(p), 0);
+    const productsPaidMinor = charged.reduce((sum, p) => sum + Math.max(0, Number(p.paidMinor || 0)), 0);
+    const returnedMinor = charged.reduce((sum, p) => sum + Math.max(0, Number(p.returnedMinor || 0)), 0);
     const totalMinor = servicesMinor + productsMinor;
     const productUnits = products.reduce((sum, p) => sum + lineRemainingQty(p), 0);
     const returnedUnits = products.reduce((sum, p) => sum + Math.max(0, Number(p.returnedQty || 0)), 0);
@@ -258,6 +265,7 @@ export function buildSaleRows(appointments: readonly Appointment[], timezone: st
       paymentModes,
       servicesMinor,
       productsMinor,
+      productsPaidMinor,
       returnedMinor,
       totalMinor,
     });
@@ -2419,6 +2427,7 @@ export function SalesClient({
               setOpenBooking(found.group);
             }
           }}
+          onBillChanged={() => router.refresh()}
           onReturned={(res) => {
             // A replay answers a request already made: its units are in the list the refresh brings, not new ones.
             setLoadedAppointments((prev) =>
@@ -2429,7 +2438,7 @@ export function SalesClient({
                     ...a,
                     refunds: [...(a.refunds ?? []), { mode: res.refundMode, amountMinor: String(res.refundMinor) }],
                     products: a.products.map((p) => {
-                      const ret = res.items.find((it) => it.productId === lineReturnId(p));
+                      const ret = res.items.find((it) => cameBack(a.products!, p, it));
                       if (!ret) return p;
                       return {
                         ...p,

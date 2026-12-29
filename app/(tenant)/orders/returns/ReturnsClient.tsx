@@ -132,7 +132,7 @@ export function ReturnsClient() {
                     <p className="srp-hint">
                       {r.saleId ? (
                         <AppLink className="ret-bill" href={`/orders/${r.saleId}`}>
-                          {t('fromBill', { code: r.code ?? '', date: r.soldAt ? day.format(new Date(r.soldAt)) : '' })}
+                          {r.billNo ? t('fromBillNo', { no: r.billNo, date: r.soldAt ? day.format(new Date(r.soldAt)) : '' }) : t('fromBill', { code: r.code ?? '', date: r.soldAt ? day.format(new Date(r.soldAt)) : '' })}
                         </AppLink>
                       ) : null}
                       {r.customerName || r.customerPhone ? ` · ${nameOrNumber(r.customerName, r.customerPhone, '')}` : ''}

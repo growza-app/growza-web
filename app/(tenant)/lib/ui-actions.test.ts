@@ -472,7 +472,7 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
    */
   '/documents': ['DELETE /api/v1/documents/:id/share'],
   // 0127 — returning a product against a settled bill on the Sales register (/sales is gated by guardScreen('/sales')).
-  '/sales': ['POST /api/v1/sales/:visitKey/returns'],
+  '/sales': ['POST /api/v1/sales/:visitKey/returns', 'POST /api/v1/sales/:visitKey/returns/quote'],
 };
 
 /** Every signed-in person's own: the session says whose, and no role can widen it. */

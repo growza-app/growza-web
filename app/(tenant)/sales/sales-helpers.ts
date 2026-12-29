@@ -75,20 +75,39 @@ export function visitKeyFromGroupKey(key: string): string {
  * Stable identifier for a `visit_product` line when calling `POST /api/v1/sales/:visitKey/returns`.
  *
  * Jira GRW-603 — a line that sold a SIZE is named by its own id: "the shirt" does not say which size comes back, and the
- * server refuses the style's id for it. A line for a product with no sizes is named by its product, exactly as before.
+ * server refuses the style's id for it.
+ * QA, 2026-12-29 — every line is, not only a size's: one dish on two lines (two rounds at a table) was two rows with one name, and
+ * the server refused the return as "listed twice". A line that came with no id is still named by its product.
  */
 export function lineReturnId(p: VisitProductLine): string {
-  if (p.variantId) return p.id ?? p.name;
-  return p.productId ?? p.id ?? p.name;
+  return p.id ?? p.productId ?? p.name;
+}
+
+/**
+ * Whether what the server says came back came off this line of the bill. An older API names a line with no size by its product: that is
+ * this line only where no other line sold the product.
+ */
+export function cameBack(products: readonly VisitProductLine[], p: VisitProductLine, item: { productId: string; lineId?: string }): boolean {
+  if (item.lineId) return p.id === item.lineId;
+  if (p.id === item.productId) return true;
+  return !p.variantId && p.productId === item.productId && products.filter((o) => !o.variantId && o.productId === p.productId).length === 1;
 }
 
 /**
  * QA judge, 29 Dec 2026 — a returned item of a product that was deleted: the money went back and no count moved. Known from the
  * bill's line, or — deleted while the sheet was open — from units that were to go back and did not.
  */
-export function nothingWentBack(products: readonly VisitProductLine[], item: { productId: string; restocked: boolean }, restock: boolean): boolean {
+export function nothingWentBack(products: readonly VisitProductLine[], item: { productId: string; lineId?: string; restocked: boolean }, restock: boolean): boolean {
   if (item.restocked) return false;
-  return restock || products.some((p) => p.productGone && lineReturnId(p) === item.productId);
+  return restock || products.some((p) => p.productGone && cameBack(products, p, item));
+}
+
+/** QA, 2026-12-29 — a line somebody bought: the GST added on top and the service charge are money on the bill, never an item to return or count. */
+export function isItemLine(p: { kind?: string }): boolean {
+  return (p.kind ?? 'item') === 'item';
+}
+export function itemLines<T extends { kind?: string }>(lines: readonly T[]): T[] {
+  return lines.filter(isItemLine);
 }
 
 /** Remaining returnable units on a `visit_product` line (`qty - returnedQty`). */

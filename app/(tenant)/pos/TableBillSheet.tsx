@@ -12,6 +12,7 @@ import { useWaiter } from './waiter';
 import { minutesSeated, stateOf, STILL_SEATED_MIN } from './TableMap';
 import { useSession } from '../components/SessionProvider';
 import { slipsOf } from '../lib/print/from-api';
+import { chargeName, reasonWords } from '../lib/built-in-words';
 import { realName } from '../lib/name-or-number';
 import { IconMinus } from '../components/icons';
 
@@ -362,10 +363,10 @@ export function TableBillSheet({
                   <span className="tb-line-qty">{l.qty}×</span>
                   <span className="tb-line-name">
                     {l.name}
-                    {l.cancelReason ? <span className="tb-off">{t('takenOff', { reason: l.cancelReason })}</span> : null}
+                    {l.cancelReason ? <span className="tb-off">{t('takenOff', { reason: reasonWords(l.cancelReason, t) })}</span> : null}
                     {l.addedBy && !l.cancelReason && !oneTaker ? <span className="tb-off">{t('takenBy', { name: l.addedBy })}</span> : null}
                   </span>
-                  <span className="tb-line-amount">{money(Number(l.paidMinor ?? 0) - Number(l.returnedMinor ?? 0))}</span>
+                  {l.cancelReason ? null : <span className="tb-line-amount">{money(Number(l.paidMinor ?? 0) - Number(l.returnedMinor ?? 0))}</span>}
                   {/* Owner, 17 Nov 2026 — the reason is asked right under the dish coming off, ready to type, and the rest
                       of the sheet steps back until it is taken off or cancelled. */}
                   {takingOff?.lineId === l.id ? (
@@ -435,7 +436,7 @@ export function TableBillSheet({
             {/* Jira GRW-724 — the service charge, its own named line; added only when the guest agrees, removable until paid. */}
             {charge ? (
               <div className="tb-sc">
-                <span className="tb-line-name">{charge.name}</span>
+                <span className="tb-line-name">{chargeName(charge.name, t)}</span>
                 <span className="tb-line-amount">{money(Number(charge.paidMinor ?? 0))}</span>
                 <button type="button" className="btn btn-ghost" disabled={busy || takingOff !== null} onClick={() => void run(() => api.setBillServiceCharge(saleId, false))}>
                   {t('serviceChargeRemove')}
