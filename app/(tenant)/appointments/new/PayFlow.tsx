@@ -1697,7 +1697,9 @@ export function PayFlow({
   const opened = keptHere.some((b) => b.id === openedId && b.state === 'refused') ? openedId : null;
   const notAgain = (bill: StoredBill) => {
     setTwin(null);
-    setError(t(`sameSale.${twinWords(bill).kept}`, { token: bill.token }));
+    // QA of Jira GRW-798 — it may have left this till while the question was open, sent or removed: then nobody says the sale is that bill.
+    const here = keptHere.some((b) => b.id === bill.id);
+    setError(t(`sameSale.${here ? twinWords(bill).kept : 'gone'}`, { token: bill.token }));
   };
   useBackCloses(() => (twin ? notAgain(twin.bill) : setOpened(null)), twin !== null || opened !== null);
   /** The bill somebody said is a new sale. */
