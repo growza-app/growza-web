@@ -435,7 +435,7 @@ export async function stillWaiting(id: string): Promise<StoredBill | null> {
 }
 
 /** What the server, or the cashier, said of a bill. `owed` until the store has it: this tab goes by it, and does not send the bill again. */
-type Mark = { state: 'sent'; answer: unknown; notice?: RenumberedOrder } | { state: 'refused'; reason: string; code?: string; savedAs?: string } | { state: 'waiting'; tries?: number; nextAt?: number; reason?: string };
+type Mark = { state: 'sent'; answer: unknown; notice?: RenumberedOrder } | { state: 'refused'; reason: string; code?: string; savedAs?: string; givenBy?: string } | { state: 'waiting'; tries?: number; nextAt?: number; reason?: string };
 const owed = new Map<string, Mark>();
 
 /** The bill with what is owed to it; null when it is sent. */
@@ -512,8 +512,8 @@ export async function catchUp(): Promise<void> {
 
 /** The server has the bill: it leaves the device (BR-1). `notice` when it goes by another number there than on the guest's slip. */
 export const markSent = (id: string, answer: unknown, notice?: RenumberedOrder): Promise<void> => mark(id, { state: 'sent', answer, ...(notice ? { notice } : {}) });
-export const markRefused = (id: string, reason: string, code?: string, savedAs?: string): Promise<void> =>
-  mark(id, { state: 'refused', reason, ...(code ? { code } : {}), ...(savedAs ? { savedAs } : {}) });
+export const markRefused = (id: string, reason: string, code?: string, savedAs?: string, givenBy?: string): Promise<void> =>
+  mark(id, { state: 'refused', reason, ...(code ? { code } : {}), ...(savedAs ? { savedAs } : {}), ...(givenBy ? { givenBy } : {}) });
 /** Retry one the server refused: back in line. `next` (Jira GRW-797): the server failed on it, and it is sent again then. */
 export const markWaiting = (id: string, next?: { tries: number; nextAt: number; reason?: string; code?: string }): Promise<void> => mark(id, { state: 'waiting', ...next });
 

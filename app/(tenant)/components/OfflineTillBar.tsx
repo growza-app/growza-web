@@ -13,7 +13,7 @@ import {
   useOnline,
 } from '../lib/offline-till';
 import { ofBusiness, type StoredBill } from '../lib/offline-bill-check';
-import { maySend } from '../lib/offline-sender';
+import { givenOver, maySend } from '../lib/offline-sender';
 import { useNouns } from '../lib/use-nouns';
 import { useSalesMenu } from '../lib/use-sales-menu';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -148,11 +148,15 @@ export function OfflineTillBar({
   const [notRemoved, setNotRemoved] = useState<string | null>(null);
   const [savedAs, setSavedAs] = useState<string | null>(null);
   // FR-8 — whoever checks these bills may remove one.
-  const mayRemove = useMayOpen()('/reports/needs-checking');
+  const mayCheck = useMayOpen()('/reports/needs-checking');
+  const owner = session?.role == null || session.role === 'owner';
+  // Never their own: a manager gets no button that the server refuses. One it does not have yet they would be giving, so it is theirs too.
+  const others = (i: StoredBill) => Boolean(givenOver(i) && i.givenBy && i.givenBy !== who.userId && i.body.offline?.takenBy && i.body.offline.takenBy !== who.userId);
+  const mayRemove = (i: StoredBill) => mayCheck && (owner || savedBefore(i) || others(i));
   const remove = async (id: string, reason: string) => {
     setAsking(true);
     setNotRemoved(null);
-    const done = await removeOfflineOrder(id, reason, session?.role == null || session.role === 'owner');
+    const done = await removeOfflineOrder(id, reason, owner);
     setAsking(false);
     if (!done.gone) return setNotRemoved(done.phone ? t('removeFailed') : (done.why ?? t(done.words ?? 'removeNoAnswer')));
     setRemoving(null);
@@ -268,7 +272,7 @@ export function OfflineTillBar({
                 <span className="otb-failed-what">
                   <strong>{i.token}</strong> · {formatMoney(String(i.totalMinor))}
                   <span className="otb-failed-why">{why(i)}</span>
-                  {mayRemove ? null : <span className="otb-failed-why">{t('removeAsk')}</span>}
+                  {mayRemove(i) ? null : <span className="otb-failed-why">{t(mayCheck ? 'ownerMustRemove' : 'removeAsk')}</span>}
                 </span>
                 <span className="otb-actions">
                   {savedBefore(i) ? null : (
@@ -277,7 +281,7 @@ export function OfflineTillBar({
                     </button>
                   )}
                   {/* L3 (owner, 2026-11-17) — a refusal Retry cannot change: take it off, and bill it again as it should be. */}
-                  {mayRemove ? (
+                  {mayRemove(i) ? (
                     <button
                       type="button"
                       className="btn btn-ghost otb-retry"

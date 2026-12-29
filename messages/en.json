@@ -4019,7 +4019,8 @@
       "aManager": "a manager",
       "removedTitle": "Removed bills",
       "otherRemoved": "Another bill with this number was removed. This one is not the same, so it stays here. Show it to the owner.",
-      "ownerRemoves": "The owner must remove this bill. They now see it under Needs checking."
+      "ownerRemoves": "The owner must remove this bill. They now see it under Needs checking.",
+      "ownerMustRemove": "The owner must remove this bill."
     },
     "choices": {
       "close": "Close",

@@ -263,6 +263,7 @@ async function round(sender: Sender, now: boolean, mine: () => Promise<boolean>)
         const { code, message, body } = e as ApiError;
         const { savedAs, cannotBeSaved, why, was } = (body ?? {}) as { savedAs?: unknown; cannotBeSaved?: unknown; why?: unknown; was?: HeldBill };
         let removed = code === 'bill_removed' ? { was } : null;
+        const givenBy = cannotBeSaved === true ? (bill.givenBy ?? who.userId ?? undefined) : undefined;
         // Jira GRW-798 (FR-7) — no later try can save it: the owner is told of the money, and has the bill whole. No connection: all of it again.
         if (cannotBeSaved === true) {
           const done = await giveOver({ key: id, ...billWhole(bill, typeof why === 'string' ? why : 'invalid') });
@@ -274,7 +275,7 @@ async function round(sender: Sender, now: boolean, mine: () => Promise<boolean>)
             continue;
           }
         }
-        await markRefused(id, message, code, typeof savedAs === 'string' ? savedAs : undefined);
+        await markRefused(id, message, code, typeof savedAs === 'string' ? savedAs : undefined, givenBy);
         if (removed) await letGoIfHeld({ ...bill, reason: message }, removed.was);
       }
     }

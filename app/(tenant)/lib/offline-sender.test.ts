@@ -527,7 +527,13 @@ describe('Jira GRW-798 — a bill whose money was taken is not lost', () => {
     await t.sendKept(who);
     expect(notSaved).toHaveBeenCalledTimes(1);
     expect(notSaved.mock.calls[0]![0]).toMatchObject({ key: 'a', location: 'mg', token: 'A01', totalMinor: 24_000, takenAt: expect.any(String), deviceKey: 'dev', reason: 'total', bill: { idempotencyKey: 'a', customerName: 'Meena Rao' } });
-    expect(row('a')).toMatchObject({ state: 'refused', code: 'cannot_be_saved' });
+    expect(row('a')).toMatchObject({ state: 'refused', code: 'cannot_be_saved', givenBy: 'asha' });
+    // Retry by another: the server still has it from the first.
+    const { markWaiting } = await import('./offline-bills');
+    await markWaiting('a');
+    me.mockResolvedValue(signedIn('biz', 'ravi'));
+    await t.sendKept({ ...who, userId: 'ravi' });
+    expect(row('a')).toMatchObject({ state: 'refused', givenBy: 'asha' });
   });
 
   it.each<[string, unknown]>([

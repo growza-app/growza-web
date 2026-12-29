@@ -78,6 +78,8 @@ export interface BillRow {
   code?: string;
   /** Jira GRW-797 — the number the sale of this key goes by, when the server said one: this bill is saved already. */
   savedAs?: string;
+  /** Jira GRW-798 — the login that gave it to the server unsaved, the first time: a manager does not remove their own. */
+  givenBy?: string;
   /** Jira GRW-797 (FR-3) — how often the server failed on it, and when it is sent next (epoch ms). Stored: a reload does not begin the wait again. */
   tries?: number;
   nextAt?: number;
