@@ -29,6 +29,7 @@ import { BillingBanner } from './components/BillingBanner';
 import { HomeOnly } from './components/HomeOnly';
 import { PaymentReceived } from './components/PaymentReceived';
 import { SetupBanner } from './components/SetupBanner';
+import { ToBuyNote } from './components/ToBuyNote';
 import { isLive } from './lib/go-live';
 import { isWritable } from './lib/read-only';
 import { ImpersonationBanner } from './components/ImpersonationBanner';
@@ -415,6 +416,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                 ) : (
                   <SetupBanner setup={setup} lang={lang} />
                 )}
+                <ToBuyNote />
               </div>
               {/*
                 * Jira GRW-192 — one `<main>`, in the shell, for every screen.
