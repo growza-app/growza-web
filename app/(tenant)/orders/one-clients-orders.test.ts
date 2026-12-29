@@ -62,7 +62,7 @@ describe('one client’s orders', () => {
    */
   it('names the client from the page, not from a row that may not be there', () => {
     const client = readFileSync(join(process.cwd(), 'app/(tenant)/orders/OrdersClient.tsx'), 'utf8');
-    expect(client).toContain("page?.client?.name?.trim() || rows[0]?.who?.name?.trim() || t('list.thisClient')");
+    expect(client).toContain("nameOrNumber(page?.client?.name?.trim() || rows[0]?.who?.name, rows[0]?.who?.phone, t('list.thisClient'))");
   });
 
   it('does not tell one client their order will be the shop\u2019s first sale', () => {

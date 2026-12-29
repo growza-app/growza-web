@@ -423,7 +423,7 @@ export function BookingRows({
   return (
     <ul className="hm-rows">
       {groups.map((g) => {
-        const name = clientNameLabel(g);
+        const name = clientNameLabel(g, t.unnamed);
         const services = summarizeServices(g.serviceNames, t.lang);
         const inside = (
           <>

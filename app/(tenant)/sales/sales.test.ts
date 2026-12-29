@@ -7,6 +7,7 @@ import {
   buildSalesChart,
   buildSalesCsv,
   clampSalesDateRange,
+  clientKeyOf,
   computeDeltaPct,
   computeReturnWindow,
   computeSalesKpis,
@@ -95,6 +96,7 @@ describe('Jira GRW-581 — Sales register (/sales)', () => {
         }),
       ],
       'Asia/Kolkata',
+      'No name',
     );
 
     expect(rows).toHaveLength(1);
@@ -115,6 +117,7 @@ describe('Jira GRW-581 — Sales register (/sales)', () => {
         mkAppointment({ id: '20d-b1', bookingGroupId: 'g3', startAt: '2026-09-25T06:00:00.000Z', locationId: 'loc-1' }),
       ],
       'Asia/Kolkata',
+      'No name',
     );
 
     expect(filterSalesByWindow(rows, 'today', '2026-10-16', null).map((r) => r.key)).toEqual(['g1']);
@@ -157,6 +160,7 @@ describe('Jira GRW-581 — Sales register (/sales)', () => {
         }),
       ],
       'Asia/Kolkata',
+      'No name',
     );
 
     expect(filterSalesRows(rows, 'products', '').map((r) => r.key)).toEqual(['g1', 'g3']);
@@ -203,6 +207,7 @@ describe('Jira GRW-581 — Sales register (/sales)', () => {
         }),
       ],
       'Asia/Kolkata',
+      'No name',
     );
 
     const kpis = computeSalesKpis(rows);
@@ -238,6 +243,7 @@ describe('Jira GRW-581 — Sales register (/sales)', () => {
         }),
       ],
       'Asia/Kolkata',
+      'No name',
     );
 
     expect(rows).toHaveLength(1);
@@ -284,6 +290,7 @@ describe('Jira GRW-581 — Sales register (/sales)', () => {
         }),
       ],
       'Asia/Kolkata',
+      'No name',
     );
 
     expect(rows).toHaveLength(1);
@@ -345,6 +352,7 @@ describe('Jira GRW-581 — Sales register (/sales)', () => {
         }),
       ],
       'Asia/Kolkata',
+      'No name',
     );
 
     const branchMap = new Map([
@@ -467,6 +475,7 @@ describe('Jira GRW-581 — Sales register (/sales)', () => {
         }),
       ],
       'Asia/Kolkata',
+      'No name',
     );
 
     // 1. Single day (From === To) -> daily mode for that date with matching rangeLabel
@@ -633,6 +642,7 @@ describe('Jira GRW-581 — Sales register (/sales)', () => {
         }),
       ],
       'Asia/Kolkata',
+      'No name',
     );
 
     expect(rows).toHaveLength(1);
@@ -681,7 +691,7 @@ describe('Jira GRW-581 — Sales register (/sales)', () => {
 describe('a refund is paid out one way, sent once, and warns about an issued invoice', () => {
   const line = { id: 'vp-1', productId: 'prd-1', name: 'Argan Oil', priceMinor: '45000', qty: 2, paidMinor: '90000', returnedQty: 1, returnedMinor: '45000' };
   const bill = (extra: Partial<Appointment>) =>
-    buildSaleRows([mkAppointment({ id: 'r-1', bookingGroupId: 'g-r', paidAmountMinor: '50000', products: [line], ...extra })], 'Asia/Kolkata');
+    buildSaleRows([mkAppointment({ id: 'r-1', bookingGroupId: 'g-r', paidAmountMinor: '50000', products: [line], ...extra })], 'Asia/Kolkata', 'No name');
 
   it('a UPI sale refunded in cash is UPI in and cash out, and the ways still add up to the net total', () => {
     const rows = bill({ paymentMode: 'upi', payments: [{ mode: 'upi', amountMinor: '140000' }], refunds: [{ mode: 'cash', amountMinor: '45000' }] });
@@ -859,5 +869,52 @@ describe('Jira GRW-603 — a line that sold a size is returned by its own id', (
     const a = line({ id: 'l-a', variantId: 's28', barcode: 'SZ-28' });
     const b = line({ id: 'l-b', variantId: 's30', name: 'Shirt (30)', barcode: 'SZ-30' });
     expect(findProductLineByCode([a, b] as never, 'sz-30')?.id).toBe('l-b');
+  });
+});
+
+// QA, 2026-12-29 (owner) — the till's Return list said "No name" for a customer the shop knows by the number, and said it in
+// English on a Hindi screen.
+describe('a customer who is a number alone, on Sales and the till’s Return', () => {
+  const bill = (id: string, who: Partial<Appointment>) =>
+    mkAppointment({ id, bookingGroupId: `g-${id}`, products: [{ productId: 'prd-1', name: 'Cotton Kurta', priceMinor: '89900', qty: 1, paidMinor: '89900' }], ...who });
+
+  it('is named by the number; somebody with neither is "No name" in the language of the screen', () => {
+    const rows = buildSaleRows(
+      [bill('n', { customerName: null, customerPhone: '+919845012010', customerNumber: '+919845012010' }), bill('w', { customerName: null, customerPhone: null }), bill('f', { customerName: 'Farah', customerPhone: '+919845012002' })],
+      'Asia/Kolkata',
+      'नाम नहीं',
+    );
+    const named = Object.fromEntries(rows.map((r) => [r.key, r.clientName]));
+    expect(Object.values(named).sort()).toEqual(['+91 98450 12010', 'Farah', 'नाम नहीं'].sort());
+  });
+
+  it('a name this login may not see (the key is absent) stays "—", never "No name"', () => {
+    const hidden = bill('h', {});
+    delete (hidden as Partial<Appointment>).customerName;
+    delete (hidden as Partial<Appointment>).customerPhone;
+    expect(buildSaleRows([hidden], 'Asia/Kolkata', 'No name')[0]!.clientName).toBe('—');
+  });
+
+  it('the search finds them by any part of the number, and the client filter keeps two numbers apart', () => {
+    const rows = buildSaleRows([bill('a', { customerName: null, customerPhone: '+919845012010' }), bill('b', { customerName: null, customerPhone: '+919845012011' })], 'Asia/Kolkata', 'No name');
+    expect(new Set(rows.map(clientKeyOf)).size).toBe(2);
+    const found = filterSalesRows(rows, 'all', '9845012010');
+    expect(found.map((r) => r.clientPhone)).toEqual(['+919845012010']);
+  });
+
+  it('three number-only clients whose numbers this login is not sent are three in the count and in the filter (review, 2026-12-29)', () => {
+    const hidden = (key: string, customerId: string) => bill(key, { customerId, customerName: null, customerPhone: null, guestOnFile: true });
+    const rows = buildSaleRows([hidden('a', 'c1'), hidden('b', 'c2'), hidden('c', 'c3'), hidden('d', 'c1')], 'Asia/Kolkata', 'No name');
+    expect(rows.map((r) => r.clientName)).toEqual(['No name', 'No name', 'No name', 'No name']);
+    expect(computeSalesQuickStats(rows).clientsCount).toBe(3);
+    const first = rows.find((r) => r.group.appointments[0]!.customerId === 'c1')!;
+    expect(filterSalesRows(rows, 'all', '', { selectedClients: [clientKeyOf(first)] })).toHaveLength(2);
+  });
+
+  it('the screens pass the translated word and do not write the number twice', () => {
+    expect(here('SalesClient.tsx')).toContain('buildSaleRows(loadedAppointments, timezone, noName)');
+    expect(here('../pos/PosClient.tsx')).toMatch(/buildSaleRows\(rows\.filter\([^\n]+, timezone, noName\)\)/);
+    expect(here('SalesClient.tsx').match(/numberBeside\((row|c)\./g)).toHaveLength(2);
+    expect(here('../orders/[id]/OrderClient.tsx')).toContain("clientName: nameOrNumber(order.client?.name ?? order.buyer?.name, order.client?.phone, t('list.noName')),");
   });
 });

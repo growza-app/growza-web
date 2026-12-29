@@ -11,6 +11,6 @@ describe('the till offers a manager only their own branch’s bills to take back
   });
   it('filters the Return list by it', () => {
     expect(pos).toContain("(!returnBranch || r.locationId === returnBranch)");
-    expect(pos).toContain('}, [todayISO, returnWindowDays, timezone, returnBranch]);');
+    expect(pos).toContain('}, [todayISO, returnWindowDays, timezone, returnBranch, noName]);');
   });
 });

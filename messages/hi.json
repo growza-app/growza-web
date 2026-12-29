@@ -2647,6 +2647,11 @@
     "noShowYes": "हाँ, नहीं आया",
     "reference": "बुकिंग आईडी"
   },
+  "deletedCustomer": {
+    "restore": "{customer} को वापस लाएँ",
+    "restoring": "वापस ला रहे हैं…",
+    "failed": "वापस नहीं ला सके। फिर कोशिश करें।"
+  },
   "clientCard": {
     "messages": "मैसेज",
     "dontMessage": "मैसेज न भेजें",
@@ -2657,6 +2662,7 @@
     "save": "सेव करें",
     "saving": "सेव हो रहा है…",
     "cancel": "रद्द करें",
+    "noName": "नाम नहीं",
     "namePlaceholder": "नाम",
     "phonePlaceholder": "10 अंक का मोबाइल",
     "saveFailed": "सेव नहीं हो सका। फिर कोशिश करें।",
@@ -2708,6 +2714,7 @@
     "whatsapp": "WhatsApp"
   },
   "reports": {
+    "noName": "बिना नाम",
     "title": "रिपोर्ट",
     "navLabel": "रिपोर्ट",
     "tabs": {
@@ -3080,6 +3087,7 @@
         "todo": "करने के लिए:"
       },
       "sheet": {
+        "numberHidden": "आपका लॉगिन यह नंबर नहीं देख सकता",
         "close": "बंद करें",
         "whatsapp": "WhatsApp",
         "call": "कॉल",
@@ -4060,6 +4068,9 @@
     "fromContacts": "फ़ोन के संपर्कों से",
     "nameOptional": "नाम",
     "keepInList": "सिर्फ़ नाम इस बिल पर ही रहेगा। उन्हें {list} में रखने के लिए नंबर जोड़ें।",
+    "onlyTheNumber": "इस लॉगिन से सिर्फ़ नंबर सेव हो सकता है। नाम हटाएँ, फिर सेव करें।",
+    "wordIsNoName": "“{word}” कोई नाम नहीं है, इसलिए नाम सेव नहीं होगा।",
+    "wordNeedsName": "“{word}” कोई नाम नहीं है। {client} का नाम लिखें।",
     "skipGuest": "छोड़ें",
     "saveClient": "{client} सहेजें",
     "noName": "बिना नाम",
@@ -4088,6 +4099,7 @@
       "other": "चेक या वाउचर"
     },
     "needClient": "नाम डालें",
+    "needClientOrNumber": "नाम या नंबर डालें",
     "services": "सेवाएँ",
     "formMode": "कौन सा फ़ॉर्म",
     "simple": "आसान",
@@ -4253,6 +4265,9 @@
       "atSaveHeld": "बिल में कुछ मालिक ने रोका हुआ है। उसके नीचे का संदेश देखें।"
     },
     "clientNotAllowed": "बिल चला गया। पैसे मिलने के बाद नंबर सिर्फ़ मालिक या मैनेजर सहेज सकते हैं।",
+    "guestOnBill": "{client} इस बिल पर पहले से है। यहाँ लिखे नंबर पर सिर्फ़ बिल जाएगा।",
+    "guestStays": "{client} इस बिल पर पहले से है और रहेगा। नाम नहीं जोड़ा गया।",
+    "guestStaysNumber": "{client} इस बिल पर पहले से है और रहेगा। नंबर नहीं जोड़ा गया।",
     "clientOtherBranch": "बिल चला गया। पैसे मिलने के बाद बिल सिर्फ़ अपनी ब्रांच में बदल सकते हैं।",
     "undoClient": "वापस लें",
     "undoingClient": "नंबर हटाया जा रहा है…",

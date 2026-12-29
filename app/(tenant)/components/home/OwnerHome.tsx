@@ -53,6 +53,7 @@ import { AttentionList, Avatar, avatarKey, BookingRows, Card, CardError, DarkSta
 import { RightNow } from './RightNow';
 import { useMinuteClock } from './useMinuteClock';
 import { deltaLabel, deltaTone } from './day-delta';
+import { queueName } from '../../lib/name-or-number';
 
 /**
  * Jira GRW-222 — the owner's Home.
@@ -413,7 +414,7 @@ export function OwnerHome(p: OwnerHomeProps) {
       if (liveState(g, now) !== 'in_service') continue;
       for (const a of g.appointments) {
         if (a.providerId && !m.has(a.providerId)) {
-          m.set(a.providerId, { client: clientNameLabel(g) ?? summarizeServices(g.serviceNames, t.lang), min: minutesBetween(g.startAt, now) });
+          m.set(a.providerId, { client: clientNameLabel(g, t.unnamed) ?? summarizeServices(g.serviceNames, t.lang), min: minutesBetween(g.startAt, now) });
         }
       }
     }
@@ -582,7 +583,7 @@ export function OwnerHome(p: OwnerHomeProps) {
     }> = [];
 
     for (const g of overdueGroups) {
-      const who = clientNameLabel(g) ?? t.walkInAction;
+      const who = clientNameLabel(g, t.unnamed) ?? t.walkInAction;
       rows.push({
         id: `overdue-${g.key}`,
         name: who,
@@ -606,7 +607,7 @@ export function OwnerHome(p: OwnerHomeProps) {
       });
     }
     for (const tk of waitingTokens) {
-      const who = tk.customerName || t.walkInAction;
+      const who = queueName(tk) || t.walkInAction;
       const svc = tk.serviceNames.length > 0 ? summarizeServices(tk.serviceNames, t.lang) : w.servicesAtPayment;
       rows.push({
         id: `wait-${tk.id}`,
@@ -923,7 +924,7 @@ export function OwnerHome(p: OwnerHomeProps) {
                   <ul className="rst-order-list">
                     {slnScheduleRows.map((b) => {
                       const timeStr = formatTime(b.startAt, p.timezone);
-                      const cName = clientNameLabel(b) ?? b.customerName ?? '—';
+                      const cName = clientNameLabel(b, t.unnamed) ?? '—';
                       const svcLabel = summarizeServices(b.serviceNames, p.lang);
                       const staffName = b.providerNames.length > 0 ? b.providerNames.join(', ') : null;
                       const { totalMinor: servicesBillMinor } = bookingBill(b.appointments);

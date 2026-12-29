@@ -1,11 +1,14 @@
 'use client';
 
+import { deletedCustomer, type RefusedNumber } from '../../lib/deleted-customer';
+import { RestoreCustomer } from '../../components/RestoreCustomer';
 import { neverArrived } from '../../lib/offline-till';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../lib/api';
 import type { Customer } from '../../lib/api-types';
 import { displayPhone, toNationalDigits, toStoredPhone } from '../../lib/phone';
+import { isNoNameWord, nameOrNumber, realName, whoIsAdded } from '../../lib/name-or-number';
 import { useNewVisitCopy } from '../../lib/use-copy';
 import { useLabel } from '../../components/LabelsProvider';
 import { useAreas } from '../../components/SessionProvider';
@@ -49,7 +52,9 @@ export function ClientSheet({
   onClose,
   startAdding = false,
   nameStaysOnBill = false,
+  numberAloneSaves = nameStaysOnBill,
   onSkip,
+  onNobody = onSkip,
   prefill,
 }: {
   location: string | null;
@@ -62,8 +67,20 @@ export function ClientSheet({
    * and is never saved to the list, so the sheet says so, and a number alone is enough to save someone.
    */
   nameStaysOnBill?: boolean;
+  /**
+   * Owner, 2026-12-29 — a number with no name is enough to save somebody (`numberAloneIsACustomer`): a kitchen's till,
+   * as before, and now a shop's bill of products. The sale goes on the customer that number already is, or on a new
+   * one with the number and no name. Not a salon's till, and not a bill with a service on it: those need the name.
+   * Unlike `nameStaysOnBill`, a name typed with no number at a shop is still saved as a customer.
+   */
+  numberAloneSaves?: boolean;
   /** Owner, 2026-11-22 — Pickup's "Who is paying?" may be skipped at a kitchen: the order is paid as Walk-in. */
   onSkip?: () => void;
+  /**
+   * QA, 2026-12-29 — "Walk-in" or "No name" typed as the name, with no number: the bill has nobody on it. Given only where a
+   * bill may have nobody (a kitchen's, a shop's bill of products); without it, that word is not enough to save.
+   */
+  onNobody?: () => void;
   /**
    * Owner, 2026-12-12 — a contact picked from the phone book on the guest bar that needs a look before it is saved (a
    * landline, no name, or a refusal). The add row opens with it already in the fields, and the reason under them.
@@ -95,7 +112,7 @@ export function ClientSheet({
   const [newName, setNewName] = useState(prefill?.name ?? '');
   const [newPhone, setNewPhone] = useState(prefill?.digits ?? '');
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(prefill?.error ?? null);
+  const [error, setError] = useState<string | null>(prefill?.nameRefused && numberAloneSaves ? t('onlyTheNumber') : (prefill?.error ?? null));
   const [hasPicker, setHasPicker] = useState(false);
   /** Set the first time either field is edited by hand: after that the search box stops writing into them. */
   const ownFields = useRef(Boolean(prefill));
@@ -231,7 +248,7 @@ export function ClientSheet({
     ownFields.current = true;
     setNewName(out.check.name ?? '');
     setNewPhone(out.check.digits);
-    setError(out.check.error);
+    setError(out.check.nameRefused && numberAloneSaves ? t('onlyTheNumber') : out.check.error);
     setAdding(true);
   };
 
@@ -243,31 +260,44 @@ export function ClientSheet({
    * recorded against nobody, and a counter cannot always get a number out of somebody who is already leaving.
    * So: a name alone saves, a number alone does not, and a number given alongside is still what dedupes them.
    */
-  const named = newName.trim().length > 0;
+  // QA, 2026-12-29 — "No name" and "Walk-in" are not a name: they were saved as one, and printed on the bill.
   const problem = checkPhone(newPhone, { required: false });
   // Jira GRW-747 (FR-03) — where a bill needs no guest, a number on its own is a guest: "with or without a name".
-  const enoughToSave = named || (nameStaysOnBill && newPhone.length > 0 && toStoredPhone(newPhone) !== null);
+  // Owner, 2026-12-29 — and on a shop's bill of products (`numberAloneSaves`). A salon still needs the name.
+  const adds = whoIsAdded({ name: newName, stored: newPhone.length > 0 ? toStoredPhone(newPhone) : null, numberAloneSaves, nobodyAllowed: Boolean(onNobody) });
+  const enoughToSave = adds !== null;
+  /** The deleted customer whose number was refused just now, for a login that may restore them. */
+  const [refused, setRefused] = useState<RefusedNumber | null>(null);
+  /** They are back: on this branch's list the bill goes on them; else the sale finds or makes them by the number. */
+  const pickRestored = async (stored: string) => {
+    const page = await api.customers({ search: toNationalDigits(stored), location, limit: 6 }).catch(() => null);
+    const back = page?.rows.find((c) => c.waPhone === stored && c.name?.trim());
+    onPick(back ? { id: back.id, name: back.name, waPhone: stored } : { id: null, name: realName(newName) || null, waPhone: stored });
+  };
   const save = async () => {
     if (!enoughToSave || problem !== null || saving) return;
     const stored = toStoredPhone(newPhone);
     // A number with no name: the sale finds or makes them by the number (`customerPhone`), as an offline order does.
-    if (!named && stored) return onPick({ id: null, name: null, waPhone: stored });
+    if (adds === 'nobody') return onNobody?.();
+    if (adds === 'number' && stored) return onPick({ id: null, name: null, waPhone: stored });
     /*
      * No number, no request. A name on its own is not a row this screen can create — `POST /customers` is keyed
      * on the phone — and it does not need to be: the counter-sale route takes `customerName` and writes the
      * client as part of the sale. Returning it unsaved also means an abandoned sale leaves no stray client.
      */
-    if (!stored) return onPick({ id: null, name: newName.trim(), waPhone: null });
+    if (!stored) return onPick({ id: null, name: realName(newName), waPhone: null });
     setSaving(true);
     setError(null);
     try {
-      const made = await api.createCustomer({ phone: stored, name: newName.trim(), ...(location ? { locationId: location } : {}) });
+      const made = await api.createCustomer({ phone: stored, name: realName(newName), ...(location ? { locationId: location } : {}) });
       onPick({ id: made.id, name: made.name, waPhone: made.waPhone });
     } catch (e) {
       // Jira GRW-716 — no internet: the guest goes on the order by name and number, and the server finds or makes them
       // by that number when the order is sent. A refusal from the server (a bad number, say) is still said.
-      if (neverArrived(e)) return onPick({ id: null, name: newName.trim(), waPhone: stored });
-      setError(e instanceof ApiError ? e.message : nv.saveUnknown);
+      if (neverArrived(e)) return onPick({ id: null, name: realName(newName), waPhone: stored });
+      setRefused(deletedCustomer(e, () => void pickRestored(stored)));
+      // QA, 2026-12-29 — a login that may not open Customers saves a number, not a name: "Your role does not let you do this." did not say so.
+      setError(numberAloneSaves && e instanceof ApiError && e.code === 'capability_denied' ? t('onlyTheNumber') : e instanceof ApiError ? e.message : nv.saveUnknown);
       setSaving(false);
     }
   };
@@ -310,8 +340,9 @@ export function ClientSheet({
                   <span className="pf-face" aria-hidden="true">
                     {(c.name ?? '').trim().charAt(0).toUpperCase() || '?'}
                   </span>
-                  <span className="pf-client-match-name">{c.name ?? nv.noName}</span>
-                  <span className="pf-client-match-sub">{[c.waPhone ? displayPhone(c.waPhone) : null, bookingsOn && c.totalBookings > 0 ? nv.visits(c.totalBookings) : null].filter(Boolean).join(' · ')}</span>
+                  {/* Owner, 2026-12-29 — a customer who is a number alone is shown by the number, once. */}
+                  <span className="pf-client-match-name">{nameOrNumber(c.name, c.waPhone, nv.noName)}</span>
+                  <span className="pf-client-match-sub">{[c.waPhone && c.name?.trim() ? displayPhone(c.waPhone) : null, bookingsOn && c.totalBookings > 0 ? nv.visits(c.totalBookings) : null].filter(Boolean).join(' · ')}</span>
                 </button>
               </li>
             ))}
@@ -329,7 +360,7 @@ export function ClientSheet({
               <label htmlFor={NAME_ID}>
                 {t('nameOptional')}
                 {/* Seen, not read out: the box is not `required`, and its name stays "Name" (the e2e suite finds it by that). */}
-                {nameStaysOnBill ? <span className="field-optional" aria-hidden="true">{tc('optional')}</span> : null}
+                {numberAloneSaves ? <span className="field-optional" aria-hidden="true">{tc('optional')}</span> : null}
               </label>
               <input
                 id={NAME_ID}
@@ -343,6 +374,7 @@ export function ClientSheet({
                 maxLength={nameStaysOnBill ? 60 : 80}
                 autoComplete="off"
               />
+              {isNoNameWord(newName) ? <p className="field-hint" role="status">{t(numberAloneSaves && (onNobody || newPhone.length > 0) ? 'wordIsNoName' : 'wordNeedsName', { word: newName.trim(), client: clientNoun })}</p> : null}
             </div>
             {/*
               The app's own phone field, not a bare `<input type="tel">` (owner, 2026-10-10).
@@ -362,6 +394,7 @@ export function ClientSheet({
                 onChange={(digits) => {
                   ownFields.current = true;
                   setNewPhone(digits);
+                  setRefused(null);
                 }}
                 error={shownProblem}
               />
@@ -372,6 +405,7 @@ export function ClientSheet({
             {error ? (
               <div role="alert" className="pf-error">
                 {error}
+                <RestoreCustomer refused={refused} shown={error} />
               </div>
             ) : null}
             <div className="pf-client-links">

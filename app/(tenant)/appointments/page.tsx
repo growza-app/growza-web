@@ -11,6 +11,7 @@ import { LoadErrorBanner } from '../components/LoadErrorBanner';
 import { loadErrorKind } from '../lib/load-error';
 import { PageHeader } from '../components/PageHeader';
 import { BookingsList } from './BookingsList';
+import { nameOrNumber } from '../lib/name-or-number';
 
 export const dynamic = 'force-dynamic';
 
@@ -214,7 +215,7 @@ export default async function AppointmentsPage({
   const pageTitle = pickNoun(locale, bookingsWord, tn('bookingsTitle'));
   // Whose bookings these are, for the banner. Taken from the rows rather than
   // the URL so it is the name actually on the bookings, not one a link claimed.
-  const customerName = customerId ? (appointments[0]?.customerName ?? null) : null;
+  const customerName = customerId ? nameOrNumber(appointments[0]?.customerName, appointments[0]?.customerNumber, '') || null : null;
   // A window spanning the year 2000 to 2099 is a mechanism, not a date range,
   // and labelling it as one would be a screen describing itself falsely. When
   // a client is named, the labels say so instead.

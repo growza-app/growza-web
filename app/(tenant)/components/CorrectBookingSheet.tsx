@@ -8,6 +8,7 @@ import { issuedDocKind, type IssuedDocKind } from '../lib/issued-document';
 import { isValidAmount, minorToRupees, toMinor } from '../lib/checkout-lines';
 import { LargeAmountDeclined, useLargeAmountGuard } from './LargeAmountConfirm';
 import { useDialog } from '../../shared/a11y/useDialog';
+import { nameOrNumber } from '../lib/name-or-number';
 
 const REASON_MAX = 300;
 
@@ -182,7 +183,7 @@ export function CorrectBookingSheet({
 
           <div className="sheet-body">
             <p className="sheet-foot">
-              {appointment.customerName ?? ''} · {formatTime(appointment.startAt, timezone)}
+              {nameOrNumber(appointment.customerName, appointment.customerNumber, '')} · {formatTime(appointment.startAt, timezone)}
             </p>
 
             {rows.map((row, i) => {

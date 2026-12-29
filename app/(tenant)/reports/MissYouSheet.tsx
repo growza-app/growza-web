@@ -12,6 +12,7 @@ import { useDialog } from '../../shared/a11y/useDialog';
 import { useMessaged } from './messaged';
 import { MISS_YOU_KINDS, dishForMessage, missYouIn, offersToSend, placeholderOf, type MissYouKind } from './miss-you';
 import { type CustomerWords, useMissYouWords } from './customer-words';
+import { nameOrNumber } from '../lib/name-or-number';
 
 type Guest = NonNullable<RestaurantCustomersPage['overdue']>['rows'][number];
 
@@ -119,12 +120,13 @@ export function MissYouSheet({
             {reachable.map((g) => {
               const ago = messaged.daysAgo(g.phone);
               const done = ago === 0;
+              const name = nameOrNumber(g.name, g.phone, t('guest'));
               return (
                 <li key={g.customerId} className="td-person">
                   <span className="td-person-who">
-                    <Avatar name={g.name} id={g.customerId} size={36} />
+                    <Avatar name={g.name ?? g.phone} id={g.customerId} size={36} />
                     <span className="td-person-text">
-                      <span className="td-person-name">{g.name ?? t('guest')}</span>
+                      <span className="td-person-name">{name}</span>
                       <span className="td-person-meta">
                         {t('away', { n: g.lastSeenDaysAgo })}
                         {dishForMessage(g.favouriteDish) ? ` · ${dishForMessage(g.favouriteDish)}` : ''}
@@ -138,7 +140,7 @@ export function MissYouSheet({
                       href={whatsappHref(g.phone.replace(/\D/g, ''), missYouFor(message, g.favouriteDish))}
                       target="_blank"
                       rel="noopener noreferrer"
-                      aria-label={done ? t('sentAria', { name: g.name ?? t('guest') }) : t('sendAria', { name: g.name ?? t('guest') })}
+                      aria-label={done ? t('sentAria', { name }) : t('sendAria', { name })}
                       onClick={() => messaged.mark(g.phone)}
                     >
                       {done ? <IconCheck /> : <IconWhatsApp />}

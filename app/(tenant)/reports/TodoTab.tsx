@@ -9,6 +9,7 @@ import { whatsappHref } from '../lib/receipt-text';
 import { IconCheck, IconWhatsApp } from '../components/icons';
 import { MessageClientsSheet } from './MessageClientsSheet';
 import { ShareWeek } from './ShareWeek';
+import { greetByName } from '../lib/name-or-number';
 
 /**
  * What to do — the first Reports tab, and the only one that is not numbers.
@@ -39,7 +40,7 @@ export function TodoTab({
 
   const money = (minor: number) => formatMoney(String(minor), 'INR', locale);
   const text = (kind: 'dueBack' | 'stopped' | 'noShow', client: TodoClient) =>
-    t(`${kind}.text`, { name: client.name, business: tenantName });
+    greetByName(client.name, (name) => t(`${kind}.text`, { name, business: tenantName }));
 
   const sheetCard = open ? data.cards.find((c) => c.kind === open) : undefined;
   const sheetClients = sheetCard && 'clients' in sheetCard ? sheetCard.clients : [];

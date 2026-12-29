@@ -231,7 +231,7 @@ export interface BillData {
   fssai?: string | null;
   /** "Tax invoice" / "Bill of supply" / "Receipt": what the law calls this document. */
   docTitle: string | null;
-  /** The guest's name; null for a walk-in, and the line is then left for the pen ("Name:"). */
+  /** The guest's name, or their number; null for a walk-in, and the bill then has no "Name:" line (QA, 2026-12-29). */
   customerName: string | null;
   /** Already formatted: "13/11/26 20:59". */
   when: string;
@@ -309,7 +309,7 @@ export function billTicket(bill: BillData, copy: BillCopy): Ticket {
   if (bill.fssai) lines.push({ kind: 'text', text: copy.fssai(bill.fssai), align: 'center' });
   if (bill.docTitle) lines.push({ kind: 'text', text: bill.docTitle, align: 'center', bold: true });
   lines.push({ kind: 'rule' });
-  lines.push({ kind: 'text', text: copy.name(bill.customerName ?? '') });
+  if (bill.customerName?.trim()) lines.push({ kind: 'text', text: copy.name(bill.customerName) });
   lines.push({ kind: 'pair', left: copy.date(bill.when), right: bill.orderLabel ?? '' });
   if (bill.cashier || bill.number) lines.push({ kind: 'pair', left: bill.cashier ? copy.cashier(bill.cashier) : '', right: bill.number ? copy.billNo(bill.number) : '' });
   // The number the guest is called by, big and centred, as the owner's samples print "Order# 228".

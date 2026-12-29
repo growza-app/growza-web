@@ -47,6 +47,7 @@ import {
   MAX_SALES_EXPORT_ROWS,
   visitKeyFromGroupKey,
 } from './sales-helpers';
+import { numberBeside } from '../lib/name-or-number';
 
 export {
   clampSalesDateRange,
@@ -166,6 +167,8 @@ export interface SaleRow {
   locationId: string | null;
   clientName: string;
   clientPhone: string | null;
+  /** The customer's id, to tell apart customers this login sees neither a name nor a number for; null where nobody is on the bill. */
+  clientId: string | null;
   /** Jira GRW-745 — the table a dine-in bill was eaten at ("T4 · Main Hall"), and a takeaway's token; null where neither. */
   tableName?: string | null;
   tokenNo?: number | null;
@@ -184,15 +187,17 @@ export interface SaleRow {
   totalMinor: number;
 }
 
-export function clientKeyOf(r: Pick<SaleRow, 'clientName' | 'clientPhone'>): string {
-  return `${r.clientName}|${r.clientPhone ?? ''}`;
+/** One customer in the count and in the filter: by name and number, and by their id where no number is sent (review, 2026-12-29). */
+export function clientKeyOf(r: Pick<SaleRow, 'clientName' | 'clientPhone' | 'clientId'>): string {
+  return `${r.clientName}|${r.clientPhone ?? r.clientId ?? ''}`;
 }
 
 /**
  * Builds completed sale rows from raw appointments, newest first.
  * A visit is included if at least one leg is `completed` or it carries sold products.
  */
-export function buildSaleRows(appointments: readonly Appointment[], timezone: string): SaleRow[] {
+/** `noName` is the screen's own translated "No name", for a customer with neither a name nor a number. */
+export function buildSaleRows(appointments: readonly Appointment[], timezone: string, noName: string): SaleRow[] {
   const groups = groupBookings([...appointments]);
   const dayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: timezone });
   const out: SaleRow[] = [];
@@ -238,8 +243,9 @@ export function buildSaleRows(appointments: readonly Appointment[], timezone: st
       startAt: g.startAt,
       dayISO,
       locationId: g.appointments[0]?.locationId ?? null,
-      clientName: clientNameLabel(g) ?? g.customerName ?? '—',
+      clientName: clientNameLabel(g, noName) ?? '—',
       clientPhone: g.customerPhone ?? null,
+      clientId: g.appointments[0]?.customerId ?? null,
       tableName: g.appointments.find((a) => a.tableName)?.tableName ?? null,
       tokenNo: g.appointments.find((a) => typeof a.tokenNo === 'number')?.tokenNo ?? null,
       billNo: g.appointments.find((a) => a.billNo)?.billNo ?? null,
@@ -851,6 +857,7 @@ export function SalesClient({
   const t = useTranslations('sales');
   const tc = useTranslations('chrome');
   const tn = useTranslations('nouns');
+  const noName = useTranslations('orders')('list.noName');
   const locale = useLocale();
   const router = useRouter();
   const branch = useBranch();
@@ -1028,7 +1035,7 @@ export function SalesClient({
     router.replace(`/sales?${params.toString()}`, { scroll: false });
   };
 
-  const allSaleRows = useMemo(() => buildSaleRows(loadedAppointments, timezone), [loadedAppointments, timezone]);
+  const allSaleRows = useMemo(() => buildSaleRows(loadedAppointments, timezone, noName), [loadedAppointments, timezone, noName]);
 
   const effectiveBranches = branch.pinned ? branch.choice : selectedBranches;
 
@@ -1539,7 +1546,7 @@ export function SalesClient({
                               onChange={() => toggleClient(c.key)}
                             />
                             <span className="sls-check-main">{c.name}</span>
-                            {c.phone ? <span className="sls-check-sub">{c.phone}</span> : null}
+                            {numberBeside(c.name, c.phone) ? <span className="sls-check-sub">{c.phone}</span> : null}
                           </label>
                         );
                       })
@@ -2145,7 +2152,7 @@ export function SalesClient({
                               <strong className="sls-client-name" title={row.clientName}>
                                 {row.clientName}
                               </strong>
-                              {row.clientPhone ? <span className="sls-client-phone">{row.clientPhone}</span> : null}
+                              {numberBeside(row.clientName, row.clientPhone) ? <span className="sls-client-phone">{row.clientPhone}</span> : null}
                             </div>
                           </div>
                         </td>

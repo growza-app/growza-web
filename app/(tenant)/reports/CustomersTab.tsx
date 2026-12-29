@@ -13,6 +13,7 @@ import { BarList, ReportTable, type Cell } from './charts';
 import { InfoTip } from '../components/InfoTip';
 import { Card, countBars, money } from './shared';
 import { useRowName } from './use-row-name';
+import { listedClient } from '../lib/name-or-number';
 import { segmentRangeValues } from '../lib/segment-range';
 
 const SEGMENT_TONE: Record<string, string> = {
@@ -63,13 +64,14 @@ export function CustomersTab({
   const { kpis } = data;
 
   const rows = data.topCustomers.map((r) => {
+    const who = listedClient(r, t('noName'));
     const lastTone =
       r.lastVisitDays === null ? 'var(--muted)'
       : r.lastVisitDays > 45 ? 'var(--rp-red)'
       : r.lastVisitDays > 30 ? 'var(--rp-amber)'
       : 'var(--muted)';
     const cells: Cell[] = [
-      { kind: 'avatar', text: r.name, initial: r.initial },
+      { kind: 'avatar', text: who.text, initial: who.initial, nobody: who.nobody },
       { kind: 'text', text: String(r.visits), align: 'center' },
       { kind: 'text', text: money(r.lifetimeSpendMinor), bold: true },
       { kind: 'text', text: money(r.avgSpendMinor), tone: 'var(--muted)' },

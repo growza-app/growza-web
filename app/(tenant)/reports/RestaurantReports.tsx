@@ -41,6 +41,7 @@ import { useMessaged } from './messaged';
 import { type CustomerWords, useCustomersWords, useFansWords, usePointsWords } from './customer-words';
 import { fetchOnce, freshFor, isFresh, peek } from './report-cache';
 import { type ChangedEnd, clampReportRange, defaultReportRange, todayInZone } from '../lib/report-dates';
+import { nameOrNumber } from '../lib/name-or-number';
 
 export type { RestaurantTab };
 
@@ -1454,9 +1455,9 @@ function Overdue({ overdue, words }: { overdue: NonNullable<RestaurantCustomersP
         {rows.map((g) => (
           <li key={g.customerId}>
             {/* #3 — initials in a colour of their own: the app's Avatar, as on Home. */}
-            <Avatar name={g.name} id={g.customerId} size={36} />
+            <Avatar name={g.name ?? g.phone} id={g.customerId} size={36} />
             <span className="rr-list-name">
-              {g.name ?? t('hidden')}
+              {nameOrNumber(g.name, g.phone, t('hidden'))}
               {/* #4 — their habit, and how late they are, at a glance. */}
               <span className="rr-list-note">
                 {t('overdueUsual', { gap: g.usualGapDays })}
@@ -1471,7 +1472,7 @@ function Overdue({ overdue, words }: { overdue: NonNullable<RestaurantCustomersP
               href={whatsappHref(g.phone.replace(/\D/g, ''), missYouFor(missYouTemplate('miss', business), g.favouriteDish))}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={t('overdueWaAria', { name: g.name ?? t('hidden') })}
+              aria-label={t('overdueWaAria', { name: nameOrNumber(g.name, g.phone, t('hidden')) })}
               onClick={() => messaged.mark(g.phone)}
             >
               <IconWhatsApp />
@@ -1528,9 +1529,9 @@ function PointsWaiting({ waiting, words }: { waiting: RestaurantPointsWaiting; w
       <ul>
         {rows.map((g) => (
           <li key={g.customerId}>
-            <Avatar name={g.name} id={g.customerId} size={36} />
+            <Avatar name={g.name ?? g.phone} id={g.customerId} size={36} />
             <span className="rr-list-name">
-              {g.name ?? t('guest')}
+              {nameOrNumber(g.name, g.phone, t('guest'))}
               <span className="rr-list-note">
                 {t('worth', { points: pointsNumber(g.points), worth: pointsRupees(g.worthMinor) })}
                 <Messaged ago={messaged.daysAgo(g.phone)} />
@@ -1542,7 +1543,7 @@ function PointsWaiting({ waiting, words }: { waiting: RestaurantPointsWaiting; w
               href={whatsappHref(g.phone.replace(/\D/g, ''), pointsFor(pointsTemplate(business, words), g, cap))}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={t('waAria', { name: g.name ?? t('guest') })}
+              aria-label={t('waAria', { name: nameOrNumber(g.name, g.phone, t('guest')) })}
               onClick={() => messaged.mark(g.phone)}
             >
               <IconWhatsApp />
@@ -1636,9 +1637,9 @@ function DishFans({ fans, words }: { fans: RestaurantDishFans; words: CustomerWo
       <ul>
         {rows.map((g) => (
           <li key={g.customerId}>
-            <Avatar name={g.name} id={g.customerId} size={36} />
+            <Avatar name={g.name ?? g.phone} id={g.customerId} size={36} />
             <span className="rr-list-name">
-              {g.name ?? t('guest')}
+              {nameOrNumber(g.name, g.phone, t('guest'))}
               <span className="rr-list-note">
                 {t('orders', { n: g.orders })}
                 <Messaged ago={messaged.daysAgo(g.phone)} />
@@ -1650,7 +1651,7 @@ function DishFans({ fans, words }: { fans: RestaurantDishFans; words: CustomerWo
               href={whatsappHref(g.phone.replace(/\D/g, ''), message)}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={t('waAria', { name: g.name ?? t('guest'), dish: name })}
+              aria-label={t('waAria', { name: nameOrNumber(g.name, g.phone, t('guest')), dish: name })}
               onClick={() => messaged.mark(g.phone)}
             >
               <IconWhatsApp />
@@ -1686,9 +1687,9 @@ function TopGuests({ top, money, words }: { top: RestaurantCustomersPage['top'];
         {top.map((g, i) => (
           <li key={g.customerId ?? String(i)}>
             <span className="rr-rank" aria-hidden="true">{i + 1}</span>
-            <Avatar name={g.name} id={g.customerId ?? `hidden-${i}`} size={36} nobody={g.name === null} />
+            <Avatar name={g.name ?? g.phone ?? null} id={g.customerId ?? `hidden-${i}`} size={36} nobody={g.name === null && !g.phone} />
             <span className="rr-list-name">
-              {g.name ?? t('hidden')}
+              {nameOrNumber(g.name, g.phone, t('hidden'))}
               <span className="rr-list-note">{t('visits', { n: g.visits })}</span>
             </span>
             {g.salesMinor === null ? null : <span className="rr-list-value">{money(g.salesMinor)}</span>}

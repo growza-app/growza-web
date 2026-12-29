@@ -7,6 +7,7 @@ import { api, ApiError } from '../../lib/api';
 import type { Customer } from '../../lib/api-types';
 import { useDialog } from '../../../shared/a11y/useDialog';
 import { useScrimDismiss } from '../../../shared/a11y/scrim-dismiss';
+import { nameOrNumber, numberBeside } from '../../lib/name-or-number';
 
 /**
  * Jira GRW-613 — "This is a client of ours": the buyer a marketplace named is somebody the shop already knows.
@@ -142,8 +143,8 @@ export function AttachClientSheet({
             {(rows ?? []).map((c) => (
               <li key={c.id}>
                 <button type="button" className="atc-row" disabled={busy} onClick={() => void attach(c.id)}>
-                  <span className="atc-row-name">{c.name ?? t('list.noName')}</span>
-                  {c.waPhone ? <span className="atc-row-phone">{c.waPhone}</span> : null}
+                  <span className="atc-row-name">{nameOrNumber(c.name, c.waPhone, t('list.noName'))}</span>
+                  {numberBeside(c.name, c.waPhone) ? <span className="atc-row-phone">{c.waPhone}</span> : null}
                 </button>
               </li>
             ))}

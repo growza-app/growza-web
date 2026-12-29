@@ -11,6 +11,7 @@ import { useWaiter } from './waiter';
 import { minutesSeated, stateOf, STILL_SEATED_MIN } from './TableMap';
 import { useSession } from '../components/SessionProvider';
 import { slipsOf } from '../lib/print/from-api';
+import { realName } from '../lib/name-or-number';
 import { IconMinus } from '../components/icons';
 
 /**
@@ -206,7 +207,7 @@ export function TableBillSheet({
   const pay = (mode: (typeof MODES)[number]) =>
     run(async () => {
       if (anonymous) {
-        const name = guestName.trim();
+        const name = realName(guestName);
         if (!name) throw new ApiError(400, t('guestNeeded'));
         await api.assignClientToSale(saleId, { name });
       }

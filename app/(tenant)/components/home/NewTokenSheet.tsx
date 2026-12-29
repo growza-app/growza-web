@@ -9,9 +9,12 @@ import { useNewVisitCopy } from '../../lib/use-copy';
 import { usePhoneProblem } from '../../lib/use-phone-problem';
 import { useDialog } from '../../../shared/a11y/useDialog';
 import { PhoneField } from '../PhoneField';
+import { deletedCustomer, type RefusedNumber } from '../../lib/deleted-customer';
+import { RestoreCustomer } from '../RestoreCustomer';
 import { IconCheck, IconClose } from '../icons';
 import type { TokenWords } from './token-words';
 import { autoFocusField } from '../../../shared/a11y/soft-keyboard';
+import { queueName, realName } from '../../lib/name-or-number';
 
 /** One key per sheet, reused on every retry: a lost response and a second tap are one place in line (GRW-204). */
 function newAttemptKey(): string {
@@ -53,12 +56,14 @@ export function NewTokenSheet({
   const [nameError, setNameError] = useState(false);
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The deleted customer whose number was refused. Restored, the form stays as typed, to be saved again. */
+  const [refused, setRefused] = useState<RefusedNumber | null>(null);
   const [saving, setSaving] = useState(false);
   const [issued, setIssued] = useState<{ tokenNo: number | null; name: string } | null>(null);
   useDialog(ref, { onClose: saving ? undefined : onClose });
 
   const give = async () => {
-    if (!name.trim()) {
+    if (!realName(name)) {
       setNameError(true);
       return;
     }
@@ -79,9 +84,10 @@ export function NewTokenSheet({
         ...(location ? { location } : {}),
       });
       router.refresh();
-      setIssued({ tokenNo: entry.tokenNo, name: entry.customerName });
+      setIssued({ tokenNo: entry.tokenNo, name: queueName(entry) });
     } catch (e) {
       // Only the API's own sentence; a dropped connection may still have saved, and the same key makes a retry safe.
+      setRefused(deletedCustomer(e, () => setError(null)));
       setError(e instanceof ApiError ? e.message : nv.saveUnknown);
     } finally {
       setSaving(false);
@@ -133,6 +139,7 @@ export function NewTokenSheet({
             {error ? (
               <div className="hm-error" role="alert">
                 {error}
+                <RestoreCustomer refused={refused} shown={error} />
               </div>
             ) : null}
             <div className="field">
@@ -165,6 +172,7 @@ export function NewTokenSheet({
               value={phone}
               onChange={(v) => {
                 setPhone(v);
+                setRefused(null);
                 if (phoneError) setPhoneError(null);
               }}
               error={phoneError}
