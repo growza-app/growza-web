@@ -225,7 +225,8 @@ self.addEventListener('notificationclick', (event) => {
  */
 const SEND = 'growza-till-send';
 const SEND_LIMIT_MS = 15_000;
-const SEND_GAP_MS = 300;
+/** Who is signed in is asked before each bill: two requests for one, and a sign-in may make 300 a minute. */
+const SEND_GAP_MS = 400;
 
 self.addEventListener('sync', (event) => {
   if (event.tag === SEND) event.waitUntil(sendKeptBills());
@@ -247,17 +248,23 @@ async function ours(path, init) {
   const timer = setTimeout(() => giveUp.abort(), SEND_LIMIT_MS);
   try {
     const res = await fetch(path, { credentials: 'same-origin', cache: 'no-store', signal: giveUp.signal, ...init });
-    return { status: res.status, body: await res.json().catch(() => null) };
+    return { status: res.status, body: await res.json().catch(() => null), waitMs: Number(res.headers.get('retry-after') ?? 0) * 1000 };
   } finally {
     clearTimeout(timer);
   }
 }
 
+/** Not now: for every tab too, when the server says how long. */
+async function notNow(db, { waitMs }) {
+  if (waitMs > 0) await inStore(db, ['sender'], 'readwrite', (s) => void s('sender').put({ id: 'hold', until: Date.now() + waitMs })).catch(() => undefined);
+  throw later();
+}
+
 /** The very person who kept them, in the same business; never a support session. The session is renewed once, as a page does. */
-async function sameSignIn(who) {
+async function sameSignIn(db, who) {
   let me = await ours('/api/v1/me');
   if (me.status === 401 && (await ours('/api/v1/auth/refresh', { method: 'POST' })).status < 300) me = await ours('/api/v1/me');
-  if (me.status >= 500 || me.status === 429) throw later();
+  if (me.status >= 500 || me.status === 429) await notNow(db, me);
   return me.status === 200 && !me.body?.impersonation && me.body?.member?.userId === who.userId && me.body?.tenant?.id === who.tenantId;
 }
 
@@ -288,10 +295,11 @@ async function sendAllowed() {
   const tabs = new BroadcastChannel('growza-till');
   try {
     if (!db.objectStoreNames.contains('sender')) return 0;
-    const who = await inStore(db, ['sender'], 'readonly', (s) => s('sender').get('background'));
+    const said = (id) => inStore(db, ['sender'], 'readonly', (s) => s('sender').get(id));
+    const who = await said('background');
     if (!who) return 0;
-    if (await inView()) return 1;
-    if (!(await sameSignIn(who))) return 0;
+    const hold = (await said('hold'))?.until ?? 0;
+    if (hold > Date.now() && hold <= Date.now() + 3_600_000) return 1;
     const rows = await inStore(db, ['bills'], 'readonly', (s) => s('bills').getAll());
     const mine = rows
       .filter((b) => b.state === 'waiting' && b.tenantId === who.tenantId && who.branches.includes(b.branch) && who.bills.includes(`${b.id} ${b.write}`) && !(b.nextAt > Date.now()))
@@ -307,8 +315,21 @@ async function sendAllowed() {
         // The page sets it aside.
       }
       if (kept?.v !== 1) continue;
-      const { status, body } = await ours('/api/v1/counter-sales', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(kept.body) });
-      if ([401, 408, 429, 502, 503, 504].includes(status)) throw later();
+      // Before each: they may have signed out (the page takes the record away, internet or not), or somebody else in.
+      const still = await said('background');
+      if (still?.userId !== who.userId || still.tenantId !== who.tenantId || !(await sameSignIn(db, who))) return 0;
+      let answer;
+      try {
+        answer = await ours('/api/v1/counter-sales', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(kept.body) });
+      } catch (e) {
+        if (e?.name !== 'AbortError') throw e;
+        left += 1; // no answer to this one in time: the others go on
+        continue;
+      }
+      const { status, body } = answer;
+      if ([401, 408, 429, 502, 503, 504].includes(status)) await notNow(db, answer);
+      // No code of ours: a proxy or a web filter answered for the server.
+      if (status >= 400 && status < 500 && typeof body?.error !== 'string') throw later();
       if (status >= 500) left += 1;
       if (status >= 200 && status < 300) {
         // A sign-in page of the network answers 200 too: that is not a sale.

@@ -3955,6 +3955,7 @@
     "billMovedAtOpen": "The bill changed on another device. Check the dishes and the new total before you take the payment.",
     "billNow": "The bill now",
     "noQuote": "No answer. Nothing was saved. Try again.",
+    "noQuoteGst": "No answer, so the GST on this bill is not known. Nothing was saved. Check the internet and tap \"Try again\".",
     "askAgain": "Try again",
     "clearAndNew": "Clear and start a new bill",
     "savedBefore": "This bill was already saved at {time}. For a new customer start a new bill.",

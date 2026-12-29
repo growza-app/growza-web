@@ -10,14 +10,14 @@ import { aBill, offlineDevice } from './test-support/offline-device';
  */
 const SOURCE = readFileSync(fromDashboard('public/sw.js'), 'utf8');
 const ALLOWED = { userId: 'asha', tenantId: 'biz', branches: ['mg'] };
-type Reply = { status: number; body?: unknown };
+type Reply = { status: number; body?: unknown; after?: string };
 let device: ReturnType<typeof offlineDevice>;
 let store: typeof import('./offline-bills');
 let asked: string[];
 let posted: string[];
 let told: unknown[];
 let session: Reply;
-let answer: (key: string) => Reply;
+let answer: (key: string) => Reply | Promise<Reply>;
 let windows: Array<{ visibilityState: string }>;
 let lockTaken: boolean;
 
@@ -39,9 +39,10 @@ async function sync(tag = 'growza-till-send'): Promise<'done' | 'later'> {
     }
     const { idempotencyKey } = JSON.parse(String(init.body)) as { idempotencyKey: string };
     posted.push(idempotencyKey);
-    const { status, body } = answer(idempotencyKey);
+    const { status, body, after } = await answer(idempotencyKey);
+    if (status === -1) throw new DOMException('Aborted', 'AbortError'); // the limit ran out
     if (status === 0) throw new TypeError('Failed to fetch');
-    return Response.json(body ?? null, { status });
+    return Response.json(body ?? null, { status, headers: after ? { 'Retry-After': after } : {} });
   };
   class Tabs {
     postMessage = (m: unknown) => void told.push(m);
@@ -113,6 +114,37 @@ describe('the browser sends the kept bills with the app closed', () => {
     expect(holds()).toEqual([]);
   });
 
+  it.each([
+    ['somebody else signs in', () => void (session = signedIn({ member: { userId: 'ravi' } }))],
+    ['they sign out, with no answer from the server', async () => void (await store.forgetBackground())],
+  ])('%s while the bills go: the rest is not sent', async (_name, then) => {
+    answer = async (key) => {
+      await then();
+      return { status: 201, body: { appointmentId: `sale-${key}` } };
+    };
+    expect(await sync()).toBe('done');
+    expect(posted).toEqual(['a']);
+    expect(holds()).toEqual(['b waiting']);
+  });
+
+  it('signed out: the record is gone and is not made again, the bills stay, and the worker sends nothing though the cookies live', async () => {
+    await store.forgetBackground();
+    await allow();
+    expect(device.idb.rows<{ id: string }>('sender').map((r) => r.id)).not.toContain('background');
+    expect(await sync()).toBe('done');
+    expect(asked).toEqual([]);
+    expect(holds()).toHaveLength(2);
+  });
+
+  it('the wait the server gave (429) is kept for the pages, and one a page was given is kept here', async () => {
+    answer = () => ({ status: 429, body: { error: 'rate_limited' }, after: '40' });
+    expect(await sync()).toBe('later');
+    const until = await store.heldUntil();
+    expect(until - Date.now()).toBeGreaterThan(35_000);
+    expect(await sync()).toBe('later');
+    expect(posted).toEqual(['a']);
+  });
+
   it('only what the page said is kept: a write that failed and landed after all is not sent, nor a bill kept since', async () => {
     await store.keep(aBill('c', { takenAt: '2026-12-29T10:05:00.000Z' }));
     const b = device.idb.rows<BillRow>('bills').find((r) => r.id === 'b')!;
@@ -123,8 +155,10 @@ describe('the browser sends the kept bills with the app closed', () => {
   });
 
   it.each([
+    ['nobody answers in time', { status: -1 }, 'later', ['a', 'b']],
+    ['a web filter answers for', { status: 403 }, 'later', ['a']],
     ['refused', { status: 409, body: { error: 'idempotency_key_in_use' } }, 'done', ['a', 'b']],
-    ['failed on', { status: 500 }, 'later', ['a', 'b']],
+    ['failed on', { status: 500, body: { error: 'internal_error' } }, 'later', ['a', 'b']],
     ['not answered', { status: 0 }, 'later', ['a']],
     ['asked to wait for', { status: 429 }, 'later', ['a']],
     ['answered by the network’s own page', { status: 200, body: { hello: 1 } }, 'later', ['a']],
@@ -156,10 +190,9 @@ describe('the browser sends the kept bills with the app closed', () => {
 
   it('the same lock, limit and pace as the page', () => {
     const page = readFileSync(fromDashboard('app/(tenant)/lib/offline-sender.ts'), 'utf8');
-    for (const text of ["= 'growza-till-send';", 'SEND_GAP_MS = 300;']) {
-      expect(page).toContain(text);
-      expect(SOURCE).toContain(text);
-    }
+    for (const text of [page, SOURCE]) expect(text).toContain("= 'growza-till-send';");
+    // Two requests for a bill here (who is signed in, and the bill): 300 a minute at most, what one sign-in may make.
+    expect(Number(/SEND_GAP_MS = (\d+);/.exec(SOURCE)![1])).toBeGreaterThanOrEqual(400);
     expect(readFileSync(fromDashboard('app/(tenant)/lib/answer-limit.ts'), 'utf8')).toContain('ANSWER_LIMIT_MS = 15_000');
     expect(SOURCE).toContain('SEND_LIMIT_MS = 15_000');
   });

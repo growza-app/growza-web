@@ -8,6 +8,7 @@ import { aBill, offlineDevice } from './test-support/offline-device';
  * QA 2026-12-29 (black box) — seven faults of a bill whose answer was lost, and of the screens beside it. One block each.
  * What a till does with them on the screen is in the release suite (`e2e/verticals/specs/47-a-retried-bill-is-one-sale`).
  */
+const WHO = { tenantId: 'biz', userId: 'asha', branches: ['mg'] };
 const read = (p: string) => readFileSync(resolve(__dirname, p), 'utf8');
 const till = read('../appointments/new/PayFlow.tsx');
 const pos = read('../pos/PosClient.tsx');
@@ -132,7 +133,7 @@ describe('6 — the paid screen of a bill kept on this device follows it once it
   const recordCounterSale = vi.fn();
   beforeEach(() => {
     vi.resetModules();
-    vi.doMock('./api', () => ({ ApiError: class extends Error { constructor(public status: number, m: string, public code?: string) { super(m); } }, api: { recordCounterSale } }));
+    vi.doMock('./api', () => ({ ApiError: class extends Error { constructor(public status: number, m: string, public code?: string) { super(m); } }, api: { recordCounterSale, meNow: async () => ({ tenant: { id: 'biz' }, member: { userId: 'asha' }, branches: [{ id: 'mg' }], impersonation: null }) } }));
     offlineDevice();
     recordCounterSale.mockReset();
   });
@@ -151,14 +152,14 @@ describe('6 — the paid screen of a bill kept on this device follows it once it
     expect(store.answeredAs('k1')).toBeUndefined();
     const done = { appointmentId: 'sale-1', tokenNo: 12, offlineToken: null };
     recordCounterSale.mockResolvedValue(done);
-    await store.sendOfflineOrders(['mg']);
+    await store.sendOfflineOrders(WHO);
     expect(store.answeredAs('k1')).toEqual(done);
   });
   it('and nothing for one that was refused', async () => {
     const store = await keep();
     const { ApiError } = await import('./api');
     recordCounterSale.mockRejectedValue(new (ApiError as unknown as new (s: number, m: string, c: string) => Error)(409, 'Already sent.', 'idempotency_key_in_use'));
-    await store.sendOfflineOrders(['mg']);
+    await store.sendOfflineOrders(WHO);
     expect(store.answeredAs('k1')).toBeUndefined();
   });
   it('the paid screen then shows the bill’s own number, and prints and shares the saved bill, without a second "received"', () => {

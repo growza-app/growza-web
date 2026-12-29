@@ -36,7 +36,7 @@ describe('a quote that never answers', () => {
   });
 
   it('says nothing was saved — but not of a bill that may be, which was sent before', () => {
-    expect(till).toContain("const error = [refusedWords ?? (lostWords ? t(lostWords, { menu: salesMenu }) : quoteLate && t('noQuote')), reason].filter(Boolean).join(' ') || null;");
+    expect(till).toContain("const error = [refusedWords ?? (lostWords ? t(lostWords, { menu: salesMenu }) : quoteLate && noQuote), reason].filter(Boolean).join(' ') || null;");
     expect(till).toMatch(/quoteLate \? \(\s*<button [^>]*onClick=\{askQuoteAgain\}[^>]*>\s*\{t\('askAgain'\)\}/);
     expect(pickup).toMatch(/quoteLate \? \(\s*<button [^>]*onClick=\{askQuoteAgain\}[^>]*>\s*\{tPay\('askAgain'\)\}/);
     expect(pickup.match(/\{errorBox\}/g)).toHaveLength(2);

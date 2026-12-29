@@ -121,6 +121,7 @@ function open(): void {
   opened = true;
   watch((told) => {
     if (told === 'all_sent') return void window.dispatchEvent(new Event(KEPT_SENT_EVENT));
+    if (told === 'signed_out') return;
     if (told?.answer) answered.set(told.id, told.answer as AnsweredSale);
     void refresh();
   });
@@ -133,12 +134,12 @@ function subscribe(l: () => void): () => void {
 }
 
 /** Send what is waiting at the branches this session works at. */
-export const sendOfflineOrders = (branches: readonly string[], tenantId: string | null = null, now = false): Promise<void> => sendKept({ branches, tenantId }, now);
+export const sendOfflineOrders = (who: Sender, now = false): Promise<void> => sendKept(who, now);
 
 /** Retry one the server refused: back in line, and sent now. */
-export async function retryOfflineOrder(id: string, branches: readonly string[], tenantId: string | null = null): Promise<void> {
+export async function retryOfflineOrder(id: string, who: Sender): Promise<void> {
   await markWaiting(id);
-  await sendOfflineOrders(branches, tenantId);
+  await sendOfflineOrders(who);
 }
 /** False when this phone could not take it off: it is still here. */
 export const removeOfflineOrder = (id: string): Promise<boolean> => removeRefused(id);
@@ -178,7 +179,7 @@ export function useOnline(): boolean {
  * Jira GRW-797 (FR-1) — mounted once in the signed-in shell, for a sign-in that may bill: sends what waits when the browser says it is
  * back, and again as long as anything waits (a phone's "online" can come before the network actually works).
  */
-export function useSendKept({ tenantId, branches, userId }: Sender & { userId: string | null }): void {
+export function useSendKept({ tenantId, branches, userId }: Sender): void {
   const online = useOnline();
   const bills = useOfflineOrders();
   const key = branches.join(',');
@@ -186,7 +187,7 @@ export function useSendKept({ tenantId, branches, userId }: Sender & { userId: s
   const waiting = waits.length > 0;
   useEffect(() => {
     if (!online || !waiting) return;
-    const who = { tenantId, branches: key.split(',') };
+    const who = { tenantId, userId, branches: key.split(',') };
     let timer: ReturnType<typeof setTimeout>;
     let gone = false;
     const look = async () => {
@@ -198,7 +199,7 @@ export function useSendKept({ tenantId, branches, userId }: Sender & { userId: s
       gone = true;
       clearTimeout(timer);
     };
-  }, [online, waiting, key, tenantId]);
+  }, [online, waiting, key, tenantId, userId]);
   // With the app closed the browser may send them (`public/sw.js`): these, for this sign-in, and no others.
   const theirs = waits.filter((b) => b.write).map((b) => `${b.id} ${b.write}`).join('\n');
   useEffect(() => {

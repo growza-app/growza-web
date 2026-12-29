@@ -187,7 +187,8 @@ export interface SentBill {
   answer: unknown;
 }
 /** `all_sent` (Jira GRW-797, FR-10) — a round of sending is over and nothing is left to send now: the open pages read their figures once. */
-export type Told = SentBill | 'all_sent' | null;
+/** `signed_out` — another tab ended this device's session: this one does not hand its bills to the service worker again. */
+export type Told = SentBill | 'all_sent' | 'signed_out' | null;
 const watchers = new Set<(told: Told) => void>();
 let channel: BroadcastChannel | null = null;
 const tell = (sent: Told) => watchers.forEach((w) => w(sent));
@@ -206,7 +207,10 @@ export function watch(cb: (told: Told) => void): void {
   if (watchers.size > 1) return;
   if (typeof BroadcastChannel !== 'undefined') {
     channel = new BroadcastChannel(DB);
-    channel.onmessage = (e: MessageEvent<Told>) => tell(e.data);
+    channel.onmessage = (e: MessageEvent<Told>) => {
+      if (e.data === 'signed_out') signedOut = true;
+      tell(e.data);
+    };
   }
   const again = () => void moveOldBills().then(() => tell(null));
   // A tab from before the update writes the old list again.
@@ -551,7 +555,30 @@ export async function letGoLease(owner: string): Promise<void> {
  * cannot see what this page knows of a write that failed, so it is told which bills are kept and sends no other. Never throws.
  */
 export async function allowBackground(who: { userId: string; tenantId: string; branches: readonly string[] }, bills: readonly StoredBill[]): Promise<void> {
+  if (signedOut) return;
   await run(['sender'], 'readwrite', (tx) => put(tx, 'sender', { id: 'background', ...who, branches: [...who.branches], bills: bills.map(tryOf) })).catch(() => undefined);
+}
+
+/** This page's session was ended: only a page loaded anew hands bills to the service worker. */
+let signedOut = false;
+/**
+ * Security, 2026-12-29 — before a sign-out, for with no internet the cookies stay: the worker may send nothing more, and stops a round it is
+ * in. The browser cannot take back a sync it was asked for: it finds nothing to do. The bills stay. Never throws.
+ */
+export async function forgetBackground(): Promise<void> {
+  signedOut = true;
+  announce('signed_out');
+  await run(['sender'], 'readwrite', (tx) => drop(tx, 'sender', 'background')).catch(() => undefined);
+}
+
+/** FR-4 — the server said how long to wait: for every tab and the worker, and after a reload. Never throws. */
+export async function holdUntil(until: number): Promise<void> {
+  await run(['sender'], 'readwrite', (tx) => put(tx, 'sender', { id: 'hold', until })).catch(() => undefined);
+}
+/** 0: nothing to wait for. More than an hour ahead is of a clock that was wrong. */
+export async function heldUntil(): Promise<number> {
+  const until = await run(['sender'], 'readonly', async (tx) => (await get<{ until: number }>(tx, 'sender', 'hold'))?.until ?? 0).catch(() => 0);
+  return until > Date.now() && until <= Date.now() + 3_600_000 ? until : 0;
 }
 
 /* ---------------------------------------------------------------- the old store */

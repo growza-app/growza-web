@@ -415,6 +415,14 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+/** Jira GRW-797 — asked by itself while somebody works: signed out takes nobody away from their page. */
+const getInTime = <T>(path: string): Promise<T> =>
+  withinAnswerLimit(async (signal) => {
+    const res = await apiFetch(`${API_URL}${path}`, { cache: 'no-store', headers: await authHeaders(), signal });
+    if (!res.ok) throw await apiError(res, path, true);
+    return res.json() as Promise<T>;
+  });
+
 /** Jira GRW-794 — a download the API writes itself (a .csv): the body as text, for a Blob. */
 async function getText(path: string): Promise<string> {
   const res = await apiFetch(`${API_URL}${path}`, { cache: 'no-store', headers: await authHeaders() });
@@ -778,6 +786,8 @@ function payoutParams(q: Record<string, string | number | null | undefined>): st
 }
 
 export const api = {
+  /** Whose cookie this browser holds now — another tab may have signed in since the page was loaded. */
+  meNow: () => getInTime<Me>('/api/v1/me'),
   me: () => (typeof window === 'undefined' ? meThisRender() : get<Me>('/api/v1/me')),
   /**
    * Jira GRW-647 — phone alerts: this person's four switches, their devices, and the key a browser needs to

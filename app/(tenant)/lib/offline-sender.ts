@@ -1,7 +1,8 @@
+import { AnswerTooLateError } from './answer-limit';
 import { api, ApiError } from './api';
 import { formatTokenNo } from '../pos/pos-helpers';
 import type { StoredBill } from './offline-bill-check';
-import { announce, catchUp, holdLease, letGoLease, list, markRefused, markSent, markWaiting, stillWaiting } from './offline-bills';
+import { announce, catchUp, heldUntil, holdLease, holdUntil, letGoLease, list, markRefused, markSent, markWaiting, stillWaiting } from './offline-bills';
 
 /**
  * Jira GRW-797 — sends the bills this device keeps, from whatever page is open: one sender at a time on the device, one request at a
@@ -13,6 +14,7 @@ import { announce, catchUp, holdLease, letGoLease, list, markRefused, markSent, 
 /** Whose bills may be sent: this sign-in's business, at the branches it works at (BR-3). The server checks both again. */
 export interface Sender {
   tenantId: string | null;
+  userId: string | null;
   branches: readonly string[];
 }
 
@@ -30,32 +32,44 @@ const LOCK = 'growza-till-send';
 /** 200, and not our answer: a hotel's or a phone company's sign-in page. The bill is not saved. */
 class NotOurAnswer extends Error {}
 
-/** A 403 about the sign-in or the account. Any other 403 is an answer about the bill, such as an expired batch. */
-const NOT_OF_THE_BILL = /^(forbidden|no_membership|impersonation_.*|account_.*)$/;
+/** Another person, or another business, has signed in in this browser since the page was loaded. */
+class SomebodyElse extends Error {}
 
 /**
- * What a failed send means. `refused`: the server's answer about this bill. `later`: it fails on this bill, or not for this sign-in;
- * the others go on. `stop`: nobody answers, or not now; the whole queue waits (FR-4).
+ * The API's codes that are about the BILL. A till that does not know a code tries again later: a paid bill that waits is seen and sent,
+ * one marked as refused can be removed. Beside these the API says it in a sentence ("This product is not available").
+ */
+const OF_THE_BILL = new Set([
+  'invalid_request', 'below_price', 'coupon_refused', 'guest_needed', 'owner_only', 'sell_expired_forbidden', 'amount_unusually_large',
+  'idempotency_key_in_use', 'till_unknown', 'already_recorded', 'already_served', 'already_settled', 'bill_changed', 'not_waiting', 'wrong_branch',
+  'customer_deleted', 'number_not_usable', 'table_unavailable', 'table_changed',
+  'invalid_identifier', 'value_out_of_range', 'still_referenced', 'invalid_date',
+]);
+const saysWhy = (e: ApiError): boolean =>
+  OF_THE_BILL.has(e.code!) || (e.status !== 403 && e.code!.includes(' ') && (e.body as { statusCode?: unknown } | undefined)?.statusCode === undefined); // `statusCode`: the web server's own words, not the API's
+
+/**
+ * What a failed send means. `refused`: the server's answer about this bill. `later`: it fails on this bill, or not for this sign-in, its
+ * role or its plan; the others go on. `stop`: no connection, not now, or something else answered for the server; the whole queue waits (FR-4).
  */
 export function whatNow(e: unknown): 'refused' | 'later' | 'stop' {
+  if (e instanceof AnswerTooLateError) return 'later';
   if (!(e instanceof ApiError)) return 'stop';
   if (e.status === 401 || e.status === 408 || e.status === 429) return 'stop';
   if (e.status === 502 || e.status === 503 || e.status === 504) return e.code && e.code !== 'session_not_renewed' ? 'later' : 'stop'; // no code: a proxy, the API is away
-  return e.status >= 500 || (e.status === 403 && NOT_OF_THE_BILL.test(e.code ?? '')) ? 'later' : 'refused';
+  if (e.status >= 500) return 'later';
+  if (!e.code) return 'stop'; // every refusal of the API has one: this is a proxy or a web filter
+  return saysWhy(e) ? 'refused' : 'later';
 }
 
-/** Bills that got no answer in time, as this tab saw it: they go behind the others, so one of them cannot hold the queue. */
-const unanswered = new Set<string>();
-
-/** What is to be sent now, in order: never tried, by the time it was taken; then those the server failed on. `all`: "Send now". */
+/** What is to be sent now, in order: never tried, by the time it was taken; then those that failed, by their next try. `all`: "Send now". */
 export function dueNow(bills: readonly StoredBill[], who: Sender, now: number, all = false): StoredBill[] {
   const longest = nextTryMs(RETRY_MS.length);
   // Further ahead than the longest wait: the clock was wrong when it was written.
   const waits = (b: StoredBill) => !all && b.nextAt !== undefined && b.nextAt > now && b.nextAt <= now + longest;
-  const place = (b: StoredBill) => (b.tries ? 2 : unanswered.has(b.id) ? 1 : 0);
   return bills
     .filter((b) => b.state === 'waiting' && !b.newer && who.branches.includes(b.branch) && (!b.tenantId || !who.tenantId || b.tenantId === who.tenantId) && !waits(b))
-    .sort((a, b) => place(a) - place(b) || (place(a) === 2 ? (a.nextAt ?? 0) - (b.nextAt ?? 0) : 0) || a.takenAt.localeCompare(b.takenAt));
+    .sort((a, b) => Number(Boolean(a.tries)) - Number(Boolean(b.tries)) || (a.nextAt ?? 0) - (b.nextAt ?? 0) || a.takenAt.localeCompare(b.takenAt));
 }
 
 /* ---------------------------------------------------------------- what the bar says */
@@ -132,14 +146,51 @@ export async function sendKept(who: Sender, now = false): Promise<void> {
   }
 }
 
-async function round(who: Sender, now: boolean, mine: () => Promise<boolean>): Promise<void> {
+/**
+ * The branches this sign-in may send for NOW, by the cookie the bills go with: the page's own idea of who is signed in is as old as the
+ * page. Throws when it is somebody else, or nobody says.
+ */
+async function branchesNow(who: Sender): Promise<readonly string[]> {
+  const me = await api.meNow();
+  if (me?.tenant === undefined) throw new NotOurAnswer('Not our answer');
+  if (me.impersonation || (me.tenant?.id ?? null) !== who.tenantId || (me.member?.userId ?? null) !== who.userId) throw new SomebodyElse('Somebody else is signed in');
+  return me.branches ? who.branches.filter((b) => me.branches!.some((at) => at.id === b)) : who.branches;
+}
+
+/** The queue stops, for as long as the server asks; nothing is marked. */
+async function halt(e: unknown): Promise<void> {
+  const asked = e instanceof ApiError ? (e.retryAfterMs ?? 0) : 0;
+  const signedOut = e instanceof SomebodyElse || (e instanceof ApiError && e.status === 401);
+  if (signedOut || asked > 0) hold = { until: Date.now() + (asked || SIGNED_OUT_MS), asked: signedOut };
+  if (asked > 0 && !signedOut) await holdUntil(hold.until);
+  say({ signedOut, until: asked > 0 ? hold.until : null });
+}
+
+async function round(sender: Sender, now: boolean, mine: () => Promise<boolean>): Promise<void> {
+  const until = await heldUntil();
+  if (until > 0) {
+    hold = { until, asked: false };
+    return say({ until });
+  }
+  if (state.until !== null) say({ until: null });
   await catchUp();
   const tried = new Set<string>();
+  let who = sender;
+  let asked = false;
   let sent = 0;
   for (let next = 0; ; ) {
     const due = dueNow((await list()).bills, who, Date.now(), now).filter((b) => !tried.has(b.id));
     if (due.length === 0) break;
-    say({ round: { total: tried.size + due.length, sent }, until: null });
+    if (!asked) {
+      asked = true;
+      try {
+        who = { ...who, branches: await branchesNow(who) };
+      } catch (e) {
+        return halt(e);
+      }
+      continue;
+    }
+    say({ round: { total: tried.size + due.length, sent } });
     const { id } = due[0]!;
     await new Promise((resolve) => setTimeout(resolve, Math.max(0, next - Date.now())));
     next = Date.now() + SEND_GAP_MS;
@@ -151,22 +202,22 @@ async function round(who: Sender, now: boolean, mine: () => Promise<boolean>): P
       await sendOne(bill);
       sent += 1;
       untold = true;
-      unanswered.delete(id);
       if (state.signedOut) say({ signedOut: false });
     } catch (e) {
       const what = whatNow(e);
-      const asked = e instanceof ApiError ? (e.retryAfterMs ?? 0) : 0;
-      if (what === 'stop') {
-        const signedOut = e instanceof ApiError && e.status === 401;
-        if (signedOut || asked > 0) hold = { until: Date.now() + (asked || SIGNED_OUT_MS), asked: signedOut };
-        // Not a connection that failed: that is not of this bill.
-        if (!(e instanceof ApiError) && !(e instanceof TypeError)) unanswered.add(id);
-        say({ signedOut, until: asked > 0 ? hold.until : null });
-        return;
+      if (what === 'stop') return halt(e);
+      // Before it is written down: was it said to this sign-in, and does anybody answer at all? Else it says nothing of the bill.
+      if (!(e instanceof ApiError && e.status >= 500)) {
+        try {
+          who = { ...who, branches: await branchesNow(who) };
+        } catch (other) {
+          return halt(other);
+        }
+        if (!who.branches.includes(bill.branch)) continue;
       }
       if (what === 'later') {
         const tries = (bill.tries ?? 0) + 1;
-        await markWaiting(id, { tries, nextAt: Date.now() + Math.max(nextTryMs(tries), asked) });
+        await markWaiting(id, { tries, nextAt: Date.now() + Math.max(nextTryMs(tries), e instanceof ApiError ? (e.retryAfterMs ?? 0) : 0) });
       } else {
         const { code, message, body } = e as ApiError;
         const savedAs = (body as { savedAs?: unknown } | undefined)?.savedAs;

@@ -58,6 +58,7 @@ import { canAddSize, groupProductLines, rungUpLines, slipSums, hasSizes, product
 import { expiredRefusal, expiryKey, leftToSell, maySellExpired, noteFor, refusedForExpiry, withSellAnyway, type ExpiredNote } from '../../lib/till-expiry';
 import { ExpiryNote } from './ExpiryNote';
 import { hasAreaPrices, withAreaPrices, type AreaPricing } from '../../lib/area-prices';
+import { gstOnTop } from '../../lib/gst-on-top';
 import { useBillOffers, type OffersAnswer } from '../../lib/use-bill-offers';
 import { CouponRow, OfferLines } from './CouponRow';
 import { SizeSheet } from './SizeSheet';
@@ -1625,9 +1626,11 @@ export function PayFlow({
    */
   /*
    * Jira GRW-797 (FR-5) — no answer about the offers in time: the bill is kept on this till at its own prices, as with no internet. Not
-   * with a coupon typed, nor where GST is known to come on top: what the customer owes is then not known here.
+   * with a coupon typed, and only where this device knows that GST is in the prices: else what the customer owes is not known here, and
+   * the till says so.
    */
-  const unquoted = offersHere && billOffers.late && !couponOn && !billOffers.taxOnTopLast && quotedPoints === 0 && tillLetter(location!) !== null && deviceKey() !== null;
+  const gstKnownInside = location ? gstOnTop(location) === false : false;
+  const unquoted = offersHere && billOffers.late && gstKnownInside && !couponOn && quotedPoints === 0 && tillLetter(location!) !== null && deviceKey() !== null;
   const quoting = pointsChecking || (offersHere && !unquoted && (billOffers.checking || (billOffers.taxOnTop && !taxOnTopNow)));
   // QA 2026-12-29 — a quote that never answers held the tap for ever. Nothing has been sent, unless this bill was sent before (`lostWords`).
   const quoteLate = pointsLate || (offersHere && billOffers.late && !unquoted);
@@ -1635,7 +1638,8 @@ export function PayFlow({
     if (pointsLate) askPointsAgain();
     if (billOffers.late) billOffers.askAgain();
   };
-  const error = [refusedWords ?? (lostWords ? t(lostWords, { menu: salesMenu }) : quoteLate && t('noQuote')), reason].filter(Boolean).join(' ') || null;
+  const noQuote = t(offersHere && billOffers.late && !gstKnownInside ? 'noQuoteGst' : 'noQuote');
+  const error = [refusedWords ?? (lostWords ? t(lostWords, { menu: salesMenu }) : quoteLate && noQuote), reason].filter(Boolean).join(' ') || null;
   const [heldTap, setHeldTap] = useState<{ mode: PaymentMode; pending: boolean } | null>(null);
   const [deletedGuest, setDeletedGuest] = useState<RefusedNumber | null>(null);
   /** The refused tap was "Keep payment pending": going on after Restore takes no money, so the button does not say it does. */

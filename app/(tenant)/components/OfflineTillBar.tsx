@@ -87,7 +87,7 @@ export function OfflineTillBar({
   const online = useOnline();
   const locale = useLocale();
   const session = useSession();
-  const tenantId = session?.tenantId ?? null;
+  const who = { tenantId: session?.tenantId ?? null, userId: session?.userId ?? null, branches };
   const covered = useOnTill() && shell;
   useLayoutEffect(() => {
     if (shell) return;
@@ -209,7 +209,7 @@ export function OfflineTillBar({
                 </span>
                 <span className="otb-actions">
                   {savedBefore(i) ? null : (
-                    <button type="button" className="btn btn-ghost otb-retry" disabled={!online} onClick={() => void retryOfflineOrder(i.id, branches, tenantId)}>
+                    <button type="button" className="btn btn-ghost otb-retry" disabled={!online} onClick={() => void retryOfflineOrder(i.id, who)}>
                       {online ? t('retry') : t('needsInternet')}
                     </button>
                   )}
@@ -231,7 +231,7 @@ export function OfflineTillBar({
               {t('signInGo')}
             </a>
           ) : (
-            <button type="button" className="btn btn-ghost otb-retry" onClick={() => void sendOfflineOrders(branches, tenantId, true)}>
+            <button type="button" className="btn btn-ghost otb-retry" onClick={() => void sendOfflineOrders(who, true)}>
               {t('sendNow')}
             </button>
           )}

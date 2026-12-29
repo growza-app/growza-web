@@ -7,6 +7,7 @@ import { aBill, offlineDevice } from './test-support/offline-device';
  * lock and what each answer of the server does. `tab()` is one more tab of the same till; the server is `post`.
  */
 const post = vi.fn();
+const me = vi.fn();
 class ApiError extends Error {
   retryAfterMs?: number;
   constructor(
@@ -20,12 +21,14 @@ class ApiError extends Error {
     super(message);
   }
 }
-vi.mock('./api', () => ({ ApiError, api: { recordCounterSale: (...a: unknown[]) => post(...a), registerTill: vi.fn() } }));
+vi.mock('./api', () => ({ ApiError, api: { recordCounterSale: (...a: unknown[]) => post(...a), registerTill: vi.fn(), meNow: () => me() } }));
 
 const NOW = Date.parse('2026-12-29T10:30:00.000Z');
 const SEC = 1_000;
 const MIN = 60 * SEC;
-const who = { tenantId: 'biz', branches: ['mg'] };
+const who = { tenantId: 'biz', userId: 'asha', branches: ['mg'] };
+/** `/me`, as the cookie of this moment has it. */
+const signedIn = (tenant = 'biz', user = 'asha', branches = ['mg']) => ({ tenant: { id: tenant }, member: { userId: user }, branches: branches.map((id) => ({ id })), impersonation: null });
 let device: ReturnType<typeof offlineDevice>;
 
 /** The browser's Web Locks, one for every tab. */
@@ -63,6 +66,8 @@ beforeEach(() => {
   vi.stubGlobal('navigator', { locks: webLocks() });
   post.mockReset();
   post.mockImplementation(async (b) => sale(b));
+  me.mockReset();
+  me.mockImplementation(async () => signedIn());
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -126,11 +131,25 @@ describe('FR-4 — what stops the queue, and for how long', () => {
     const { whatNow } = await tab();
     const at = (status: number, code?: string) => whatNow(new ApiError(status, '', code));
     expect([at(401), at(408), at(429), at(502), at(503), at(504), at(503, 'session_not_renewed')]).toEqual(Array(7).fill('stop'));
-    expect([new TypeError('Failed to fetch'), new SyntaxError('<html>'), new Error('No answer in time')].map(whatNow)).toEqual(Array(3).fill('stop'));
+    expect([new TypeError('Failed to fetch'), new SyntaxError('<html>')].map(whatNow)).toEqual(Array(2).fill('stop'));
+    const { AnswerTooLateError } = await import('./answer-limit');
+    expect(whatNow(new AnswerTooLateError()), 'this bill got no answer: the others go on').toBe('later');
     expect([at(500), at(500, 'internal_error'), at(503, 'busy'), at(403, 'forbidden')]).toEqual(Array(4).fill('later'));
     // Of the sign-in or the account, not of the bill: a support session only looks, a business is switched off.
     expect([at(403, 'impersonation_read_only'), at(403, 'account_suspended'), at(403, 'no_membership')]).toEqual(Array(3).fill('later'));
-    expect([at(400), at(403, 'sell_expired_forbidden'), at(404), at(409), at(409, 'idempotency_key_in_use')]).toEqual(Array(5).fill('refused'));
+    // What the API says of the bill itself: by a code this till knows, or in a sentence.
+    const ofTheBill: Array<[number, string]> = [
+      [400, 'invalid_request'], [400, 'below_price'], [400, 'coupon_refused'], [400, 'This product is not available'], [403, 'sell_expired_forbidden'], [403, 'owner_only'],
+      [404, 'That client is not available'], [409, 'idempotency_key_in_use'], [409, 'till_unknown'], [409, 'customer_deleted'], [409, 'amount_unusually_large'],
+    ];
+    expect(ofTheBill.filter(([status, code]) => at(status, code) !== 'refused')).toEqual([]);
+    // Of the sign-in, its role, the plan or a switch; and a code this till has never heard of: never "refused".
+    for (const code of ['capability_denied', 'not_entitled', 'feature_off', 'cross_site', 'a_code_of_next_year']) expect(at(403, code), code).toBe('later');
+    expect(at(404, 'not_found')).toBe('later');
+    // No code of ours: a proxy or a web filter answered, not the API.
+    expect([at(400), at(403), at(404), at(409), at(451)]).toEqual(Array(5).fill('stop'));
+    // Fastify's own, before our code saw the bill.
+    expect(whatNow(new ApiError(404, 'x', 'Not Found', undefined, undefined, { statusCode: 404, error: 'Not Found', message: 'Route not found' }))).toBe('later');
   });
 
   it('429: nothing more is sent until the time the server gave, not even by "Send now"; no bill is marked as failed', async () => {
@@ -176,15 +195,60 @@ describe('FR-4 — what stops the queue, and for how long', () => {
     expect(sent()).toEqual(['a', 'a', 'b']);
   });
 
-  it('a bill nobody answers in time goes behind the others, so it cannot hold them', async () => {
+  it('bills nobody answers in time wait their turn as failed ones do: A and B never answer, and C is sent in the same round', async () => {
     const t = await tab();
-    await keep(t, 'slow', 1);
+    const { AnswerTooLateError } = await import('./answer-limit');
+    for (const [i, id] of ['a', 'b', 'c'].entries()) await keep(t, id, i);
+    post.mockImplementation(async (b: { idempotencyKey: string }) => {
+      if (b.idempotencyKey !== 'c') throw new AnswerTooLateError();
+      return sale(b);
+    });
+    await t.sendKept(who);
+    expect(sent()).toEqual(['a', 'b', 'c']);
+    expect(holds().sort()).toEqual(['a waiting', 'b waiting']);
+    expect(row('a')).toMatchObject({ tries: 1, nextAt: NOW + 10 * SEC });
+  });
+
+  it('nobody answers at all, not even who is signed in: that is no connection, and no bill is marked', async () => {
+    const t = await tab();
+    const { AnswerTooLateError } = await import('./answer-limit');
+    await keep(t, 'a', 1);
     await keep(t, 'b', 2);
-    post.mockRejectedValueOnce(new Error('No answer in time'));
+    me.mockImplementationOnce(async () => signedIn()).mockRejectedValue(new AnswerTooLateError());
+    post.mockRejectedValue(new AnswerTooLateError());
     await t.sendKept(who);
+    expect(sent()).toEqual(['a']);
+    expect(row('a')!.tries).toBeUndefined();
+  });
+
+  it('a web filter answers for the server (403, a page): the queue stops, and no bill is refused', async () => {
+    const t = await tab();
+    await keep(t, 'a', 1);
+    await keep(t, 'b', 2);
+    post.mockRejectedValue(new ApiError(403, 'Blocked'));
     await t.sendKept(who);
-    expect(sent()).toEqual(['slow', 'b', 'slow']);
-    expect(holds()).toEqual([]);
+    expect(sent()).toEqual(['a']);
+    expect(holds()).toEqual(['a waiting', 'b waiting']);
+  });
+
+  it('the wait the server gave holds for every tab, and after a reload', async () => {
+    const one = await tab();
+    const two = await tab();
+    await keep(one, 'a');
+    post.mockRejectedValueOnce(Object.assign(new ApiError(429, 'Slow down', 'rate_limited'), { retryAfterMs: 40 * SEC }));
+    await one.sendKept(who);
+    vi.setSystemTime(NOW + 39 * SEC);
+    const reloaded = await tab();
+    for (const t of [two, reloaded]) {
+      await t.sendKept(who);
+      await t.sendKept(who, true);
+      expect(t.sendingNow().until, 'and the bar says when').toBe(NOW + 40 * SEC);
+    }
+    expect(sent()).toEqual(['a']);
+    vi.setSystemTime(NOW + 40 * SEC);
+    await reloaded.sendKept(who);
+    expect(sent()).toEqual(['a', 'a']);
+    expect(reloaded.sendingNow().until).toBeNull();
   });
 
   it.each([['{}', {}], ['nothing', undefined], ['a page of the network', { html: 'Sign in to the Wi-Fi' }]])('200 with %s is not a sale: the bill is not lost', async (_what, answer) => {
@@ -250,6 +314,49 @@ describe('FR-2 — one sender on the device', () => {
 });
 
 describe('BR-3 · BR-4', () => {
+  it.each([
+    ['another business', signedIn('other', 'ravi', ['elsewhere'])],
+    ['another person of this business', signedIn('biz', 'ravi')],
+    ['a support session', { ...signedIn(), impersonation: { businessName: 'x', role: 'owner' } }],
+  ])('signed in since, in another tab: %s — nothing is sent from this one, and nothing is marked', async (_name, now) => {
+    const t = await tab();
+    await keep(t, 'a', 1);
+    await keep(t, 'b', 2);
+    me.mockResolvedValue(now);
+    await t.sendKept(who);
+    expect(sent()).toEqual([]);
+    expect(holds()).toEqual(['a waiting', 'b waiting']);
+    expect(t.sendingNow().signedOut).toBe(true);
+  });
+
+  it('they sign in while the bills go: the refusal is the other business’s, so it is not stored, and the rest is not sent', async () => {
+    const t = await tab();
+    for (const [i, id] of ['a', 'b', 'c'].entries()) await keep(t, id, i);
+    post.mockImplementationOnce(async (b) => sale(b)).mockImplementation(async () => {
+      me.mockResolvedValue(signedIn('other', 'ravi', ['elsewhere']));
+      throw new ApiError(400, 'Pick one of your open branches.', 'invalid_request');
+    });
+    await t.sendKept(who);
+    expect(sent()).toEqual(['a', 'b']);
+    expect(holds()).toEqual(['b waiting', 'c waiting']);
+    expect(row('b')!.tries).toBeUndefined();
+  });
+
+  it('the person was moved to another branch since: its bills wait, the others go', async () => {
+    const t = await tab();
+    await keep(t, 'a', 1);
+    await keep(t, 'b', 2, { branch: 'airport' });
+    me.mockResolvedValue(signedIn('biz', 'asha', ['airport']));
+    await t.sendKept({ ...who, branches: ['mg', 'airport'] });
+    expect(sent()).toEqual(['b']);
+    expect(holds()).toEqual(['a waiting']);
+  });
+
+  it('nothing to send: nobody is asked who is signed in', async () => {
+    await (await tab()).sendKept(who);
+    expect(me).not.toHaveBeenCalled();
+  });
+
   it('only this business’s bills, at the branches this sign-in works at', async () => {
     const t = await tab();
     await keep(t, 'mine');
