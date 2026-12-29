@@ -106,3 +106,35 @@ describe('Owner, 2026-11-28 — the product card never shrinks below its content
     expect(rule).toMatch(/overflow-y: hidden;/);
   });
 });
+
+/**
+ * Blind QA, 29 Dec 2026 — Return > Continue on a phone: "Items being returned (2)" had a list 0px high at 344px (55px at 412, 50px at
+ * 859), so no item could be read, nor that a deleted product puts nothing back. jsdom does no layout: the browser proof is the release
+ * suite's spec 57; these keep the lines that make the review one scroll.
+ */
+describe('the review step below 861px is one scroll, with every item at its full height', () => {
+  const narrow = media('max-width: 860px', '.sls-ret-table thead').replace(/\/\*[\s\S]*?\*\//g, '');
+
+  it('the whole review scrolls, and neither half has a height or a scroll of its own', () => {
+    expect(rule(narrow, '.sls-ret-split.is-step-2')).toMatch(/^\s*overflow-y: auto;/);
+    expect(rule(narrow, '.sls-return-sheet.is-step-2 .sls-ret-left.is-review-left')).not.toMatch(/max-height|overflow/);
+    expect(rule(narrow, '.is-step-2 .sls-ret-review-items-list,\n  .is-step-2 .sls-ret-scroll')).toMatch(/overflow: visible;/);
+  });
+
+  // Review, 29 Dec 2026 — Confirm is in view from the start: what is still to choose stands above the items, not unseen below them.
+  it('the condition and the way the money goes back come first, then the bill and its items, then Confirm', () => {
+    expect(rule(narrow, '.sls-return-sheet.is-step-2 .sls-ret-left.is-review-left')).toMatch(/order: 1;\s*flex: none;/);
+    expect(rule(narrow, '.sheet .modal-actions.sls-ret-foot.is-step-2-foot')).toMatch(/order: 2;/);
+    expect(rule(narrow, '.is-step-2 .sls-ret-review-items-list,\n  .is-step-2 .sls-ret-scroll')).toMatch(/flex: none;/);
+  });
+
+  it('Confirm stays at the bottom of the sheet from the first item on, on the sheet’s own surface', () => {
+    expect(rule(narrow, '.sls-ret-split.is-step-2 .sls-ret-right')).toMatch(/display: contents;/);
+    expect(rule(narrow, '.sheet .modal-actions.sls-ret-foot.is-step-2-foot')).toMatch(/position: sticky;\s*bottom: 0;/);
+    expect(rule(css, '.sheet .modal-actions.sls-ret-foot')).toMatch(/background: var\(--surface\);/);
+  });
+
+  it('a long name wraps instead of widening the sheet', () => {
+    expect(rule(narrow, '.sls-ret-review-item-info')).toMatch(/overflow-wrap: anywhere;/);
+  });
+});

@@ -1087,6 +1087,10 @@
   padding: var(--sp-2) 0;
   border-top: 1px solid var(--border);
 }
+/* What left with a deleted product: under the losses, and apart from them. */
+.tha-deleted {
+  margin-top: var(--sp-3);
+}
 .tha-reason-name {
   flex: 1 1 8rem;
   font-weight: 600;

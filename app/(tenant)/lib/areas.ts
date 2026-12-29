@@ -56,6 +56,13 @@ export interface Areas {
    */
   payables?: boolean;
   /**
+   * Owner, 2026-12-29 — `me.capabilities.saleNeedsNoName`: a bill of products, paid at once, needs no customer name here, and
+   * a phone number with no name is enough for a customer. A shop by the business's OWN capabilities (stock counted, no diary),
+   * as the counter-sale route decides it — not `stock && !bookings`, which is also true of a salon while the platform's
+   * booking flag is off. Only ever said when true: an older API says nothing, and the till asks for a name as that API does.
+   */
+  saleNeedsNoName?: boolean;
+  /**
    * Jira GRW-741 QA — `me.capabilities.kitchenStock`: the owner has switched Inventory on (FR-01). Until then only the owner is offered it,
    * because the switch is on its Stock tab. Only ever said when true.
    */
@@ -99,7 +106,7 @@ export const DIARY_AREAS: Areas = { bookings: true, services: true, shop: false,
 
 /** The slice of `/me` this reads — typed loosely, because an older API sends less. */
 export interface MeAreas {
-  capabilities?: { bookings?: boolean; services?: boolean; stockCounted?: boolean; marketplaces?: boolean; tables?: boolean; recipes?: boolean; kitchenStock?: boolean; buying?: boolean; payables?: boolean } | null;
+  capabilities?: { bookings?: boolean; services?: boolean; stockCounted?: boolean; marketplaces?: boolean; tables?: boolean; recipes?: boolean; kitchenStock?: boolean; buying?: boolean; payables?: boolean; saleNeedsNoName?: boolean } | null;
   surface?: string | null;
   deliveryApps?: readonly string[] | null;
   member?: { role?: string; tenantRoleId?: string | null } | null;
@@ -123,6 +130,7 @@ export function areasOf(me: MeAreas | null | undefined): Areas {
     ...(me?.capabilities?.recipes === true && me.capabilities.kitchenStock === true ? { kitchenStock: true } : {}),
     ...(me?.capabilities?.buying === true ? { buying: true } : {}),
     ...(me?.capabilities?.payables === true ? { payables: true } : {}),
+    ...(me?.capabilities?.saleNeedsNoName === true ? { saleNeedsNoName: true } : {}),
     ...(pages ? { pages } : {}),
   };
 }

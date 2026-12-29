@@ -17,6 +17,7 @@ import { zonedDateTimeToUtc } from '../lib/zoned-time';
 import { useLabel } from './LabelsProvider';
 import { IconClose } from './icons';
 import { useDialog } from '../../shared/a11y/useDialog';
+import { nameOrNumber } from '../lib/name-or-number';
 
 /**
  * Jira GRW-219 — moving a booking to another time.
@@ -276,7 +277,7 @@ export function MoveBookingSheet({
           <div style={{ flex: 1, minWidth: 0 }}>
             <div className="sheet-title">{mv.title}</div>
             <div className="sheet-sub">
-              {appointment.customerName ?? tc('unknown')} · {formatTime(appointment.startAt, timezone)}
+              {nameOrNumber(appointment.customerName, appointment.customerNumber, tc('unknown'))} · {formatTime(appointment.startAt, timezone)}
             </div>
           </div>
           <button type="button" className="wi-close" aria-label={nv.close} onClick={onClose} disabled={busy}>

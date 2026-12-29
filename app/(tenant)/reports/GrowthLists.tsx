@@ -11,6 +11,7 @@ import { whatsappHref } from '../lib/receipt-text';
 import { todayInZone } from '../lib/report-dates';
 import { useMessaged } from './messaged';
 import { growthMessage, type GrowthKind } from './growth-messages';
+import { nameOrNumber } from '../lib/name-or-number';
 
 /** Five people, then "See all" (up to the twenty the API sends), as every list on this tab. */
 const SHOWN = 5;
@@ -103,9 +104,9 @@ function Growth({ id, kind, title, sub, count, rows }: { id: string; kind: Growt
       <ul>
         {shown.map((r) => (
           <li key={r.customerId}>
-            <Avatar name={r.name} id={r.customerId} size={36} />
+            <Avatar name={r.name ?? r.phone} id={r.customerId} size={36} />
             <span className="rr-list-name">
-              {r.name ?? t('hidden')}
+              {nameOrNumber(r.name, r.phone, t('hidden'))}
               <span className="rr-list-note">{r.note}</span>
             </span>
             <span className="rr-away">{r.value}</span>
@@ -114,7 +115,7 @@ function Growth({ id, kind, title, sub, count, rows }: { id: string; kind: Growt
               href={whatsappHref(r.phone.replace(/\D/g, ''), message)}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={t('waAria', { name: r.name ?? t('hidden') })}
+              aria-label={t('waAria', { name: nameOrNumber(r.name, r.phone, t('hidden')) })}
               onClick={() => messaged.mark(r.phone)}
             >
               <IconWhatsApp />

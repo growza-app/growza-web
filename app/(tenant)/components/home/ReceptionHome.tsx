@@ -77,7 +77,7 @@ export function ReceptionHome(p: ReceptionHomeProps) {
     for (const g of groups) {
       if (liveState(g, now) !== 'in_service') continue;
       for (const a of g.appointments) {
-        if (a.providerId && !m.has(a.providerId)) m.set(a.providerId, { client: clientNameLabel(g) ?? summarizeServices(g.serviceNames, t.lang), min: minutesBetween(g.startAt, now) });
+        if (a.providerId && !m.has(a.providerId)) m.set(a.providerId, { client: clientNameLabel(g, t.unnamed) ?? summarizeServices(g.serviceNames, t.lang), min: minutesBetween(g.startAt, now) });
       }
     }
     return m;

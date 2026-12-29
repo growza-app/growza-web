@@ -120,13 +120,13 @@ export interface DaySummary {
   clients: {
     served: number;
     newClients: number;
-    newNames: Array<{ id: string; name: string | null }>;
+    newNames: Array<{ id: string; name: string | null; phone?: string }>;
     cameBack: number;
     rebooked: number;
     noShows: number;
-    noShowNames: Array<{ id: string; name: string | null }>;
+    noShowNames: Array<{ id: string; name: string | null; phone?: string }>;
     walkedOut: number;
-    topSpenders: Array<{ id: string; name: string | null; revenueMinor: number }>;
+    topSpenders: Array<{ id: string; name: string | null; phone?: string; revenueMinor: number }>;
     byChannel: { whatsapp: number; counter: number };
     tomorrowBookings: number;
   };
@@ -146,6 +146,10 @@ export interface QueueEntry {
   customerId: string | null;
   customerName: string;
   customerPhone: string | null;
+  /** Owner, 2026-12-29 — a client who is a number alone, where this login may see it. Read through `queueName`. */
+  customerNumber?: string;
+  /** Review, 2026-12-29 — there IS a client on file, a number alone, and this login is not sent the number. */
+  guestOnFile?: boolean;
   serviceIds: string[];
   serviceNames: string[];
   offerId: string | null;
@@ -172,6 +176,10 @@ export interface TokenRow {
   /** Null when the client gave neither a name nor a number (GRW-403 review): show a translated "No name". */
   customerName: string | null;
   customerPhone: string | null;
+  /** Owner, 2026-12-29 — a client who is a number alone, where this login may see it. Read through `queueName`. */
+  customerNumber?: string;
+  /** Review, 2026-12-29 — there IS a client on file, a number alone, and this login is not sent the number. */
+  guestOnFile?: boolean;
   serviceIds: string[];
   serviceNames: string[];
   offerId: string | null;

@@ -26,8 +26,9 @@ describe('Option 1 — Edit / Delete Big Spreadsheet Table for Products/Menu and
   });
 
   it('supports inline editing, category filtering including No category, category rename, and bulk delete of shown or category items', () => {
-    expect(bulkProducts).toContain('api.deleteProducts(branchId, ids)');
-    expect(bulkProducts).toContain('api.deleteProductCategory(branchId, catId, { deleteProducts: true })');
+    expect(bulkProducts).toContain('api.deleteProducts(branchId, ids, {');
+    // Blind QA, 29 Dec 2026 — the category delete names the products its question named (delete-says-shelf.test.ts).
+    expect(bulkProducts).toContain('api.deleteProductCategory(branchId, catId, { deleteProducts: true, productIds: named, shown })');
     expect(bulkProducts).toContain('api.renameProductCategory(branchId, selectedCategoryObj.id, trimmed)');
     expect(bulkProducts).toContain('api.updateProduct(item.id, item.body)');
     expect(bulkProducts).toContain('if (updatedById.size > 0)');

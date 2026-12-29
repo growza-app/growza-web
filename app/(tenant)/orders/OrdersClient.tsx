@@ -21,6 +21,7 @@ import { OrdersDeskTiles } from './OrdersDeskTiles';
 import { allCameBack } from '../lib/order-items';
 import { GraphicSvg } from '../components/ProductPhoto';
 import { orderTile } from './order-tile';
+import { nameOrNumber } from '../lib/name-or-number';
 
 /**
  * Jira GRW-614 — the Orders list.
@@ -198,7 +199,8 @@ export function OrdersClient({
       : kind === 'yesterday'
         ? t('list.yesterday')
         : new Intl.DateTimeFormat(intlLocale(locale), { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${key}T12:00:00Z`));
-  const whoOf = (r: OrderListRow) => r.who?.name?.trim() || t('list.noName');
+  // Owner, 2026-12-29 — a customer who is a number alone is shown by the number, never as "No name".
+  const whoOf = (r: OrderListRow) => nameOrNumber(r.who?.name, r.who?.phone, t('list.noName'));
   // Cancelled and returned orders brought in no money: greyed and the amount crossed through, so a glance adds up only real sales.
   const isVoid = (r: OrderListRow) => r.status === 'cancelled' || r.status === 'returned';
   // A channel this build has no word for is shown as the data spells it.
@@ -237,7 +239,7 @@ export function OrdersClient({
         <div className="ord-client-banner">
           <span>
             {t.rich('list.clientShowing', {
-              name: page?.client?.name?.trim() || rows[0]?.who?.name?.trim() || t('list.thisClient'),
+              name: nameOrNumber(page?.client?.name?.trim() || rows[0]?.who?.name, rows[0]?.who?.phone, t('list.thisClient')),
               b: (chunks) => <strong>{chunks}</strong>,
             })}
           </span>
