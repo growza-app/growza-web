@@ -52,6 +52,9 @@ describe('resuming a session from the refresh cookie', () => {
       const outcome = resumeSession(deps({ fetch: hung }));
       await vi.advanceTimersByTimeAsync(4_100);
       expect(await outcome).toBe(false);
+      // The renewal itself goes on for the others, and is given up at 20 seconds.
+      await vi.advanceTimersByTimeAsync(16_000);
+      expect(await resumeSession(deps())).toBe(true);
     } finally {
       vi.useRealTimers();
     }

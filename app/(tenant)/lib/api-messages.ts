@@ -619,6 +619,7 @@ export const API_MESSAGES_HI: Record<string, string> = {
   // Jira GRW-598 — the sizes grid, and the switch that hides it.
   'Sizes are not switched on for this business.': 'इस बिज़नेस के लिए साइज़ चालू नहीं हैं।',
   'The sizes were changed while you were editing': 'आपके बदलाव करते समय साइज़ किसी और ने बदल दिए',
+  'The count of a size changed while you were editing': 'आपके बदलाव करते समय एक साइज़ की गिनती बदल गई',
   'Add at least one size': 'कम से कम एक साइज़ जोड़ें',
   'Send the sizes as a list': 'साइज़ सूची के रूप में भेजें',
   'That is too many sizes for one product': 'एक सामान के लिए साइज़ बहुत ज़्यादा हैं',
@@ -942,6 +943,8 @@ export function localiseApiMessage(message: string, lang: string): string {
 const BARE_REFUSALS: Record<string, { en: string; hi: string }> = {
   forbidden: { en: 'You do not have access to this.', hi: 'आपको इसकी अनुमति नहीं है।' },
   unauthorized: { en: 'You have been signed out. Please sign in again.', hi: 'आप साइन आउट हो गए हैं। कृपया फिर से साइन इन करें।' },
+  // The browser's own (`NOT_RENEWED`, session-renewal.ts): the sign-in could not be renewed just now, so nothing was done.
+  session_not_renewed: { en: 'Your sign-in could not be checked just now, so nothing was saved. Try again in a moment.', hi: 'अभी आपका साइन इन जाँचा नहीं जा सका, इसलिए कुछ सेव नहीं हुआ। थोड़ी देर में फिर से कोशिश करें।' },
 };
 
 export function bareRefusalMessage(code: string, lang: string): string | null {

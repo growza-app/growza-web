@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ApiError, BookingConflictError, reasonOr } from './api';
 import { bareRefusalMessage } from './api-messages';
+import { NOT_RENEWED } from './session-renewal';
 
 /**
  * Jira GRW-478 — what a person reads when the server says no.
@@ -24,6 +25,8 @@ describe('the guard’s bare codes (R-12)', () => {
   it('are words, in the page’s language', () => {
     expect(bareRefusalMessage('forbidden', 'en')).toBe('You do not have access to this.');
     expect(bareRefusalMessage('unauthorized', 'hi')).toMatch(/साइन इन/);
+    expect(bareRefusalMessage(NOT_RENEWED, 'en')).toContain('nothing was saved');
+    expect(bareRefusalMessage(NOT_RENEWED, 'hi')).toMatch(/साइन इन/);
     expect(bareRefusalMessage('slot_taken', 'en')).toBeNull();
   });
 });

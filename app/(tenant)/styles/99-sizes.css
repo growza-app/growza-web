@@ -186,7 +186,8 @@
 .szg-chips-list {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-1);
+  /* Rows 44px apart, so one cross does not take the touch of the one above it. */
+  gap: 0.5rem var(--sp-1);
   padding: var(--sp-1) 0;
 }
 
@@ -205,6 +206,7 @@
 }
 
 .szg-val-chip-del {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -217,6 +219,13 @@
   background: transparent;
   color: var(--muted);
   cursor: pointer;
+}
+
+/* The cross is small; what a thumb has to hit is 44px. */
+.szg-val-chip-del::after {
+  content: '';
+  position: absolute;
+  inset: -0.625rem;
 }
 
 .szg-val-chip-del:hover {
@@ -541,6 +550,48 @@
   background: var(--danger-soft);
 }
 
+/* QA, 29 Dec 2026 — a size off sale, or changed by somebody else, says so under its box; it wraps as the refusal below does. */
+.szg-cell-note {
+  display: block;
+  min-width: 7rem;
+  max-width: 12rem;
+  margin: var(--sp-1) auto 0;
+  color: var(--muted);
+  font-size: var(--fs-2);
+  white-space: normal;
+}
+
+.szg-cell-note.is-changed {
+  color: var(--amber-ink);
+  font-weight: 600;
+}
+
+.szg-sell-again {
+  min-height: 2.75rem;
+  margin-top: var(--sp-1);
+}
+
+/* A product with a count of its own: what to do first, in place of the boxes. */
+.szg-own-stock {
+  align-items: flex-start;
+}
+
+.szg-own-stock-text {
+  margin: 0;
+  max-width: 40rem;
+  font-size: var(--fs-4);
+}
+
+.szg-own-stock-text.is-warn {
+  color: var(--amber-ink);
+  font-weight: 600;
+}
+
+.szg-own-stock-open {
+  min-height: 2.75rem;
+  text-decoration: none;
+}
+
 /* QA, 29 Dec 2026 — why a count is refused, under its box: it wraps, so one word of it does not push a 344px grid sideways. */
 .szg-count-error {
   display: block;
@@ -779,7 +830,13 @@
   padding: var(--sp-2) var(--sp-3);
 }
 
-.prt-row + .prt-row {
+.prt-price-error {
+  display: block;
+  padding: 0 var(--sp-3) var(--sp-2);
+  text-align: right;
+}
+
+.prt-item + .prt-item {
   border-top: 1px solid var(--border);
 }
 

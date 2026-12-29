@@ -350,6 +350,8 @@ export interface Product {
   /** Jira GRW-671 — the lowest and highest price among its active sizes; null for no sizes, absent on an older API. */
   sizePriceMinMinor?: string | null;
   sizePriceMaxMinor?: string | null;
+  /** QA, 29 Dec 2026 — what its active sizes on the shelf sell for in all, each at its own price; null for no sizes, absent on an older API. */
+  sizesWorthMinor?: string | null;
   /**
    * Jira GRW-599 — on the till's list only, and only for a product with sizes: every live, active size in the owner's
    * order with its count, price and codes, so tapping a product never costs a request to learn its sizes.
@@ -619,7 +621,8 @@ export interface Size {
 export interface ProductSizes {
   /** Whose sizes these are. */
   /** `costMinor` (0222) is there only for whoever may see costs — its absence is how the grid knows to draw no cost column. */
-  product: { id: string; name: string; priceMinor: string; costMinor?: string | null };
+  /** `stock` is there only while the product has no sizes: its own count, which must be 0 before sizes can be saved. */
+  product: { id: string; name: string; priceMinor: string; costMinor?: string | null; stock?: number };
   axes: SizeAxis[];
   variants: Size[];
   version: string;
@@ -648,6 +651,12 @@ export interface SizeGridCell {
   sku?: string | null;
   barcode?: string | null;
   active?: boolean;
+}
+
+/** QA, 29 Dec 2026 — the count the screen showed for a size a save counts, takes off sale or puts back: refused when it is no longer true. */
+export interface SizeSeen {
+  variantId: string;
+  stock: number;
 }
 
 /** Owner, 2026-10-18 — one row of a product list on its way onto the shelf. An update carries only the fields the file filled, and never the count. */
@@ -858,6 +867,9 @@ export interface StockMovement {
   note: string | null;
   byName: string | null;
   visitKey: string | null;
+  /** The size that moved, and what a person calls it ("30 / Navy"); null for a product without sizes. */
+  variantId?: string | null;
+  variantLabel?: string | null;
   /** 0122 — pairs `transfer_out` at the sending branch with `transfer_in` at the receiving branch. */
   transferId?: string | null;
   /** 0123 — ties the `adjusted` lines written by one stock take pass. */

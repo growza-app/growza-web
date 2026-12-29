@@ -138,6 +138,12 @@ const OWNER_ONLY_HREF: readonly string[] = ['/settings/billing', '/settings/bran
 const NEEDS_CHANGE_TO_OPEN: readonly string[] = ['/products/sell', '/orders/new', '/pos', '/appointments/new', '/try-whatsapp', '/inventory/suppliers', '/stock/suppliers', '/stock/deliveries', '/stock/orders', '/stock/to-pay'];
 
 /**
+ * QA, 29 Dec 2026 — a product's Set up sizes, Marketplace codes and Choices are forms too: a front desk that may only look at the shelf opened them
+ * by address, with every box grey and "Change order" still moving the sizes on the screen.
+ */
+const PRODUCT_FORMS = /^\/products\/.+\/(sizes|codes|choices)$/;
+
+/**
  * Jira GRW-773 fix pass (D9) — screens that are nothing but what the shop paid: What I owe and one supplier's account (its bills and
  * payments). The API refuses each read to a viewer who is not sent the cost (`viewerSeesCost`), so the dashboard does not offer them
  * to that viewer: a link that opens on "Couldn't load" and a Try again that is refused every time is worse than no link. The
@@ -250,7 +256,7 @@ export function gridCanSee(rawHref: string, grid: PageGrid): boolean {
   // Jira GRW-714 — a cook's app is the kitchen screen and nothing else.
   if (cooksOnly(grid)) return COOK_EXACT.includes(href) || COOK_HREF.some((p) => href === p || href.startsWith(`${p}/`));
   if (href === '/kitchen' || href.startsWith('/kitchen/')) return (grid.kitchen ?? 'none') !== 'none';
-  if (NEEDS_CHANGE_TO_OPEN.some((p) => href === p || href.startsWith(`${p}/`)) && !gridCanChange(href, grid)) return false;
+  if ((PRODUCT_FORMS.test(href) || NEEDS_CHANGE_TO_OPEN.some((p) => href === p || href.startsWith(`${p}/`))) && !gridCanChange(href, grid)) return false;
   if (OWNER_ONLY_HREF.some((p) => href === p || href.startsWith(`${p}/`))) return false;
   const extra = ALSO_NEEDS.find(([prefix]) => href === prefix || href.startsWith(`${prefix}/`));
   if (extra && (grid[extra[1]] ?? 'none') === 'none') return false;

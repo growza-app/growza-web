@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { fromDashboard } from '../../lib/dashboard-root';
+import { localiseApiMessage } from '../../lib/api-messages';
 
 /**
  * Jira GRW-599 — what the till's size sheet promises, pinned in its source.
@@ -98,6 +99,19 @@ describe('a size sold out or retired meanwhile (AC-02)', () => {
   it('and says a size changed, in the shopkeeper’s words, when the server named the size', () => {
     expect(payFlow).toContain("ts('changed')");
     expect(payFlow).toContain('?.variantId === \'string\'');
+  });
+
+  it('and names the product and size on the bill and says to take it off (QA, 29 Dec 2026)', () => {
+    expect(payFlow).toMatch(/const refusedLine = sizeRefused \? lines\.find\(\(l\) => l\.product\?\.variantId === /);
+    expect(payFlow).toContain("ts('refused', { name: refusedLine })");
+    expect(en.payFlow.size.refused).toBe('{name} is sold out or off sale now. Take it off the bill.');
+    expect(hi.payFlow.size.refused).toContain('{name}');
+  });
+
+  it('but not when some are left: 3 on the bill and 2 on the shelf keeps the server’s "Only 2 left of Shirt (30)" (review, 29 Dec 2026)', () => {
+    expect(payFlow).toContain("?.variantId === 'string' && !(Number((e.body as { left?: unknown }).left) > 0);");
+    expect(localiseApiMessage('Only 2 left of Shirt (30)', 'en')).toBe('Only 2 left of Shirt (30)');
+    expect(localiseApiMessage('Only 2 left of Shirt (30)', 'hi')).toBe('Shirt (30): सिर्फ़ 2 बचे हैं');
   });
 
   it('a refusal on products reads the shelf again, so the sizes shown are the ones there', () => {
