@@ -5,7 +5,7 @@ import { AnswerTooLateError } from './answer-limit';
 import { api, ApiError } from './api';
 import type { StoredBill } from './offline-bill-check';
 import { allowBackground, askToLast, catchUp, deviceKey, dismissNotice, health, list, markWaiting, readLocal, removeRefused, tidy, watch, writeLocal, type BillList } from './offline-bills';
-import { maySend, nextLook, onSending, RESEND_MS, sendingNow, sendKept, type Sender, type Sending } from './offline-sender';
+import { billWhole, givenOver, maySend, nextLook, onSending, RESEND_MS, sendingNow, sendKept, type Sender, type Sending } from './offline-sender';
 import { KEPT_SENT_EVENT } from './orders-changed';
 
 /**
@@ -132,8 +132,26 @@ export async function retryOfflineOrder(id: string, who: Sender): Promise<void> 
   await markWaiting(id);
   await sendOfflineOrders(who);
 }
-/** False when this phone could not take it off: it is still here. */
-export const removeOfflineOrder = (id: string): Promise<boolean> => removeRefused(id);
+export type Removed = { gone: true; savedAs?: string | null } | { gone: false; why: string | null; phone?: true };
+/**
+ * Jira GRW-798 (FR-8) — the server first: it writes down who removed the bill and why, and says whether it is saved after all. Then it leaves
+ * this device. `why`: the server's words; `phone`: written down there, and this phone could not take it off yet.
+ */
+export async function removeOfflineOrder(id: string, reason: string): Promise<Removed> {
+  const bill = (await list()).bills.find((b) => b.id === id && b.state === 'refused');
+  if (!bill) return { gone: false, why: null };
+  let savedAs: string | null | undefined;
+  try {
+    const done = await api.removeUnsavedBill(id, { reason, deviceKey: deviceKey(), copy: billWhole(bill, bill.code ?? 'refused') });
+    if (typeof done?.removedAt !== 'string') return { gone: false, why: null };
+  } catch (e) {
+    if (!(e instanceof ApiError)) return { gone: false, why: null };
+    if (e.code !== 'already_saved') return { gone: false, why: e.status < 500 ? e.message : null };
+    savedAs = (e.body as { savedAs?: string | null } | undefined)?.savedAs ?? null;
+  }
+  if (!(await removeRefused(id))) return { gone: false, why: null, phone: true };
+  return savedAs === undefined ? { gone: true } : { gone: true, savedAs };
+}
 /** L2 — the notice is read: it goes. */
 export const dismissRenumbered = (id: string): Promise<void> => dismissNotice(id);
 
@@ -175,8 +193,8 @@ export function useSendKept({ tenantId, branches, userId, heldTo }: Sender): voi
   const { bills, damaged } = useHeldTill();
   const key = branches.join(',');
   const waits = bills.filter((b) => b.state === 'waiting' && maySend(b, { tenantId, userId, heldTo, branches }));
-  // Jira GRW-798 — or a record that cannot be read is to be given to the server.
-  const waiting = waits.length > 0 || damaged.some(({ toGive, branch, tenantId: of }) => toGive && branch && maySend({ tenantId: of, branch }, { tenantId, userId, heldTo, branches }));
+  // Jira GRW-798 — or a record that cannot be read is to be given to the server, or one it has may have been removed there.
+  const waiting = waits.length > 0 || bills.some((b) => givenOver(b) && maySend(b, { tenantId, userId, heldTo, branches })) || damaged.some(({ toGive, branch, tenantId: of }) => toGive && branch && maySend({ tenantId: of, branch }, { tenantId, userId, heldTo, branches }));
   useEffect(() => {
     if (!online || !waiting) return;
     const who = { tenantId, userId, heldTo, branches: key.split(',') };

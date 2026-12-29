@@ -102,3 +102,18 @@
     max-width: 44rem;
   }
 }
+
+.nc-reason {
+  display: grid;
+  gap: var(--sp-1);
+  margin-top: var(--sp-3);
+}
+.nc-reason label {
+  font-weight: 600;
+}
+.nc-reason textarea {
+  width: 100%;
+  min-width: 0;
+  /* iOS zooms into a field of less. */
+  font-size: 16px;
+}

@@ -1,9 +1,9 @@
 import { AnswerTooLateError } from './answer-limit';
-import { api, ApiError } from './api';
+import { api, ApiError, type UnsavedCopy } from './api';
 import { rememberGstOf } from './gst-on-top';
 import { formatTokenNo } from '../pos/pos-helpers';
 import { ofBusiness, type StoredBill } from './offline-bill-check';
-import { announce, catchUp, damagedToGive, deviceKey, heldUntil, holdLease, holdUntil, letGoLease, list, markGiven, markRefused, markSent, markWaiting, stillWaiting } from './offline-bills';
+import { announce, catchUp, damagedToGive, deviceKey, heldUntil, holdLease, holdUntil, letGoDamaged, letGoLease, list, markGiven, markRefused, markSent, markWaiting, removeRefused, stillWaiting } from './offline-bills';
 
 /**
  * Jira GRW-797 — sends the bills this device keeps, from whatever page is open: one sender at a time on the device, one request at a
@@ -34,6 +34,17 @@ const SIGNED_OUT_MS = 60_000;
 /** 200 bills are 200 requests in a minute at most: a sign-in may make 300, and the counter goes on selling meanwhile (BR-4). */
 export const SEND_GAP_MS = 300;
 const LOCK = 'growza-till-send';
+/** How often a bill the server has, and could not save, is asked about: somebody may have removed it from the list. */
+export const ASK_REMOVED_MS = 5 * 60_000;
+let askedRemoved = 0;
+/** One the server has whole, and nobody could save. */
+export const givenOver = (bill: StoredBill): boolean => bill.state === 'refused' && bill.code === 'cannot_be_saved';
+
+/** A bill as it is given to the server, whole. */
+export function billWhole(bill: StoredBill, reason: string): UnsavedCopy {
+  const { location, offline } = bill.body;
+  return { location, token: bill.token, totalMinor: bill.totalMinor, takenAt: bill.takenAt, deviceKey: offline?.deviceKey ?? deviceKey(), ...(offline?.takenBy ? { takenBy: offline.takenBy } : {}), reason, bill: bill.body };
+}
 
 /** 200, and not our answer: a hotel's or a phone company's sign-in page. The bill is not saved. */
 class NotOurAnswer extends Error {}
@@ -49,7 +60,7 @@ const OF_THE_BILL = new Set([
   'invalid_request', 'below_price', 'coupon_refused', 'guest_needed', 'owner_only', 'sell_expired_forbidden', 'amount_unusually_large',
   'idempotency_key_in_use', 'till_unknown', 'already_recorded', 'already_served', 'already_settled', 'bill_changed', 'not_waiting', 'wrong_branch',
   'customer_deleted', 'number_not_usable', 'table_unavailable', 'table_changed',
-  'cannot_be_saved', 'invalid_identifier', 'value_out_of_range', 'still_referenced', 'invalid_date',
+  'cannot_be_saved', 'bill_removed', 'invalid_identifier', 'value_out_of_range', 'still_referenced', 'invalid_date',
 ]);
 const saysWhy = (e: ApiError): boolean =>
   OF_THE_BILL.has(e.code!) || (e.status !== 403 && e.code!.includes(' ') && (e.body as { statusCode?: unknown } | undefined)?.statusCode === undefined); // `statusCode`: the web server's own words, not the API's
@@ -239,19 +250,20 @@ async function round(sender: Sender, now: boolean, mine: () => Promise<boolean>)
       } else {
         const { code, message, body } = e as ApiError;
         const { savedAs, cannotBeSaved, why } = (body ?? {}) as { savedAs?: unknown; cannotBeSaved?: unknown; why?: unknown };
+        let removed = code === 'bill_removed';
         // Jira GRW-798 (FR-7) — no later try can save it: the owner is told of the money, and has the bill whole. No connection: all of it again.
         if (cannotBeSaved === true) {
-          const { location, offline } = bill.body;
-          const given = { key: id, location, token: bill.token, totalMinor: bill.totalMinor, takenAt: bill.takenAt, deviceKey: offline?.deviceKey ?? deviceKey(), ...(offline?.takenBy ? { takenBy: offline.takenBy } : {}), reason: typeof why === 'string' ? why : 'invalid', bill: bill.body };
-          const no = await giveOver(given);
-          if (no) {
-            const { said } = no;
+          const done = await giveOver({ key: id, ...billWhole(bill, typeof why === 'string' ? why : 'invalid') });
+          removed = done.removed;
+          if ('said' in done) {
+            const { said } = done;
             if (!aboutUs(said)) await markWaiting(id, { ...waitAfter(bill.tries, said), ...(said instanceof ApiError && said.code && said.status < 500 ? { reason: said.message, code: said.code } : {}) });
             if (whatNow(said) === 'stop') return halt(said);
             continue;
           }
         }
         await markRefused(id, message, code, typeof savedAs === 'string' ? savedAs : undefined);
+        if (removed) await removeRefused(id);
       }
     }
   }
@@ -266,9 +278,14 @@ async function round(sender: Sender, now: boolean, mine: () => Promise<boolean>)
   }
   for (const { key, sendAs, raw, branch, tries } of damaged) {
     if (who.heldTo !== null && branch !== who.heldTo) continue;
-    const no = await giveOver({ key: sendAs, location: branch, deviceKey: deviceKey(), reason: 'unreadable', bill: { raw } });
+    const done = await giveOver({ key: sendAs, location: branch, deviceKey: deviceKey(), reason: 'unreadable', bill: { raw } });
+    const no = 'said' in done ? done : null;
     if (!no || !aboutUs(no.said)) await markGiven(key, no ? waitAfter(tries, no.said) : undefined);
     if (no && whatNow(no.said) === 'stop') return halt(no.said);
+  }
+  if (Math.abs(Date.now() - askedRemoved) >= ASK_REMOVED_MS) {
+    askedRemoved = Date.now();
+    if (!(await letGoRemoved(who, tried, new Set(damaged.map((d) => d.key)), mine))) return;
   }
   if (untold) announce('all_sent');
   untold = false;
@@ -282,13 +299,44 @@ const waitAfter = (before: number | undefined, e: unknown): { tries: number; nex
 /** Of this sign-in, or of how much it sends: nothing is written of the bill, the queue waits. */
 const aboutUs = (e: unknown): boolean => e instanceof ApiError && (e.status === 401 || e.status === 429);
 
-/** Null: the server said it has it. Anything else, a refusal too, and it does not: what it said, and the bill is given again later. */
-async function giveOver(bill: Parameters<typeof api.offlineNotSaved>[0]): Promise<{ said: unknown } | null> {
+/** Jira GRW-798 (FR-8) — what the server has whole and somebody removed there leaves this device too. Given again it is the same one. False: the queue stopped. */
+async function letGoRemoved(sender: Sender, fresh: ReadonlySet<string>, freshDamaged: ReadonlySet<number>, mine: () => Promise<boolean>): Promise<boolean> {
+  const bills = (await list()).bills.filter((b) => givenOver(b) && !fresh.has(b.id) && maySend(b, sender));
+  const damaged = (await damagedToGive((d) => maySend(d, sender), () => true, true)).filter((d) => !freshDamaged.has(d.key));
+  if (bills.length + damaged.length === 0) return true;
+  if (!(await mine())) return false;
+  let who: Sender;
+  try {
+    who = await whoNow(sender);
+  } catch (e) {
+    await halt(e);
+    return false;
+  }
+  const ask = [
+    ...bills.map((b) => ({ branch: b.branch, bill: { key: b.id, ...billWhole(b, 'invalid') }, letGo: () => removeRefused(b.id) as Promise<unknown> })),
+    ...damaged.map((d) => ({ branch: d.branch, bill: { key: d.sendAs, location: d.branch, deviceKey: deviceKey(), reason: 'unreadable', bill: { raw: d.raw } }, letGo: () => letGoDamaged(d.key) as Promise<unknown> })),
+  ];
+  for (const { branch, bill, letGo } of ask) {
+    if (who.heldTo !== null && branch !== who.heldTo) continue;
+    if (!(await mine())) return false;
+    const done = await giveOver(bill);
+    if (done.removed) await letGo();
+    if ('said' in done && whatNow(done.said) === 'stop') {
+      await halt(done.said);
+      return false;
+    }
+    await new Promise((resolve) => setTimeout(resolve, SEND_GAP_MS));
+  }
+  return true;
+}
+
+/** `said`: anything but the server's word that it has it, a refusal too. Then it does not, and the bill is given again later. */
+async function giveOver(bill: Parameters<typeof api.offlineNotSaved>[0]): Promise<{ removed: boolean } | { removed: false; said: unknown }> {
   try {
     const done = await api.offlineNotSaved(bill);
-    return done?.kept === true ? null : { said: new NotOurAnswer('Not our answer') };
+    return done?.kept === true ? { removed: done.removed === true } : { removed: false, said: new NotOurAnswer('Not our answer') };
   } catch (said) {
-    return { said };
+    return { removed: false, said };
   }
 }
 

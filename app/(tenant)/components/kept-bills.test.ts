@@ -57,6 +57,19 @@ describe('Jira GRW-798 — a refused bill, opened from the till’s question', (
     till.bills = [];
     expect(open()).toBe('');
   });
+  it('D4 — Remove is the owner’s and a manager’s; a cashier is told whom to ask; offline nobody can', () => {
+    till.bills = [bill(1, { state: 'refused', reason: 'x' })];
+    const bar = (role: string, lang: 'en' | 'hi' = 'en') => page(createElement(OfflineTillBar, { branch: 'mg', branches: ['mg'] }), lang, { ...session, role } as SessionInfo);
+    const remove = (h: string) => /<button[^>]*>Remove<\/button>/.exec(h)?.[0] ?? null;
+    for (const role of ['owner', 'manager']) expect(remove(bar(role))).not.toContain('disabled');
+    for (const role of ['receptionist', 'staff']) {
+      expect(remove(bar(role))).toBeNull();
+      expect(words(bar(role))).toContain('Only the owner or a manager can remove this bill.');
+    }
+    expect(words(bar('receptionist', 'hi'))).toContain('यह बिल सिर्फ़ मालिक या मैनेजर हटा सकते हैं।');
+    online = false;
+    expect(remove(bar('owner'))).toContain('disabled');
+  });
   it('too many bills that cannot be saved today: the bill is still here, in both languages', () => {
     till.bills = [bill(1, { reason: 'Too many', code: 'too_many_not_saved', tries: 1, nextAt: AT })];
     expect(words(html())).toContain('1 bill cannot be sent yet: Too many bills could not be saved today. It stays on this phone and is sent again.');

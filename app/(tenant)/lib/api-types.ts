@@ -865,6 +865,8 @@ export interface StockMovement {
   kind: MovementKind;
   /** Signed: what was added to the count. */
   qty: number;
+  /** Jira GRW-798 — sold offline, this many more than there were: `qty` is what was taken, 0 when none was there. */
+  shortQty?: number | null;
   stockAfter: number;
   note: string | null;
   byName: string | null;
@@ -4214,6 +4216,8 @@ export interface NeedsChecking {
     totalMinor: number | null;
     takenBy: string | null;
     sentBy: string | null;
+    /** This manager took or sent it: the owner removes it. */
+    own: boolean;
     reason: string;
     lines: Array<{ name: string; qty: number }>;
   }>;

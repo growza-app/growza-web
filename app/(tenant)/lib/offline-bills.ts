@@ -540,12 +540,13 @@ export async function removeRefused(id: string): Promise<boolean> {
 /**
  * Jira GRW-798 (FR-7) — the damaged records the server does not have yet, each under an id of its own that is stored first: given twice, it is
  * one there. One that does not say its branch stays here: nobody can say whose it is. `due`: not one that waits for its next try.
+ * `given`: those the server has, to ask whether somebody removed them.
  */
-export async function damagedToGive(ofThem: (d: { tenantId: string | null; branch: string }) => boolean, due: (nextAt?: number) => boolean): Promise<Array<{ key: number; sendAs: string; raw: string; branch: string; tries: number }>> {
+export async function damagedToGive(ofThem: (d: { tenantId: string | null; branch: string }) => boolean, due: (nextAt?: number) => boolean, given = false): Promise<Array<{ key: number; sendAs: string; raw: string; branch: string; tries: number }>> {
   return run(['damaged'], 'readwrite', async (tx) => {
     const out: Array<{ key: number; sendAs: string; raw: string; branch: string; tries: number }> = [];
     for (const d of await all<DamagedRow & { key: number }>(tx, 'damaged')) {
-      if (d.given || !d.branch || !due(d.nextAt) || !ofThem({ tenantId: businessOf(d), branch: d.branch })) continue;
+      if (Boolean(d.given) !== given || !d.branch || !due(d.nextAt) || !ofThem({ tenantId: businessOf(d), branch: d.branch })) continue;
       const sendAs = d.sendAs ?? crypto.randomUUID();
       if (!d.sendAs) await put(tx, 'damaged', { ...d, sendAs });
       out.push({ key: d.key, sendAs, raw: d.raw, branch: d.branch, tries: d.tries ?? 0 });
@@ -559,6 +560,12 @@ export async function markGiven(key: number, next?: { tries: number; nextAt: num
     const had = await get<DamagedRow>(tx, 'damaged', key);
     if (had) await put(tx, 'damaged', { ...had, ...(next ?? { given: true as const }) });
   }).catch(() => undefined);
+  announce();
+}
+
+/** The owner or a manager removed it from the list: nothing of it stays here. */
+export async function letGoDamaged(key: number): Promise<void> {
+  await run(['damaged'], 'readwrite', (tx) => drop(tx, 'damaged', key)).catch(() => undefined);
   announce();
 }
 

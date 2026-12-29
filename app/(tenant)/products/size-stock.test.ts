@@ -328,6 +328,15 @@ describe('the history of a product with sizes', () => {
     expect(draw([move({ variantLabel: '30' })], 'hi')).toContain('<span class="prd-ledger-size">30</span>');
   });
 
+  it('Jira GRW-798 — sold offline, more than there were: how many short, in both languages; 0 when none was there', () => {
+    const plain = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    const none = draw([move({ kind: 'sold', qty: 0, stockAfter: 0, shortQty: 1 })]);
+    expect(plain(none)).toContain('Sold offline, short by 1');
+    expect(plain(none)).toMatch(/^ 0 /);
+    expect(plain(draw([move({ kind: 'sold', qty: -2, stockAfter: 0, shortQty: 3 })]))).toMatch(/−2 .*Sold offline, short by 3/);
+    expect(plain(draw([move({ kind: 'sold', qty: 0, stockAfter: 0, shortQty: 1 })], 'hi'))).toContain('ऑफ़लाइन बिका, 1 कम था');
+  });
+
   it('a product without sizes reads as before', () => {
     expect(draw([move({})])).not.toContain('prd-ledger-size');
   });

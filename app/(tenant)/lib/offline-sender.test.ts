@@ -553,6 +553,49 @@ describe('Jira GRW-798 — a bill whose money was taken is not lost', () => {
     expect(holds()).toEqual(['a refused']);
   });
 
+  it('D4 — removed by the owner since: the till lets go of it when it is tried again', async () => {
+    const t = await tab();
+    await keep(t, 'a');
+    post.mockRejectedValue(new ApiError(409, 'This bill was removed by the owner or a manager.', 'bill_removed'));
+    await t.sendKept(who);
+    expect(holds()).toEqual([]);
+    expect(notSaved).not.toHaveBeenCalled();
+  });
+
+  it('D4 — and one the server has whole is asked about: at once in a page loaded anew, then every 5 minutes; gone when it was removed', async () => {
+    let t = await tab();
+    await keep(t, 'a');
+    await keep(t, 'b', 1);
+    post.mockImplementation(async (b: { idempotencyKey: string }) => {
+      throw b.idempotencyKey === 'a' ? cannot() : new ApiError(400, 'Only 1 left', 'Only 1 left');
+    });
+    await t.sendKept(who);
+    expect(holds()).toEqual(['a refused', 'b refused']);
+    t = await tab();
+    notSaved.mockClear();
+    await t.sendKept(who);
+    await t.sendKept(who);
+    expect(notSaved.mock.calls.map((c) => (c[0] as { key: string }).key), 'not the other: the server never had it').toEqual(['a']);
+    expect(notSaved.mock.calls[0]![0]).toMatchObject({ location: 'mg', token: 'A01', bill: { idempotencyKey: 'a' } });
+    expect(holds()).toEqual(['a refused', 'b refused']);
+    vi.setSystemTime(NOW + 5 * MIN);
+    notSaved.mockResolvedValue({ kept: true, removed: true });
+    await t.sendKept(who);
+    expect(holds()).toEqual(['b refused']);
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it('D4 — no answer to that question changes nothing', async () => {
+    let t = await tab();
+    await keep(t, 'a');
+    post.mockRejectedValue(cannot());
+    await t.sendKept(who);
+    t = await tab();
+    notSaved.mockRejectedValue(new TypeError('Failed to fetch'));
+    await t.sendKept(who);
+    expect(holds()).toEqual(['a refused']);
+  });
+
   it('over the day’s cap: it says so, and the other bills go on', async () => {
     const t = await tab();
     await keep(t, 'a', 1);
@@ -641,9 +684,24 @@ describe('Jira GRW-798 — a bill whose money was taken is not lost', () => {
       vi.setSystemTime(NOW + 10 * SEC);
       await t.sendKept(who);
       await t.sendKept(who);
-      expect(raws()).toEqual([true, false, true]);
+      expect(raws(), 'and of the one that is there it is asked whether somebody removed it').toEqual([true, false, true, false]);
     },
   );
+
+  it('D4 — a record that cannot be read, removed by the owner: it is gone from the till too', async () => {
+    const t = await tab();
+    await t.list();
+    device.idb.poke('bills', { id: 'x', tenantId: 'biz', branch: 'mg', token: 'A09', takenAt: 'x', totalMinor: 100, state: 'waiting', json: '{"broken' });
+    await t.sendKept(who);
+    expect((await t.list()).damaged).toHaveLength(1);
+    vi.setSystemTime(NOW + 5 * MIN);
+    notSaved.mockResolvedValue({ kept: true, removed: true });
+    await t.sendKept(who);
+    const keys = notSaved.mock.calls.map((c) => (c[0] as { key: string }).key);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+    expect((await t.list()).damaged).toEqual([]);
+  });
 });
 
 describe('FR-7 · FR-9 · FR-10 — what the till does with the answer', () => {

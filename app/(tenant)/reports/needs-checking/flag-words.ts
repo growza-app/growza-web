@@ -2,11 +2,11 @@ import type { FlagToCheck } from '../../lib/api-types';
 
 /** What a flag says, as a message and its figures. Plain, so it is tested without a screen. */
 export interface FlagWords {
-  key: 'item_removed' | 'item_removed_other' | 'item_size_removed' | 'item_no_size' | 'item_off_sale' | 'item_other_branch' | 'item_addon' | 'items_changed' | 'tax_in_price' | 'offer_unknown' | 'offer_moved' | 'price_differs' | 'tax_differs' | 'offer_ended' | 'offer_ended_none' | 'coupon_over_limit' | 'large_amount' | 'branch_closed' | 'free_bill' | 'late' | 'late_counted' | 'clock_wrong' | 'customer_missing' | 'unknown';
-  values?: Record<string, string>;
+  key: 'item_removed' | 'item_removed_other' | 'item_size_removed' | 'item_no_size' | 'item_off_sale' | 'item_other_branch' | 'item_addon' | 'items_changed' | 'tax_in_price' | 'offer_unknown' | 'offer_moved' | 'price_differs' | 'tax_differs' | 'offer_ended' | 'offer_ended_none' | 'coupon_over_limit' | 'large_amount' | 'branch_closed' | 'free_bill' | 'late' | 'late_counted' | 'clock_wrong' | 'customer_missing' | 'short_stock' | 'expired_sold' | 'expired_held' | 'expired_or_held' | 'unknown';
+  values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
-  /** The stock was counted between the sale and the day it reached us: that count is wrong by this bill. */
+  /** The count of this one is wrong by this bill, or was never right. */
   count?: { name: string };
 }
 
@@ -18,6 +18,7 @@ const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say: { money: (minor: number) => string; when: (iso: string) => string }): FlagWords {
   const money = (v: unknown) => say.money(Number(v) || 0);
   const names = list(d.items).map((i) => text(i.name)).filter(Boolean);
+  const pieces = (of: 'qty' | 'held') => list(d.items).reduce((n, i) => n + (Number(i[of]) || 0), 0);
   switch (code) {
     case 'item_removed': {
       const items = list(d.items);
@@ -38,6 +39,12 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
       return text(d.code) ? { key: code, names: [], values: { code: text(d.code), off: money(d.offMinor) } } : { key: 'offer_ended_none', names: [], values: { off: money(d.offMinor) } };
     case 'coupon_over_limit':
       return { key: code, names: [], values: { code: text(d.code), off: money(d.offMinor) } };
+    case 'short_stock':
+      return { key: code, names, values: { n: pieces('qty'), products: names.length }, ...(names[0] ? { count: { name: names[0] } } : {}) };
+    case 'expired_sold': {
+      const [n, held] = [pieces('qty'), pieces('held')];
+      return { key: held === 0 ? code : held === n ? 'expired_held' : 'expired_or_held', names, values: { n } };
+    }
     case 'large_amount':
     case 'branch_closed':
     case 'customer_missing':

@@ -18,7 +18,8 @@ import { useNouns } from '../lib/use-nouns';
 import { useSalesMenu } from '../lib/use-sales-menu';
 import { ConfirmDialog } from './ConfirmDialog';
 import { IconAlert, IconUpload } from './icons';
-import { useSession } from './SessionProvider';
+import { RemoveBillDialog } from './RemoveBillDialog';
+import { useMayOpen, useSession } from './SessionProvider';
 import { SIGN_IN_PATH } from '../lib/session-policy';
 
 /** Review 2026-12-29 — sent before, its answer lost, then changed and kept: that sale is saved. Billed again, it would be sold twice. */
@@ -143,7 +144,20 @@ export function OfflineTillBar({
   const elsewhere = till.bills.filter((i) => ofBusiness(i, who)).length - held.length;
   const renamed = till.notices.filter((r) => ofBusiness(r, who));
   const [removing, setRemoving] = useState<StoredBill | null>(null);
+  const [asking, setAsking] = useState(false);
   const [notRemoved, setNotRemoved] = useState<string | null>(null);
+  const [savedAs, setSavedAs] = useState<string | null>(null);
+  // FR-8 — whoever checks these bills may remove one.
+  const mayRemove = useMayOpen()('/reports/needs-checking');
+  const remove = async (id: string, reason: string) => {
+    setAsking(true);
+    setNotRemoved(null);
+    const done = await removeOfflineOrder(id, reason);
+    setAsking(false);
+    if (!done.gone) return setNotRemoved(done.phone ? t('removeFailed') : (done.why ?? t('removeNoAnswer')));
+    setRemoving(null);
+    if (done.savedAs && removing && !savedBefore(removing)) setSavedAs(done.savedAs);
+  };
   const waits = held.filter((i) => i.state === 'waiting');
   const waiting = waits.length;
   const failed = held.filter((i) => i.state === 'refused');
@@ -160,8 +174,9 @@ export function OfflineTillBar({
     ...reasons,
     elsewhere > 0 ? t('elsewhere', { n: elsewhere }) : null,
   ].filter((w): w is string => w !== null);
-  if (online && waiting === 0 && needHelp === 0 && renamed.length === 0 && warnings.length === 0) return null;
-  if (covered || (shell && waiting === 0 && failed.length === 0 && renamed.length === 0 && elsewhere === 0)) return null;
+  const open = removing !== null || savedAs !== null;
+  if (!open && online && waiting === 0 && needHelp === 0 && renamed.length === 0 && warnings.length === 0) return null;
+  if (covered || (!open && shell && waiting === 0 && failed.length === 0 && renamed.length === 0 && elsewhere === 0)) return null;
   const { round } = till;
   // Each of them has its time, or there is one for all (the server's, or nobody answers): when the first is tried.
   const tries = waits.map((i) => i.nextAt ?? 0);
@@ -250,12 +265,8 @@ export function OfflineTillBar({
               <li key={i.id} className="otb-failed-row">
                 <span className="otb-failed-what">
                   <strong>{i.token}</strong> · {formatMoney(String(i.totalMinor))}
-                  {notRemoved === i.id ? (
-                    <span className="otb-failed-why" role="alert">
-                      {t('removeFailed')}
-                    </span>
-                  ) : null}
                   <span className="otb-failed-why">{why(i)}</span>
+                  {mayRemove ? null : <span className="otb-failed-why">{t('removeAsk')}</span>}
                 </span>
                 <span className="otb-actions">
                   {savedBefore(i) ? null : (
@@ -264,9 +275,19 @@ export function OfflineTillBar({
                     </button>
                   )}
                   {/* L3 (owner, 2026-11-17) — a refusal Retry cannot change: take it off, and bill it again as it should be. */}
-                  <button type="button" className="btn btn-ghost otb-retry" onClick={() => setRemoving(i)}>
-                    {t('remove')}
-                  </button>
+                  {mayRemove ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost otb-retry"
+                      disabled={!online}
+                      onClick={() => {
+                        setNotRemoved(null);
+                        setRemoving(i);
+                      }}
+                    >
+                      {t('remove')}
+                    </button>
+                  ) : null}
                 </span>
               </li>
             ))}
@@ -288,24 +309,19 @@ export function OfflineTillBar({
         </p>
       ) : null}
       {removing ? (
-        <ConfirmDialog
-          title={t('removeTitle', { token: removing.token })}
-          body={
-            savedBefore(removing)
-              ? t('removeSavedBody', { menu: salesMenu })
-              : t('removeBody', { client: customer, amount: formatMoney(String(removing.totalMinor)) })
-          }
-          confirmLabel={t('removeGo')}
-          cancelLabel={t('removeKeep')}
-          tone="danger"
-          onConfirm={() => {
-            const { id } = removing;
-            setNotRemoved(null);
-            void removeOfflineOrder(id).then((gone) => setNotRemoved(gone ? null : id));
-            setRemoving(null);
-          }}
+        <RemoveBillDialog
+          token={removing.token}
+          amount={formatMoney(String(removing.totalMinor))}
+          detail={savedBefore(removing) ? t('removeSavedBody', { menu: salesMenu }) : t('removeBody', { client: customer, amount: formatMoney(String(removing.totalMinor)) })}
+          online={online}
+          busy={asking}
+          error={notRemoved}
+          onRemove={(reason) => void remove(removing.id, reason)}
           onCancel={() => setRemoving(null)}
         />
+      ) : null}
+      {savedAs ? (
+        <ConfirmDialog title={t('alreadySaved', { no: savedAs })} body={t('stillSaved')} confirmLabel={t('ok')} cancelLabel={t('close')} onConfirm={() => setSavedAs(null)} onCancel={() => setSavedAs(null)} />
       ) : null}
     </div>
   );

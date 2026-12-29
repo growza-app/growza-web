@@ -9,6 +9,7 @@ import type { Areas } from '../../lib/areas';
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => ({ push: () => undefined, prefetch: () => undefined }), useSearchParams: () => new URLSearchParams() }));
 import { Line } from '../../components/NeedsCheckingLine';
+import { reasonOk, RemoveBillDialog } from '../../components/RemoveBillDialog';
 import { NeedsCheckingList } from './NeedsCheckingList';
 
 /** Jira GRW-798 — the owner's list of bills taken with no internet: what each flag says, in both languages, and the one thing to do about it. */
@@ -21,7 +22,7 @@ const draw = (data: NeedsChecking, { lang = 'en', shop = true, several = true }:
   renderToStaticMarkup(
     createElement(NextIntlClientProvider, {
       locale: lang, messages: messages[lang], timeZone: 'Asia/Kolkata',
-      children: createElement(NeedsCheckingList, { data, timezone: 'Asia/Kolkata', several, shop, busy: new Set<string>(), onMark: () => undefined, loadingMore: null, onMore: () => undefined }),
+      children: createElement(NeedsCheckingList, { data, timezone: 'Asia/Kolkata', several, shop, busy: new Set<string>(), onMark: () => undefined, loadingMore: null, onMore: () => undefined, onRemove: () => undefined }),
     }),
   );
 const words = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -50,10 +51,15 @@ const FLAGS: Array<[string, Record<string, unknown>, string, string]> = [
   ['late', { receivedAt: '2026-12-29T05:30:00.000Z', counted: [{ productId: 'p', name: 'Bat' }] }, 'Bat. The stock was counted before this bill was sent. Count it again.', 'फिर से गिनें।'],
   ['clock_wrong', { receivedAt: '2026-12-29T05:30:00.000Z' }, 'The time on this phone was wrong. We used the time the bill reached us: 29 Dec', 'इस फ़ोन का समय ग़लत था।'],
   ['customer_missing', {}, 'The customer could not be saved on this bill.', 'इस बिल पर ग्राहक सेव नहीं हो सका।'],
+  ['short_stock', { items: [{ name: 'Bat', qty: 1 }] }, 'Bat. Sold 1 more than the stock had. Count this product.', 'स्टॉक से 1 ज़्यादा बिका। इस प्रोडक्ट की गिनती करें।'],
+  ['short_stock', { items: [{ name: 'Bat', qty: 1 }, { name: 'Ball', qty: 2 }] }, 'Bat, Ball. Sold 3 more than the stock had. Count these products.', 'स्टॉक से 3 ज़्यादा बिका। इन प्रोडक्ट की गिनती करें।'],
+  ['expired_sold', { items: [{ name: 'Milk', qty: 2, held: 0, firstOn: '2026-12-24', lastOn: '2026-12-24' }] }, 'Milk. 2 pieces were past their date when they were sold.', '2 पीस की तारीख़ बिक्री के दिन निकल चुकी थी।'],
+  ['expired_sold', { items: [{ name: 'Milk', qty: 1, held: 1 }] }, 'Milk. 1 piece was from a batch that is on hold.', '1 पीस रोके गए बैच का था।'],
+  ['expired_sold', { items: [{ name: 'Milk', qty: 3, held: 1 }] }, 'Milk. 3 pieces were past their date, or from a batch that is on hold.', '3 पीस की तारीख़ निकल चुकी थी, या वे रोके गए बैच के थे।'],
   ['a_flag_of_tomorrow', {}, 'Something on this bill does not match. Check it.', 'इस बिल में कुछ मेल नहीं खाता।'],
 ];
 
-const unsaved = { id: 'u1', key: 'k', token: 'A07', branch: 'MG Road', takenAt: null, receivedAt: '2026-12-29T05:30:00.000Z', totalMinor: 42_000, takenBy: null, sentBy: 'Sunita', reason: 'total', lines: [{ name: 'Bat', qty: 2 }] };
+const unsaved = { id: 'u1', key: 'k', token: 'A07', branch: 'MG Road', takenAt: null, receivedAt: '2026-12-29T05:30:00.000Z', totalMinor: 42_000, takenBy: null, sentBy: 'Sunita', own: false, reason: 'total', lines: [{ name: 'Bat', qty: 2 }] };
 
 describe('FR-5 — one card per bill', () => {
   it.each(FLAGS)('%s %j — in plain words, English and Hindi', (code, detail, en, hi) => {
@@ -109,11 +115,22 @@ describe('FR-5 — one card per bill', () => {
 });
 
 describe('FR-7 — a bill that could not be saved', () => {
-  it('is said to be out of the sales, with what was on it, and has no mark or Remove yet', () => {
+  it('too little stock: the shelf is counted from here', () => {
+    expect(draw(of([flag('short_stock', { items: [{ name: 'Bat', qty: 1 }] })]))).toContain('href="/stock?branch=mg&amp;find=Bat"');
+  });
+  it('is said to be out of the sales, with what was on it; it has no mark, and Remove', () => {
     const h = draw({ ...of([]), bills: [], notSaved: [unsaved] });
     expect(words(h)).toContain('The amounts on this bill do not add up, so it is not in your sales.');
     expect(words(h)).toContain('Bat × 2');
-    expect(h).not.toContain('<button');
+    expect(h).not.toContain('Looks right');
+    expect(h.match(/<button[^>]*>([^<]*)<\/button>/g)).toHaveLength(1);
+    expect(h).toMatch(/<button[^>]*class="btn btn-ghost nc-btn"[^>]*>Remove<\/button>/);
+  });
+  it('D4: a manager’s own has no Remove: why is said', () => {
+    const own = (lang: 'en' | 'hi') => draw({ ...of([]), bills: [], notSaved: [{ ...unsaved, own: true }] }, { lang });
+    expect(own('en')).not.toContain('<button');
+    expect(words(own('en'))).toContain('You took or sent this bill, so the owner must check it.');
+    expect(words(own('hi'))).toContain('मालिक');
   });
   it('unreadable: no amount, no lines, and still there', () => {
     const h = words(draw({ ...of([]), bills: [], notSaved: [{ ...unsaved, totalMinor: null, token: null, lines: [], reason: 'unreadable' }] }));
@@ -142,5 +159,19 @@ describe('the empty list, Home, and who sees them', () => {
     const role = (reports: 'view' | 'manage') => ({ bookings: false, services: false, shop: true, stock: true, pages: { bookings: 'manage', reports } }) as unknown as Areas;
     expect(canSee(at, 'manager', undefined, true, role('manage'))).toBe(true);
     expect(canSee(at, 'manager', undefined, true, role('view'))).toBe(false);
+  });
+});
+
+describe('D4 — why is it removed', () => {
+  const ask = (lang: 'en' | 'hi', more: object = {}) =>
+    renderToStaticMarkup(createElement(NextIntlClientProvider, { locale: lang, messages: messages[lang], timeZone: 'Asia/Kolkata', children: createElement(RemoveBillDialog, { token: 'A07', amount: '₹420', detail: 'x', online: true, busy: false, error: null, onRemove: () => undefined, onCancel: () => undefined, ...more }) }));
+  it('asks for the reason, in the words of the story, and takes none that is too short', () => {
+    expect(words(ask('en'))).toContain('Why remove this bill? The owner can see this.');
+    expect(words(ask('hi'))).toContain('यह बिल क्यों हटा रहे हैं? मालिक यह देख सकता है।');
+    expect(ask('en')).toMatch(/<textarea[^>]*maxLength="200"/i);
+    expect([reasonOk('no'), reasonOk('    abc    '), reasonOk('Wrong'), reasonOk('x'.repeat(200)), reasonOk('x'.repeat(201))]).toEqual([false, false, true, true, false]);
+  });
+  it('no internet: it says so, and nothing can be removed', () => {
+    expect(words(ask('en', { online: false }))).toContain('Needs internet');
   });
 });

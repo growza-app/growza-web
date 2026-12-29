@@ -1,12 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { api, ApiError } from '../../lib/api';
 import type { FlagToCheck, NeedsChecking } from '../../lib/api-types';
 import { useBranch } from '../../components/BranchProvider';
 import { useAreas, useSession } from '../../components/SessionProvider';
 import { useKeptSent } from '../../lib/use-kept-sent';
+import { RemoveBillDialog } from '../../components/RemoveBillDialog';
+import { formatMoney } from '../../lib/format';
+import { deviceKey, removeRefused } from '../../lib/offline-bills';
+import { useOnline } from '../../lib/offline-till';
 import { NeedsCheckingList } from './NeedsCheckingList';
 
 export function NeedsCheckingClient() {
@@ -20,6 +24,9 @@ export function NeedsCheckingClient() {
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [notMarked, setNotMarked] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState<'bills' | 'notSaved' | null>(null);
+  const [removing, setRemoving] = useState<{ bill: NeedsChecking['notSaved'][number]; busy: boolean; error: string | null } | null>(null);
+  const online = useOnline();
+  const locale = useLocale();
   const seq = useRef(0);
 
   const load = useCallback(async () => {
@@ -71,6 +78,25 @@ export function NeedsCheckingClient() {
     }
   };
 
+  const remove = async (bill: NeedsChecking['notSaved'][number], reason: string) => {
+    setRemoving({ bill, busy: true, error: null });
+    setNotMarked(null);
+    try {
+      const done = await api.removeUnsavedBill(bill.key, { reason, deviceKey: deviceKey() });
+      if (typeof done?.removedAt !== 'string') throw new Error('Not our answer');
+      setRemoving(null);
+      setData((now) => now && { ...now, count: Math.max(0, now.count - 1), notSaved: now.notSaved.filter((b) => b.id !== bill.id) });
+      // The till it waits on may be this very device.
+      void removeRefused(bill.key);
+    } catch (e) {
+      if (e instanceof ApiError && (e.code === 'already_saved' || e.status === 404)) {
+        setRemoving(null);
+        setNotMarked(e.status === 404 ? e.message : t('remove.saved'));
+        void load();
+      } else setRemoving({ bill, busy: false, error: e instanceof ApiError && e.status < 500 ? e.message : t('remove.failed') });
+    }
+  };
+
   if (failed) {
     return (
       <div className="ord-state" role="alert">
@@ -97,7 +123,19 @@ export function NeedsCheckingClient() {
           {notMarked}
         </p>
       ) : null}
-      <NeedsCheckingList data={data} timezone={session?.timezone ?? 'Asia/Kolkata'} several={branches.multi && branch === null} shop={areas.shop} busy={busy} onMark={(f) => void mark(f)} loadingMore={loadingMore} onMore={(list) => void more(list)} />
+      <NeedsCheckingList data={data} timezone={session?.timezone ?? 'Asia/Kolkata'} several={branches.multi && branch === null} shop={areas.shop} busy={busy} onMark={(f) => void mark(f)} loadingMore={loadingMore} onMore={(list) => void more(list)} onRemove={(bill) => setRemoving({ bill, busy: false, error: null })} />
+      {removing ? (
+        <RemoveBillDialog
+          token={removing.bill.token}
+          amount={removing.bill.totalMinor === null ? t('amountUnknown') : formatMoney(removing.bill.totalMinor, 'INR', locale)}
+          detail={t('remove.detail')}
+          online={online}
+          busy={removing.busy}
+          error={removing.error}
+          onRemove={(reason) => void remove(removing.bill, reason)}
+          onCancel={() => setRemoving(null)}
+        />
+      ) : null}
     </div>
   );
 }

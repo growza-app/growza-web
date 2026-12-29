@@ -19,6 +19,7 @@ export function NeedsCheckingList({
   onMark,
   loadingMore,
   onMore,
+  onRemove,
 }: {
   data: NeedsChecking;
   timezone: string;
@@ -32,6 +33,7 @@ export function NeedsCheckingList({
   /** The list whose next page is being read. */
   loadingMore: 'bills' | 'notSaved' | null;
   onMore: (list: 'bills' | 'notSaved') => void;
+  onRemove: (bill: NeedsChecking['notSaved'][number]) => void;
 }) {
   const t = useTranslations('needsChecking');
   const locale = useLocale();
@@ -73,7 +75,15 @@ export function NeedsCheckingList({
                 </div>
                 <p className="nc-what">{t(`notSaved.${notSavedWords(b.reason)}`)}</p>
                 {b.lines.length > 0 ? <p className="srp-hint">{b.lines.map((l) => (l.qty > 1 ? `${l.name} × ${l.qty}` : l.name)).join(', ')}</p> : null}
-                <p className="srp-hint">{about([when(b.takenAt ?? b.receivedAt), ...people(b), several && b.branch])}</p>
+                {b.own ? <p className="srp-hint">{t('own')}</p> : null}
+                <div className="nc-foot">
+                  <p className="srp-hint">{about([when(b.takenAt ?? b.receivedAt), ...people(b), several && b.branch])}</p>
+                  {b.own ? null : (
+                    <button type="button" className="btn btn-ghost nc-btn" onClick={() => onRemove(b)}>
+                      {t('remove.open')}
+                    </button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
