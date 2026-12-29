@@ -11,6 +11,7 @@ import { categoryChanged, categoryDeleteCount, categoryDeleteTakes, categoryDele
 import { useReadIfOwed } from './use-read-if-owed';
 import { useReadFirst } from './use-read-first';
 import { useSizesGoing } from './use-sizes-going';
+import { notForSale, notForSaleWords, sizesShort, sizeTone, stockTone } from './stock-tone';
 import type { ExpiryFilter, MenuImportResult, Product, ProductCategory, ProductImportResult, ProductSizes } from '../lib/api-types';
 import { ExpiringBatches } from './ExpiringBatches';
 import { PageHeader } from '../components/PageHeader';
@@ -81,17 +82,14 @@ export type ShelfSortDir = 'asc' | 'desc';
 export const defaultSortDir = (sort: ShelfSort): ShelfSortDir =>
   sort === 'name' || sort === 'stock' || sort === 'status' ? 'asc' : 'desc';
 
-/** The pill's colour: red at zero, amber at or under the owner's line, green otherwise. Retired products carry no pill. */
-/** Sizes of this style that are low or out (QA 2026-10-23): a total of 79 can hide a size that has run out. */
-export const sizesShort = (p: Partial<Pick<Product, 'sizesLow' | 'sizesOut'>>): number => (p.sizesLow ?? 0) + (p.sizesOut ?? 0);
-export const stockTone = (p: Pick<Product, 'stock' | 'lowStockAt' | 'active'> & Partial<Pick<Product, 'sizesLow' | 'sizesOut'>>): 'ok' | 'low' | 'out' =>
-  p.stock <= 0 ? 'out' : (p.lowStockAt > 0 && p.stock <= p.lowStockAt) || sizesShort(p) > 0 ? 'low' : 'ok';
 /**
  * The low pill's words: a style flagged for its sizes says how many sizes — and, since the owner's review of 26 Dec 2026,
  * the total beside it ("39 left · 4 sizes low or out"): the laptop's Stock column showed no total at all for a style.
  */
 const lowWords = (p: Product, t: (k: 'lowStock' | 'sizesShort', v: Record<string, number>) => string): string =>
-  p.lowStockAt > 0 && p.stock <= p.lowStockAt ? t('lowStock', { n: p.stock }) : t('sizesShort', { n: p.stock, count: sizesShort(p) });
+  sizeTone(p.stock - notForSale(p), p.lowStockAt) === 'low' ? t('lowStock', { n: p.stock }) : t('sizesShort', { n: p.stock, count: sizesShort(p) });
+
+export { sizesShort, sizeTone, stockTone } from './stock-tone';
 
 /** What the shelf is worth at the shelf price, counting only what is actually there. */
 export const shelfWorthMinor = (rows: readonly Pick<Product, 'stock' | 'priceMinor' | 'active'>[]): number =>
@@ -102,10 +100,6 @@ export const wholeRupees = (minor: number | string): number => Math.round(Number
 
 /** A style with sizes (Jira GRW-595): its row opens to show each size's count. */
 export const hasSizes = (p: Pick<Product, 'variantCount'>): boolean => (p.variantCount ?? 0) > 0;
-
-/** One size's state, by the rule the server counts `sizesLow` / `sizesOut` with: none left, or at or under the style's warn line. */
-export const sizeTone = (stock: number, lowStockAt: number): 'ok' | 'low' | 'out' =>
-  stock <= 0 ? 'out' : lowStockAt > 0 && stock <= lowStockAt ? 'low' : 'ok';
 
 /** Jira GRW-770 — a brand picked in the Categories filter rides in the same list, as `brand:<name in lower case>`. */
 export const BRAND_PREFIX = 'brand:';
@@ -167,7 +161,7 @@ export function filterShelf(
   return q.length >= 2 ? matchItems(pool.map(productMatchable), q) : pool;
 }
 
-const statusRank = (p: Pick<Product, 'stock' | 'lowStockAt' | 'active'>): number => {
+const statusRank = (p: Product): number => {
   const tone = stockTone(p);
   return tone === 'out' ? 0 : tone === 'low' ? 1 : 2;
 };
@@ -444,7 +438,7 @@ export function ProductsList({
   );
   const inCategory = useMemo(() => filterShelf(rows, 'all', '', selectedCategories), [rows, selectedCategories]);
   const lowCount = useMemo(() => inCategory.filter((p) => stockTone(p) === 'low').length, [inCategory]);
-  const outCount = useMemo(() => inCategory.filter((p) => p.stock <= 0).length, [inCategory]);
+  const outCount = useMemo(() => inCategory.filter((p) => stockTone(p) === 'out').length, [inCategory]);
   const worth = useMemo(() => shelfWorthMinor(inCategory), [inCategory]);
   // The summary is the whole branch's shelf; the chips below it count what the Categories filter leaves.
   const sumLow = useMemo(() => live.filter((p) => stockTone(p) === 'low').length, [live]);
@@ -614,10 +608,13 @@ export function ProductsList({
     }
     refreshSizes([p.id]);
     // Save & add next (UX review, 25 Dec 2026): the sheet stays on a new, empty product.
-    if (!opts?.next) setEditing((cur) => (cur && cur !== 'new' && cur.id === p.id ? p : cur === 'new' ? p : cur));
+    // A late answer for another product must not take the place of a new form opened meanwhile (`editing` is the sheet that saved).
+    if (!opts?.next) setEditing((cur) => (cur && cur !== 'new' && cur.id === p.id ? p : cur === 'new' && editing === 'new' ? p : cur));
     void refreshCategories();
     router.refresh();
   };
+  /** Code review, 2026-12-29 — a throw-away on the Expired list: the shelf behind it is read again, so All · Low · Out are right on the way back. */
+  const rereadShelf = () => void readShelfAgain(true);
   /**
    * Owner, 2026-10-18 — a file landed: read the shelf again (a hundred products arrived at once) and say what happened.
    * The dialog stays open on its own report; closing it is the owner's.
@@ -1346,6 +1343,7 @@ export function ProductsList({
             }
           : undefined
       }
+      onShelfChanged={rereadShelf}
     />
   ) : null;
   const sortReversed = sortDir !== defaultSortDir(sort);
@@ -1434,13 +1432,15 @@ export function ProductsList({
         <span className="prd-sizes-h">{got.axes.map((a) => a.name).join(' / ') || t('sizesList.title')}</span>
         <ul className="prd-sizes-list">
           {onSale.map((v) => {
-            const tone = sizeTone(v.stock, p.lowStockAt);
+            const tone = sizeTone(v.stock - notForSale(v), p.lowStockAt);
+            const why = tone === 'ok' ? '' : notForSaleWords(v, t);
             return (
               <li key={v.id} className={`prd-size is-${tone}`}>
                 {tone === 'low' ? <IconAlert /> : tone === 'out' ? <IconXCircle /> : null}
                 <span className="prd-size-l">{v.option2 ? `${v.option1} / ${v.option2}:` : `${v.option1}:`}</span>
                 <strong className="prd-size-n">{v.stock}</strong>
                 {tone !== 'ok' ? <span className="prd-size-w">{tone === 'out' ? t('outOfStock') : t('filters.low')}</span> : null}
+                {why ? <span className="prd-size-w">{why}</span> : null}
               </li>
             );
           })}
@@ -1471,6 +1471,7 @@ export function ProductsList({
           // Jira GRW-770 — the brand leads: it is what a shop says first ("a Yonex racket").
           const sub = [p.brand, p.categoryName, p.sku].filter(Boolean).join(' • ');
           const short = sizesShort(p);
+          const why = p.active && counted && tone !== 'ok' ? notForSaleWords(p, t) : '';
           return (
             <li key={p.id} className={`prd-row prd-row2 ${p.active ? '' : 'prd-row-retired'} ${sized ? 'has-sizes' : ''} ${open ? 'is-open' : ''} ${tools.length ? 'has-menu' : ''}`}>
               <button
@@ -1492,6 +1493,7 @@ export function ProductsList({
                       </span>
                     ) : null}
                   </span>
+                  {why ? <span className="prd-row2-sub">{why}</span> : null}
                 </span>
                 {/* One pill: the count in the state's colour, and the state in words only when it needs acting on
                     (Low, Out, Retired) — a healthy "16 left" says enough, so a list of them stays quiet. */}
@@ -1564,6 +1566,7 @@ export function ProductsList({
             {pageRows.map((p) => {
               const priceNum = Number(p.priceMinor);
               const costNum = p.costMinor != null ? Number(p.costMinor) : null;
+              const why = p.active && counted && stockTone(p) !== 'ok' ? notForSaleWords(p, t) : '';
               const marginPct =
                 costNum != null && priceNum > 0 ? Math.round(((priceNum - costNum) / priceNum) * 100) : null;
               const sized = hasSizes(p);
@@ -1625,7 +1628,10 @@ export function ProductsList({
                         ) : null}
                       </td>
                     ) : null}
-                    <td>{stockPill(p, t('retired'))}</td>
+                    <td>
+                      {stockPill(p, t('retired'))}
+                      {why ? <span className="prd-td-sold">{why}</span> : null}
+                    </td>
                     <td className="prd-td-num">{p.sold}</td>
                     {rowMenuOn ? (
                       <td className="prd-col-act">

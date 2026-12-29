@@ -83,7 +83,7 @@ describe('the count of each size, changed on the Stock tab (owner, 26 Dec 2026)'
 
   it('the Stock tab of a product with sizes draws the rows, not a sentence and a link', () => {
     const block = sheet.slice(sheet.indexOf("counted && part === 'stock' && product && sizeCount > 0"), sheet.indexOf("counted && part === 'stock' && product ? ("));
-    expect(block).toContain('<SizeStockRows product={product} onChanged={onSaved} />');
+    expect(block).toContain('<SizeStockRows product={product} onChanged={onSaved} reread={batchesChanged} />');
     expect(block).not.toContain("ts('stockOnSizes')");
     // The link to set sizes up stays, and remembers the sheet so Back opens it again.
     expect(block).toContain('onClick={() => rememberSheet(product.id)}');

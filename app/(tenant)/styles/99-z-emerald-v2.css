@@ -1107,6 +1107,55 @@ body {
     color: #fff;
   }
 
+  /* "None left: 2" opens those products: a finger's height, without making the card taller. */
+  .rst-queue-done a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25em;
+    min-height: 2.75rem;
+    margin-block: -0.75rem;
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  /* All branches: a line for each, its counts opening that branch's Stock. Past three lines the list scrolls in the card. */
+  .rst-queue-branches {
+    max-height: 9.5rem;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+    font-size: var(--fs-2);
+  }
+
+  .rst-queue-branches li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: var(--sp-2);
+  }
+
+  .rst-queue-branches li + li {
+    border-top: 1px solid rgb(255 255 255 / 16%);
+  }
+
+  .rst-queue-branches span {
+    flex: 1 1 3.5rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .rst-queue-branches a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25em;
+    min-height: 2.75rem;
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
   .rst-queue-btn {
     display: inline-flex;
     align-items: center;

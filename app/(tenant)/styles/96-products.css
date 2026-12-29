@@ -3748,15 +3748,11 @@
     justify-content: flex-start;
   }
 
-  /* With the product open beside the list the toolbar stays one row: "To buy" on a row of its own left a 52px band. The
-     search gives way first, and "Sort" is said by the dropdown itself ("Name (A–Z)"), kept for a screen reader. */
-  .prd-desk-grid.has-sheet .prd-toolbar {
-    flex-wrap: nowrap;
-  }
-
-  .prd-desk-grid.has-sheet .prd-toolbar .prd-search {
-    flex: 1 1 8rem;
-    min-width: 7rem;
+  /* With the product open beside the list the tools wrap when they do not fit in one row: held to one (25 Dec 2026), the expiry chips
+     pushed Sort and "To buy" out of the list, and the search's box lay over "All" (QA, 29 Dec 2026). "Sort" is said by the dropdown
+     itself ("Name (A–Z)"), kept for a screen reader. */
+  .prd-desk-grid.has-sheet .prd-toolbar .prd-search input {
+    min-width: 0;
   }
 
   .prd-desk-grid.has-sheet .prd-toolbar .prd-sort-l {
@@ -3772,10 +3768,11 @@
     flex: none;
   }
 
-  /* "Best selling" is the longest choice; the room it does not need goes to the search, whose words were cut. */
+  /* As wide as its longest choice, in either language: held to 11rem it cut "Bought for, highest first" (QA, 29 Dec 2026). */
   .prd-desk-grid.has-sheet .prd-toolbar .prd-sort select {
     flex: none;
-    width: 11rem;
+    width: auto;
+    max-width: 100%;
   }
 }
 

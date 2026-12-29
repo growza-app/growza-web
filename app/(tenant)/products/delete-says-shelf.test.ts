@@ -410,9 +410,9 @@ describe('after a throw-away the product carries both counts again', () => {
   });
 
   it('the sheet uses it', () => {
-    const panel = readFileSync(new URL('./ExpiryPanel.tsx', import.meta.url), 'utf8');
-    expect(panel).toContain('const moved = next ? afterThrowAway(product, next) : null;');
-    expect(panel).toContain('if (moved) onChanged(moved);');
+    // By way of `productAfterBatches`: the product as the API has it now, and this when it cannot be read.
+    expect(readFileSync(new URL('./product-again.ts', import.meta.url), 'utf8')).toContain('now ?? (batches ? afterThrowAway(product, batches) : null)');
+    expect(readFileSync(new URL('./ExpiryPanel.tsx', import.meta.url), 'utf8')).toContain('const next = await productAfterBatches(product, now);');
   });
 });
 

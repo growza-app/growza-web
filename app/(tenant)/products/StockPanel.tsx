@@ -9,7 +9,7 @@ import { formatMoney, intlLocale } from '../lib/format';
 import { mayMoveStock, showsAlertLine, stockMoneyLine } from './stock-money';
 import { autoFocusField } from '../../shared/a11y/soft-keyboard';
 import { useSession } from '../components/SessionProvider';
-import { stockTone } from './ProductsList';
+import { notForSaleWords, stockTone } from './stock-tone';
 import { ReceiveDates } from '../components/ReceiveDates';
 import { blankDate, DATE_REFUSALS, readDates, type DateDraft } from '../lib/receive-dates';
 import { ledgerKindKey } from './throw-away-words';
@@ -88,6 +88,7 @@ export function StockPanel({
   onSetCost?: () => void;
 }) {
   const t = useTranslations('products.ledger');
+  const tp = useTranslations('products');
   const tc = useTranslations('common');
   const locale = useLocale();
   const session = useSession();
@@ -213,6 +214,8 @@ export function StockPanel({
   };
 
   const tone = stockTone(product);
+  /** "5 on the shelf" in red needs its reason: all 5 are past their date. */
+  const why = tone === 'ok' ? '' : notForSaleWords(product, tp);
   const money = stockMoneyLine(product, seesCost);
   const rupees = (minor: number) => formatMoney(minor, 'INR', locale);
   // Retail QA, 25 Dec 2026 — Hindi read "7:45 pm": the hour is said the Hindi way, "शाम 7:45", from the locale's own day periods.
@@ -245,7 +248,8 @@ export function StockPanel({
     <div className="sheet-body prd-stock">
       <div className={`prd-count prd-count-${tone}`}>
         <span className="prd-count-n">{shelfStock}</span>
-        <span className="prd-count-l">{tone === 'out' ? t('outNow') : tone === 'low' ? t('lowNow', { at: product.lowStockAt }) : t('onShelf')}</span>
+        <span className="prd-count-l">{tone === 'out' && !(why && shelfStock > 0) ? t('outNow') : tone === 'low' ? t('lowNow', { at: product.lowStockAt }) : t('onShelf')}</span>
+        {why ? <span className="prd-count-alert">{why}</span> : null}
         {/* Owner, 27 Dec 2026 — the warn line, once: a low count's label already says it ("you asked to be warned at 5"). */}
         {showsAlertLine(tone, product.lowStockAt) ? <span className="prd-count-alert">{t('alertAt', { at: product.lowStockAt })}</span> : null}
       </div>
