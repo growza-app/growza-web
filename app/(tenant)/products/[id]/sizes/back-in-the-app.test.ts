@@ -22,6 +22,7 @@ vi.mock('../../../lib/screen-guard', () => ({ guardScreen: () => Promise.resolve
 vi.mock('next-intl/server', () => ({ getTranslations: () => Promise.resolve((key: string) => key) }));
 vi.mock('../../../components/SessionProvider', () => ({ useWritable: () => true }));
 
+const { ApiError } = await import('../../../lib/api');
 const { SizesGrid } = await import('./SizesGrid');
 const { PortionsList } = await import('./PortionsList');
 const { default: ProductSizesPage } = await import('./page');
@@ -86,7 +87,7 @@ describe('what Save does is said', () => {
     s.type('34, how many', '');
     expect(status(s)).not.toContain('Stock does not count');
     s.type(n30, '');
-    expect(status(s)).toContain('5 pieces on them stay on the shelf, but Stock does not count them');
+    expect(status(s)).toContain('5 pieces on it stay on the shelf, but Stock does not count them while the size is off.');
   });
 
   it('the first colour of a product counted by size says it takes the pieces there are', async () => {
@@ -96,6 +97,42 @@ describe('what Save does is said', () => {
     expect(status(s)).toContain('The 11 pieces you have go to White.');
     await s.page.press('Black');
     expect(status(s)).not.toContain('go to');
+    // Taken out again, it is said no more.
+    const other = open(SizesGrid, shirt('v1', { '30': 6 }));
+    await other.page.press('Add another option, like Colour');
+    await other.page.press('White');
+    (other.page.all('button').find((b) => b.props['aria-label'] === 'Remove White')!.props as { onClick: () => void }).onClick();
+    expect(status(other)).not.toContain('go to');
+  });
+
+  it('review: a size typed after a save is not under "All changes saved"', async () => {
+    const s = open(SizesGrid, shirt('v1', { '30': 9 }));
+    s.type(n30, '12');
+    server.saveSizeGrid.mockResolvedValue(shirt('v2', { '30': 12 }));
+    await s.page.press('Save');
+    expect(s.page.words()).toContain('All changes saved');
+    field(s, 'szg-add-0').onChange({ target: { value: 'UK 10' } });
+    expect(s.page.words()).not.toContain('All changes saved');
+    expect(s.page.words()).toContain('“UK 10” is not added yet.');
+  });
+
+  it('review: the own new name, saved with its answer lost, is not somebody else’s', async () => {
+    const named = (version: string, name: string, stock: number) => ({ ...shirt(version, { '30': stock }), axes: [{ name, values: ['30'] }] });
+    const s = open(SizesGrid, named('v1', 'Size', 9));
+    field(s, 'szg-name-0').onChange({ target: { value: 'Waist' } });
+    s.type(n30, '8');
+    server.saveSizeGrid.mockRejectedValue(Object.assign(new ApiError(409, 'changed'), { field: 'version', body: { current: named('v2', 'Waist', 7) } }));
+    await s.page.press('Save');
+    expect(s.alert()).not.toContain('renamed');
+    expect(s.alert()).toContain('Size 30 is now 7.');
+  });
+
+  it('review: the sign-in could not be renewed: that is said, not the internet', async () => {
+    const s = open(SizesGrid, shirt('v1', { '30': 9 }));
+    s.type(n30, '12');
+    server.saveSizeGrid.mockRejectedValue(new ApiError(503, 'Your sign-in could not be checked just now', 'session_not_renewed'));
+    await s.page.press('Save');
+    expect(s.alert()).toContain('Your sign-in could not be checked');
   });
 
   it('after a save the page the router keeps is read again, so browser Forward does not bring the old count', async () => {

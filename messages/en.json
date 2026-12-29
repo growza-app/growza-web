@@ -5309,7 +5309,7 @@
       "saveFailed": "Could not save the sizes. What you typed is kept. Check the internet, then save again.",
       "notAdded": "“{name}” is not added yet. Tap Add, or clear that box, then save.",
       "goToColour": "{count, plural, one {The # piece you have goes to {name}.} other {The # pieces you have go to {name}.}}",
-      "retiringStock": "{count, plural, one {# piece on it stays on the shelf, but Stock does not count it while the size is off.} other {# pieces on them stay on the shelf, but Stock does not count them while the sizes are off.}}",
+      "retiringStock": "{count, plural, one {# piece} other {# pieces}} on {sizes, plural, one {it} other {them}} {count, plural, one {stays} other {stay}} on the shelf, but Stock does not count {count, plural, one {it} other {them}} while the {sizes, plural, one {size is} other {sizes are}} off.",
       "renamedNow": "Someone else renamed {from} to {to}.",
       "backToProduct": "Back to products",
       "countHead": "How many",

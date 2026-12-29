@@ -186,7 +186,8 @@
 .szg-chips-list {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-1);
+  /* Rows 44px apart, so one cross does not take the touch of the one above it. */
+  gap: 0.5rem var(--sp-1);
   padding: var(--sp-1) 0;
 }
 

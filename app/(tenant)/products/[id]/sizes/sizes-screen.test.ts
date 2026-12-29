@@ -158,7 +158,7 @@ describe('what the owner typed is never lost to an error', () => {
     expect(refused).toMatch(/clashWords\(next\.clashes, left, current\.axes\)\);\s*else setJustSaved\(true\);/);
     expect(refused).not.toContain('initialState(');
     // The other refusals set a message and touch nothing else.
-    const other = save.slice(save.indexOf('else if (err instanceof ApiError && err.status < 500)'));
+    const other = save.slice(save.indexOf('else if (err instanceof ApiError && (err.status < 500'));
     expect(other.slice(0, other.indexOf('} finally'))).not.toMatch(/setState|setBaseline/);
   });
 });
@@ -231,7 +231,8 @@ describe('leaving with typed changes asks first', () => {
   it('while there is something to save, in the words the product sheet already asks with', () => {
     expect(grid).toContain('<LeaveAsk when={typed} />');
     // Review, 29 Dec 2026 — a size still in the "Add to Size" box is typed too; a count the page filled in by itself is not.
-    expect(grid).toContain('const typed = isDirty(counted ? state : withoutFilled(state, baseline), baseline) || state.axes.some((_, i) => drafts[i]!.trim() !== \'\');');
+    expect(grid).toContain("const typed = isDirty(counted ? state : withoutFilled(state, baseline), baseline) || draft !== '';");
+    expect(grid).toContain('const draft = state.axes.map((_, i) => drafts[i]!.trim())');
     const ask = read('app/(tenant)/components/LeaveAsk.tsx');
     expect(ask).toContain('<ConfirmDialog');
     // The product sheet's own question, word for word.

@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../../lib/api';
+import { NOT_RENEWED } from '../../../lib/session-renewal';
 import type { ProductSizes } from '../../../lib/api-types';
 import { formatMoney } from '../../../lib/format';
 import { IconCheck, IconPlus, IconTrash } from '../../../components/icons';
@@ -125,7 +126,7 @@ export function PortionsList({ sizes, notRead }: { sizes: ProductSizes; notRead?
         } else {
           window.location.reload();
         }
-      } else if (err instanceof ApiError && err.status < 500) {
+      } else if (err instanceof ApiError && (err.status < 500 || err.code === NOT_RENEWED)) {
         setError({ text: err.message });
       } else {
         setError({ text: t('saveFailed') });

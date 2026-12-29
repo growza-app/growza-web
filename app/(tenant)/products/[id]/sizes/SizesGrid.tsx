@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, ApiError } from '../../../lib/api';
+import { NOT_RENEWED } from '../../../lib/session-renewal';
 import AppLink from '../../../../shared/AppLink';
 import type { ProductSizes } from '../../../lib/api-types';
 import { formatMoney } from '../../../lib/format';
@@ -122,7 +123,8 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
   const { rows, columns } = layout(state);
   const dirty = isDirty(state, baseline);
   /** What leaving would lose: a size still in the "Add to Size" box too, but not a count the page filled in by itself. */
-  const typed = isDirty(counted ? state : withoutFilled(state, baseline), baseline) || state.axes.some((_, i) => drafts[i]!.trim() !== '');
+  const draft = state.axes.map((_, i) => drafts[i]!.trim()).find((d) => d !== '') ?? '';
+  const typed = isDirty(counted ? state : withoutFilled(state, baseline), baseline) || draft !== '';
   // 0222 — each size's own cost, for whoever may see costs: the API sends the style's cost only to them. A kitchen's
   // food cost comes from its recipes, so the column is a counted shop's.
   const seesCost = counted && sizes.product.costMinor !== undefined;
@@ -184,9 +186,15 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
     setDrafts((d) => (i === 0 ? ['', d[1]] : [d[0], '']));
   };
 
-  const removeValue = (i: 0 | 1, value: string) => edit((s) => dropValue(s, i, value));
+  const removeValue = (i: 0 | 1, value: string) => {
+    setNote(null);
+    edit((s) => dropValue(s, i, value));
+  };
   const addSecond = () => edit(addSecondAxis);
-  const removeSecond = () => edit((s) => removeSecondAxis(s, baseline));
+  const removeSecond = () => {
+    setNote(null);
+    edit((s) => removeSecondAxis(s, baseline));
+  };
 
   const setCount = (key: string, text: string) => edit((s) => ({ ...s, counts: { ...s.counts, [key]: text } }));
   const setPrice = (row: string, text: string) => edit((s) => setPriceText(s, baseline, row, cleanPrice(text)));
@@ -204,10 +212,11 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
   };
 
   /** "Size 30 is now 20. Look again before you save." — three sizes by name at most, so it is read. */
-  const clashWords = (all: readonly Clash[], left: boolean, axesNow: ProductSizes['axes'] = baseline.axes): string => {
+  const clashWords = (all: readonly Clash[], left: boolean, axesNow: ProductSizes['axes'], axesWere: ProductSizes['axes'] = baseline.axes): string => {
     const named = all.filter((c) => c.kind !== 'other');
     // QA, 29 Dec 2026 — an option renamed by somebody else was "Someone changed these sizes", with no word of what.
-    const renamed = axesNow.flatMap((a, i) => (baseline.axes[i] && baseline.axes[i].name !== a.name ? [t('renamedNow', { from: baseline.axes[i].name, to: a.name })] : []));
+    // The same name as here is no news: it may be this very save, with only its answer lost.
+    const renamed = axesNow.flatMap((a, i) => (axesWere[i] && axesWere[i].name !== a.name && state.axes[i]?.name !== a.name ? [t('renamedNow', { from: axesWere[i].name, to: a.name })] : []));
     if (named.length === 0) return [...renamed, t('changedKept')].join(' ');
     // The sizes somebody took out are said together, first.
     const gone = named.filter((c) => c.kind === 'gone');
@@ -227,9 +236,9 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
   };
 
   /** The clashes said above Save now, and their words: how a refresh tells them from another error. */
-  const said = useRef<{ all: readonly Clash[]; words: string | null }>({ all: [], words: null });
-  const sayClashes = (all: readonly Clash[], words: string | null) => {
-    said.current = { all, words };
+  const said = useRef<{ all: readonly Clash[]; words: string | null; axesWere: ProductSizes['axes'] }>({ all: [], words: null, axesWere: [] });
+  const sayClashes = (all: readonly Clash[], words: string | null, axesWere: ProductSizes['axes'] = baseline.axes) => {
+    said.current = { all, words, axesWere };
     setError(words);
   };
 
@@ -249,7 +258,8 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
     const saying = error !== null && error === said.current.words;
     if (!saying && next.clashes.length === 0) return;
     const all = saying && left ? withEarlier(said.current.all, next) : next.clashes;
-    if (all.length > 0) sayClashes(all, clashWords(all, left, now.axes));
+    const axesWere = saying && left ? said.current.axesWere : baseline.axes;
+    if (all.length > 0) sayClashes(all, clashWords(all, left, now.axes, axesWere), axesWere);
     // "What you typed is kept", with no size named, is so while there is something to save.
     else if (!left || said.current.all.length > 0) sayClashes([], null);
   }, notRead);
@@ -257,8 +267,7 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
   const save = async () => {
     if (busy || !dirty || badCount) return;
     // QA, 29 Dec 2026 — "UK 10" still in the "Add to Size" box: "All changes saved" was said, and it was not one of them.
-    const left = state.axes.findIndex((_, i) => drafts[i as 0 | 1].trim() !== '') as 0 | 1 | -1;
-    if (left !== -1) return refuse(t('notAdded', { name: drafts[left].trim() }));
+    if (draft !== '') return refuse(t('notAdded', { name: draft }));
     const bad = problems(state);
     if (bad[0]) {
       refuse(t(bad[0].issue === 'cost' ? 'badCost' : 'badPrice', { name: bad[0].label }), bad.map((b) => b.key));
@@ -288,6 +297,7 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
           setState(counted ? next.state : fillUncounted(next.state, next.baseline));
           setBaseline(next.baseline);
           setClashes(next.clashes);
+          router.refresh();
           // Saved is said only when all that was asked for is there: this very save had gone through and only its answer was lost, or
           // the other person did the same. A change that could not be kept is said, with nothing left to save too.
           const left = isDirty(next.state, next.baseline);
@@ -304,7 +314,7 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
           setOwnStock(held);
           setStockRefusals((n) => n + 1);
         } else setError(err.message);
-      } else if (err instanceof ApiError && err.status < 500) {
+      } else if (err instanceof ApiError && (err.status < 500 || err.code === NOT_RENEWED)) {
         const holder = codeHolder(err);
         const cell = (err.body as { cell?: string } | undefined)?.cell;
         setError(holder ? t('codeTaken', { name: cell ?? '', holder: holder.name }) : cell ? `${cell}: ${err.message}` : err.message);
@@ -751,7 +761,7 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
       {retiring.length > 0 ? (
         <p className="szg-note szg-note-warn" role="status">
           {t('retiring', { count: retiring.length })}
-          {counted && retiringStock > 0 ? ` ${t('retiringStock', { count: retiringStock })}` : ''}
+          {counted && retiringStock > 0 ? ` ${t('retiringStock', { count: retiringStock, sizes: retiring.filter((r) => r.stock > 0).length })}` : ''}
         </p>
       ) : null}
       {ownStockNote ? (
@@ -777,6 +787,8 @@ export function SizesGrid({ sizes, counted = true, notRead }: { sizes: ProductSi
               ? tp('form.countFieldWhy', { field: badCount.label, why: countWords(countProblem(state.counts[badCount.key] ?? '') ?? 'notWhole') })
               : dirty
                 ? t('unsavedChanges')
+                : draft !== ''
+                  ? t('notAdded', { name: draft })
                 : justSaved
                   ? t('allSaved')
                   : counted
