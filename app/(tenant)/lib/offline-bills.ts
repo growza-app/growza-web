@@ -399,7 +399,7 @@ export async function list(): Promise<BillList> {
     bills: all.flatMap((b) => (tries.has(tryOf(b)) ? [] : (asAnswered(b) ?? []))),
     damaged: [...last.damaged, ...old.damaged.filter((d) => !aside.has(d.raw))].map((d: DamagedRow) => {
       const tenantId = businessOf(d);
-      return { branch: d.branch, ...(tenantId ? { tenantId } : {}), ...(d.key !== undefined && !d.given && d.branch ? { toGive: true as const } : {}) };
+      return { branch: d.branch, ...(tenantId ? { tenantId } : {}), ...(!d.given && d.branch && last.damaged.includes(d) ? { toGive: true as const } : {}) };
     }),
     notices: [...last.notices.filter((n) => !said.some((s) => s.id === n.id)), ...said],
     problem,
