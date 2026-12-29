@@ -19,6 +19,7 @@ import type {
   RestaurantTipsPage,
   TipCard,
 } from '../lib/api-types';
+import { reasonWords } from '../lib/built-in-words';
 import { formatMoney, intlLocale, toWholeRupees } from '../lib/format';
 import { IconChevronRight, IconClock, IconCutlery, IconLightbulb, IconStar, IconWhatsApp } from '../components/icons';
 import { whatsappHref } from '../lib/receipt-text';
@@ -1096,6 +1097,7 @@ export function SalesTab({ data }: { data: RestaurantSalesPage }) {
 
 export function ItemsTab({ data, onOpenCancelled, cancelled }: { data: RestaurantItemsPage; onOpenCancelled?: () => void; cancelled?: RestaurantCancelledPage | 'loading' | 'failed' | null }) {
   const t = useReportT();
+  const tTables = useTranslations('posTables');
   const locale = useLocale();
   const money: Money = (m) => rupees(m, locale);
   if (data.dishesSold.value === 0 && data.cancelled.qty === 0) return <p className="rr-empty">{t('empty')}</p>;
@@ -1138,7 +1140,7 @@ export function ItemsTab({ data, onOpenCancelled, cancelled }: { data: Restauran
                     <span className="rr-list-name">
                       {r.qty} × {r.name}
                       <span className="rr-list-note">
-                        {[r.wholeOrder ? t('items.wholeOrder') : r.reason, r.by, when.format(new Date(r.at)), r.cooked ? t('items.cooked') : null].filter(Boolean).join(' · ')}
+                        {[r.wholeOrder ? t('items.wholeOrder') : r.reason ? reasonWords(r.reason, tTables) : null, r.by, when.format(new Date(r.at)), r.cooked ? t('items.cooked') : null].filter(Boolean).join(' · ')}
                       </span>
                     </span>
                     <span className="rr-list-value">{money(r.minor)}</span>

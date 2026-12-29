@@ -40,7 +40,7 @@ describe('a shop’s return finds the bill by the number on it', () => {
 
 describe('a shop’s order goes by its bill number', () => {
   it('on the order page, the list and the desktop table — only at a shop', () => {
-    expect(order).toMatch(/shopBills && order\.billNo\s*\? t\('list\.billTitle', \{ no: order\.billNo \}\)/);
+    expect(order).toMatch(/order\.billNo && \(shopBills \|\| !\(order\.tokenNo \|\| order\.offlineToken\)\)\s*\? t\('list\.billTitle', \{ no: order\.billNo \}\)/);
     expect(list).toContain('const numberOf = (r: OrderListRow) => (shopBills && r.billNo ? r.billNo : tokenOf(r));');
     for (const src of [sheet, order, list]) expect(src).toContain('billGoesByNumber(');
     expect(list).toContain("placeholder={t(shopBills ? 'list.searchPlaceholderShop' : 'list.searchPlaceholder')}");

@@ -91,11 +91,33 @@ export interface PosDailyToken {
   elapsedMin: number;
   /** QA 2026-12-29 — how many times its bill was read again on the payment screen, because it had changed (`billReadAgain`). */
   readAgain?: number;
+  /** QA 2026-12-29 (F4) — it opened on another bill than the table's sheet showed (`openedOver`): said until it is paid. */
+  movedAtOpen?: true;
 }
 
 /** QA 2026-12-29 — the order on the payment screen with its bill as it is now: its guest and its name on the screen stay. */
 export function billReadAgain(shown: PosDailyToken, now: PosDailyToken): PosDailyToken {
   return { ...shown, totalMinor: now.totalMinor, items: now.items, itemsSummary: now.itemsSummary, readAgain: (shown.readAgain ?? 0) + 1 };
+}
+
+/** What a screen shows of a bill: its total, and its dishes by bill line with what is left of each. */
+export interface BillShown {
+  totalMinor: number;
+  lines: Array<{ id: string; qty: number }>;
+}
+
+/** The dishes on the payment screen, for the server to compare (QA 2026-12-29, F1). An older API names no lines: none. */
+export function linesShown(shown: Pick<PosDailyToken, 'items'>): BillShown['lines'] | undefined {
+  const lines = shown.items.flatMap((i) => i.lines ?? []);
+  return lines.length > 0 ? lines : undefined;
+}
+
+/** QA 2026-12-29 (F4) — a table's bill as its payment opens; not the one its sheet showed, it lists its dishes and says so. */
+export function openedOver(shown: BillShown | undefined, now: PosDailyToken): PosDailyToken {
+  const lines = linesShown(now);
+  const said = (of: BillShown['lines']) => of.map((l) => `${l.id} ${l.qty}`).sort().join();
+  if (!shown || (shown.totalMinor === now.totalMinor && (!lines || said(shown.lines) === said(lines)))) return now;
+  return { ...now, readAgain: 1, movedAtOpen: true };
 }
 
 /** What the dishes shown come to: the bill without the GST added on top, as the quote counts it. */
@@ -345,7 +367,7 @@ export function buildDailyTokens(
       if (netQty <= 0) continue;
       const key = `${p.productId ?? ''}|${p.variantId ?? ''}|${p.name}`;
       const seen = sameProduct.get(key);
-      const line = p.id ? [{ id: p.id, qty: netQty }] : [];
+      const line = p.id && (p.kind ?? 'item') === 'item' ? [{ id: p.id, qty: netQty }] : [];
       if (seen) {
         seen.qty += netQty;
         seen.paidMinor += netPaidMinor;

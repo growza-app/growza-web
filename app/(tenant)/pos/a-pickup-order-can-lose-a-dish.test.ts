@@ -31,7 +31,7 @@ describe('Edit an unpaid Pickup order on its own card', () => {
 
   it('a card row knows its bill lines, product and price, so − and + can be saved', () => {
     expect(helpers).toContain('lines?: Array<{ id: string; qty: number }>;');
-    expect(helpers).toContain('const line = p.id ? [{ id: p.id, qty: netQty }] : [];');
+    expect(helpers).toContain("const line = p.id && (p.kind ?? 'item') === 'item' ? [{ id: p.id, qty: netQty }] : [];");
   });
 
   it('fewer is taken off line by line with the qty it saw; more is added; no reason is asked', () => {

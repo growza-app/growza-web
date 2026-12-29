@@ -11,7 +11,7 @@ const RETURN_REASONS: readonly ReturnReason[] = ['size', 'not_as_described', 'fa
 import { formatDate } from '../lib/format';
 import { useBarcodeScan } from '../lib/barcode-scan';
 import { useNouns } from '../lib/use-nouns';
-import { initials } from '../lib/appointment-display';
+import { groupBookings, initials } from '../lib/appointment-display';
 import { useAreas, useSession } from '../components/SessionProvider';
 import { useDialog } from '../../shared/a11y/useDialog';
 import { autoFocusField } from '../../shared/a11y/soft-keyboard';
@@ -98,6 +98,22 @@ function RefundModeIcon({ mode }: { mode: RefundMode }) {
   return <IconPayOther />;
 }
 
+/** The bill's lines as they are now: the order's own, or — for a visit, which is no order — the day's. */
+async function billLinesNow(bill: ReturnableSaleBill): Promise<VisitProductLine[]> {
+  const key = visitKeyFromGroupKey(bill.key);
+  try {
+    const lines = itemLines((await api.order(key)).lines).filter((l) => !l.cancelReason);
+    if (lines.every((l) => l.paidMinor !== undefined)) return lines.map((l) => ({ ...l, priceMinor: l.priceMinor ?? '0', paidMinor: l.paidMinor! }));
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.status >= 500) throw err;
+  }
+  const day = await api.appointments(bill.dayISO, bill.dayISO, undefined, undefined, { includeSales: true });
+  const visit = day.filter((a) => (a.bookingGroupId ?? a.id) === key);
+  if (visit.length === 0) throw new Error('not in the day');
+  // Every leg of a visit carries all of its products: they are read once, as the lists read them.
+  return itemLines(groupBookings(visit)[0]!.products ?? []);
+}
+
 export function ReturnProductSheet({
   bills,
   initialBill = null,
@@ -107,6 +123,7 @@ export function ReturnProductSheet({
   onClose,
   onViewBill,
   onReturned,
+  onBillChanged,
 }: {
   bills: readonly ReturnableSaleBill[];
   initialBill?: ReturnableSaleBill | null;
@@ -116,6 +133,8 @@ export function ReturnProductSheet({
   onClose: () => void;
   onViewBill?: (billKey: string) => void;
   onReturned: (res: ReturnSaleProductsResponse) => void;
+  /** Another screen returned some of the bill first: what is behind this sheet is old too. */
+  onBillChanged?: () => void;
 }) {
   const t = useTranslations('sales.returnSheet');
   const tReasons = useTranslations('orders.returnReasons');
@@ -126,7 +145,12 @@ export function ReturnProductSheet({
   const dialogRef = useRef<HTMLDivElement>(null);
   useDialog(dialogRef, { onClose });
 
-  const productBills = useMemo(() => bills.map(withItemsOnly).filter((b) => b.products.length > 0), [bills]);
+  // QA, 2026-12-29 — a bill read again here, because another screen returned some of it: by its key, over the one this sheet came with.
+  const [readAgain, setReadAgain] = useState<Record<string, VisitProductLine[]>>({});
+  const productBills = useMemo(
+    () => bills.map(withItemsOnly).map((b) => (readAgain[b.key] ? { ...b, products: readAgain[b.key]! } : b)).filter((b) => b.products.length > 0),
+    [bills, readAgain],
+  );
 
   const defaultBill = useMemo(
     () =>
@@ -182,6 +206,8 @@ export function ReturnProductSheet({
     if (issuedDocument !== null) warningRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }, [issuedDocument]);
   const [scanNotice, setScanNotice] = useState<string | null>(null);
+  /** What another screen did to this bill meanwhile, and what to do now. Stays until something else is ticked or opened. */
+  const [changedNote, setChangedNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Review, 29 Dec 2026 — the same for a refusal: on a phone Confirm is always in view, and its reason was above or below what was.
   const errorRef = useRef<HTMLDivElement>(null);
@@ -219,6 +245,7 @@ export function ReturnProductSheet({
   }, [productBills, query]);
 
   const selectBill = (bill: ReturnableSaleBill, scannedCode?: string) => {
+    setChangedNote(null);
     setSelectedBill(bill);
     setBillPicked(true);
     setStep(1);
@@ -355,8 +382,42 @@ export function ReturnProductSheet({
     const row = money?.rows[id];
     return row && row.onlyWith !== null ? t('offerKept', { free: row.free, n: row.onlyWith }) : null;
   };
+  /*
+   * QA, 2026-12-29 — another screen returned some of this bill first. "Already returned in full" stayed beside the old sum, with nothing
+   * to press. The bill is read again and drawn as it is now, what is ticked is cut to what is left, and the note says what to do.
+   */
+  // The bill on the sheet at this moment, for an answer that comes late; none once the return is done or the sheet is closed.
+  const openBill = useRef<string | null>(null);
+  useEffect(() => {
+    openBill.current = step === 'done' ? null : (selectedBill?.key ?? null);
+    return () => {
+      openBill.current = null;
+    };
+  }, [step, selectedBill?.key]);
+  const readBillAgain = async () => {
+    if (!selectedBill) return;
+    const { key } = selectedBill;
+    const now = await billLinesNow(selectedBill).catch(() => null);
+    if (openBill.current !== key) return;
+    if (now) {
+      setReadAgain((was) => ({ ...was, [key]: now }));
+      setSelectedBill((b) => (b?.key === key ? { ...b, products: now } : b));
+    }
+    // What is ticked NOW, cut to what is left: a tick taken off while the bill was read stays off.
+    setQtyByLine((ticked) => Object.fromEntries((now ?? []).map((p) => [lineReturnId(p), Math.min(ticked[lineReturnId(p)] ?? 0, lineRemainingQty(p))])));
+    setStep(1);
+    setIssuedDocument(null);
+    setError(null);
+    setScanNotice(null);
+    setChangedNote(!now ? t('openBillAgain') : now.some((p) => lineRemainingQty(p) > 0) ? t('someBackNow') : t('allBackNow'));
+    onBillChanged?.();
+  };
+  useEffect(() => {
+    if (quote.stale) void readBillAgain();
+    // Once for each answer that says so.
+  }, [quote.stale]);
   const quoteProblem =
-    quote.problem !== null ? (
+    quote.problem !== null && !quote.stale ? (
       <div className="sls-ret-error" role="alert">
         <p>{quote.problem || t('quoteFailed')}</p>
         <button type="button" className="btn btn-ghost btn-sm" onClick={quote.askAgain}>
@@ -373,6 +434,7 @@ export function ReturnProductSheet({
     setQtyByLine((prev) => ({ ...prev, [lineReturnId(p)]: clamped }));
     setBillPicked(true);
     setScanNotice(null);
+    setChangedNote(null);
     setError(null);
   };
 
@@ -381,12 +443,14 @@ export function ReturnProductSheet({
     setQtyByLine(buildSelectAllQtyMap(selectedBill.products));
     setBillPicked(true);
     setScanNotice(null);
+    setChangedNote(null);
     setError(null);
   };
 
   const clearSelectedProducts = () => {
     setQtyByLine({});
     setScanNotice(null);
+    setChangedNote(null);
     setError(null);
   };
 
@@ -395,6 +459,7 @@ export function ReturnProductSheet({
 
   const goToReviewStep = () => {
     if (!selectedBill || totalSelectedUnits <= 0 || !mayReturnBill) return;
+    setChangedNote(null);
     setError(null);
     setIssuedDocument(null);
     // Nothing to put back or write off: the choice is not drawn, so an earlier "Damaged" does not stay behind it.
@@ -445,6 +510,8 @@ export function ReturnProductSheet({
         quote.askAgain();
         setIssuedDocument(null);
         setError(t('refundChanged'));
+      } else if (err instanceof ApiError && err.code === 'return_qty_exceeded') {
+        await readBillAgain();
       } else {
         setError(err instanceof ApiError ? err.message : tc('sheet.saveFailed'));
       }
@@ -716,6 +783,11 @@ export function ReturnProductSheet({
                     )}
                     {quoteProblem}
 
+                    {changedNote ? (
+                      <div className="sls-ret-error" role="alert">
+                        {changedNote}
+                      </div>
+                    ) : null}
                     {scanNotice ? (
                       <div className="sls-ret-scan-notice" role="status">
                         {scanNotice}

@@ -2883,8 +2883,11 @@ button.sls-ret-step-pill:not(:disabled) {
     max-height: 92dvh;
   }
 
-  .sls-ret-back-btn {
+  /* QA, 2026-12-29 — Back (38px) and Close (36px) are 44 to touch. */
+  .sls-ret-head .icon-btn {
     display: inline-flex;
+    width: 44px;
+    height: 44px;
   }
 
   .sls-ret-steps {

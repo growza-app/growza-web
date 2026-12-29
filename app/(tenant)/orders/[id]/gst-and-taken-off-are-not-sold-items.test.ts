@@ -16,7 +16,7 @@ describe('the order page', () => {
     expect(order).toMatch(/isItemLine\(l\)\s*\?\s*t\('detail\.times', \{ count: l\.qty \}\)\s*:\s*''/);
   });
   it('a dish taken off says so, and shows no ₹0', () => {
-    expect(order).toContain("t('detail.takenOff', { reason: l.cancelReason })");
+    expect(order).toContain("t('detail.takenOff', { reason: reasonWords(l.cancelReason, tTables) })");
     expect(order).toContain('{l.cancelReason ? null : l.paidMinor !== undefined ? <span className="ord-d-line-amount">');
     expect(en.detail.takenOff).toBe('Taken off: {reason}');
     expect(hi.detail.takenOff).toBe('हटाया: {reason}');
