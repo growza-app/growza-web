@@ -1,5 +1,5 @@
 import type { DeliveryInput, Product } from '../../lib/api-types';
-import { marginPct, roundPrice, type Rounding, MAX_PRICE_MINOR } from '../prices/price-math';
+import { marginPct, roundPriceUp, type Rounding, MAX_PRICE_MINOR } from '../prices/price-math';
 
 /**
  * Owner, 2026-12-27 — Stock came in: landed cost. One piece costs its bill price plus its share of the bill's GST (when the
@@ -46,11 +46,92 @@ export function pieceCosts(lines: ReadonlyArray<{ qty: number; priceMinor: numbe
 export const gstInCostDefault = (status: 'regular' | 'composition' | 'unregistered' | null | undefined): boolean =>
   status === 'composition' || status === 'unregistered';
 
-/** The price a markup on the cost suggests, rounded the shop's way; null for no cost, a markup out of range or too large a price. */
+/**
+ * Cost + the markup, in whole paise, rounded up. Worked in whole numbers (the markup box takes two decimals at most): ₹590 +
+ * 10% is ₹649.00 exactly, where 59000 × 1.1 is a hair over it and would send "End in 49 or 99" on to ₹699.
+ */
+export function markupTarget(costMinor: number, markupPct: number): number {
+  return Math.ceil((costMinor * (10_000 + Math.round(markupPct * 100))) / 10_000);
+}
+
+/**
+ * The price a markup on the cost suggests, rounded the shop's way; null for no cost, a markup out of range or too large a price.
+ * Bug, 2026-12-29 — rounded UP to the next matching price, so it is never below cost + the markup, and so never below the
+ * cost: ₹53.32 + 40% = ₹74.65 is ₹75 to the rupee, ₹79 ending in 9, ₹99 ending in 49 or 99 (it said ₹49, the nearest).
+ */
 export function suggestedPrice(costMinor: number, markupPct: number, rounding: Rounding): number | null {
   if (!(costMinor > 0) || !Number.isFinite(markupPct) || markupPct < 0 || markupPct > 1000) return null;
-  const p = roundPrice(costMinor * (1 + markupPct / 100), rounding);
+  const p = roundPriceUp(markupTarget(costMinor, markupPct), rounding);
   return p > 0 && p <= MAX_PRICE_MINOR ? p : null;
+}
+
+/**
+ * Bug, 2026-12-29 — the second guard on "Use": a price BELOW the piece cost is never offered or sent; the row says why. A
+ * price equal to the cost is not a loss (0% on a ₹49.00 cost) and is allowed. With the rounding above a suggestion is never
+ * below the cost; this holds if that ever changes. Not about today's sell price: a price below THAT may be used, and is
+ * warned (`priceCuts`).
+ */
+export const coversCost = (priceMinor: number, costMinor: number): boolean => priceMinor >= costMinor;
+
+/**
+ * Bug, 2026-12-29 — the chosen prices that hold NOW. After "Use ₹75" the owner may change the bill price, the GST tick, the
+ * transport or the quantity, and the piece cost may go above ₹75: that choice is not kept, so the product keeps its old price
+ * and Save sends nothing below cost. Code review, 2026-12-29 — worked out each time from the choices as tapped, which are
+ * never changed here: GST and transport are shared, so a half-typed quantity ("2" on the way to "20") makes every piece cost
+ * jump for one keystroke, and the choice has to be there again when the cost comes back. A choice for a product not on the
+ * bill now is left as it was (Save sends only what is on the bill).
+ */
+export function pricesToUse(rows: ReadonlyArray<{ productId: string; cost: { costMinor: number } }>, chosen: ReadonlyMap<string, number>): Map<string, number> {
+  const kept = new Map(chosen);
+  for (const r of rows) {
+    const p = kept.get(r.productId);
+    if (p !== undefined && !coversCost(p, r.cost.costMinor)) kept.delete(r.productId);
+  }
+  return kept;
+}
+
+/** A row of the cost list, as far as a price for it goes. */
+type PricedRow = Pick<CostRow, 'productId' | 'hasSizes' | 'sellsAtMinor'> & { cost: { costMinor: number } };
+
+/**
+ * Code review, 2026-12-29 — what Save sends: one sell price for each product on the bill that has a kept choice (above) and
+ * no sizes. Nothing for a product taken off the bill after "Use", and nothing below a piece cost.
+ */
+export function pricesToSave(rows: ReadonlyArray<Pick<PricedRow, 'productId' | 'hasSizes' | 'cost'>>, chosen: ReadonlyMap<string, number>): Array<{ productId: string; priceMinor: number }> {
+  const kept = pricesToUse(rows, chosen);
+  const out: Array<{ productId: string; priceMinor: number }> = [];
+  for (const r of rows) {
+    const priceMinor = kept.get(r.productId);
+    if (priceMinor !== undefined && !r.hasSizes) out.push({ productId: r.productId, priceMinor });
+  }
+  return out;
+}
+
+/**
+ * The price a row offers under "Use": the markup's suggestion, or null — no markup typed, a product with sizes, a free piece
+ * (no cost to add to), a price out of range, or one below the piece cost (the second guard).
+ */
+export function offeredPrice(row: Pick<PricedRow, 'hasSizes' | 'cost'>, markupPct: number | null, rounding: Rounding): number | null {
+  if (markupPct === null || row.hasSizes) return null;
+  const p = suggestedPrice(row.cost.costMinor, markupPct, rounding);
+  return p !== null && coversCost(p, row.cost.costMinor) ? p : null;
+}
+
+/** Every row with a price to offer. "Use for all" shows when there is more than one: a free piece or a product with sizes is not counted. */
+export function offeredPrices(rows: ReadonlyArray<Pick<PricedRow, 'productId' | 'hasSizes' | 'cost'>>, markupPct: number | null, rounding: Rounding): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const r of rows) {
+    const p = offeredPrice(r, markupPct, rounding);
+    if (p !== null) out.set(r.productId, p);
+  }
+  return out;
+}
+
+/** What "Use for all" takes: every offered price that changes what the product sells at. These become the chosen prices. */
+export function pricesForAll(rows: ReadonlyArray<PricedRow>, markupPct: number | null, rounding: Rounding): Map<string, number> {
+  const out = offeredPrices(rows, markupPct, rounding);
+  for (const r of rows) if (out.get(r.productId) === r.sellsAtMinor) out.delete(r.productId);
+  return out;
 }
 
 /** A markup typed in the box: a whole or decimal percent from 0 to 1000, else null. */

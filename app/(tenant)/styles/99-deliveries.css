@@ -221,6 +221,11 @@
 .dlv-markup-input {
   max-width: 8rem;
 }
+/* Bug, 2026-12-29 — "End in 49 or 99" ran out of its chip at 344px: a phone's 44px floor on .btn (90-accessibility.css) let a
+   chip shrink under its words. A chip here is never narrower than its words; the row wraps instead. */
+.dlv-markup .pay-mode {
+  min-width: max-content;
+}
 .dlv-cost-list {
   display: flex;
   flex-direction: column;

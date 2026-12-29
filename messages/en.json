@@ -8367,6 +8367,8 @@
       "usePrice": "Use {price}",
       "useAll": "Use for all",
       "willUse": "Sells at {price} after Save",
+      "belowPieceCost": "{price} is less than what a piece cost you ({cost}), so it is not offered. Type a bigger %.",
+      "choiceBelowCost": "{price} is now less than what a piece cost you ({cost}). It will not be used while the cost is above it.",
       "keepPrice": "Keep the old price",
       "pricesFailed": "{n, plural, one {# sell price} other {# sell prices}} did not change. Change {n, plural, one {it} other {them}} on Stock.",
       "costPaid": "Cost you paid {cost} a piece",

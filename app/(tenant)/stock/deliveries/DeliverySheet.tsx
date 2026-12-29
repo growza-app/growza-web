@@ -19,7 +19,7 @@ import { businessToday, parseRupees } from '../../lib/kitchen-units';
 import { isStockRepeat, newRequestKey } from '../../lib/request-key';
 import { defaultDue, defaultPaid, refusedWords, tillChoice } from '../to-pay/pay-words';
 import type { Rounding } from '../prices/price-math';
-import { costRows, gstInCostDefault, parseMarkup, priceCuts, suggestedPrice } from './landed-cost';
+import { costRows, gstInCostDefault, offeredPrice, offeredPrices, parseMarkup, priceCuts, pricesToSave, pricesToUse, suggestedPrice, pricesForAll } from './landed-cost';
 import { addOne, allCame, findCode, groupOf, groupsFromOrder, groupsOf, isAllCame, readDraft, stillOf, withLastPrices, type DraftProblem, type GroupDraft, type SizeDraft } from './delivery-draft';
 
 /**
@@ -209,8 +209,15 @@ export function DeliverySheet({
     () => (seesCost && products ? costRows(draft.lines, products, { gstMinor, transportMinor, gstInCost }, new Map(groups.map((g) => [g.productId, g.name]))) : []),
     [seesCost, products, draft.lines, gstMinor, transportMinor, gstInCost, groups],
   );
+  /**
+   * Bug, 2026-12-29 — a choice the piece cost has gone above (the bill price, GST tick, transport or quantity changed after
+   * "Use") is not kept: the row says so and Save sends nothing below cost. Code review, 2026-12-29 — worked out here from the
+   * choices as tapped, which only a tap changes: a cost that is high for one keystroke (a half-typed quantity) must not lose
+   * the choice, so it is back when the cost is.
+   */
+  const keptPrices = useMemo(() => pricesToUse(costList, newPrices), [costList, newPrices]);
   /** Owner, 2026-12-27 — the chosen new prices that sell for less than now, and by how much ("Use for all" warns). */
-  const cuts = useMemo(() => priceCuts(costList, newPrices), [costList, newPrices]);
+  const cuts = useMemo(() => priceCuts(costList, keptPrices), [costList, keptPrices]);
   const markupPct = parseMarkup(markup);
   const suggestionFor = (costMinor: number) => (markupPct === null ? null : suggestedPrice(costMinor, markupPct, rounding));
   const paidMinor = paidAmount.trim() === '' ? null : parseRupees(paidAmount);
@@ -248,11 +255,9 @@ export function DeliverySheet({
    */
   const applyPrices = async (): Promise<number> => {
     let failed = 0;
-    for (const r of costList) {
-      const priceMinor = newPrices.get(r.productId);
-      if (priceMinor === undefined || r.hasSizes) continue;
+    for (const { productId, priceMinor } of pricesToSave(costList, newPrices)) {
       try {
-        await api.updateProduct(r.productId, { priceMinor });
+        await api.updateProduct(productId, { priceMinor });
       } catch {
         failed++;
       }
@@ -718,7 +723,31 @@ export function DeliverySheet({
                       if (c.gstMinor > 0) parts.push(t('costGst', { amount: formatMoney(c.gstMinor, 'INR', locale) }));
                       if (c.transportMinor > 0) parts.push(t('costTransport', { amount: formatMoney(c.transportMinor, 'INR', locale) }));
                       const suggested = suggestionFor(c.costMinor);
-                      const chosen = newPrices.get(r.productId);
+                      const offer = offeredPrice(r, markupPct, rounding);
+                      const chosen = keptPrices.get(r.productId);
+                      /** Chosen, and now below the piece cost: not used while that holds (code review, 2026-12-29). */
+                      const unused = chosen === undefined ? newPrices.get(r.productId) : undefined;
+                      const use =
+                        offer !== null && offer !== r.sellsAtMinor ? (
+                          <button type="button" className={unused === undefined ? 'btn btn-ghost dlv-cost-use' : 'btn btn-ghost'} onClick={() => setNewPrices((m) => new Map(m).set(r.productId, offer))}>
+                            {t('usePrice', { price: formatMoney(offer, 'INR', locale) })}
+                          </button>
+                        ) : null;
+                      const keep = (
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={() =>
+                            setNewPrices((m) => {
+                              const n = new Map(m);
+                              n.delete(r.productId);
+                              return n;
+                            })
+                          }
+                        >
+                          {t('keepPrice')}
+                        </button>
+                      );
                       return (
                         <li key={r.productId} className="dlv-cost-row">
                           <span className="dlv-cost-name">
@@ -747,25 +776,25 @@ export function DeliverySheet({
                                   <span className="dlv-cost-cut">{t('lowerThanNow', { amount: formatMoney(cuts.get(r.productId)!, 'INR', locale), price: formatMoney(r.sellsAtMinor, 'INR', locale) })}</span>
                                 ) : null}
                               </span>
-                              <button
-                                type="button"
-                                className="btn btn-ghost"
-                                onClick={() =>
-                                  setNewPrices((m) => {
-                                    const n = new Map(m);
-                                    n.delete(r.productId);
-                                    return n;
-                                  })
-                                }
-                              >
-                                {t('keepPrice')}
-                              </button>
+                              {keep}
                             </span>
-                          ) : !r.hasSizes && suggested !== null && suggested !== r.sellsAtMinor ? (
-                            <button type="button" className="btn btn-ghost dlv-cost-use" onClick={() => setNewPrices((m) => new Map(m).set(r.productId, suggested))}>
-                              {t('usePrice', { price: formatMoney(suggested, 'INR', locale) })}
-                            </button>
-                          ) : null}
+                          ) : unused !== undefined && !r.hasSizes ? (
+                            /* Code review, 2026-12-29 — the choice is still there, and is used again if the cost comes back under it. */
+                            <span className="dlv-cost-use">
+                              <span className="dlv-field-error" role="status">
+                                {t('choiceBelowCost', { price: formatMoney(unused, 'INR', locale), cost: formatMoney(c.costMinor, 'INR', locale) })}
+                              </span>
+                              {use}
+                              {keep}
+                            </span>
+                          ) : !r.hasSizes && suggested !== null && offer === null ? (
+                            /* Bug, 2026-12-29 — the second guard: a price below the piece cost gets no "Use"; the row says why. */
+                            <span className="dlv-field-error" role="status">
+                              {t('belowPieceCost', { price: formatMoney(suggested, 'INR', locale), cost: formatMoney(c.costMinor, 'INR', locale) })}
+                            </span>
+                          ) : (
+                            use
+                          )}
                         </li>
                       );
                     })}
@@ -776,22 +805,8 @@ export function DeliverySheet({
                       {t('lowerCount', { n: cuts.size })}
                     </p>
                   ) : null}
-                  {markupPct !== null && costList.filter((r) => !r.hasSizes && suggestionFor(r.cost.costMinor) !== null).length > 1 ? (
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      onClick={() =>
-                        setNewPrices(() => {
-                          const n = new Map<string, number>();
-                          for (const r of costList) {
-                            if (r.hasSizes) continue;
-                            const p = suggestionFor(r.cost.costMinor);
-                            if (p !== null && p !== r.sellsAtMinor) n.set(r.productId, p);
-                          }
-                          return n;
-                        })
-                      }
-                    >
+                  {offeredPrices(costList, markupPct, rounding).size > 1 ? (
+                    <button type="button" className="btn btn-ghost" onClick={() => setNewPrices(() => pricesForAll(costList, markupPct, rounding))}>
                       {t('useAll')}
                     </button>
                   ) : null}
