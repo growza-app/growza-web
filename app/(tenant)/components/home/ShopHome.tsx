@@ -51,6 +51,7 @@ import { CheckInCard } from './CheckInCard';
 import { anyWay, PaymentBar, PaymentLine } from './MoneyHero';
 import { orderNumber } from '../../lib/order-number';
 import { billGoesByNumber } from '../../lib/bill-number';
+import { nameOrNumber } from '../../lib/name-or-number';
 import { useDialog } from '../../../shared/a11y/useDialog';
 
 type ShopPeriod = 'last_7_days' | 'this_month' | 'last_3_months';
@@ -1218,7 +1219,8 @@ export function ShopHome({
           id: o.id,
           tokenNo,
           tokenLabel: o.offlineToken ?? formatTokenNo(tokenNo),
-          customerName: o.who?.name?.trim() || s.noNameCustomer,
+          // Re-review, 2026-12-29 — a customer who is a number alone is shown by the number (`nameOrNumber`), not as "No name".
+          customerName: nameOrNumber(o.who?.name, o.who?.phone, s.noNameCustomer),
           channel: o.channel,
           soldAt: o.soldAt,
           items: o.items,
@@ -2212,7 +2214,7 @@ export function ShopHome({
                       </thead>
                       <tbody>
                         {recentShown.map((o) => {
-                          const customerName = o.who?.name?.trim() || s.noNameCustomer;
+                          const customerName = nameOrNumber(o.who?.name, o.who?.phone, s.noNameCustomer);
                           return (
                             <tr key={o.id}>
                               <td className="hm-v3-td-time">
@@ -2702,7 +2704,7 @@ export function ShopHome({
                   {recentShown.length === 0 ? <p className="hm-empty">{recentEmpty}</p> : null}
                   <ul className="shp-recent">
                     {recentShown.slice(0, 4).map((o) => {
-                      const customerName = o.who?.name?.trim() || s.noNameCustomer;
+                      const customerName = nameOrNumber(o.who?.name, o.who?.phone, s.noNameCustomer);
                       return (
                         <li key={o.id}>
                           <a className="shp-recent-row" href={`/orders/${encodeURIComponent(o.id)}`}>

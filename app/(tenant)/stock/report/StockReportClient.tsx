@@ -10,6 +10,7 @@ import { Pagination } from '../../components/Pagination';
 import { SearchClear } from '../../components/SearchClear';
 import { useBranch } from '../../components/BranchProvider';
 import { useSession } from '../../components/SessionProvider';
+import { defaultReportRange, todayInZone } from '../../lib/report-dates';
 import { ThrownAwayCard } from './ThrownAwayCard';
 import { chipCounts, chipLabel, filterStyles, filtersOnlyThePage, foldLine, hasSizes, matchingStyles, missingCostLine, PAGE_SIZE, readStockPage, stockQuery, wholeRupees, type StockFilter } from './stock-report-view';
 
@@ -51,6 +52,8 @@ export function StockReportClient() {
   const liveCategory = stale ? '' : categoryId;
   const [data, setData] = useState<StockReportPage | null>(null);
   const [failed, setFailed] = useState(false);
+  // The days of the "Thrown away" card: the file says what was deleted in them too.
+  const [lostDates, setLostDates] = useState(() => defaultReportRange(todayInZone(session?.timezone)));
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const seq = useRef(0);
@@ -123,7 +126,7 @@ export function StockReportClient() {
     setExporting(true);
     setExportError(null);
     try {
-      const csv = await api.stockReportCsv({ location: branch || undefined, categoryId: liveCategory || undefined, q });
+      const csv = await api.stockReportCsv({ location: branch || undefined, categoryId: liveCategory || undefined, q, from: lostDates.fromISO, to: lostDates.toISO });
       const url = URL.createObjectURL(new Blob([`\ufeff${csv}`], { type: 'text/csv;charset=utf-8' }));
       const link = document.createElement('a');
       link.href = url;
@@ -162,7 +165,7 @@ export function StockReportClient() {
     <div className="srp srp-stock">
       {data ? <Totals data={data} money={money} count={count} /> : null}
       {/* Jira GRW-787 (FR-04) — what left the shelf as a loss, by why, for its own chosen days. */}
-      <ThrownAwayCard branch={branch} ready={ready} />
+      <ThrownAwayCard branch={branch} ready={ready} dates={lostDates} onDates={setLostDates} />
 
       {/*
         Owner, 2026-11-28 — "taking too much space": search, filters, layout and export stood in a 280px card on a

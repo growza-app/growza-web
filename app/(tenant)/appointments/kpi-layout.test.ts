@@ -45,7 +45,7 @@ describe('the Bookings KPI row', () => {
       'utf-8',
     );
     // It sits in the booking's own sheet, and search still matches on it.
-    expect(list).toMatch(/clientNameLabel\(b\) !== null \? \(\s*<div className="bk-card-name">[\s\S]{0,120}<span className="bk-card-ref">/);
+    expect(list).toMatch(/clientNameLabel\(b, hc\.unnamed\) !== null \? \(\s*<div className="bk-card-name">[\s\S]{0,120}<span className="bk-card-ref">/);
     expect(list).toMatch(/bookingRef\(b\.appointments\[0\]!\.id\)[\s\S]{0,80}\.some\(|bookingRef\(b\.appointments\[0\]!\.id\), b\.customerName/);
   });
 

@@ -4,6 +4,8 @@ import { WaiterContext } from './waiter';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
+import { deletedCustomer, type RefusedNumber } from '../lib/deleted-customer';
+import { RestoreCustomer } from '../components/RestoreCustomer';
 import Link from '../../shared/AppLink';
 import { api, ApiError, formatMoney, type Appointment, type OrderDetail } from '../lib/api';
 import type { PaymentMode } from '../lib/api-types';
@@ -19,7 +21,7 @@ import { DiscountSheet } from '../appointments/new/DiscountSheet';
 import { FreeBillReason } from '../appointments/new/FreeBillReason';
 import { freeBillBlock } from '../appointments/new/bill-discount';
 import { RedeemRow } from '../components/RedeemRow';
-import { useAreas, useSession } from '../components/SessionProvider';
+import { useAreas, useMayUse, useSession } from '../components/SessionProvider';
 import { hasOrderQueue } from '../lib/areas';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useQuickExpense } from '../components/QuickExpense';
@@ -31,6 +33,7 @@ import { ClientSheet, type PickedClient } from '../appointments/new/ClientSheet'
 import { Keypad } from '../appointments/new/Keypad';
 import { formatDate } from '../lib/format';
 import { displayPhone } from '../lib/phone';
+import { isNoNameWord, nameOrNumber, numberBeside, realName } from '../lib/name-or-number';
 import { nounInSentence, pickNoun } from '../lib/nouns';
 import { receiptRows, type ReceiptRow } from '../lib/receipt-text';
 import { thankYouFrom } from '../lib/social-links';
@@ -48,6 +51,11 @@ import {
   buildDailyTokens,
   tokensStillOnTheBoard,
   formatTokenNo,
+  guestKept,
+  guestWhoStays,
+  mayChangeGuest,
+  namedAtTable,
+  nameOnBill,
   posQueueStorageKey,
   returnLookbackFrom,
   type PosDailyToken,
@@ -65,8 +73,17 @@ const QUEUE_PAY_ICONS: Record<'cash' | 'upi' | 'card' | 'other', ReactNode> = {
   other: <IconPayOther />,
 };
 
-function isWalkInToken(tk: Pick<PosDailyToken, 'customerName' | 'customerPhone'>): boolean {
-  return !tk.customerPhone && (!tk.customerName || tk.customerName.trim().toLowerCase() === 'walk-in');
+export function isWalkInToken(tk: Pick<PosDailyToken, 'customerName' | 'customerPhone' | 'guestOnFile'>): boolean {
+  return !tk.guestOnFile && !tk.customerPhone && (!tk.customerName || tk.customerName.trim().toLowerCase() === 'walk-in');
+}
+
+/**
+ * Who an order is for, as its card and its payment screen say it: the name, else the number this login may see
+ * (`customerNumber`), else `noName`; `nobody` for an order with no guest at all. Never `customerPhone`: every login is sent
+ * that one, and a desk that may not open Guests read a guest's number here as their name (QA, 2026-12-29).
+ */
+export function tokenGuest(tk: Pick<PosDailyToken, 'customerName' | 'customerPhone' | 'customerNumber' | 'guestOnFile'>, words: { nobody: string; noName: string }): string {
+  return isWalkInToken(tk) ? words.nobody : nameOrNumber(tk.customerName, tk.customerNumber, words.noName);
 }
 
 /** A table's open bill, read as the order it is, in the shape the payment screen pays (no token number: it is a table). */
@@ -81,7 +98,11 @@ export function tableBillToken(o: OrderDetail, tableName: string): PosDailyToken
     startAt: o.soldAt,
     customerId: o.client?.id ?? null,
     customerName: o.client?.name ?? '',
-    customerPhone: null,
+    // Sent only for a guest with no name, to a login that may see it; anybody else reads "No name", and the guest is still a guest.
+    customerPhone: o.client?.phone ?? null,
+    ...(o.client?.phone ? { customerNumber: o.client.phone } : {}),
+    guestOnFile: Boolean(o.client && !o.client.anonymous),
+    ...(o.client?.mayChange ? { guestMayChange: true } : {}),
     channel: o.channel,
     paymentMode: null,
     paymentPending: true,
@@ -99,6 +120,7 @@ function QueueTokenPayScreen({
   paymentQr,
   saving,
   error,
+  refused,
   walkInGuestLabel,
   clientNoun,
   onOpenClientSheet,
@@ -112,6 +134,8 @@ function QueueTokenPayScreen({
   paymentQr: string | null;
   saving: PaymentMode | null;
   error: string | null;
+  /** The deleted customer whose number `error` refused: Restore is offered in it. */
+  refused: RefusedNumber | null;
   walkInGuestLabel: string;
   clientNoun: string;
   onOpenClientSheet: (startAdding: boolean) => void;
@@ -147,8 +171,9 @@ function QueueTokenPayScreen({
   const tPay = useTranslations('payFlow');
   const tc = useTranslations('chrome');
   const nv = useNewVisitCopy();
+  const noName = useTranslations('orders')('list.noName');
   const anonymous = isWalkInToken(token);
-  const guestLabel = anonymous ? walkInGuestLabel : (token.customerName || walkInGuestLabel);
+  const guestLabel = tokenGuest(token, { nobody: walkInGuestLabel, noName });
   /*
    * Owner, 2026-11-15 — the discount at handover ("10% off"), on the Queue's own payment screen: an order sent here
    * unpaid is paid here, so this IS the restaurant's final bill. Points then come off what is left, as at the till.
@@ -193,7 +218,7 @@ function QueueTokenPayScreen({
   // A code that is not good takes nothing off (AC-02): the reason is shown by it, and the bill is paid as it is.
   const [nameDraft, setNameDraft] = useState('');
   /** Money can be taken once someone is named on the bill — picked from the list, or (a waiter) typed — or "Who is paying?" was skipped. */
-  const named = !anonymous || guestSkipped || (byNameOnly && nameDraft.trim() !== '');
+  const named = !anonymous || guestSkipped || (byNameOnly && realName(nameDraft) !== '');
   /** Nobody named, and the desk has not skipped the question: nothing about the money is offered yet. */
   const waitsForGuest = anonymous && !guestSkipped;
   const settleWith = (ways: Array<{ mode: PaymentMode; amountMinor: number }>) => {
@@ -203,7 +228,7 @@ function QueueTokenPayScreen({
       ways,
       byNameOnly ? 0 : redeemPoints,
       wholeOrderOff ? { ...given, reason: freeReason.trim() } : given,
-      byNameOnly && anonymous ? nameDraft.trim() : undefined,
+      byNameOnly && anonymous ? realName(nameDraft) : undefined,
     );
   };
 
@@ -277,6 +302,7 @@ function QueueTokenPayScreen({
         {error ? (
           <div role="alert" className="pf-error">
             {error}
+            <RestoreCustomer refused={refused} shown={error} />
           </div>
         ) : null}
         <div className="pf-qr">
@@ -347,26 +373,28 @@ function QueueTokenPayScreen({
         ) : byNameOnly ? (
           <div className="pf-who-picked">
             <span className="pf-face" aria-hidden="true">
-              {(token.customerName ?? '').trim().charAt(0).toUpperCase() || '?'}
+              {(token.customerName ?? '').trim().charAt(0).toUpperCase() || (token.customerNumber ? '#' : '?')}
             </span>
-            <span className="pf-who-picked-name">{token.customerName}</span>
+            <span className="pf-who-picked-name">{guestLabel}</span>
           </div>
         ) : !anonymous ? (
           <div className="pf-who-picked">
             <span className="pf-face" aria-hidden="true">
-              {(token.customerName ?? '').trim().charAt(0).toUpperCase() || '?'}
+              {(token.customerName ?? '').trim().charAt(0).toUpperCase() || (token.customerNumber ? '#' : '?')}
             </span>
-            <span className="pf-who-picked-name">{token.customerName}</span>
-            {token.customerPhone ? <span className="pf-who-picked-sub">{displayPhone(token.customerPhone)}</span> : null}
-            <button
-              type="button"
-              className="pf-who-clear"
-              aria-label={tPay('addClient', { client: nounInSentence(clientNoun) })}
-              onClick={() => onOpenClientSheet(false)}
-              disabled={saving !== null}
-            >
-              <IconSearch />
-            </button>
+            <span className="pf-who-picked-name">{guestLabel}</span>
+            {token.customerPhone && numberBeside(token.customerName, token.customerPhone) ? <span className="pf-who-picked-sub">{displayPhone(token.customerPhone)}</span> : null}
+            {mayChangeGuest(token) ? (
+              <button
+                type="button"
+                className="pf-who-clear"
+                aria-label={tPay('addClient', { client: nounInSentence(clientNoun) })}
+                onClick={() => onOpenClientSheet(false)}
+                disabled={saving !== null}
+              >
+                <IconSearch />
+              </button>
+            ) : null}
           </div>
         ) : (
           <div className="pf-who-bar">
@@ -386,6 +414,7 @@ function QueueTokenPayScreen({
           </div>
         )}
       </div>
+      {byNameOnly && anonymous && isNoNameWord(nameDraft) ? <p className="field-hint" role="status">{tPay('wordNeedsName', { word: nameDraft.trim(), client: nounInSentence(clientNoun) })}</p> : null}
       {dueLine}
       {/* Owner, 2026-11-16 — as on the till's own payment step: not until there is a guest, and money can be taken. */}
       {waitsForGuest || byNameOnly ? null : (
@@ -477,6 +506,7 @@ function QueueTokenPayScreen({
       {error ? (
         <div role="alert" className="pf-error">
           {error}
+          <RestoreCustomer refused={refused} shown={error} />
         </div>
       ) : null}
       {named ? (
@@ -636,6 +666,8 @@ export function PosClient({
   const tNouns = useTranslations('nouns');
   const tc = useTranslations('chrome');
   const tTables = useTranslations('posTables');
+  const noName = useTranslations('orders')('list.noName');
+  const seesClients = useMayUse('clients.list');
   const nv = useNewVisitCopy();
   const locale = useLocale();
   const { Customer } = useNouns();
@@ -684,6 +716,8 @@ export function PosClient({
   const [guestSkippedFor, setGuestSkippedFor] = useState<string | null>(null);
   const [settlingMode, setSettlingMode] = useState<PaymentMode | null>(null);
   const [settleError, setSettleError] = useState<string | null>(null);
+  /** The deleted customer whose number `settleError` refused, for a login that may restore them. */
+  const [refused, setRefused] = useState<RefusedNumber | null>(null);
   /** Owner, 9 Nov 2026 — the unpaid order the Sell tab is adding to ("Add items"), and the one being cancelled. */
   const [addingToToken, setAddingToToken] = useState<PosDailyToken | null>(null);
   const [cancelTarget, setCancelTarget] = useState<PosDailyToken | null>(null);
@@ -735,6 +769,8 @@ export function PosClient({
     /** QA 2026-12-12 — the same bill with the points a number typed after payment earned. */
     billWith?: (rewards: VisitRewards) => ReceiptRow[];
     phone: string | null;
+    /** Review, 2026-12-29 — a guest is on the bill, and this login may not be sent their number. */
+    guestOnFile: boolean;
   } | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [reloadKey, setReloadKey] = useState(0);
@@ -933,6 +969,7 @@ export function PosClient({
 
   const attachClientToToken = useCallback(
     async (tk: PosDailyToken, picked: PickedClient) => {
+      setSettleError(null);
       try {
         const res = await api.assignClientToSale(
           tk.id,
@@ -940,11 +977,23 @@ export function PosClient({
             ? { customerId: picked.id }
             : picked.waPhone
               ? { phone: picked.waPhone, ...(picked.name ? { name: picked.name } : {}) }
-              : { name: picked.name ?? '' },
+              : nameOnBill(tk, picked.name ?? ''),
         );
-        const nextCustomerId = res.customerId;
+        const stays = guestWhoStays(picked, res);
+        if (stays) {
+          // Review, 2026-12-29 — a guest is on the order already and stays: this till may not have known (another desk's, or
+          // one whose number it is not sent). It knows now, so the payment goes on without asking who is paying.
+          const kept = guestKept(stays);
+          setTodayRows((prev) => prev.map((r) => ((r.bookingGroupId ?? r.id) === tk.id ? { ...r, ...kept } : r)));
+          setPayingToken((prev) => (prev && prev.id === tk.id ? { ...prev, ...kept } : prev));
+          setSettleError(tPay(picked.id || picked.waPhone ? 'guestStaysNumber' : 'guestStays', { client: nounInSentence(clientNoun) }));
+          return;
+        }
+        const nextCustomerId = res.customerId ?? null;
         const nextName = picked.name;
         const nextPhone = picked.waPhone;
+        // Shown in the name's place only to a login that may see it, as the next read of the board will say.
+        const nextNumber = seesClients && nextPhone ? nextPhone : undefined;
         setTodayRows((prev) =>
           prev.map((r) =>
             (r.bookingGroupId ?? r.id) === tk.id
@@ -954,6 +1003,9 @@ export function PosClient({
                   // Jira GRW-747 — a number given with no name keeps the name the order already had ("Rahul").
                   customerName: nextName ?? r.customerName,
                   customerPhone: nextPhone,
+                  customerNumber: nextNumber,
+                  guestOnFile: Boolean(nextPhone),
+                  guestMayChange: Boolean(nextPhone),
                 }
               : r,
           ),
@@ -965,16 +1017,21 @@ export function PosClient({
                 customerId: nextCustomerId,
                 customerName: nextName ?? prev.customerName,
                 customerPhone: nextPhone,
+                customerNumber: nextNumber,
+                guestOnFile: Boolean(nextPhone),
+                guestMayChange: Boolean(nextPhone),
               }
             : prev,
         );
       } catch (e) {
+        // Restored, the same person goes on this order and the payment goes on.
+        setRefused(deletedCustomer(e, () => void attachClientToToken(tk, picked)));
         setSettleError(e instanceof Error && e.message ? e.message : t('settleFailed'));
       } finally {
         setClientSheetTarget(null);
       }
     },
-    [t],
+    [t, tPay, clientNoun, seesClients],
   );
 
   const cancelUnpaidOrder = useCallback(async () => {
@@ -1189,6 +1246,7 @@ export function PosClient({
           bill,
           billWith: (r: VisitRewards) => billOf(r),
           phone: tk.customerPhone,
+          guestOnFile: tk.guestOnFile === true,
         });
       } catch (e) {
         setSettleError(e instanceof Error && e.message ? e.message : t('settleFailed'));
@@ -1287,7 +1345,7 @@ export function PosClient({
       // Owner, 2026-10-24 — "No return": a Swiggy or Zomato order is returned and refunded by the app, so it is not offered here.
       // Unpaid counter orders still waiting in the queue for payment are filtered out inside `buildSaleRows`.
       // Owner, 2026-11-14 — a manager's till offers only their own branch's bills: the API refuses the rest (loophole 1).
-      setBills(buildSaleRows(rows.filter((r) => !isDeliveryApp(r.channel ?? 'counter') && (!returnBranch || r.locationId === returnBranch)), timezone));
+      setBills(buildSaleRows(rows.filter((r) => !isDeliveryApp(r.channel ?? 'counter') && (!returnBranch || r.locationId === returnBranch)), timezone, noName));
     } catch {
       if (mine !== opened.current) return;
       setBills(null);
@@ -1295,7 +1353,7 @@ export function PosClient({
     } finally {
       if (mine === opened.current) setLoading(false);
     }
-  }, [todayISO, returnWindowDays, timezone, returnBranch]);
+  }, [todayISO, returnWindowDays, timezone, returnBranch, noName]);
 
   /*
    * Owner, 17 Nov 2026 — "these options should be as we have without tables": a table's Take payment opens this
@@ -1452,7 +1510,7 @@ export function PosClient({
 
   const renderTokenCard = (tk: PosDailyToken, isPreparing: boolean, isFirst = false) => {
     const anonymous = isWalkInToken(tk);
-    const guest = anonymous ? t('walkInGuest') : (tk.customerName || t('walkInGuest'));
+    const guest = tokenGuest(tk, { nobody: t('walkInGuest'), noName });
     const elapsedText = tk.elapsedMin <= 0 ? t('elapsedJustNow') : t('elapsedMin', { min: tk.elapsedMin });
     const isOverdue = isPreparing && tk.elapsedMin >= 15;
     const isWarn = isPreparing && tk.elapsedMin >= 10 && tk.elapsedMin < 15;
@@ -1506,7 +1564,7 @@ export function PosClient({
             Jira GRW-747 (FR-06) — a name with no number ("Rahul") is offered it too: a name alone stays on this order, and the
             number is what makes them a guest. A guest with a number has nothing to add here.
           */}
-          {(anonymous || (guestOptional && !tk.customerPhone)) && tk.channel === 'counter' ? (
+          {(anonymous || (guestOptional && !tk.customerPhone && !tk.guestOnFile)) && tk.channel === 'counter' ? (
             <button
               type="button"
               className="pos-qcard-add-client"
@@ -1963,6 +2021,7 @@ export function PosClient({
             bill={settledReceipt.bill}
             billWith={settledReceipt.billWith}
             phone={settledReceipt.phone}
+            guestOnFile={settledReceipt.guestOnFile}
             nextLabel={
               payingTable !== null
                 ? t('backToTablesDone')
@@ -1989,6 +2048,7 @@ export function PosClient({
             paymentQr={paymentQr}
             saving={settlingMode}
             error={settleError}
+            refused={refused}
             walkInGuestLabel={t('walkInGuest')}
             clientNoun={clientNoun}
             onOpenClientSheet={(startAdding) => setClientSheetTarget({ token: payingToken, startAdding })}
@@ -2006,15 +2066,18 @@ export function PosClient({
             onSettle={(ways, redeemPoints, billOff, guestName) =>
               void (async () => {
                 // A waiter's walk-in: the typed name goes on the bill first, as the table's sheet did (owner, 4 Nov 2026).
+                let paying = payingToken;
                 if (guestName) {
                   try {
-                    await api.assignClientToSale(payingToken.id, { name: guestName });
+                    const { customerId } = await api.assignClientToSale(payingToken.id, { name: guestName });
+                    // Review, 2026-12-29 — another desk's guest stays: the bill is paid as theirs, never under the typed name.
+                    paying = namedAtTable(payingToken, guestName, customerId);
                   } catch (e) {
                     setSettleError(e instanceof ApiError ? e.message : t('tablePayFailed'));
                     return;
                   }
                 }
-                await settleAndCompleteToken(guestName ? { ...payingToken, customerName: guestName } : payingToken, ways, redeemPoints, billOff);
+                await settleAndCompleteToken(paying, ways, redeemPoints, billOff);
               })()
             }
           />
@@ -2022,6 +2085,13 @@ export function PosClient({
         <section className="pos-queue-board" aria-label={t(qk('queue'))}>
           {/* Owner, 2026-11-16 — Print kitchen slip for what was just added or called off, right where it happened. */}
           {lastKot ? <TillPrintActions printer={printer} saleId={lastKot.saleId} kot={lastKot.kot} order={lastKot.order} /> : null}
+          {/* QA, 2026-12-29 — a guest added from a card here was refused, or was there already, with no word: it was said on the payment screen only. */}
+          {settleError ? (
+            <div role="alert" className="pf-error">
+              {settleError}
+              <RestoreCustomer refused={refused} shown={settleError} />
+            </div>
+          ) : null}
           {queueNote ? (
             <div className="pos-queue-note" role="status">
               <IconCheck />
@@ -2126,15 +2196,21 @@ export function PosClient({
           /*
            * Owner, 2026-11-22 (Jira GRW-747) — a kitchen's Pickup can skip "Who is paying?": the order is finished and
            * waiting, so it is paid as Walk-in. A name or number can still be added from its card or the order later.
+           * QA, 2026-12-29 — not a table's bill: that one names its guest (`QueueBillNeedsAGuestError`), and Skip led to "Add guest".
            */
-          {...(guestOptional && !waiter && payingToken && clientSheetTarget.token.id === payingToken.id && isWalkInToken(payingToken)
+          {...(payingTable !== null
+            ? {}
+            : guestOptional && !waiter && payingToken && clientSheetTarget.token.id === payingToken.id && isWalkInToken(payingToken)
             ? {
                 onSkip: () => {
                   setGuestSkippedFor(payingToken.id);
                   setClientSheetTarget(null);
                 },
               }
-            : {})}
+            : // QA, 2026-12-29 — "Walk-in" typed as the name of a kitchen's order that is not being paid: nobody, and nothing changes.
+              guestOptional
+              ? { onNobody: () => setClientSheetTarget(null) }
+              : {})}
         />
       ) : null}
 

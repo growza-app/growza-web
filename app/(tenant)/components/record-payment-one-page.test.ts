@@ -158,7 +158,7 @@ describe('Record payment fits one phone screen', () => {
 
   it('lets a returning client with no number give one, saved with the visit', () => {
     // Only for someone on file with no number: changing a number they have stays on the client profile.
-    expect(sheet).toMatch(/selected\.kind === 'existing' && !selected\.phone \? \(/);
+    expect(sheet).toMatch(/selected\.kind === 'existing' && !selected\.phone && !selected\.guestOnFile \? \(/);
     expect(sheet).toMatch(/<PhoneField\s+id="wi-picked-phone"/);
     // Saved BEFORE the visit, through the same PATCH the profile uses, and a refusal stops the visit.
     expect(sheet).toMatch(/api\.updateCustomer\(client\.id, \{ phone: toStoredPhone\(pickedPhone\) \?\? null \}\)/);

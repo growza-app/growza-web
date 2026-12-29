@@ -96,7 +96,8 @@ export interface ReportHeatmap {
 
 export interface ReportOpportunity {
   customerId: string;
-  name: string;
+  /** Null for a client with no name, to a login that may not open Clients: "No name" (`listedClient`). */
+  name: string | null;
   initial: string;
   intervalDays: number | null;
   lastVisitDays: number;
@@ -216,7 +217,8 @@ export interface ReportProviderRow {
 
 export interface ReportTopCustomer {
   id: string;
-  name: string;
+  /** Null for a client with no name, to a login that may not open Clients: "No name" (`listedClient`). */
+  name: string | null;
   initial: string;
   visits: number;
   lifetimeSpendMinor: number;
@@ -319,9 +321,10 @@ export interface ClientProfileRow {
 
 export interface ClientProfile {
   id: string;
-  name: string;
+  /** The number where there is no name; null where there is neither. */
+  name: string | null;
   initial: string;
-  phone: string;
+  phone: string | null;
   /** Owner, 2026-11-27 — "Don't message" is on (said on any of their records with this number). Absent on an older API. */
   optedOut?: boolean;
   sinceISO: string | null;
@@ -339,9 +342,12 @@ export type TodoTone = 'good' | 'warn' | 'bad';
 /** A client the owner can act on from a card. `waPhone` is null when they may not be messaged. */
 export interface TodoClient {
   customerId: string;
-  name: string;
+  /** Null for a client with no name, to a login that may not open Clients: "No name" (`listedClient`). */
+  name: string | null;
   initial: string;
   waPhone: string | null;
+  /** There is a number and this login is not sent it. Absent from an older API. */
+  numberHidden?: true;
   optedOut: boolean;
   lastVisitDays: number | null;
   intervalDays: number | null;

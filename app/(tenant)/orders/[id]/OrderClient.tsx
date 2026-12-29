@@ -29,6 +29,7 @@ import { OrderMarketplaceLine } from './OrderMarketplaceLine';
 import { useNouns } from '../../lib/use-nouns';
 import { isDeliveryApp } from '../../lib/order-channels';
 import { useBranch } from '../../components/BranchProvider';
+import { nameOrNumber } from '../../lib/name-or-number';
 
 /**
  * Jira GRW-615 — an order's own screen.
@@ -273,7 +274,7 @@ export function OrderClient({
           startAt: order.soldAt,
           dayISO: new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(order.soldAt)),
           locationId: order.locationId,
-          clientName: order.client?.name ?? order.buyer?.name ?? '',
+          clientName: nameOrNumber(order.client?.name ?? order.buyer?.name, order.client?.phone, t('list.noName')),
           clientPhone: null,
           billNo: order.billNo ?? null,
           // Jira GRW-724 — the service charge is not a dish to bring back: it is refunded in proportion with the dishes that are.
@@ -291,6 +292,7 @@ export function OrderClient({
             returnedMinor: l.returnedMinor,
             sku: l.sku,
             barcode: l.barcode,
+            productGone: l.productGone,
           })),
           totalMinor: order.totalMinor!,
           paymentModes: order.payments?.map((p) => p.mode),
@@ -356,7 +358,8 @@ export function OrderClient({
             {/* Owner's review 2026-11-13 — a known customer is a door to their card; a walk-in's name stays text. */}
             {order.client ? (
               <AppLink className="ord-d-name ord-d-name-link" href={`/customers?open=${encodeURIComponent(order.client.id)}`}>
-                {order.client.name ?? t('list.noName')}
+                {/* Owner, 2026-12-29 — a customer who is a number alone is shown by the number. */}
+                {nameOrNumber(order.client.name, order.client.phone, t('list.noName'))}
               </AppLink>
             ) : null}
             {walkIn && isCounter && writable ? (

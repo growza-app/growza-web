@@ -47,6 +47,7 @@ import { autoFocusField } from '../../shared/a11y/soft-keyboard';
  */
 export { PAYMENT_MODES } from '../lib/payment-modes';
 import { PAYMENT_MODES } from '../lib/payment-modes';
+import { nameOrNumber } from '../lib/name-or-number';
 
 /** One line in the services list — the original booking or an added extra, same look either way. */
 function ServiceRow({
@@ -380,7 +381,7 @@ export function CheckoutSheet({
           <div style={{ flex: 1, minWidth: 0 }}>
             <h3 id="checkout-title">{t('markDone')}</h3>
             <div className="checkout-header-name">
-              {appointment.customerName ?? tc('unknown')}
+              {nameOrNumber(appointment.customerName, appointment.customerNumber, tc('unknown'))}
               {/* No number, no call button — GRW-199. A walk-in may have given
                   only a name, and a `tel:` link built from an empty string is a
                   control that looks live and does nothing. */}

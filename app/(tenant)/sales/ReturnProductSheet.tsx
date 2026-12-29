@@ -46,6 +46,7 @@ import {
   lineRefundMinorForQty,
   lineRemainingQty,
   lineReturnId,
+  nothingWentBack,
   REFUND_MODES,
   requestIdFor,
   visitKeyFromGroupKey,
@@ -175,6 +176,11 @@ export function ReturnProductSheet({
   }, [issuedDocument]);
   const [scanNotice, setScanNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Review, 29 Dec 2026 — the same for a refusal: on a phone Confirm is always in view, and its reason was above or below what was.
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error !== null) errorRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [error]);
   const [busy, setBusy] = useState(false);
 
   const matchingBills = useMemo(() => {
@@ -326,6 +332,9 @@ export function ReturnProductSheet({
     [selectedBill, qtyByLine],
   );
 
+  // QA judge, 29 Dec 2026 — a line whose product was deleted puts nothing back: the condition and the counts leave it out, and it says so.
+  const comingBack = selectedLines.filter(({ line }) => !line.productGone);
+
   const setLineQty = (p: VisitProductLine, next: number) => {
     const clamped = Math.max(0, Math.min(lineRemainingQty(p), Math.trunc(next)));
     setQtyByLine((prev) => ({ ...prev, [lineReturnId(p)]: clamped }));
@@ -355,6 +364,8 @@ export function ReturnProductSheet({
     if (!selectedBill || totalSelectedUnits <= 0 || !mayReturnBill) return;
     setError(null);
     setIssuedDocument(null);
+    // Nothing to put back or write off: the choice is not drawn, so an earlier "Damaged" does not stay behind it.
+    if (comingBack.length === 0) setRestock(true);
     setStep(2);
   };
 
@@ -849,6 +860,7 @@ export function ReturnProductSheet({
                           <span>{t('skuLabel', { sku: line.sku ?? line.barcode ?? '' })}</span>
                         ) : null}
                         <span>{t('eachPrice', { price: formatMoney(String(unitMinor)) })}</span>
+                        {counted && line.productGone ? <span className="sls-ret-gone-note">{t('productGone')}</span> : null}
                       </div>
                       <div className="sls-ret-review-item-right">
                         <span>{t('qtyShort', { n: qty })}</span>
@@ -875,7 +887,7 @@ export function ReturnProductSheet({
                   * test for the attribute passed the whole time. Found by opening the sheet. Not rendered at all,
                   * which is what the rest of this vertical does and what no stylesheet can undo.
                   */}
-                {!counted ? null : (
+                {!counted || comingBack.length === 0 ? null : (
                 <div className="sls-ret-condition">
                   <div className="sls-ret-field-head">
                     <span className="sls-ret-field-title">{t('conditionLabel')}</span>
@@ -897,7 +909,7 @@ export function ReturnProductSheet({
                       <div className="sls-ret-cond-copy">
                         <strong>{t('restockShelf')}</strong>
                         {/* Returns QA 13 Nov 2026 — "that size's count" only when a size is coming back; a plain product goes back on the shelf. */}
-                        <span>{t(selectedLines.some(({ line }) => line.variantId) ? 'restockShelfHint' : 'restockShelfHintPlain')}</span>
+                        <span>{t(comingBack.some(({ line }) => line.variantId) ? 'restockShelfHint' : 'restockShelfHintPlain')}</span>
                       </div>
                     </button>
                     <button
@@ -918,7 +930,7 @@ export function ReturnProductSheet({
                   </div>
                   {/* The size beside the choice, so nobody puts back — or writes off — the wrong one (the line's name carries its size). */}
                   <span className="sls-ret-reason-count" role="status">
-                    {restock ? t('puttingBack', { items: selectedLines.map(({ line, qty }) => `${line.name} × ${qty}`).join(', ') }) : t('writingOff', { items: selectedLines.map(({ line, qty }) => `${line.name} × ${qty}`).join(', ') })}
+                    {restock ? t('puttingBack', { items: comingBack.map(({ line, qty }) => `${line.name} × ${qty}`).join(', ') }) : t('writingOff', { items: comingBack.map(({ line, qty }) => `${line.name} × ${qty}`).join(', ') })}
                   </span>
                 </div>
                 )}
@@ -993,7 +1005,7 @@ export function ReturnProductSheet({
                 ) : null}
 
                 {error ? (
-                  <div className="sls-ret-error" role="alert">
+                  <div className="sls-ret-error" role="alert" ref={errorRef}>
                     {error}
                   </div>
                 ) : null}
@@ -1059,7 +1071,7 @@ export function ReturnProductSheet({
                         {t('qtyShort', { n: it.qty })}
                         {/* The condition is a count's word. A kitchen was never asked it, and the API answers
                             `restocked: false` for want of a shelf — saying "Damaged" there would be untrue. */}
-                        {counted ? <> · {it.restocked ? t('restockShelf') : t('damagedOpened')}</> : null}
+                        {counted ? <> · {it.restocked ? t('restockShelf') : nothingWentBack(selectedBill.products, it, restock) ? t('productGoneDone') : t('damagedOpened')}</> : null}
                       </span>
                     </div>
                     <strong>{formatMoney(String(it.refundMinor))}</strong>

@@ -82,6 +82,15 @@ export function lineReturnId(p: VisitProductLine): string {
   return p.productId ?? p.id ?? p.name;
 }
 
+/**
+ * QA judge, 29 Dec 2026 — a returned item of a product that was deleted: the money went back and no count moved. Known from the
+ * bill's line, or — deleted while the sheet was open — from units that were to go back and did not.
+ */
+export function nothingWentBack(products: readonly VisitProductLine[], item: { productId: string; restocked: boolean }, restock: boolean): boolean {
+  if (item.restocked) return false;
+  return restock || products.some((p) => p.productGone && lineReturnId(p) === item.productId);
+}
+
 /** Remaining returnable units on a `visit_product` line (`qty - returnedQty`). */
 export function lineRemainingQty(p: VisitProductLine): number {
   const sold = Math.max(0, Number(p.qty || 0));

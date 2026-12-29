@@ -679,6 +679,17 @@
   overflow-wrap: anywhere;
 }
 
+/* Restore, inside the refusal of a deleted customer's number: on its own line, under the words it answers. */
+.pf-restore {
+  display: flex;
+  margin-top: var(--sp-2);
+}
+
+.pf-restore-failed {
+  display: block;
+  margin-top: var(--sp-2);
+}
+
 /*
  * A missing answer is marked where the answer goes (owner, 2026-10-10).
  *

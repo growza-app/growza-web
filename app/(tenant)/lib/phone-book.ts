@@ -1,4 +1,5 @@
 import { api, ApiError } from './api';
+import { isNoNameWord } from './name-or-number';
 import { neverArrived } from './offline-till';
 import { toNationalDigits, toStoredPhone } from './phone';
 
@@ -72,11 +73,20 @@ export interface PhoneBookClient {
  * Before this, the picker only filled the add form, and a contact who was already a client was refused on Save with
  * "That number is already saved for …" — a dead end for the person the owner was trying to sell to.
  */
-export type PhoneBookOutcome = { picked: PhoneBookClient } | { check: { name: string | null; digits: string; error: string | null } };
+export type PhoneBookOutcome = { picked: PhoneBookClient } | { check: { name: string | null; digits: string; error: string | null; /** This login may save a number and not a name (QA, 2026-12-29): the sheet says so in place of `error`. */ nameRefused?: boolean } };
 
-export async function settlePhoneBookPick(pick: PhoneBookPick, location: string | null): Promise<PhoneBookOutcome> {
+export async function settlePhoneBookPick(contact: PhoneBookPick, location: string | null): Promise<PhoneBookOutcome> {
+  // QA, 2026-12-29 — a contact kept as "No name" has no name.
+  const pick = { ...contact, name: contact.name && isNoNameWord(contact.name) ? null : contact.name };
   const stored = toStoredPhone(pick.digits);
   const check = (error: string | null = null): PhoneBookOutcome => ({ check: { name: pick.name, digits: pick.digits, error } });
+  /** Refused: with the server's words, and marked when it is the name this login may not save. */
+  const refused = (e: unknown): PhoneBookOutcome => {
+    const error = e instanceof ApiError ? e.message : null;
+    if (!(e instanceof ApiError) || e.code !== 'capability_denied') return check(error);
+    // With no name there is nothing to take off: the number alone can be saved from the form.
+    return pick.name ? { check: { name: pick.name, digits: pick.digits, error, nameRefused: true } } : check();
+  };
   if (!stored) return check();
   try {
     const onFile = await guestOnFile(pick.digits, stored, location);
@@ -84,7 +94,7 @@ export async function settlePhoneBookPick(pick: PhoneBookPick, location: string 
   } catch (e) {
     // No internet: the order carries the name and number, and the server finds or makes them when it is sent (GRW-716).
     if (neverArrived(e) && pick.name) return { picked: { id: null, name: pick.name, waPhone: stored } };
-    if (!neverArrived(e)) return check(e instanceof ApiError ? e.message : null);
+    if (!neverArrived(e)) return refused(e);
   }
   if (!pick.name) return check();
   try {
@@ -97,7 +107,7 @@ export async function settlePhoneBookPick(pick: PhoneBookPick, location: string 
       const onFile = await guestOnFile(pick.digits, stored, location).catch(() => null);
       if (onFile) return { picked: onFile };
     }
-    return check(e instanceof ApiError ? e.message : null);
+    return refused(e);
   }
 }
 

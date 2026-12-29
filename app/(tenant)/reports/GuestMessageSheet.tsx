@@ -10,6 +10,7 @@ import { useDialog } from '../../shared/a11y/useDialog';
 import { useSession } from '../components/SessionProvider';
 import { todayInZone } from '../lib/report-dates';
 import { useMessaged } from './messaged';
+import { nameOrNumber } from '../lib/name-or-number';
 
 export interface MessageGuest {
   customerId: string;
@@ -100,11 +101,11 @@ export function GuestMessageSheet<G extends MessageGuest>({
             {reachable.map((g) => {
               const ago = messaged.daysAgo(g.phone);
               const done = ago === 0;
-              const name = g.name ?? labels.guest;
+              const name = nameOrNumber(g.name, g.phone, labels.guest);
               return (
                 <li key={g.customerId} className="td-person">
                   <span className="td-person-who">
-                    <Avatar name={g.name} id={g.customerId} size={36} />
+                    <Avatar name={g.name ?? g.phone} id={g.customerId} size={36} />
                     <span className="td-person-text">
                       <span className="td-person-name">{name}</span>
                       <span className="td-person-meta">

@@ -57,6 +57,7 @@ export function ReceiptShare({
   kind = 'bill',
   onNumberGiven,
   onSentElsewhere,
+  numberHidden = false,
   compactPreview = false,
   afterSend,
   notice,
@@ -89,6 +90,11 @@ export function ReceiptShare({
    */
   onSentElsewhere?: (storedPhone: string) => void;
   /**
+   * Review, 2026-12-29 — the bill has a customer whose number this login is not sent. A number typed here may be anybody's,
+   * so the bill goes to it as it goes to somebody else's (`elsewhere`): without the balance, and recorded.
+   */
+  numberHidden?: boolean;
+  /**
    * Cap the bill's height and let it scroll (owner, 2026-10-10).
    *
    * Full height everywhere it has always been full height. The three-tap done screen caps it: 284px of paper
@@ -115,6 +121,7 @@ export function ReceiptShare({
   const logo = useBusinessLogo(hasGraphicCard);
   const nv = useNewVisitCopy();
   const tv = useTranslations('newVisit');
+  const tcm = useTranslations('common');
   // The vertical's own word for the person paying: Guest to a restaurant, Customer to a shop, Client to a salon.
   const clientNoun = useLabel('customer', 'Client');
   const words =
@@ -195,7 +202,7 @@ export function ReceiptShare({
    * Owner, 2026-12-12 (loophole L3) — Change sends the bill to somebody else's number. What this visit earned stays on
    * it; what the client HAS (their balance, when it runs out) is theirs and does not go to whoever was typed in.
    */
-  const elsewhere = Boolean(phone && digits && digits !== waDigits(phone));
+  const elsewhere = Boolean(digits && (phone ? digits !== waDigits(phone) : numberHidden));
   const sentText = useMemo(
     () => (elsewhere && kind === 'bill' ? formatStructuredWhatsappText(withoutBalance(bill)) : text),
     [elsewhere, kind, bill, text],
@@ -240,6 +247,7 @@ export function ReceiptShare({
           <PhoneField
             id="wi-receipt-phone"
             label={nv.clientWhatsapp(clientNoun)}
+            optionalLabel={tcm('optional')}
             // Owner, 2026-11-23 — sending the bill is a choice, not a step: the field says "optional", never a red star.
             value={typed}
             onChange={(v) => {

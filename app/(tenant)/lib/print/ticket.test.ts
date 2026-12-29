@@ -187,8 +187,10 @@ describe('the bill (owner’s sample, 15 Nov 2026)', () => {
     expect(all.indexOf('Grand Total')).toBeLessThan(all.indexOf('(Rupees One Thousand'));
   });
 
-  it('leaves "Name:" for the pen when the guest is a walk-in, and names them when known', () => {
-    expect(ticketHtml(billTicket(sample(), billCopy))).toContain('Name: </div>');
+  // QA, 2026-12-29 — it was "Name:" with nothing after it, left for the pen: on paper it read as a fault.
+  it('prints no "Name:" line for a bill with nobody on it, and names them when known', () => {
+    expect(ticketHtml(billTicket(sample(), billCopy))).not.toContain('Name:');
+    expect(ticketHtml(billTicket({ ...sample(), customerName: ' ' }, billCopy))).not.toContain('Name:');
     expect(ticketHtml(billTicket({ ...sample(), customerName: 'Priya Nair' }, billCopy))).toContain('Name: Priya Nair');
   });
 });

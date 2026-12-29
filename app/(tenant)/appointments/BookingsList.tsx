@@ -40,6 +40,7 @@ import {
   IconSort,
   IconStaff,
 } from '../components/icons';
+import { nameOrNumber, queueName } from '../lib/name-or-number';
 
 /**
  * A staff member's rail/avatar colour, mobile only (GRW-46). Hashed from
@@ -456,7 +457,7 @@ export function BookingsList({
       {/* "#2", not "2": a bare number beside a name reads as a count of something. */}
       <span className="bk-waiting-token">{w.tokenNo === null ? '—' : `#${w.tokenNo}`}</span>
       <span className="bk-waiting-who">
-        <span className="bk-waiting-name">{w.customerName}</span>
+        <span className="bk-waiting-name">{queueName(w)}</span>
         {w.serviceNames.length > 0 && <span className="bk-waiting-svc">{w.serviceNames.join(' · ')}</span>}
       </span>
       <span className="bk-waiting-min">{t('waitingMin', { count: wholeMinutes(w.addedAt, now) })}</span>
@@ -487,7 +488,7 @@ export function BookingsList({
       if (liveState(g, now) !== 'in_service') continue;
       for (const a of g.appointments) {
         if (a.providerId && !m.has(a.providerId)) {
-          m.set(a.providerId, { client: clientNameLabel(g) ?? summarizeServices(g.serviceNames, hc.lang), min: minutesBetween(g.startAt, now) });
+          m.set(a.providerId, { client: clientNameLabel(g, hc.unnamed) ?? summarizeServices(g.serviceNames, hc.lang), min: minutesBetween(g.startAt, now) });
         }
       }
     }
@@ -609,7 +610,7 @@ export function BookingsList({
     if (!q) return waiting;
     return waiting.filter((w) => {
       const tokenStr = w.tokenNo === null ? '' : `#${w.tokenNo} ${w.tokenNo}`;
-      return [tokenStr, w.customerName, w.customerPhone ?? '', ...w.serviceNames].some((f) =>
+      return [tokenStr, queueName(w), w.customerPhone ?? '', ...w.serviceNames].some((f) =>
         f.toLowerCase().includes(q),
       );
     });
@@ -699,7 +700,7 @@ export function BookingsList({
   const actionFor = (b: BookingGroup) => {
     const st = liveState(b, now);
     const canComplete = mayCheckout && (st === 'in_service' || st === 'needs_answer');
-    const cName = clientNameLabel(b) ?? bookingRef(b.appointments[0]!.id);
+    const cName = clientNameLabel(b, hc.unnamed) ?? bookingRef(b.appointments[0]!.id);
     return (
       <div className="bk-card-actions">
         {canComplete && (
@@ -718,7 +719,7 @@ export function BookingsList({
           <a
             className="call"
             href={`tel:${dialable(b.customerPhone)}`}
-            aria-label={t('callName', { name: b.customerName ?? t('customer') })}
+            aria-label={t('callName', { name: nameOrNumber(b.customerName, b.customerNumber, t('customer')) })}
             onClick={(e) => e.stopPropagation()}
           >
             <IconPhone />
@@ -806,8 +807,8 @@ export function BookingsList({
               booking's own sheet, and search still matches on it. Withheld names still need it,
               because then it is the only thing identifying the card.
             */}
-            {clientNameLabel(b) !== null ? (
-              <div className="bk-card-name">{clientNameLabel(b)}</div>
+            {clientNameLabel(b, hc.unnamed) !== null ? (
+              <div className="bk-card-name">{clientNameLabel(b, hc.unnamed)}</div>
             ) : (
               <span className="bk-card-ref">{bookingRef(b.appointments[0]!.id)}</span>
             )}
@@ -1186,7 +1187,7 @@ export function BookingsList({
                   <button
                     type="button"
                     className="bk-waiting-row"
-                    aria-label={mayGive ? hc.giveTitle(w.customerName) : `${hc.recordPayment} · ${w.customerName}`}
+                    aria-label={mayGive ? hc.giveTitle(queueName(w)) : `${hc.recordPayment} · ${queueName(w)}`}
                     onClick={() => (mayGive ? setGiving(w) : payToken(w))}
                   >
                     {waitingRow(w)}
@@ -1316,7 +1317,7 @@ export function BookingsList({
               {rows.map((b, i) => {
                 const startsNewDay = multiDay && dayKeyOf(b.startAt) !== (rows[i - 1] && dayKeyOf(rows[i - 1]!.startAt));
                 const timeStr = formatTime(b.startAt, timezone);
-                const cName = clientNameLabel(b) ?? bookingRef(b.appointments[0]!.id);
+                const cName = clientNameLabel(b, hc.unnamed) ?? bookingRef(b.appointments[0]!.id);
                 const svcLabel = summarizeServices(b.serviceNames, locale);
                 const staffName = b.providerNames.length > 0 ? b.providerNames.join(', ') : '—';
                 const st = liveState(b, now);
@@ -1606,7 +1607,7 @@ export function BookingsList({
                   <div className="bk-waiting-card-info">
                     <span className="bk-waiting-token">{w.tokenNo === null ? '—' : `#${w.tokenNo}`}</span>
                     <span className="bk-waiting-who">
-                      <span className="bk-waiting-name">{w.customerName}</span>
+                      <span className="bk-waiting-name">{queueName(w)}</span>
                       <span className="bk-waiting-svc">
                         {w.serviceNames.length > 0 ? w.serviceNames.join(' · ') : t('servicesAtPayment')} ·{' '}
                         {t('waitingMin', { count: wholeMinutes(w.addedAt, now) })}
@@ -1623,7 +1624,7 @@ export function BookingsList({
                       <button
                         type="button"
                         className="bk-waiting-start-btn"
-                        aria-label={hc.giveTitle(w.customerName)}
+                        aria-label={hc.giveTitle(queueName(w))}
                         onClick={() => setGiving(w)}
                       >
                         {hc.startBtn} →

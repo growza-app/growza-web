@@ -89,7 +89,7 @@ export function BookedToday({
       ) : (
         <ol className="tb-rows">
           {booked.map((g, i) => {
-            const name = clientNameLabel(g) ?? summarizeServices(g.serviceNames, t.lang);
+            const name = clientNameLabel(g, t.unnamed) ?? summarizeServices(g.serviceNames, t.lang);
             return (
               <li key={g.key} className="tb-row tb-row-booked">
                 <span className="tb-time">{formatTime(g.startAt, timezone)}</span>
