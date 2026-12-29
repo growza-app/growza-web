@@ -11,6 +11,7 @@ import {
   computeReturnWindow,
   computeSalesKpis,
   computeSalesQuickStats,
+  paymentShares,
   DEFAULT_PRODUCT_RETURN_WINDOW_DAYS,
   filterSalesByWindow,
   filterSalesRows,
@@ -689,6 +690,16 @@ describe('a refund is paid out one way, sent once, and warns about an issued inv
     expect(kpis.byMode.upi).toBe(140000);
     expect(kpis.byMode.cash).toBe(-45000);
     expect(kpis.byMode.upi + kpis.byMode.cash).toBe(kpis.totalSalesMinor);
+  });
+
+  it('the share of a way is of the money that came in, and a way below zero has none (retail QA 2026-12-29)', () => {
+    // Haircut ₹400 and hair oil 2 × ₹650 by UPI, the oil given back in cash: it read "UPI 425%, Cash -325%".
+    expect(paymentShares({ upi: 170_000, cash: -130_000, card: 0, other: 0, notRecorded: 0 })).toEqual({ upi: 100, cash: null, card: 0, other: 0, notRecorded: 0 });
+    // A day that came to ₹0 still says what came in.
+    expect(paymentShares({ upi: 89_488, cash: -89_488, card: 0, other: 0, notRecorded: 0 })).toMatchObject({ upi: 100, cash: null });
+    // Nothing below zero: as before, over every way, the ones the card does not list included.
+    expect(paymentShares({ upi: 50, cash: 25, card: 0, other: 25, notRecorded: 0 })).toEqual({ upi: 50, cash: 25, card: 0, other: 25, notRecorded: 0 });
+    expect(paymentShares({ upi: 0, cash: 0, card: 0, other: 0, notRecorded: 0 }).upi).toBe(0);
   });
 
   it('a bill paid one way (no payment lines) does the same from its net total', () => {

@@ -2215,7 +2215,7 @@
       "cash": "नकद",
       "card": "कार्ड",
       "upi": "UPI",
-      "other": "दूसरा"
+      "other": "अन्य"
     },
     "account": {
       "menuAndAccount": "मेन्यू और अकाउंट",
@@ -3181,7 +3181,7 @@
       "cash": "नकद",
       "upi": "UPI",
       "card": "कार्ड",
-      "other": "दूसरा",
+      "other": "अन्य",
       "not_recorded": "लिखा नहीं"
     },
     "type": {
@@ -3532,7 +3532,7 @@
       "cash": "नकद",
       "upi": "UPI",
       "card": "कार्ड",
-      "other": "दूसरा",
+      "other": "अन्य",
       "not_recorded": "लिखा नहीं"
     },
     "source": {
@@ -8102,7 +8102,7 @@
       "cash": "नकद",
       "upi": "UPI",
       "card": "कार्ड",
-      "other": "दूसरा",
+      "other": "अन्य",
       "not_recorded": "लिखा नहीं"
     },
     "type": {
