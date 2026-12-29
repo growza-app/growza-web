@@ -44,6 +44,6 @@ describe('Money today on a phone', () => {
   });
 
   it('AC-03 — nothing taken yet reads as words, not an empty bar', () => {
-    expect(hero).toMatch(/if \(slices\.length === 0 \|\| total === 0\) return <p[^>]*>\{t\.noMoneyYet\}<\/p>/);
+    expect(hero).toMatch(/if \(!anyWay\(slices\)\) return <p[^>]*>\{t\.noMoneyYet\}<\/p>/);
   });
 });

@@ -82,6 +82,7 @@ import { OfflineTillBar } from '../../components/OfflineTillBar';
 import { DiscountSheet } from './DiscountSheet';
 import { freeBillBlock, isFreeBill, shownPercent } from './bill-discount';
 import { FreeBillReason } from './FreeBillReason';
+import { offlineSums, paidOnBill } from './paid-amount';
 
 /**
  * Record payment in three taps (owner, 2026-10-09).
@@ -1663,6 +1664,7 @@ export function PayFlow({
         price: figure(Math.round(p.paidMinor / Math.max(1, p.qty))),
         amount: figure(p.paidMinor),
       }));
+      const sums = offlineSums(paidTotal, taxOnTopNow ? billOffers.taxMinor : 0);
       return {
         businessName: session?.businessName ?? '',
         docTitle: t('offline.receiptTitle'),
@@ -1678,8 +1680,8 @@ export function PayFlow({
         numberLater: t('offline.numberLater'),
         items,
         totalQty: productLines.reduce((n, p) => n + p.qty, 0),
-        subTotal: figure(paidTotal),
-        adjustments: [],
+        subTotal: figure(sums.subTotalMinor),
+        adjustments: sums.taxMinor > 0 ? [{ label: t('offers.gst'), amount: figure(sums.taxMinor) }] : [],
         roundOff: null,
         grandTotal: money(paidTotal),
         paidBy: t('offline.paidBy', { ways: paidWords }),
@@ -1819,8 +1821,19 @@ export function PayFlow({
                * Jira GRW-648 — and `dueMinor` when points came off, because these two are not the same thing
                * any more: the legs come back NET of the reward discount and the product lines are the gross
                * figures this request sent, so adding them would count the discount once and not the other.
+               * GST on top is the same: neither carries it (paid-amount.ts).
                */
-              paidMinor: redeemPoints > 0 || (offersHere && billOffers.offersMinor > 0) ? dueMinor : r.legs.reduce((sum, l) => sum + l.paidAmountMinor, 0) + productLines.reduce((sum, p) => sum + p.paidMinor, 0),
+              paidMinor: paidOnBill({
+                dueMinor,
+                totalMinor,
+                linesMinor: r.legs.reduce((sum, l) => sum + l.paidAmountMinor, 0) + productLines.reduce((sum, p) => sum + p.paidMinor, 0),
+                taxOnTop: taxOnTopNow,
+                pointsUsed: redeemPoints > 0,
+                offersTaken: offersHere && billOffers.offersMinor > 0,
+                pending,
+                pointsMinor: redeemPoints > 0 ? discountMinor : 0,
+                taxMinor: billOffers.taxMinor,
+              }),
               schedulableId: r.schedulableId,
               startAt: r.startAt,
               savedAt: r.startAt,
@@ -1839,7 +1852,7 @@ export function PayFlow({
       dropHeld(attemptKey);
       // Jira GRW-716 — offline there is nothing to read again; the screen refreshes when the order is sent.
       if (!result.offlineToken) router.refresh();
-      const paidMinor = pending ? totalMinor : result.paidMinor;
+      const paidMinor = pending && !taxOnTopNow ? totalMinor : result.paidMinor;
       const stylist = result.schedulableId ? (shownProviders.find((p) => p.id === result.schedulableId)?.displayName ?? null) : null;
       const when = new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', {
         timeZone: timezone,
@@ -1908,6 +1921,7 @@ export function PayFlow({
           })),
           totalMinor: paidMinor,
           adjustMinor: totalMinor - listMinor,
+          taxMinor: taxOnTopNow ? billOffers.taxMinor : 0,
           // Owner, 2026-11-15 — "Discount (10%): −₹38" on the WhatsApp receipt when the counter gave a percentage.
           discountPct: offPct,
           /*
@@ -1941,6 +1955,7 @@ export function PayFlow({
           total: nv.receiptTotal,
           discount: nv.receiptDiscount,
           extra: nv.receiptExtra,
+          tax: (amount) => `${t('offers.gst')}: ${amount}`,
           saved: nv.receiptSaved,
           rewardsTitle: t('rewards.receiptTitle'),
           rewardRedeemed: (points, amount) => t('rewards.receiptUsed', { points, amount }),

@@ -48,7 +48,7 @@ export function CashDrawerCard({ t, cashDrawer }: { t: HomeCopy; cashDrawer: Cas
           <span className="hm-row-main">
             <span className="hm-row-name">{t.cashHandedBack}</span>
           </span>
-          <span className="hm-row-amount">{cashDrawer.refundedMinor > 0 ? `−${rupees(cashDrawer.refundedMinor)}` : rupees(0)}</span>
+          <span className="hm-row-amount">{rupees(0 - cashDrawer.refundedMinor)}</span>
         </li>
         {/* D23 (fix pass) — cash paid to a supplier today left the drawer too; drawn only on a day that paid one. */}
         {(cashDrawer.paidOutMinor ?? 0) > 0 ? (
@@ -56,7 +56,7 @@ export function CashDrawerCard({ t, cashDrawer }: { t: HomeCopy; cashDrawer: Cas
             <span className="hm-row-main">
               <span className="hm-row-name">{t.cashPaidSuppliers}</span>
             </span>
-            <span className="hm-row-amount">−{rupees(cashDrawer.paidOutMinor ?? 0)}</span>
+            <span className="hm-row-amount">{rupees(0 - (cashDrawer.paidOutMinor ?? 0))}</span>
           </li>
         ) : null}
         <li className="hm-row hm-row-total">

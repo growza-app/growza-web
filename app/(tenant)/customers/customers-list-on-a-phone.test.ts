@@ -154,17 +154,24 @@ describe('the Guests page, tidied (owner, 13 Nov 2026)', () => {
   it('exports every person the list holds, not the page on screen', () => {
     // A hundred at a time (the API's own limit), until the total is reached; the same list the screen last drew.
     expect(list).toContain("import { MAX_PAGE_SIZE } from '@growza-app/shared';");
-    expect(list).toMatch(/const part = await api\.customers\(\{ \.\.\.shown\.current, limit: MAX_PAGE_SIZE, offset \}\);/);
-    expect(list).toMatch(/offset \+= part\.rows\.length;\s*if \(part\.rows\.length === 0 \|\| offset >= part\.total\) break;/);
-    expect(list).toMatch(/for \(const c of part\.rows\) everyone\.set\(c\.id, c\);/);
-    expect(list).toMatch(/writeCsv\(\[\.\.\.everyone\.values\(\)\]\);/);
+    // Retail QA, 29 Dec 2026 — through the file's own read, which the API refuses a desk (a-desk-cannot-export-customers.test.ts).
+    // Code review, 29 Dec 2026 — the paging is `everyRow` (customers-file.ts), which reads again once when a row went missing.
+    expect(list).toMatch(/const everyone = await everyRow\(\(offset\) => api\.customersExport\(\{ \.\.\.asked, limit: MAX_PAGE_SIZE, offset \}\)\);/);
+    expect(list).toMatch(/const asked = shown\.current;/);
+    const paging = readFileSync(resolve(__dirname, 'customers-file.ts'), 'utf8');
+    expect(paging).toMatch(/offset \+= part\.rows\.length;\s*if \(part\.rows\.length === 0 \|\| offset >= part\.total\) break;/);
+    expect(paging).toMatch(/for \(const row of part\.rows\) \{\s*if \(everyone\.has\(row\.id\)\) moved = true;\s*everyone\.set\(row\.id, row\);\s*\}/);
+    expect(list).toMatch(/if \(everyone\) writeCsv\(everyone\);\s*else setExportFailed\(t\('exportListChanged'\)\);/);
     expect(list).not.toMatch(/const rows = page\.rows\.map/);
     // `shown` is what the list was asked for, set only when that answer is drawn.
     expect(list).toMatch(/if \(cancelled\) return;\s*shown\.current = asked;\s*setPage\(r\);/);
     // One at a time, and it says so while it waits and when it fails.
     expect(list).toMatch(/if \(exportBusy\.current\) return;/);
     expect(list).toMatch(/\{exporting && <p className="cust-export-wait" role="status">\{t\('exporting'\)\}<\/p>\}/);
-    expect(list.match(/<p className="field-error cust-export-failed" role="alert">\{t\('exportFailed'\)\}<\/p>/g)).toHaveLength(2);
+    // The words are the API's own when it refuses (403), and "Could not make the file" for anything else.
+    expect(list.match(/<p className="field-error cust-export-failed" role="alert">\{exportFailed\}<\/p>/g)).toHaveLength(2);
+    expect(list).toMatch(/const refused = e instanceof ApiError \? exportRefusal\(e, /);
+    expect(list).toMatch(/setExportFailed\(refused \?\? t\('exportFailed'\)\);/);
     for (const m of [en, hi]) {
       expect(m.customers.exporting).toBeTruthy();
       expect(m.customers.exportFailed).toBeTruthy();
