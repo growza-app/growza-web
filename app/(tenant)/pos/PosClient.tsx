@@ -49,6 +49,7 @@ import { CouponRow, OfferLines } from '../appointments/new/CouponRow';
 import { SellProductClient } from '../products/sell/SellProductClient';
 import { MenuKebab } from '../products/MenuKebab';
 import { PosTypeBarContext, type PosTypeBar, type TillOrderType } from './pos-type-bar';
+import { chargeName } from '../lib/built-in-words';
 import { buildSaleRows, type SaleRow } from '../sales/SalesClient';
 import { ReturnProductSheet } from '../sales/ReturnProductSheet';
 import {
@@ -1275,7 +1276,7 @@ export function PosClient({
             // QA 2026-12-29 — a table has no token ("Token 0"): it goes by its name.
             tk.offlineToken ?? (countedShelf && billNo ? nv.receiptBillNo(billNo) : calledBy(tk, nv.token, (name) => t('tableNamed', { name }))),
             paidBy,
-            tk.items.map((i) => i.name).join(' + '),
+            tk.items.map((i) => chargeName(i.name, tTables)).join(' + '),
             (settled.rewards?.earnedPoints ?? 0) > 0
               ? tPay('rewards.earnedDone', { points: settled.rewards!.earnedPoints })
               : null,
@@ -1299,6 +1300,7 @@ export function PosClient({
       loadTodayTokens,
       t,
       tPay,
+      tTables,
       nv,
       locale,
       timezone,
@@ -1632,7 +1634,7 @@ export function PosClient({
           {tk.items.map((item, i) => (
             <li key={i} className="pos-qcard-item">
               <span className="pos-qcard-item-qty">{item.qty}×</span>
-              <span className="pos-qcard-item-name">{item.name}</span>
+              <span className="pos-qcard-item-name">{chargeName(item.name, tTables)}</span>
               {canReturn ? <span className="pos-qcard-item-amt">{formatMoney(String(item.paidMinor))}</span> : null}
             </li>
           ))}

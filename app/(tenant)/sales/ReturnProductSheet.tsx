@@ -11,7 +11,7 @@ const RETURN_REASONS: readonly ReturnReason[] = ['size', 'not_as_described', 'fa
 import { formatDate } from '../lib/format';
 import { useBarcodeScan } from '../lib/barcode-scan';
 import { useNouns } from '../lib/use-nouns';
-import { initials } from '../lib/appointment-display';
+import { groupBookings, initials } from '../lib/appointment-display';
 import { useAreas, useSession } from '../components/SessionProvider';
 import { useDialog } from '../../shared/a11y/useDialog';
 import { autoFocusField } from '../../shared/a11y/soft-keyboard';
@@ -110,7 +110,8 @@ async function billLinesNow(bill: ReturnableSaleBill): Promise<VisitProductLine[
   const day = await api.appointments(bill.dayISO, bill.dayISO, undefined, undefined, { includeSales: true });
   const visit = day.filter((a) => (a.bookingGroupId ?? a.id) === key);
   if (visit.length === 0) throw new Error('not in the day');
-  return itemLines(visit.flatMap((a) => a.products ?? []));
+  // Every leg of a visit carries all of its products: they are read once, as the lists read them.
+  return itemLines(groupBookings(visit)[0]!.products ?? []);
 }
 
 export function ReturnProductSheet({
@@ -385,16 +386,25 @@ export function ReturnProductSheet({
    * QA, 2026-12-29 — another screen returned some of this bill first. "Already returned in full" stayed beside the old sum, with nothing
    * to press. The bill is read again and drawn as it is now, what is ticked is cut to what is left, and the note says what to do.
    */
+  // The bill on the sheet at this moment, for an answer that comes late; none once the return is done or the sheet is closed.
+  const openBill = useRef<string | null>(null);
+  useEffect(() => {
+    openBill.current = step === 'done' ? null : (selectedBill?.key ?? null);
+    return () => {
+      openBill.current = null;
+    };
+  }, [step, selectedBill?.key]);
   const readBillAgain = async () => {
     if (!selectedBill) return;
+    const { key } = selectedBill;
     const now = await billLinesNow(selectedBill).catch(() => null);
-    const left: Record<string, number> = {};
-    for (const p of now ?? []) left[lineReturnId(p)] = Math.min(qtyByLine[lineReturnId(p)] ?? 0, lineRemainingQty(p));
+    if (openBill.current !== key) return;
     if (now) {
-      setReadAgain((was) => ({ ...was, [selectedBill.key]: now }));
-      setSelectedBill({ ...selectedBill, products: now });
+      setReadAgain((was) => ({ ...was, [key]: now }));
+      setSelectedBill((b) => (b?.key === key ? { ...b, products: now } : b));
     }
-    setQtyByLine(left);
+    // What is ticked NOW, cut to what is left: a tick taken off while the bill was read stays off.
+    setQtyByLine((ticked) => Object.fromEntries((now ?? []).map((p) => [lineReturnId(p), Math.min(ticked[lineReturnId(p)] ?? 0, lineRemainingQty(p))])));
     setStep(1);
     setIssuedDocument(null);
     setError(null);

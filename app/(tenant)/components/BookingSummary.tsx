@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { pickNoun } from '../lib/nouns';
 
 import { api, formatMoney, formatTime, type Appointment, type BillEditState, type BookingCorrection, type Service } from '../lib/api';
+import { chargeName } from '../lib/built-in-words';
 import { formatDateWithWeekday } from '../lib/format';
 import { billAsRungUp, bookingBill, clientNameLabel, formatDuration, packagesOf, type BookingGroup } from '../lib/appointment-display';
 import { dialable } from './BookingSheet';
@@ -48,6 +49,7 @@ export function BookingSummary({
   const tfix = useTranslations('chrome.correct');
   const tEdit = useTranslations('orders.editBill');
   const tOrders = useTranslations('orders');
+  const tTables = useTranslations('posTables');
   const { product } = useNouns();
   const mayCorrect = useMayUse('booking.correct');
   const [services, setServices] = useState<Service[] | null>(null);
@@ -238,15 +240,16 @@ export function BookingSummary({
           <>
             <div className="summary-section-label">{t('products')}</div>
             {products.map((p, idx) => {
+              const name = chargeName(p.name, tTables);
               const retQty = Math.max(0, Number(p.returnedQty || 0));
               // QA, 2026-12-29 — what was sold; what went back is its own line below ("Refunded"), so the lines add up to the Subtotal.
               const soldMinor = Math.max(0, Number(p.paidMinor || 0));
               return (
                 <div className="summary-row" key={`${p.productId ?? p.name}-${idx}`}>
-                  <span className="summary-avatar">{p.name.slice(0, 1).toUpperCase()}</span>
+                  <span className="summary-avatar">{name.slice(0, 1).toUpperCase()}</span>
                   <div className="summary-info">
                     <div className="summary-service">
-                      {p.qty > 1 ? `${p.name} × ${p.qty}` : p.name}
+                      {p.qty > 1 ? `${name} × ${p.qty}` : name}
                       {retQty > 0 ? (
                         <span className="summary-returned-tag">
                           {t('returnedBadge', { n: retQty })}

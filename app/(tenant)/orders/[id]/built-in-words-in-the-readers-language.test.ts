@@ -31,6 +31,11 @@ describe('words Growza wrote are read in the reader’s language', () => {
     const sheet = read('../../pos/TableBillSheet.tsx');
     expect(sheet).toContain("t('takenOff', { reason: reasonWords(l.cancelReason, t) })");
     expect(sheet).toContain('{chargeName(charge.name, t)}');
+    // Review, 29 Dec 2026 — a visit's own summary, and the till: its queue card and the line it says once a bill is paid.
+    expect(read('../../components/BookingSummary.tsx')).toContain('const name = chargeName(p.name, tTables);');
+    const till = read('../../pos/PosClient.tsx');
+    expect(till).toContain('{chargeName(item.name, tTables)}');
+    expect(till).toContain("tk.items.map((i) => chargeName(i.name, tTables)).join(' + ')");
     expect(read('../../reports/RestaurantReports.tsx')).toContain('r.reason ? reasonWords(r.reason, tTables) : null');
   });
 });

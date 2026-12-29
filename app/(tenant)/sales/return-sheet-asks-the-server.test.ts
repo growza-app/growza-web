@@ -23,17 +23,17 @@ const billOf = (products: object[], over: object = {}) => ({
   billNo: '2026-27/0003', products, totalMinor: 4000, paymentModes: ['cash'], ...over,
 });
 type Answer = [status: number, body: object];
-function open(bill: object, answer: (path: string, body: { items: Array<{ productId: string; qty: number }>; expectedRefundMinor?: number }) => Answer) {
+function open(bill: object, answer: (path: string, body: { items: Array<{ productId: string; qty: number }>; expectedRefundMinor?: number }) => Answer | Promise<Answer>, others: object[] = []) {
   const sent: Array<{ path: string; body: Record<string, unknown> }> = [];
   vi.stubGlobal('fetch', async (url: unknown, init?: { body?: string }) => {
     const path = String(url).replace(/^.*\/returns/, '/returns');
     const body = init?.body ? JSON.parse(init.body) : {};
     sent.push({ path, body });
-    const [status, out] = answer(path, body);
+    const [status, out] = await answer(path, body);
     return new Response(JSON.stringify(out), { status, headers: { 'content-type': 'application/json' } });
   });
   const onReturned = vi.fn();
-  const sheet = run(ReturnProductSheet, { bills: [bill], initialBill: bill, timezone: 'Asia/Kolkata', todayISO: '2026-12-29', returnWindowDays: 7, onClose: () => {}, onReturned } as unknown as Parameters<typeof ReturnProductSheet>[0]);
+  const sheet = run(ReturnProductSheet, { bills: [bill, ...others], initialBill: bill, timezone: 'Asia/Kolkata', todayISO: '2026-12-29', returnWindowDays: 7, onClose: () => {}, onReturned } as unknown as Parameters<typeof ReturnProductSheet>[0]);
   const asked = async () => {
     // Until the sum is known, or it is said that it is not: never a fixed time, which a busy machine outlasts.
     await vi.waitFor(async () => {
@@ -50,9 +50,15 @@ const recorded = (q: { refundMinor: number; items: object[] }) => ({ visitKey: '
 describe('the return sheet says what the server will give back', () => {
   it('one of a buy-1-get-1 pair: ₹0 with why, never ₹20, and ₹0 is what is sent', async () => {
     const q = { refundMinor: 0, taxRefundMinor: 0, items: [{ productId: 'a', lineId: 'l', name: 'Cold Drink', qty: 1, refundMinor: 0, taxMinor: 0, offerKept: { buy: 1, get: 1 } }] };
-    const { sheet, sent, asked, total } = open(billOf([product({})]), (path) => [200, path === '/returns/quote' ? q : recorded(q)]);
+    let answerNow = () => {};
+    const known = new Promise<void>((done) => (answerNow = done));
+    const { sheet, sent, asked, total } = open(billOf([product({})]), async (path) => {
+      await known;
+      return [200, path === '/returns/quote' ? q : recorded(q)];
+    });
     await sheet.press('Return one more Cold Drink');
     expect(total(), 'no figure until it is known').toBe('…');
+    answerNow();
     await asked();
     expect(total()).toBe('₹0');
     expect(sheet.words()).toContain('The free one stays only with two, so less goes back.');
@@ -86,7 +92,10 @@ describe('the return sheet says what the server will give back', () => {
 
   it('the sum changed: nothing recorded, the new sum is asked for and must be confirmed', async () => {
     let minor = 0;
-    const { sheet, sent, asked, onReturned } = open(billOf([product({})]), (path, body) => {
+    let askedAgain: Promise<void> = Promise.resolve();
+    let answerNow = () => {};
+    const { sheet, sent, asked, onReturned } = open(billOf([product({})]), async (path, body) => {
+      if (path === '/returns/quote') await askedAgain;
       const q = { refundMinor: minor, taxRefundMinor: 0, items: [{ productId: 'a', lineId: 'l', name: 'Cold Drink', qty: 1, refundMinor: minor, taxMinor: 0 }] };
       if (path === '/returns/quote') return [200, q];
       return body.expectedRefundMinor === minor ? [200, recorded(q)] : [409, { error: 'refund_changed', detail: 'x', refundMinor: minor }];
@@ -95,10 +104,12 @@ describe('the return sheet says what the server will give back', () => {
     await asked();
     await sheet.press(/^Continue/);
     minor = 4_000;
+    askedAgain = new Promise((done) => (answerNow = done));
     await sheet.press(/^Confirm return/);
     expect(sheet.words()).toContain('The refund changed');
     expect(onReturned).not.toHaveBeenCalled();
     expect(sheet.button(/^Confirm return/).props.disabled).toBe(true);
+    answerNow();
     await asked();
     await sheet.press('Confirm return · ₹40');
     expect(onReturned).toHaveBeenCalledTimes(1);
@@ -171,6 +182,62 @@ describe('the return sheet says what the server will give back', () => {
       await asked();
       expect(sent.at(-1)!.body.items).toEqual([{ productId: 'l', qty: 1 }]);
       expect(total()).toBe('₹40');
+    });
+
+    it('a visit of two services: each leg carries all the products, and each is one row, returned once', async () => {
+      const oil = (id: string, back: number) => product({ id, productId: `p-${id}`, name: `Oil ${id}`, qty: 2, returnedQty: back });
+      const leg = (id: string, hour: string) => ({ id, bookingGroupId: '60fc363c-0000-4000-8000-000000000000', startAt: `2026-12-29T${hour}:30:00Z`, endAt: `2026-12-29T${hour}:50:00Z`, status: 'completed', products: [oil('x', 1), oil('y', 0)] });
+      let old = true;
+      const { sheet, sent, asked, total } = open(billOf([oil('x', 0), oil('y', 0)]), (path, body) => {
+        if (path.includes('/orders/')) return [404, { error: 'not_found' }];
+        if (path.includes('/appointments')) return [200, [leg('a1', '05'), leg('a2', '06')]];
+        if (old && body.items[0]!.qty > 1) return gone;
+        return [200, { refundMinor: 6_000, taxRefundMinor: 0, items: body.items.map((i) => ({ productId: i.productId, lineId: i.productId, name: 'Oil', qty: i.qty, refundMinor: 2_000 * i.qty, taxMinor: 0 })) }];
+      });
+      await sheet.press(/^Select all/);
+      await asked();
+      old = false;
+      expect(sheet.all('strong').filter((n) => n.props.className === 'sls-ret-line-name').map((n) => n.words)).toEqual(['Oil x', 'Oil y']);
+      expect(sent.at(-1)!.body.items).toEqual([{ productId: 'x', qty: 1 }, { productId: 'y', qty: 2 }]);
+      expect(total()).toBe('₹60');
+    });
+
+    describe('while the bill is being read again', () => {
+      /** Two on the bill, one of them gone elsewhere; the bill's own answer is held until `answerNow`. */
+      const held = async (others: object[] = []) => {
+        let answerNow = () => {};
+        const reading = new Promise<Answer>((done) => (answerNow = () => done([200, order(2, 1)])));
+        const it = open(naan(2), (path, body) => {
+          if (path.includes('/orders/')) return reading;
+          return body.items[0]!.productId === 'l' && body.items[0]!.qty > 1 ? gone : [200, { ...quoted, items: [{ ...quoted.items[0]!, lineId: body.items[0]!.productId }] }];
+        }, others);
+        await it.sheet.press(/^Select all/);
+        await vi.waitFor(async () => {
+          await it.sheet.settle();
+          expect(it.sent.some((s) => s.path.includes('/orders/'))).toBe(true);
+        }, { timeout: 4_000, interval: 25 });
+        return { ...it, answerNow };
+      };
+
+      it('another bill is opened: the late answer does not replace it', async () => {
+        const other = billOf([product({ id: 'k', name: 'Lassi', qty: 2 })], { key: '70fc363c-0000-4000-8000-000000000000', clientName: 'Sara Thomas', billNo: '2026-27/0004' });
+        const { sheet, answerNow } = await held([other]);
+        await sheet.press(/Sara Thomas/);
+        answerNow();
+        await sheet.settle();
+        expect(sheet.all('strong').filter((n) => n.props.className === 'sls-ret-line-name').map((n) => n.words)).toEqual(['Lassi']);
+        expect(sheet.words()).not.toContain('returned on another screen');
+      });
+
+      it('what was cleared stays cleared; the bill is still drawn as it is now', async () => {
+        const { sheet, total, answerNow } = await held();
+        await sheet.press('Clear selection');
+        answerNow();
+        await sheet.settle();
+        expect(sheet.words()).toContain('Some of this bill was returned on another screen. The bill below is as it is now.');
+        expect(total()).toBe('₹0');
+        expect(sheet.button(/^Continue/).props.disabled).toBe(true);
+      });
     });
 
     it('found out when the sum is asked, before Confirm: the same', async () => {
