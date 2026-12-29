@@ -9310,7 +9310,7 @@
     "remove": {
       "title": "Remove bill {bill}?",
       "why": "Why remove this bill? The owner can see this.",
-      "hint": "Write 5 to 200 letters.",
+      "hint": "Write 5 to 200 letters. Do not write the customer’s name or number.",
       "go": "Remove",
       "keep": "Keep",
       "open": "Remove",
