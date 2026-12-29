@@ -119,9 +119,9 @@ export function OfflineTillBar({
   if (online && waiting === 0 && needHelp === 0 && renamed.length === 0 && warnings.length === 0) return null;
   if (covered || (shell && waiting === 0 && failed.length === 0 && renamed.length === 0 && elsewhere === 0)) return null;
   const { round } = till;
-  // Each of them has its time, or the server gave one for all: when the first is tried.
+  // Each of them has its time, or there is one for all (the server's, or nobody answers): when the first is tried.
   const tries = waits.map((i) => i.nextAt ?? 0);
-  const nextTry = till.until ?? (tries.length > 0 && tries.every((at) => at > Date.now()) ? Math.min(...tries) : null);
+  const nextTry = till.until ?? (tries.length > 0 && tries.every((at) => at > Date.now()) ? Math.min(...tries) : till.retryAt);
   const canKeep = branch ? Boolean(tillLetter(branch)) : false;
   const line = !online
     ? waiting > 0

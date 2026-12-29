@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
+import { rememberGstOf } from '../lib/gst-on-top';
 import { useSendKept } from '../lib/offline-till';
 import { OfflineTillBar } from './OfflineTillBar';
 import { useMayBill, useSession } from './SessionProvider';
@@ -14,5 +15,7 @@ function Sending() {
   const session = useSession();
   const branches = useMemo(() => (session?.branches ?? []).map((b) => b.id), [session?.branches]);
   useSendKept({ tenantId: session?.tenantId ?? null, branches, userId: session?.userId ?? null, heldTo: session?.heldTo ?? null });
+  // Before the till's first quote, which may never come.
+  useEffect(() => rememberGstOf(session?.branches), [session?.branches]);
   return <OfflineTillBar shell branch={null} branches={branches} />;
 }

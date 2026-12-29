@@ -34,7 +34,7 @@ const spoken = (h: string) => words(/<div class="otb-live"[^>]*>(.*?)<\/div>/.ex
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: NOW });
   online = true;
-  till = { bills: [], damaged: [], notices: [], problem: null, unmoved: false, again: false, lowSpace: false, mayClear: false, round: null, signedOut: false, until: null };
+  till = { bills: [], damaged: [], notices: [], problem: null, unmoved: false, again: false, lowSpace: false, mayClear: false, round: null, signedOut: false, until: null, retryAt: null };
 });
 afterEach(() => vi.useRealTimers());
 
@@ -54,6 +54,17 @@ describe('the words of the story', () => {
     till.until = AT;
     expect(words(html())).toContain('1 bill is waiting. Next try at 4:20 pm.');
     expect(html()).not.toContain('Send now');
+  });
+  it('no connection though the phone says there is one: it waits, and when it is tried next; never "sending"', () => {
+    till.bills = [bill(1)];
+    till.retryAt = AT;
+    expect(words(html())).toContain('1 bill is waiting. Next try at 4:20 pm.');
+    expect(words(html())).not.toContain('sending');
+    expect(words(html('hi'))).toContain('1 बिल रुका है। अगली कोशिश 4:20 बजे।');
+    expect(html(), 'and it may be tried at once').toContain('Send now');
+    // Another try is under way, and gets answers.
+    till.round = { total: 1, sent: 0 };
+    expect(words(html())).toContain('sending 1 order');
   });
   it('signed out: "Sign in to send", with the way there', () => {
     till.bills = [1, 2, 3, 4].map((n) => bill(n));

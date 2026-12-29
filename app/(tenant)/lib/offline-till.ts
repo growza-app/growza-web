@@ -88,7 +88,7 @@ export interface HeldTill extends BillList, Sending {
   lowSpace: boolean;
   mayClear: boolean;
 }
-const NOTHING: HeldTill = { bills: [], damaged: [], notices: [], problem: null, unmoved: false, again: false, lowSpace: false, mayClear: false, round: null, signedOut: false, until: null };
+const NOTHING: HeldTill = { bills: [], damaged: [], notices: [], problem: null, unmoved: false, again: false, lowSpace: false, mayClear: false, round: null, signedOut: false, until: null, retryAt: null };
 let held = NOTHING;
 /** QA 2026-12-29 — the sale each kept bill became, while the tab is open: its paid screen may still be up. */
 export type AnsweredSale = Awaited<ReturnType<typeof api.recordCounterSale>>;

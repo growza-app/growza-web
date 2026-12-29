@@ -1,5 +1,6 @@
 import { AnswerTooLateError } from './answer-limit';
 import { api, ApiError } from './api';
+import { rememberGstOf } from './gst-on-top';
 import { formatTokenNo } from '../pos/pos-helpers';
 import { ofBusiness, type StoredBill } from './offline-bill-check';
 import { announce, catchUp, heldUntil, holdLease, holdUntil, letGoLease, list, markRefused, markSent, markWaiting, stillWaiting } from './offline-bills';
@@ -85,10 +86,12 @@ export interface Sending {
   signedOut: boolean;
   /** The server asked to wait until then (429). */
   until: number | null;
+  /** Nobody answered, and the queue stopped: when it is tried again. */
+  retryAt: number | null;
   /** `Sender.heldTo` as the server last said it; absent: as the page has it. */
   heldTo?: string | null;
 }
-let state: Sending = { round: null, signedOut: false, until: null };
+let state: Sending = { round: null, signedOut: false, until: null, retryAt: null };
 type Answer = Awaited<ReturnType<typeof api.recordCounterSale>>;
 let changed: () => void = () => undefined;
 let answered: (id: string, answer: Answer) => void = () => undefined;
@@ -161,6 +164,7 @@ async function whoNow(who: Sender): Promise<Sender> {
   const me = await api.meNow();
   if (me?.tenant === undefined) throw new NotOurAnswer('Not our answer');
   if (me.impersonation || (me.tenant?.id ?? null) !== who.tenantId || (me.member?.userId ?? null) !== who.userId) throw new SomebodyElse('Somebody else is signed in');
+  rememberGstOf(me.branches);
   const heldTo = me.member?.locationId ?? null;
   if ((state.heldTo === undefined ? who.heldTo : state.heldTo) !== heldTo) say({ heldTo });
   return { ...who, heldTo };
@@ -172,7 +176,7 @@ async function halt(e: unknown): Promise<void> {
   const signedOut = e instanceof SomebodyElse || (e instanceof ApiError && e.status === 401);
   if (signedOut || asked > 0) hold = { until: Date.now() + (asked || SIGNED_OUT_MS), asked: signedOut };
   if (asked > 0 && !signedOut) await holdUntil(hold.until);
-  say({ signedOut, until: asked > 0 ? hold.until : null });
+  say({ signedOut, until: asked > 0 ? hold.until : null, retryAt: signedOut || asked > 0 ? null : Date.now() + RESEND_MS });
 }
 
 async function round(sender: Sender, now: boolean, mine: () => Promise<boolean>): Promise<void> {
@@ -182,6 +186,8 @@ async function round(sender: Sender, now: boolean, mine: () => Promise<boolean>)
     return say({ until });
   }
   if (state.until !== null) say({ until: null });
+  // Long past: the phone was offline, or asleep.
+  if (state.retryAt !== null && state.retryAt < Date.now() - RESEND_MS) say({ retryAt: null });
   await catchUp();
   const tried = new Set<string>();
   let who = sender;
@@ -195,6 +201,7 @@ async function round(sender: Sender, now: boolean, mine: () => Promise<boolean>)
       if (!(await mine())) return;
       try {
         who = await whoNow(who);
+        if (state.retryAt !== null) say({ retryAt: null });
       } catch (e) {
         return halt(e);
       }

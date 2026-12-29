@@ -205,6 +205,41 @@ describe('FR-4 — what stops the queue, and for how long', () => {
     expect(holds()).toEqual([]);
   });
 
+  it('no connection: the bills wait, and when they are tried next is said — until the server answers again', async () => {
+    const t = await tab();
+    await keep(t, 'a');
+    const next = () => t.sendingNow().retryAt;
+    me.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await t.sendKept(who);
+    expect([next(), t.sendingNow().round]).toEqual([NOW + 10 * SEC, null]);
+    post.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await t.sendKept(who);
+    expect(next()).toBe(NOW + 10 * SEC);
+    // Long after, with the connection back: that time is past, and not said while "who is signed in" is asked.
+    vi.setSystemTime(NOW + 10 * MIN);
+    let meanwhile: unknown;
+    me.mockImplementationOnce(async () => ((meanwhile = next()), signedIn()));
+    await t.sendKept(who);
+    expect([meanwhile, next()]).toEqual([null, null]);
+    expect(holds()).toEqual([]);
+  });
+
+  it('signed out, or told to wait by the server: that is said, not a next try of our own', async () => {
+    const t = await tab();
+    await keep(t, 'a');
+    me.mockRejectedValueOnce(new ApiError(401, 'x', 'unauthorized'));
+    await t.sendKept(who);
+    expect(t.sendingNow()).toMatchObject({ signedOut: true, retryAt: null });
+  });
+
+  it('GST on top is learnt from the same "/me", so an owner’s change reaches an open till', async () => {
+    const t = await tab();
+    await keep(t, 'a');
+    me.mockResolvedValue({ ...signedIn(), branches: [{ id: 'mg', taxOnTop: true }] });
+    await t.sendKept(who);
+    expect((await import('./gst-on-top')).gstOnTop('mg')).toBe(true);
+  });
+
   it('no connection: the queue stops at once and keeps its order', async () => {
     const t = await tab();
     await keep(t, 'a', 1);

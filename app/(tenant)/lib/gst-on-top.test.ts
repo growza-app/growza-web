@@ -50,6 +50,26 @@ it('an open order carries the rule of its own day, a quote that failed says noth
   await till.askOffers(ask('mg'));
   expect(till.gstOnTop('mg')).toBeNull();
 });
+it('is known before the first quote: `/me` says it of each branch, for a cashier too, and it is there after a reload with no internet', async () => {
+  const till = await load();
+  till.rememberGstOf([{ id: 'mg', taxOnTop: false }, { id: 'airport', taxOnTop: true }]);
+  const again = await load();
+  expect([again.gstOnTop('mg'), again.gstOnTop('airport')]).toEqual([false, true]);
+  // The owner turns "GST on top" on: the next `/me` says so.
+  again.rememberGstOf([{ id: 'mg', taxOnTop: true }]);
+  expect(again.gstOnTop('mg')).toBe(true);
+});
+it('an API that does not say it changes nothing', async () => {
+  const till = await load();
+  till.rememberGst('mg', true);
+  till.rememberGstOf([{ id: 'mg' }, { id: 'airport' }]);
+  till.rememberGstOf(undefined);
+  expect([till.gstOnTop('mg'), till.gstOnTop('airport')]).toEqual([true, null]);
+});
+it('the shell remembers it each time the page brings `/me`', () => {
+  const shell = read('../components/KeptBills.tsx');
+  expect(shell).toContain('useEffect(() => rememberGstOf(session?.branches), [session?.branches]);');
+});
 it('the till keeps a bill at its own prices only where GST is known to be in them, and else says what to do', () => {
   const pay = read('../appointments/new/PayFlow.tsx');
   expect(pay).toContain('const gstKnownInside = location ? gstOnTop(location) === false : false;');
