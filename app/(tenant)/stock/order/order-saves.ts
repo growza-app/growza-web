@@ -1,5 +1,6 @@
 import type { ReorderRow } from '../../lib/api-types';
 import { newRequestKey } from '../../lib/request-key';
+import { beforeSignOut } from '../../lib/sign-out';
 
 /** One save, as it went: `asked` was sent, `kept` is what the API holds now. */
 export interface Answered {
@@ -36,6 +37,11 @@ export const orderSaves = {
   landed: { current: 0 },
   screen: null as OrderScreen | null,
 };
+
+/** Signing out: a number sent after the session ended was refused, and the record of it was already wiped. */
+beforeSignOut.add(async () => {
+  while (orderSaves.all.size > 0) await Promise.allSettled([...orderSaves.all]);
+});
 
 /** Which device a number was typed on, and a number that only grows there: the API keeps the later of two from one device. */
 export type TypedStamp = { on: string; no: number };

@@ -230,6 +230,31 @@ describe('black-box QA — a slow save, and the page the person is on', () => {
 });
 
 describe('sign-out', () => {
+  it('a number still on its way, and the one behind it, are waited for: the session ends after them, not before (review, 2026-12-29)', async () => {
+    await openPage();
+    const { orderSaves } = await import('./order-saves');
+    const { signOut } = await import('../../lib/sign-out');
+    const order: string[] = [];
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { sessionStorage: session, localStorage: local, location: { assign: vi.fn() } }));
+    vi.stubGlobal('document', { activeElement: { blur: () => order.push('left the field') } });
+    vi.stubGlobal('sessionStorage', session);
+    vi.stubGlobal('localStorage', local);
+    vi.stubGlobal('fetch', async () => {
+      order.push('logout');
+      return new Response(null, { status: 204 });
+    });
+    const save = (what: string, then?: () => void) => {
+      const one: Promise<void> = new Promise<void>((done) => setTimeout(done, 20)).then(() => {
+        order.push(what);
+        then?.();
+        orderSaves.all.delete(one);
+      });
+      orderSaves.all.add(one);
+    };
+    save('417', () => save('418'));
+    await signOut();
+    expect(order).toEqual(['left the field', '417', '418', 'logout']);
+  });
   it('takes what To buy keeps with it, also what a closing page keeps after that', async () => {
     const page = await openPage();
     page.keepUnsaved(SHOP, helmet);
@@ -239,6 +264,7 @@ describe('sign-out', () => {
     session.setItem('growza.other', '1');
     const win = Object.assign(new EventTarget(), { sessionStorage: session, localStorage: local, location: { assign: vi.fn() } });
     vi.stubGlobal('window', win);
+    vi.stubGlobal('document', { activeElement: null });
     vi.stubGlobal('sessionStorage', session);
     vi.stubGlobal('localStorage', local);
     vi.stubGlobal('fetch', async () => new Response(null, { status: 204 }));

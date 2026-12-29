@@ -1,5 +1,9 @@
 import { SIGN_IN_PATH } from './session-policy';
 
+/** Review, 2026-12-29 — what a screen still has on its way (To buy's numbers): waited for before the session ends, a few seconds at most. */
+export const beforeSignOut = new Set<() => Promise<unknown>>();
+const SAVES_WAIT_MS = 4000;
+
 /**
  * Jira GRW-66 · GRW-160 — ending a session, in one place.
  *
@@ -17,6 +21,9 @@ import { SIGN_IN_PATH } from './session-policy';
  * where `refresh()` only approximates it.
  */
 export async function signOut(): Promise<void> {
+  // A field still being typed in saves as it is left, and that save needs the session (an iPhone keeps the focus on a tap).
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  await Promise.race([Promise.allSettled([...beforeSignOut].map((done) => done())), new Promise((late) => setTimeout(late, SAVES_WAIT_MS))]);
   try {
     await fetch('/api/v1/auth/logout', { method: 'POST' });
   } catch {
