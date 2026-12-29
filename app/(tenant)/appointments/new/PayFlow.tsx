@@ -110,6 +110,8 @@ import { paidOnBill } from './paid-amount';
  * second way of recording money.
  */
 
+const inWholeView = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: 'nearest' });
+
 /**
  * Jira GRW-796 — the device could not keep the bill: it stays open, and the till says so. A TypeError, as the failed connection
  * that led here is: whether the bill may be saved already is judged by that (`lostAfter`).
@@ -2519,7 +2521,8 @@ export function PayFlow({
   /** Why the bill was not taken, and — QA 2026-12-29 — beside a refusal that stands for this bill, the way on: a new bill, or today's bookings. */
   const errorBox = (tray = false) =>
     error ? (
-      <div role="alert" className={tray ? 'pf-error pf-error-tray' : 'pf-error'}>
+      // GRW-796, QA (F4) — on the wide till the words were half behind the payment block: a new refusal is scrolled into view whole.
+      <div role="alert" key={error} ref={tray ? undefined : inWholeView} className={tray ? 'pf-error pf-error-tray' : 'pf-error'}>
         {error}
         <RestoreCustomer refused={deletedGuest} shown={reason} finishes={!refusedPending} />
         {visit ? (
