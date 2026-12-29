@@ -53,7 +53,7 @@ describe('a request id per stock action', () => {
   });
 
   it('the stock sheet, the sizes move and the file review each send one, kept until the action is done', () => {
-    for (const f of ['StockPanel.tsx', 'MoveSizesSheet.tsx', 'ImportProductReview.tsx']) {
+    for (const f of ['StockPanel.tsx', 'MoveSizesSheet.tsx']) {
       const src = read(f);
       expect(src, f).toContain('requestKey.current ??= newRequestKey()');
       expect(src, f).toContain('requestKey.current = null');
@@ -62,7 +62,17 @@ describe('a request id per stock action', () => {
     expect(read('StockPanel.tsx')).toMatch(/transferProduct\(product\.id, \{[^}]*idempotencyKey,/s);
     expect(read('StockPanel.tsx')).toContain('qty: n, note: note.trim() || undefined, idempotencyKey, ');
     expect(read('MoveSizesSheet.tsx')).toContain('idempotencyKey: requestKey.current');
-    expect(read('ImportProductReview.tsx')).toContain("toItems(rows, adding, { size: t('fields.size'), colour: t('fields.colour') }), requestKey.current");
+    // Code review 2026-12-29, eighth pass — the file review's id lives with the FILE (the dialog keeps it over Back and Next), and
+    // is kept for the same rows only: `import-once.ts`, proved in `import-rematch-counts.test.ts`.
+    const review = read('ImportProductReview.tsx');
+    expect(review).toContain("const itemsNow = () => toItems(rows, adding, { size: t('fields.size'), colour: t('fields.colour') }, sizes);");
+    expect(review).toContain('const plan = planSend(slot, bodyOf(items));');
+    expect(review).toContain('await api.importProducts(branchId, items, plan.key)');
+    // The id outlives the answer: it is let go when "Import finished" is closed (black-box QA 2026-12-29).
+    expect(review).toContain('savedNotSeen(slot);');
+    expect(read('ImportProducts.tsx')).toContain("afterSend(file, 'saved');");
+    expect(review).toContain('afterSend(slot, outcome);');
+    expect(read('ImportProducts.tsx')).toContain('sent={sent.current}');
   });
 });
 

@@ -38,6 +38,11 @@ export async function signOut(): Promise<void> {
     for (const key of Object.keys(sessionStorage)) {
       if (key.startsWith('wa-booking:') || key.startsWith('growza.heldBills.')) sessionStorage.removeItem(key);
     }
+    // QA 2026-12-29 — and the request id of a product file whose answer was lost (`growza.importSent.*`, an id and a time, kept
+    // on the device so that it outlives the tab): the next person's import is their own.
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('growza.importSent.')) localStorage.removeItem(key);
+    }
   } catch {
     // Storage can be unavailable (a private window, blocked site data); leaving is still right.
   }

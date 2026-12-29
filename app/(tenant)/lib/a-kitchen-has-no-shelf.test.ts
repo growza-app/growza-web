@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import en from '../../../messages/en.json';
 import hi from '../../../messages/hi.json';
 import { areaAllows, areasOf, DIARY_AREAS, type Areas } from './areas';
+import { notOffered } from '../products/product-import';
 
 /**
  * A kitchen's dashboard: the shop's app, with every count left out rather than drawn at nought.
@@ -237,28 +238,31 @@ describe('a menu can be imported; a count cannot', () => {
     expect(review).toMatch(/reviewProblems\(rows, shelf, \{ addStock: adding, sizesOn, sizes, today \}\)/);
     expect(review).toMatch(/toItems\(rows, adding, \{ size:/);
     // No count to decide about, and no count or low-stock cell to edit.
-    expect(review).toMatch(/const stockChoice = counted && hasStockToChoose\(rows\);/);
+    expect(review).toMatch(/const stockChoice = counted && hasStockToChoose\(rows, sizes\);/);
     /*
      * The keys, not the line. This was a single regex over the source, so it went red when the filter grew
      * `barcode`, `sku` and `hsn` and prettier wrapped it over seven lines — a change that made the rule
      * STRONGER, while the assertion read as though the rule had gone. `develop` carried the red build
      * through three merges. What matters is that a business with no shelf is offered neither cell.
      */
-    const at = review.indexOf('EDITABLE.filter(');
-    expect(at, 'a business with no shelf edits a filtered column list').toBeGreaterThan(-1);
-    const dropped = review.slice(at, review.indexOf('.map(', at));
-    for (const key of ['stock', 'lowStock']) expect(dropped).toContain(`f.key !== '${key}'`);
-    expect(review).toMatch(/counted\s*\?\s*EDITABLE\s*:\s*EDITABLE\.filter\(/);
+    // Code review 2026-12-29, sixth pass #2 — the cells are those of ONE list (`notOffered`), the list the columns step and the
+    // match use: the review had its own, and the three did not agree. Asked of the list itself, not of a line of the screen.
+    expect(review).toMatch(/EDITABLE\.filter\(\(f\) => ROW_RULED\.has\(f\.field\) \|\| !notHere\.includes\(f\.field\)\)/);
+    expect(review).toMatch(/without \?\? notOffered\(\{ sizesOn, suppliersOn: true, expiryOn: true, counted, seesCost: true \}\)/);
+    const dropped = notOffered({ sizesOn: true, suppliersOn: true, expiryOn: true, counted: false, seesCost: true });
+    for (const key of ['stock', 'lowStock']) expect(dropped).toContain(key);
   });
 });
 
 describe('the words a count brings with it', () => {
   it('no heading or summary says "stock" or "shelf" to a business that keeps neither', () => {
     expect(sheet2).toMatch(/t\(counted \? 'secPricing' : 'secPricingUncounted'\)/);
-    expect(review).toMatch(/t\(counted \? 'summary' : 'summaryUncounted', \{ create:/);
+    // The summary has two shapes (some products change nothing, or none does); a kitchen gets its own words for both.
+    expect(review).toContain("t(`${counts.same > 0 ? 'summarySame' : 'summary'}${counted ? '' : 'Uncounted'}`, { create:");
     for (const m of [en, hi] as const) {
       expect(m.products.form.secPricingUncounted.toLowerCase()).not.toContain('stock');
       expect(m.products.import.summaryUncounted.toLowerCase()).not.toContain('shelf');
+      expect(m.products.import.summarySameUncounted.toLowerCase()).not.toMatch(/shelf|product|शेल्फ़|प्रोडक्ट/);
     }
     expect(en.products.form.secPricingUncounted).toBe('Pricing');
     expect(en.products.import.summaryUncounted).toContain('on your menu');

@@ -1054,8 +1054,9 @@ export const api = {
   },
   /** Jira GRW-770 — the column match the business remembers for a file with these columns, or null. */
   importSizes: (location: string) => get<ShelfSize[]>(`/api/v1/products/import/sizes?location=${encodeURIComponent(location)}`),
-  findImportColumnMap: (headers: string[]) => post<{ map: Record<string, string> | null }>('/api/v1/products/import/column-map/find', { headers }),
-  saveImportColumnMap: (headers: string[], map: Record<string, string>) => put<void>('/api/v1/products/import/column-map', { headers, map }),
+  /** `matcher`: the version of the dashboard's column matcher that kept the match (`MATCHER_VERSION`); null or absent for one kept before it had a version, or from an older API. */
+  findImportColumnMap: (headers: string[]) => post<{ map: Record<string, string> | null; matcher?: number | null }>('/api/v1/products/import/column-map/find', { headers }),
+  saveImportColumnMap: (headers: string[], map: Record<string, string>, matcher: number) => put<void>('/api/v1/products/import/column-map', { headers, map, matcher }),
   parseProductSheet: (file: File) => uploadFile<{ headers: string[]; rows: string[][] }>('/api/v1/products/import/parse', 'file', file),
   /** Jira GRW-715 — read a menu file (Growza's own, or Petpooja's export). Writes nothing: the review comes back. */
   parseMenuFile: (location: string, file: File) =>
