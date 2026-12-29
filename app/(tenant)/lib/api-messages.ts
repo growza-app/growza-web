@@ -507,6 +507,8 @@ export const API_MESSAGES_HI: Record<string, string> = {
   'That client record is not available': 'वह ग्राहक रिकॉर्ड उपलब्ध नहीं है',
   'That client asked to be deleted': 'उस ग्राहक ने हटाने को कहा था',
   'That number belongs to a client who was deleted. Restore them first, or use a different number.': 'यह नंबर एक हटाए गए ग्राहक का है। पहले उन्हें वापस लाएँ, या दूसरा नंबर इस्तेमाल करें।',
+  // Security, 2026-12-29 — the same refusal for a login that may not restore: not that somebody was deleted.
+  'This number cannot be used now. Ask the owner.': 'यह नंबर अभी इस्तेमाल नहीं हो सकता। मालिक से पूछें।',
   'This visit has already been recorded': 'यह विज़िट पहले ही दर्ज हो चुकी है',
   'This walk-in is no longer waiting': 'यह वॉक-इन अब इंतज़ार में नहीं है',
   'This token has already been given to a stylist or paid': 'यह टोकन पहले ही स्टाइलिस्ट को दिया जा चुका है या इसका भुगतान हो चुका है',
@@ -551,7 +553,9 @@ export const API_MESSAGES_HI: Record<string, string> = {
   'Say whether somebody is taking this, or nobody is': 'बताएँ कि इसे कोई ले रहा है या कोई नहीं',
   'Those services are sold at different branches. Book them separately.': 'ये सेवाएँ अलग-अलग ब्रांच में दी जाती हैं। इन्हें अलग-अलग बुक करें।',
   'This booking is already closed, so it can\'t be changed.': 'यह बुकिंग बंद हो चुकी है, इसलिए इसे बदला नहीं जा सकता।',
+  // QA, 2026-12-29 — the old words, which an API a deploy behind still sends, and the new.
   'This visit is already against a client': 'यह विज़िट पहले से किसी ग्राहक के नाम है',
+  'A customer is already on this bill. Reload to see who.': 'इस बिल पर पहले से एक ग्राहक है। कौन है, यह देखने के लिए पेज फिर से खोलें।',
   'That request key was already used for another visit. Try again.': 'यह अनुरोध किसी दूसरी विज़िट के लिए पहले ही इस्तेमाल हो चुका है। फिर कोशिश करें।',
   'That amount is far more than this visit usually costs. Check it, or confirm it is right.': 'यह रकम इस विज़िट की आम कीमत से कहीं ज़्यादा है। इसे देख लें, या सही होने की पुष्टि करें।',
   'Only a finished booking can be corrected': 'सिर्फ़ पूरी हो चुकी बुकिंग ही ठीक की जा सकती है',
@@ -877,6 +881,17 @@ const TABLE_MESSAGES: Array<[RegExp, (m: RegExpExecArray) => string]> = [
   [/^(.+) already has guests\. Join the two tables instead\.$/s, (m) => `${m[1]} पर पहले से मेहमान हैं। दोनों टेबल जोड़ दें।`],
   [/^(.+) has no open bill\. Move the guests there instead\.$/s, (m) => `${m[1]} पर कोई खुला बिल नहीं है। मेहमानों को वहाँ ले जाएँ।`],
   [/^(.+) has a payment — settle it first\.$/s, (m) => `${m[1]} पर पैसे लिए जा चुके हैं — पहले बिल पूरा करें।`],
+  // QA, 2026-12-29 — a name given to a number that is already a customer with no name. The word is the business's own.
+  [/^(\+91 \d{5} \d{5}) is already a (.+) with no name\. Add the name on the \2’s own page\.$/s, (m) => {
+    const who = { guest: 'मेहमान', patient: 'मरीज़', buyer: 'ख़रीदार' }[m[2]!] ?? 'ग्राहक';
+    return `${m[1]} पहले से ${who} है, बिना नाम के। नाम उस ${who} के अपने पेज पर जोड़ें।`;
+  }],
+  // QA, 2026-12-29 — a deleted customer's number, in the business's own word, and what this login can do about it.
+  [/^That number belongs to an? (.+) who was deleted\. (Restore them first, or use|Use) a different number\.$/s, (m) => {
+    const who = { guest: 'मेहमान', patient: 'मरीज़', buyer: 'ख़रीदार' }[m[1]!] ?? 'ग्राहक';
+    const next = { R: 'पहले उन्हें वापस लाएँ, या दूसरा नंबर इस्तेमाल करें।', U: 'दूसरा नंबर इस्तेमाल करें।' }[m[2]![0] as 'R' | 'U'];
+    return `यह नंबर एक हटाए गए ${who} का है। ${next}`;
+  }],
   // Owner, 2026-12-26 — a paid bill edited: the two refusals that carry a number.
   [/^A bill can be changed for (\d+) days after it was made$/s, (m) => `बिल बनने के ${m[1]} दिन तक ही बदला जा सकता है`],
   [/^The discount can be at most what is left of the bill, (₹[\d,.]+)$/s, (m) => `छूट बिल की बची रकम से ज़्यादा नहीं हो सकती, ${m[1]}`],

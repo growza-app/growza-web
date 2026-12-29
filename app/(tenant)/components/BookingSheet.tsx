@@ -11,6 +11,7 @@ import { IconCheck, IconClose, IconMoveTime, IconPhone, IconWhatsApp } from './i
 import { useDialog } from '../../shared/a11y/useDialog';
 import { payVisitHref } from '../lib/pay-token';
 import { useMayUse } from './SessionProvider';
+import { nameOrNumber } from '../lib/name-or-number';
 
 /**
  * A `tel:` number — `+` and digits, nothing else: `tel:` chokes on spaces and punctuation.
@@ -194,7 +195,7 @@ export function BookingSheet({
 
         <div className="sheet-head">
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div className="sheet-title">{appointment.customerName ?? tc('unknown')}</div>
+            <div className="sheet-title">{nameOrNumber(appointment.customerName, appointment.customerNumber, tc('unknown'))}</div>
             <div className="sheet-sub">
               {comboServiceNames && comboServiceNames.length > 1
                 ? `${summarizeServices(comboServiceNames, locale)}${comboTotalMin ? ` · ${formatDuration(comboTotalMin, locale)}` : ''}`

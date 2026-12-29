@@ -9,6 +9,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { useClientCardCopy } from '../lib/use-copy';
 import { formatPhone, intlLocale } from '../lib/format';
 import { IconClose, IconPhone, IconWhatsApp } from './icons';
+import { isNumberAlone } from '../lib/name-or-number';
 import { waDigits } from './BookingSheet';
 import { useDialog } from '../../shared/a11y/useDialog';
 import { useAreas, useMayOpen, useMayUse, useSeesCost } from './SessionProvider';
@@ -184,7 +185,7 @@ export function ClientProfileCard({
      * say something). Editing put that number into the Name box, so Save stored "+919000012346" as the name. The box
      * starts empty for a client with no name of their own; the title can keep the number.
      */
-    setDraftName(profile && profile.name !== profile.phone ? profile.name : '');
+    setDraftName(profile?.name && profile.name !== profile.phone ? profile.name : '');
     /*
      * The stored value is E.164; the field shows the ten digits a person types
      * and the server's `toStoredPhone` puts it back. Showing "+919876543210"
@@ -270,10 +271,11 @@ export function ClientProfileCard({
                * renders a nameless client as their phone number
                * (`r.name?.trim() || r.waPhone`). Applying the same rule here
                * keeps the card showing what a reload would show, instead of
-               * going briefly blank until somebody refreshes.
+               * going briefly blank until somebody refreshes. Neither one is
+               * null, as there, and the card says "No name".
                */
-              name: updated.name?.trim() || updated.waPhone || '',
-              phone: updated.waPhone ?? '',
+              name: updated.name?.trim() || updated.waPhone || null,
+              phone: updated.waPhone ?? null,
             }
           : prev,
       );
@@ -359,8 +361,9 @@ export function ClientProfileCard({
                   </div>
                 ) : (
                   <div style={{ minWidth: 0 }}>
-                    <div className="cpc-name">{profile?.name ?? ' '}</div>
-                    <div className="cpc-phone">{profile ? formatPhone(profile.phone) : ' '}</div>
+                    {/* QA, 2026-12-29 — a customer who is a number alone: the number as the list writes it, and once. */}
+                    <div className="cpc-name">{profile ? (isNumberAlone(profile.name) ? formatPhone(profile.name) : profile.name || c.noName) : ' '}</div>
+                    {profile && isNumberAlone(profile.name) ? null : <div className="cpc-phone">{profile ? formatPhone(profile.phone) : ' '}</div>}
                   </div>
                 )}
                 {profile && !editing && mayEdit && (

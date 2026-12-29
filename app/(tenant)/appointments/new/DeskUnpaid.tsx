@@ -8,6 +8,7 @@ import type { Appointment } from '../../lib/api-types';
 import type { TokenRow } from '../../lib/home-types';
 import { payTokenHref, payVisitHref } from '../../lib/pay-token';
 import { useNewVisitCopy } from '../../lib/use-copy';
+import { nameOrNumber, queueName } from '../../lib/name-or-number';
 
 /** One person who has not paid yet: a token waiting or with a stylist, or a booking still `confirmed`. */
 interface Unpaid {
@@ -77,7 +78,8 @@ export function DeskUnpaid({
         .map((x) => ({
           key: `t-${x.id}`,
           tokenNo: x.tokenNo,
-          name: x.customerName,
+          // Never by `customerPhone`: every login is sent that one (review, 2026-12-29).
+          name: queueName(x) || nv.noName,
           services: x.serviceNames.join(', '),
           state: x.state === 'waiting' ? 'waiting' : 'withStylist',
           at: at(x.visitStartAt ?? x.addedAt),
@@ -98,7 +100,7 @@ export function DeskUnpaid({
         fromBookings.push({
           key: `b-${a.id}`,
           tokenNo: null,
-          name: a.customerName,
+          name: nameOrNumber(a.customerName, a.customerNumber, nv.noName),
           services: legs.map((l) => l.serviceName).join(', '),
           state: 'booked',
           at: at(a.startAt),
@@ -129,7 +131,7 @@ export function DeskUnpaid({
                   <span className="pf-wide-row-top">
                     <span className="pf-wide-row-name">
                       {r.tokenNo !== null ? `${nv.token(r.tokenNo)} · ` : ''}
-                      {r.name ?? nv.noName}
+                      {r.name}
                     </span>
                     <span className="pf-wide-row-at">{r.at}</span>
                   </span>
@@ -143,7 +145,7 @@ export function DeskUnpaid({
                 <span className="pf-wide-row-top">
                   <span className="pf-wide-row-name">
                     {r.tokenNo !== null ? `${nv.token(r.tokenNo)} · ` : ''}
-                    {r.name ?? nv.noName}
+                    {r.name}
                   </span>
                   <span className="pf-wide-row-at">{r.at}</span>
                 </span>

@@ -307,6 +307,7 @@ export function useClientCardCopy() {
     saving: t('saving'),
     cancel: t('cancel'),
     namePlaceholder: t('namePlaceholder'),
+    noName: t('noName'),
     phonePlaceholder: t('phonePlaceholder'),
     saveFailed: t('saveFailed'),
     kicker: pickNoun(locale, Customer, t('kicker')),

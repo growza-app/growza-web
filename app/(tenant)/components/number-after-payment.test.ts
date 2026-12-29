@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { localiseApiMessage } from '../lib/api-messages';
 import { withoutBalance, type ReceiptRow } from '../lib/receipt-text';
 
 /**
@@ -29,7 +30,7 @@ describe('L3 — a bill sent to another number leaves out the client’s balance
     expect(out).toEqual(['Total: ₹480', 'Rewards', '★ +3 Reward Points earned']);
   });
   it('sends that bill only when the number is not the client’s own, and records it', () => {
-    expect(share).toMatch(/const elsewhere = Boolean\(phone && digits && digits !== waDigits\(phone\)\);/);
+    expect(share).toMatch(/const elsewhere = Boolean\(digits && \(phone \? digits !== waDigits\(phone\) : numberHidden\)\);/);
     expect(share).toMatch(/if \(elsewhere\) onSentElsewhere\?\.\(toStoredPhone\(typed\)!\);/);
     expect(done).toMatch(/onSentElsewhere=\{\(to\) => void api\.billSentElsewhere\(appointmentId, to\)\.catch\(\(\) => undefined\)\}/);
     expect(api).toContain('/api/v1/counter-sales/${appointmentId}/sent-elsewhere`, { phone }');
@@ -132,5 +133,17 @@ describe('Design review 2026-12-13 — the salon done screen', () => {
   it('D7 — a long client name takes two lines before it is cut', () => {
     expect(css).toMatch(/\.pf-who-picked-name \{[\s\S]{0,400}-webkit-line-clamp: 2;/);
     expect(css).not.toMatch(/\.pf-who-picked-name \{[^}]*white-space: nowrap/);
+  });
+});
+
+describe('QA, 2026-12-29 — the paid screen’s number, on a Hindi screen', () => {
+  it('a second person adding a number is told in Hindi that the bill has a customer, in the new words and an older API’s', () => {
+    expect(localiseApiMessage('A customer is already on this bill. Reload to see who.', 'hi')).toBe('इस बिल पर पहले से एक ग्राहक है। कौन है, यह देखने के लिए पेज फिर से खोलें।');
+    expect(localiseApiMessage('This visit is already against a client', 'hi')).toBe('यह विज़िट पहले से किसी ग्राहक के नाम है');
+  });
+  it('the number field’s label says "optional" in the language of the screen', () => {
+    expect(share).toMatch(/id="wi-receipt-phone"[\s\S]{0,120}optionalLabel=\{tcm\('optional'\)\}/);
+    expect(share).toContain("const tcm = useTranslations('common');");
+    expect(hi.common.optional).toBe('वैकल्पिक');
   });
 });

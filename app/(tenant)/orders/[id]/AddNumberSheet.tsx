@@ -7,6 +7,8 @@ import { api, ApiError } from '../../lib/api';
 import { toStoredPhone } from '../../lib/phone';
 import { usePhoneProblem } from '../../lib/use-phone-problem';
 import { PhoneField } from '../../components/PhoneField';
+import { deletedCustomer, type RefusedNumber } from '../../lib/deleted-customer';
+import { RestoreCustomer } from '../../components/RestoreCustomer';
 import { useDialog } from '../../../shared/a11y/useDialog';
 import { useScrimDismiss } from '../../../shared/a11y/scrim-dismiss';
 
@@ -45,6 +47,8 @@ export function AddNumberSheet({
   const [typedName, setTypedName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The deleted customer whose number was refused. Restored, the form stays as typed, to be saved again. */
+  const [refused, setRefused] = useState<RefusedNumber | null>(null);
   const problem = checkPhone(phone, { required: true });
   // As the till's own number box: nothing said under an untouched field, the countdown from the first digit.
   const shownProblem = phone.length > 0 ? problem : null;
@@ -60,6 +64,7 @@ export function AddNumberSheet({
       onAdded();
     } catch (err) {
       // The API's own sentence ("already has a guest", "too late for the desk"), said where it happened.
+      setRefused(deletedCustomer(err, () => setError(null)));
       setError(err instanceof ApiError && err.status >= 400 && err.status < 500 ? err.message : t('addNumber.failed'));
       setBusy(false);
     }
@@ -91,13 +96,14 @@ export function AddNumberSheet({
         )}
 
         <div onKeyDown={(e) => e.key === 'Enter' && void save()}>
-          <PhoneField id={PHONE_ID} label={t('addNumber.label')} required value={phone} onChange={setPhone} error={shownProblem} disabled={busy} />
+          <PhoneField id={PHONE_ID} label={t('addNumber.label')} required value={phone} onChange={(v) => { setPhone(v); setRefused(null); }} error={shownProblem} disabled={busy} />
         </div>
         <p className="atc-note">{t('addNumber.hint', { customers: nouns.Customers })}</p>
 
         {error ? (
           <p className="atc-error" role="alert">
             {error}
+            <RestoreCustomer refused={refused} shown={error} />
           </p>
         ) : null}
 

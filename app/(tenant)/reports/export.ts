@@ -1,5 +1,6 @@
 import { copy } from '../lib/copy';
 import { csvCell, csvLines } from '../lib/csv';
+import { listedClient } from '../lib/name-or-number';
 import { nounInSentence } from '../lib/nouns';
 import type { TabPayload } from './ReportsClient';
 
@@ -190,7 +191,7 @@ export function reportToCsv(payload: TabPayload, providerLabel: string, provider
         t.top,
         [t.colClient, t.colVisits, t.colSpend, t.colAvg, t.colLast, t.colFavourite, t.colInterval],
         d.topCustomers.map((r) => [
-          r.name,
+          listedClient(r, c.noName).text,
           r.visits,
           money(r.lifetimeSpendMinor),
           money(r.avgSpendMinor),

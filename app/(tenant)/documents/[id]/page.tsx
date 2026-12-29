@@ -7,6 +7,7 @@ import { LoadErrorBanner } from '../../components/LoadErrorBanner';
 import { loadErrorKind } from '../../lib/load-error';
 import { guardScreen } from '../../lib/screen-guard';
 import { DocumentViewer } from './DocumentViewer';
+import { nameOrNumber } from '../../lib/name-or-number';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,7 +46,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
           number={doc.number}
           title={title}
           status={doc.status}
-          customerName={doc.customerName}
+          customerName={nameOrNumber(doc.customerName, doc.customerNumber, '')}
           amount={money(doc.grandTotalMinor)}
           phone={doc.customerPhone}
           pdfAvailable={doc.pdfAvailable === true}

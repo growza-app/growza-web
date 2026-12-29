@@ -67,6 +67,12 @@ export interface PosDailyToken {
   customerId: string | null;
   customerName: string;
   customerPhone: string | null;
+  /** The number to show where there is no name: only a login that may open Customers is sent it (QA, 2026-12-29). */
+  customerNumber?: string;
+  /** Review, 2026-12-29 — a bill with a client on file, who may have no name and a number this login is not sent. */
+  guestOnFile?: boolean;
+  /** Review, 2026-12-29 — such a guest whom this login added itself, and may change while the order is unpaid. */
+  guestMayChange?: boolean;
   channel: string;
   paymentMode: string | null;
   paymentPending: boolean;
@@ -77,6 +83,43 @@ export interface PosDailyToken {
   /** Owner, 4 Nov 2026 — when the shop handed it over, as the server knows it; null while it waits. */
   handedOverAt: string | null;
   elapsedMin: number;
+}
+
+/**
+ * Review, 2026-12-29 — a name with no number, as it is sent for an order (a kitchen's only). A guest already on the order
+ * stays on it, points and all, unless the name is asked for in their place: that is asked only where the desk can see who
+ * they are replacing. A guest this login reads as "No name" is not replaced by a name typed for them. `guestOnFile`: a guest
+ * this desk just added is on the order, and a login that is not sent them is not sent their id either.
+ */
+export function nameOnBill(tk: Pick<PosDailyToken, 'customerId' | 'customerName' | 'customerNumber' | 'guestOnFile' | 'guestMayChange'>, name: string): { name: string; replaceGuest?: true } {
+  return (tk.customerId || tk.guestOnFile) && (tk.customerName?.trim() || tk.customerNumber || tk.guestMayChange) ? { name, replaceGuest: true } : { name };
+}
+
+/**
+ * Review, 2026-12-29 — a name alone was sent for an order and the server kept the guest already on it, whom this desk had not
+ * seen (another desk added them). There is a guest; who they are, this desk does not know: no name or number it had stands for
+ * them, or a second try would ask for the name in their place (`nameOnBill`).
+ */
+export function guestKept(customerId: string): { customerId: string; customerName: string; customerPhone: null; customerNumber: undefined; guestOnFile: true; guestMayChange: undefined } {
+  return { customerId, customerName: '', customerPhone: null, customerNumber: undefined, guestOnFile: true, guestMayChange: undefined };
+}
+
+/** Review, 2026-12-29 — whether "change the guest" can do anything: the server keeps a guest this login is not told of, unless it added them. */
+export function mayChangeGuest(tk: Pick<PosDailyToken, 'customerName' | 'customerNumber' | 'guestOnFile' | 'guestMayChange'>): boolean {
+  return !tk.guestOnFile || Boolean(tk.customerName?.trim() || tk.customerNumber || tk.guestMayChange);
+}
+
+/**
+ * QA, 2026-12-29 — the guest who was on the order already and stays, whatever was typed over them; null when the change was made.
+ * The server says so (`guestStays`). One from before that word: a name alone never makes a customer, so one in the answer is them.
+ */
+export function guestWhoStays(picked: { id: string | null; waPhone: string | null }, res: { customerId?: string | null; guestStays?: true }): string | null {
+  return res.guestStays || (!picked.id && !picked.waPhone) ? (res.customerId ?? null) : null;
+}
+
+/** An order after a waiter's typed name was sent for it: the name is its guest, unless the server kept one (`customerId`). */
+export function namedAtTable(tk: PosDailyToken, name: string, customerId?: string | null): PosDailyToken {
+  return customerId ? { ...tk, ...guestKept(customerId) } : { ...tk, customerName: name };
 }
 
 /** Formats daily token number as `#01`..`#99`, `#100`+. */
@@ -281,6 +324,9 @@ export function buildDailyTokens(
       customerId: first.customerId ?? null,
       customerName: first.customerName?.trim() || '',
       customerPhone: first.customerPhone ?? null,
+      ...(first.customerNumber ? { customerNumber: first.customerNumber } : {}),
+      ...(first.guestOnFile ? { guestOnFile: true } : {}),
+      ...(first.guestMayChange ? { guestMayChange: true } : {}),
       channel,
       paymentMode,
       paymentPending,

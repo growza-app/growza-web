@@ -1608,6 +1608,8 @@ export const api = {
       businessName: string;
       customerName: string;
       customerPhone: string | null;
+      /** Only where there is no name on it, for a login that may see it (owner, 2026-12-29): shown in the name's place. */
+      customerNumber?: string;
       /** False when the server has no PDF renderer, so the screen does not offer a Download that cannot work. */
       pdfAvailable?: boolean;
     }>(`/api/v1/documents/${id}`),
@@ -2155,12 +2157,14 @@ export const api = {
   saleKots: (saleId: string) => get<OrderKitchenTickets>(`/api/v1/counter-sales/${encodeURIComponent(saleId)}/kots`),
   /** Jira GRW-713 — an issued document's own figures, laid out by the till for a thermal roll. */
   documentTicket: (id: string) => get<DocumentTicket>(`/api/v1/documents/${encodeURIComponent(id)}/ticket`),
-  assignClientToSale: (appointmentId: string, input: { customerId?: string; phone?: string; name?: string }) =>
+  assignClientToSale: (appointmentId: string, input: { customerId?: string; phone?: string; name?: string; /** With a name alone: in place of the guest already on the bill, who otherwise stays. */ replaceGuest?: true }) =>
     // Jira GRW-747 — `customerId` is null when a name alone was given at a kitchen's till: it stays on the order.
     // QA 2026-12-12 — and the points the bill earned the guest, so the bill can say so. Absent from an older API.
     // QA 2026-12-13 — `undoable`: whether Undo can take this number back (a paid sale only, never a salon visit).
     // Absent from an older API, which is read as "yes", as before.
-    post<{ appointmentIds: string[]; customerId: string | null; rewards?: VisitRewards; undoable?: boolean }>(`/api/v1/counter-sales/${appointmentId}/assign-client`, input),
+    // QA, 2026-12-29 — `guestStays`: nothing was changed, and `customerId` is the guest who was already there. Absent when
+    // this login may not see the guest just added.
+    post<{ appointmentIds: string[]; customerId?: string | null; guestStays?: true; rewards?: VisitRewards; undoable?: boolean }>(`/api/v1/counter-sales/${appointmentId}/assign-client`, input),
   /**
    * Owner, 2026-12-12 (loophole L2) — take back a number given after payment: the bill goes back to who it was for, and
    * the points it earned come off that number. The one who added it may for 10 minutes; owner or manager the same day.

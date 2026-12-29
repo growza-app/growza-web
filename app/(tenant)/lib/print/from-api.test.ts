@@ -85,7 +85,7 @@ describe('an issued document, as the roll prints it', () => {
     expect(billFromDocument(sampleDoc({ paymentModes: ['upi', 'cash'] }), words, fmt).paidBy).toBe('Pay mode: upi · cash');
   });
 
-  it('leaves a walk-in’s name for the pen, and prints a named guest', () => {
+  it('says nobody for a walk-in, whose bill then has no Name line, and prints a named guest', () => {
     expect(billFromDocument(sampleDoc(), words, fmt).customerName).toBeNull();
     expect(billFromDocument(sampleDoc({ customerName: 'Priya Nair' }), words, fmt).customerName).toBe('Priya Nair');
   });

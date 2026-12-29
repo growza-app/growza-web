@@ -2649,6 +2649,12 @@
     "noShowYes": "Yes, they didn't come",
     "reference": "Booking ID"
   },
+  "deletedCustomer": {
+    "restore": "Restore {customer}",
+    "restoreAndFinish": "Restore {customer} and finish the bill",
+    "restoring": "Restoring…",
+    "failed": "Could not restore. Try again."
+  },
   "clientCard": {
     "messages": "Messages",
     "dontMessage": "Don't message",
@@ -2659,6 +2665,7 @@
     "save": "Save",
     "saving": "Saving…",
     "cancel": "Cancel",
+    "noName": "No name",
     "namePlaceholder": "Name",
     "phonePlaceholder": "10-digit mobile",
     "saveFailed": "Could not save. Try again.",
@@ -2710,6 +2717,7 @@
     "whatsapp": "WhatsApp"
   },
   "reports": {
+    "noName": "No name",
     "title": "Reports",
     "navLabel": "Reports",
     "tabs": {
@@ -3082,6 +3090,7 @@
         "todo": "To do:"
       },
       "sheet": {
+        "numberHidden": "Your login cannot see the number",
         "close": "Close",
         "whatsapp": "WhatsApp",
         "call": "Call",
@@ -4062,6 +4071,9 @@
     "fromContacts": "From phone contacts",
     "nameOptional": "Name",
     "keepInList": "A name alone stays on this bill. Add a number to keep them in {list}.",
+    "onlyTheNumber": "This login can save only the number. Take the name off, then save.",
+    "wordIsNoName": "“{word}” is not a name, so no name is saved.",
+    "wordNeedsName": "“{word}” is not a name. Type the {client}'s name.",
     "skipGuest": "Skip",
     "saveClient": "Save {client}",
     "noName": "No name",
@@ -4090,6 +4102,7 @@
       "other": "Cheque or voucher"
     },
     "needClient": "Add a name",
+    "needClientOrNumber": "Add a name or number",
     "services": "Services",
     "formMode": "Which form",
     "simple": "Simple",
@@ -4255,6 +4268,9 @@
       "atSaveHeld": "Something on the bill is held by the owner. See the message under it."
     },
     "clientNotAllowed": "Bill sent. Only the owner or a manager can save a number after payment.",
+    "guestOnBill": "A {client} is already on this bill. A number typed here only gets the bill.",
+    "guestStays": "A {client} is already on this bill, and stays on it. The name was not added.",
+    "guestStaysNumber": "A {client} is already on this bill, and stays on it. The number was not added.",
     "clientOtherBranch": "Bill sent. You can change a paid bill only at your own branch.",
     "undoClient": "Undo",
     "undoingClient": "Taking the number off…",
