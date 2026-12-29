@@ -66,7 +66,7 @@ describe('1 — an id that is still in storage never got an answer', () => {
 
   it('whatever the flag said when it was kept, it is read back as "not sure"', () => {
     const s = store();
-    s.setItem('growza.importSent.loc', JSON.stringify({ key: 'k-1', body: '9:abc', unsure: false, saving: false, since: T0 }));
+    s.setItem('growza.importSent.loc', JSON.stringify([{ key: 'k-1', body: '9:abc', file: '9:abc', unsure: false, saving: false, since: T0 }]));
     expect(readFileSend(s, 'loc', T0 + 1_000)).toMatchObject({ key: 'k-1', body: '9:abc', unsure: true, saving: false, since: T0 });
   });
 

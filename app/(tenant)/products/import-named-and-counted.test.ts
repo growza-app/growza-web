@@ -153,7 +153,7 @@ describe('2 — the file\u2019s request id is kept over a reload, for 10 minutes
     expect([...s.kept.keys()]).toEqual([`${FILE_SEND_PREFIX}loc`]);
     const raw = s.kept.get(`${FILE_SEND_PREFIX}loc`)!;
     expect(raw).not.toMatch(/Nivia|Football|addStock|existingId|items/);
-    expect(Object.keys(JSON.parse(raw)).sort()).toEqual(['answered', 'body', 'key', 'saving', 'since', 'unsure']);
+    expect(Object.keys(JSON.parse(raw)[0]).sort()).toEqual(['answered', 'body', 'file', 'key', 'saving', 'since', 'unsure']);
     expect(file.body).not.toContain('Nivia');
   });
 
@@ -188,19 +188,19 @@ describe('2 — the file\u2019s request id is kept over a reload, for 10 minutes
     expect(readFileSend(shut, 'loc', T0)).toEqual(newFileSend());
     expect(() => keepFileSend(shut, 'loc', { ...newFileSend(), key: 'k', body: 'b', since: T0 })).not.toThrow();
     const s = store();
-    for (const junk of ['not json', '{"key":5}', '{"key":"k","body":"b","since":"soon","unsure":true,"saving":false}', 'null']) {
+    for (const junk of ['not json', '{"key":5}', '[{"key":"k","body":"b","file":"f","since":"soon","unsure":true,"saving":false}]', 'null']) {
       s.kept.set(`${FILE_SEND_PREFIX}loc`, junk);
       expect(readFileSend(s, 'loc', T0), junk).toEqual(newFileSend());
     }
     expect(readFileSend(undefined, 'loc', T0)).toEqual(newFileSend());
   });
 
-  it('the dialog reads it as it opens, the review keeps it at every step, and sign-out takes it away', () => {
+  it('the dialog reads it as the columns are matched, the review keeps it at every step, and sign-out takes it away', () => {
     const dialog = src('./ImportProducts.tsx');
-    expect(dialog).toContain('Object.assign(sent.current, readFileSend(deviceStorage(), branchId));');
+    expect(dialog).toContain('openFileSend(sent.current, deviceStorage(), branchId, id);');
     expect(dialog).toContain('onSentChange={() => keepFileSend(deviceStorage(), branchId, sent.current)}');
     const screen = src('./ImportProductReview.tsx');
-    expect(screen).toMatch(/const plan = planSend\(slot, bodyOf\(items\)\);\s*onSentChange\?\.\(\);/);
+    expect(screen).toMatch(/onSentChange\?\.\(\);\s*try \{\s*const done = await api\.importProducts\(/);
     expect(screen.match(/onSentChange\?\.\(\);/g)!.length).toBeGreaterThanOrEqual(3);
     expect(src('../lib/sign-out.ts')).toContain("if (key.startsWith('growza.importSent.')) localStorage.removeItem(key);");
     expect(FILE_SEND_PREFIX).toBe('growza.importSent.');

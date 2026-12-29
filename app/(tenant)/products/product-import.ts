@@ -565,6 +565,10 @@ export function refusedAsThere(body: unknown, drafts: readonly ProductDraft[]): 
   return named.length > 0 ? named : null;
 }
 
+/** Code review 2026-12-29 — the file's rows as they are read: its cells by field, before anything of the shelf is known. What makes it the same file. */
+export const rowsAsRead = (rows: readonly (readonly string[])[], map: ColumnMap): string[][] =>
+  rows.map((r) => FIELDS.map(({ key }) => (map[key] >= 0 ? (r[map[key]] ?? '').trim() : '')));
+
 /**
  * The file's rows as drafts. A row with a negative number is NOT imported — it starts skipped, with the reason, and
  * is listed after the import; the owner can include it and fix the number. A product named twice starts skipped for
@@ -1047,7 +1051,7 @@ export function differingCell(drafts: readonly ProductDraft[], index: number): F
   const said: Partial<Record<(typeof PRODUCT_CELLS)[number], string>> = {};
   for (let j = 0; j <= index; j++) {
     const d = drafts[j]!;
-    if (d.skip || (!d.existing && !d.name.trim()) || productKey(d) !== key) continue;
+    if (d.skip || asksName(d) || (!d.existing && !d.name.trim()) || productKey(d) !== key) continue;
     for (const cell of PRODUCT_CELLS) {
       const v = d[cell].trim().toLowerCase();
       if (!v) continue;

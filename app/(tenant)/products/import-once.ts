@@ -8,7 +8,7 @@ import { keyForBody } from '../lib/request-key';
  * answer was lost, was sent again as a NEW action, and "Add to stock" added every count a second time. The id lives with the
  * FILE now (the dialog holds this), next to what was sent under it:
  *
- * - the same rows, counts and choice sent again carry the same id, and the API answers them as saved (a plain retry);
+ * - the same FILE, or the same rows, counts and choice, sent again carries the same id, and the API answers it as saved (a retry);
  * - anything different is a new action with a new id — but not straight after a lost answer: what was sent may be on the shelf,
  *   so the screen reads the shelf first (`planSend` answers `send: false`), and only then sends.
  */
@@ -27,11 +27,19 @@ export interface FileSend {
    * counted a second time. The id is kept until "Import finished" is closed; the same rows under it are answered as saved.
    */
   answered: boolean;
-  /** The id this page wrote to the device's storage, or read there: it takes away its own, never that of an import in another tab. */
-  kept: string | null;
+  /**
+   * Code review 2026-12-29 — the print of the FILE, its rows as they were read, before they are compared with the shelf. `body` is
+   * the print of what was sent, and the same file makes another body once it is saved (its new product is on the shelf, and is a
+   * correction): the file was not known again, and its counts were added twice.
+   */
+  file: string | null;
+  /** The id this page wrote to the device's storage: it takes away its own, never one it only read (an import in another tab). */
+  mine: string | null;
+  /** The id that was put aside (`setAside`), until storage is told. */
+  aside: string | null;
 }
 
-export const newFileSend = (): FileSend => ({ key: null, body: null, unsure: false, since: null, saving: false, answered: false, kept: null });
+export const newFileSend = (): FileSend => ({ key: null, body: null, unsure: false, since: null, saving: false, answered: false, file: null, mine: null, aside: null });
 
 /**
  * Black-box QA 2026-12-29 — a short print of what was sent (cyrb53): enough to know "the same rows, counts and choice", and no
@@ -60,9 +68,10 @@ export const STILL_SAVING_KEPT_MS = 10 * 60_000;
 
 /**
  * What the API said to a send: it saved it, it refused it (nothing written), no answer came, the id was saved with another body,
- * or the id is "still being saved".
+ * or the id is "still being saved". `turnedAway`: the request was not looked at (signed out, too many requests), so
+ * nothing is said of an earlier send under its id.
  */
-export type SendOutcome = 'saved' | 'refused' | 'noAnswer' | 'savedBefore' | 'stillSaving';
+export type SendOutcome = 'saved' | 'refused' | 'turnedAway' | 'noAnswer' | 'savedBefore' | 'stillSaving';
 
 /**
  * What Import does with this body now: send it under this id, or read the shelf first (`send: false`).
@@ -71,8 +80,11 @@ export type SendOutcome = 'saved' | 'refused' | 'noAnswer' | 'savedBefore' | 'st
  * that same id too (`changed`), never a new one. The API then says how the first send ended: "still being saved" while it runs;
  * "already saved" when it is done (the shelf is read, the counts left); and when the first one failed, the id is free and these
  * rows are saved. Sending nothing left the screen saying "still being saved" for 10 minutes after the first import was done.
+ *
+ * Code review 2026-12-29 — the same for the same FILE (`fileId`, the print of its rows as read) after a send nobody saw the end of,
+ * whatever its items are by now: its id is the only thing that can tell whether it was saved.
  */
-export function planSend(file: FileSend, rows: string, now: number = Date.now()): { send: true; key: string; changed?: true } | { send: false } {
+export function planSend(file: FileSend, rows: string, now: number = Date.now(), fileId: string = bodyPrint(rows)): { send: true; key: string; changed?: true } | { send: false } {
   const body = bodyPrint(rows);
   if (file.saving && file.key !== null) {
     // An age below zero is a device clock put back: let go as an old id is, not held for as long as the clock was moved.
@@ -80,22 +92,33 @@ export function planSend(file: FileSend, rows: string, now: number = Date.now())
     if (age < 0 || age >= STILL_SAVING_KEPT_MS) return { send: false };
     return file.body === body ? { send: true, key: file.key } : { send: true, key: file.key, changed: true };
   }
+  if (sentBefore(file, fileId)) {
+    file.unsure = true;
+    file.answered = false;
+    return file.body === body ? { send: true, key: file.key! } : { send: true, key: file.key!, changed: true };
+  }
   if (file.unsure && file.body !== body) return { send: false };
   const had = file.key;
   const key = keyForBody(file, body);
   if (key !== had) file.since = now;
   file.answered = false;
+  file.file = fileId;
   return { send: true, key };
 }
 
 /**
- * Black-box QA 2026-12-29 — these very rows, counts and choice were sent before, and nobody saw the end of it: they may be on the
- * shelf already, and are not saved a second time. The review then promises no "15 → 20".
+ * Black-box QA 2026-12-29 — this very file was sent before, and nobody saw the end of it: it may be on the shelf already, and is not
+ * saved a second time. The review then promises no "15 → 20".
  */
-export const sentBefore = (file: FileSend, rows: () => string): boolean => file.key !== null && (file.unsure || file.answered) && file.body === bodyPrint(rows());
+export const sentBefore = (file: FileSend, fileId: string): boolean => file.key !== null && (file.unsure || file.answered) && file.file === fileId;
 
-/** The API saved it. The id stays (see `answered`) until the person closes "Import finished": `afterSend(file, 'saved')`. */
-export function savedNotSeen(file: FileSend): void {
+/**
+ * The API saved it. The id stays (see `answered`) until the person closes "Import finished": `afterSend(file, 'saved')`. It is the id
+ * of what was saved: other rows may have gone under it than the first time (`changed`).
+ */
+export function savedNotSeen(file: FileSend, rows: string, fileId: string = bodyPrint(rows)): void {
+  file.body = bodyPrint(rows);
+  file.file = fileId;
   file.unsure = false;
   file.saving = false;
   file.answered = true;
@@ -104,11 +127,14 @@ export function savedNotSeen(file: FileSend): void {
 /** The footer's words: what to press with Import is said only while Import can be pressed. */
 export const saidWith = (error: string, next: string | null, importOff: boolean): string => (importOff || !next ? error : `${error} ${next}`);
 
+/** Signed out, not allowed, timed out, too large, too many requests: answered before the import was looked at. */
+const TURNED_AWAY: ReadonlySet<number> = new Set([401, 403, 408, 413, 429]);
+
 /** A dropped answer and a server fault may have saved the file; so may "still being saved". A refusal wrote nothing. */
 export function sendOutcome(err: unknown): Exclude<SendOutcome, 'saved'> {
   if (!(err instanceof ApiError) || err.status >= 500) return 'noAnswer';
   const code = (err.body as { code?: unknown } | undefined)?.code;
-  return code === 'in_progress' ? 'stillSaving' : code === 'already_saved' ? 'savedBefore' : 'refused';
+  return code === 'in_progress' ? 'stillSaving' : code === 'already_saved' ? 'savedBefore' : TURNED_AWAY.has(err.status) ? 'turnedAway' : 'refused';
 }
 
 export function afterSend(file: FileSend, outcome: SendOutcome): void {
@@ -119,13 +145,25 @@ export function afterSend(file: FileSend, outcome: SendOutcome): void {
     if (outcome === 'stillSaving') file.saving = true;
     return;
   }
+  // Code review 2026-12-29 — the first send was saved and its answer lost, the second was "too many requests": the id was dropped, and
+  // the third counted the file twice. What is not sure stays not sure.
+  if (outcome === 'turnedAway' && file.unsure) return;
   file.key = null;
   file.body = null;
+  file.file = null;
   file.since = null;
   file.saving = false;
   file.answered = false;
   // "Already saved with other numbers": whatever goes next is not what was saved, so the shelf is read first.
   file.unsure = outcome === 'savedBefore';
+}
+
+/** The shelf was read and the person told that an earlier import may be saved: what they send next is a new one. */
+export function setAside(file: FileSend): void {
+  const { key } = file;
+  afterSend(file, 'refused');
+  file.aside = key;
+  file.mine = null;
 }
 
 /* ---------------------------------------------------------------- over a reload */
@@ -134,7 +172,7 @@ export function afterSend(file: FileSend, outcome: SendOutcome): void {
  * Black-box QA 2026-12-29 — the answer was lost, the page was RELOADED, the same file was sent again with "Add to stock": counted
  * twice, because the file's id lived in memory only. The slot is kept in the device's storage for as long as an id is held
  * (`STILL_SAVING_KEPT_MS` from its first send): the same rows after a reload go under the same id and get the saved answer, and
- * other rows read the shelf first. What is kept: the id, the print of what was sent, three flags and a time — nothing of the shop.
+ * other rows read the shelf first. What is kept: the id, the prints of the file and of what was sent, the flags and a time — nothing of the shop.
  * It goes when "Import finished" is closed, when it is too old, and at sign-out (`lib/sign-out.ts`, by this prefix).
  *
  * The DEVICE's storage (localStorage), not the tab's: a tab closed while Import ran took the id with it, and the same file in a new
@@ -153,48 +191,81 @@ export function deviceStorage(): KeptStorage | undefined {
   }
 }
 
-/** The id that is in storage for this branch, or null. */
-function keyInStorage(storage: KeptStorage | undefined, branchId: string): string | null {
+/** One import as it is kept on the device: the id, two prints, the flags and the time of its first send. */
+interface KeptSend {
+  key: string;
+  body: string;
+  file: string;
+  unsure: boolean;
+  saving: boolean;
+  answered: boolean;
+  since: number;
+  /** The person was told "it may be saved" when they brought ANOTHER file: not said again. The same file is still known by it. */
+  told?: true;
+}
+
+const isKept = (k: Partial<KeptSend> | null): k is KeptSend =>
+  !!k && typeof k.key === 'string' && typeof k.body === 'string' && typeof k.file === 'string' && typeof k.unsure === 'boolean' && typeof k.saving === 'boolean' && typeof k.since === 'number';
+
+/** The branch's imports that are kept, in the order they were first sent. */
+function keptSends(storage: KeptStorage | undefined, branchId: string): KeptSend[] {
   try {
-    return (JSON.parse(storage?.getItem(FILE_SEND_PREFIX + branchId) ?? 'null') as Partial<FileSend> | null)?.key ?? null;
+    const list = JSON.parse(storage?.getItem(FILE_SEND_PREFIX + branchId) ?? '[]') as unknown;
+    return Array.isArray(list) ? list.filter(isKept) : [];
   } catch {
-    return null;
+    return [];
   }
 }
 
+function writeSends(storage: KeptStorage | undefined, branchId: string, list: readonly KeptSend[]): void {
+  if (list.length === 0) storage?.removeItem(FILE_SEND_PREFIX + branchId);
+  else storage?.setItem(FILE_SEND_PREFIX + branchId, JSON.stringify(list));
+}
+
+/**
+ * Keeps what this page sent, or takes it away when it is over. Code review 2026-12-29 — a list by id, not one slot for the branch: a
+ * tab that had only READ an id took away, or wrote over, the id of an import that was running in another tab.
+ */
 export function keepFileSend(storage: KeptStorage | undefined, branchId: string, file: FileSend): void {
   try {
-    if (file.key === null || file.since === null) {
-      const there = keyInStorage(storage, branchId);
-      if (there === null || there === file.kept) storage?.removeItem(FILE_SEND_PREFIX + branchId);
-      file.kept = null;
+    const list = keptSends(storage, branchId);
+    if (file.key === null || file.body === null || file.file === null || file.since === null) {
+      if (file.aside !== null) writeSends(storage, branchId, list.map((k) => (k.key === file.aside ? { ...k, told: true as const } : k)));
+      else if (file.mine !== null) writeSends(storage, branchId, list.filter((k) => k.key !== file.mine));
+      file.aside = null;
+      file.mine = null;
       return;
     }
-    storage?.setItem(FILE_SEND_PREFIX + branchId, JSON.stringify({ key: file.key, body: file.body, unsure: file.unsure, saving: file.saving, answered: file.answered, since: file.since }));
-    file.kept = file.key;
+    const kept: KeptSend = { key: file.key, body: file.body, file: file.file, unsure: file.unsure, saving: file.saving, answered: file.answered, since: file.since };
+    writeSends(storage, branchId, list.some((k) => k.key === kept.key) ? list.map((k) => (k.key === kept.key ? kept : k)) : [...list, kept]);
+    file.mine = file.key;
   } catch {
     // Storage can be shut or full; the id is still held in memory for this page.
   }
 }
 
-export function readFileSend(storage: KeptStorage | undefined, branchId: string, now: number = Date.now()): FileSend {
+/** What is kept of THIS file (`fileId`), else the newest import that nobody saw the end of; an empty one when there is neither. */
+export function readFileSend(storage: KeptStorage | undefined, branchId: string, now: number = Date.now(), fileId?: string): FileSend {
   try {
     const raw = storage?.getItem(FILE_SEND_PREFIX + branchId);
     if (!raw) return newFileSend();
-    const kept = JSON.parse(raw) as Partial<FileSend> | null;
-    const age = typeof kept?.since === 'number' ? now - kept.since : -1;
-    const whole = !!kept && typeof kept.key === 'string' && typeof kept.body === 'string' && typeof kept.unsure === 'boolean' && typeof kept.saving === 'boolean';
-    if (!whole || age < 0 || age >= STILL_SAVING_KEPT_MS) {
-      storage?.removeItem(FILE_SEND_PREFIX + branchId);
-      return newFileSend();
-    }
+    const list = keptSends(storage, branchId).filter((k) => now >= k.since && now - k.since < STILL_SAVING_KEPT_MS);
+    if (JSON.stringify(list) !== raw) writeSends(storage, branchId, list);
+    const newest = [...list].reverse();
+    const kept = newest.find((k) => k.file === fileId) ?? newest.find((k) => !k.answered && !k.told);
+    if (!kept) return newFileSend();
     // Code review 2026-12-29, twelfth pass — the id is kept BEFORE the send, so one that is still here never got an answer this
     // page showed (a reload, or the dialog closed, while Import ran). It is "not sure" whatever the flag said when it was kept:
     // rows that are not what was sent read the shelf first, and never go under a new id.
-    // One the API answered as saved is sure (`answered`): the same rows get that answer again, other rows are a new import.
-    const answered = kept.answered === true;
-    return { key: kept.key!, body: kept.body!, unsure: !answered, saving: !answered && kept.saving!, since: kept.since!, answered, kept: kept.key! };
+    // One the API answered as saved is sure (`answered`): the same file goes under its id again, another file is a new import.
+    return { ...newFileSend(), key: kept.key, body: kept.body, file: kept.file, unsure: !kept.answered, saving: !kept.answered && kept.saving, since: kept.since, answered: kept.answered === true };
   } catch {
     return newFileSend();
   }
+}
+
+/** A file is brought to the review: what is kept of it takes the place of what the dialog holds. With storage shut, the dialog's own stays. */
+export function openFileSend(file: FileSend, storage: KeptStorage | undefined, branchId: string, fileId: string, now: number = Date.now()): void {
+  const kept = readFileSend(storage, branchId, now, fileId);
+  if (kept.key !== null) Object.assign(file, kept, { mine: kept.key === file.mine ? file.mine : null });
 }

@@ -66,10 +66,10 @@ describe('a request id per stock action', () => {
     // is kept for the same rows only: `import-once.ts`, proved in `import-rematch-counts.test.ts`.
     const review = read('ImportProductReview.tsx');
     expect(review).toContain("const itemsNow = () => toItems(rows, adding, { size: t('fields.size'), colour: t('fields.colour') }, sizes);");
-    expect(review).toContain('const plan = planSend(slot, bodyOf(items));');
+    expect(review).toContain('const plan = planSend(slot, bodyOf(items), Date.now(), fileId);');
     expect(review).toContain('await api.importProducts(branchId, items, plan.key)');
     // The id outlives the answer: it is let go when "Import finished" is closed (black-box QA 2026-12-29).
-    expect(review).toContain('savedNotSeen(slot);');
+    expect(review).toContain('savedNotSeen(slot, bodyOf(items), fileId);');
     expect(read('ImportProducts.tsx')).toContain("afterSend(file, 'saved');");
     expect(review).toContain('afterSend(slot, outcome);');
     expect(read('ImportProducts.tsx')).toContain('sent={sent.current}');

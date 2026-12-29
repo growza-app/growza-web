@@ -154,7 +154,7 @@ describe('(b) the request id lives with the file, and a lost answer is not "noth
     expect(dialog).toContain('const sent = useRef<FileSend>(newFileSend());');
     expect(dialog).toContain('sent={sent.current}');
     const review = src('./ImportProductReview.tsx');
-    expect(review).toContain('const plan = planSend(slot, bodyOf(items));');
+    expect(review).toContain('const plan = planSend(slot, bodyOf(items), Date.now(), fileId);');
     expect(review).toContain('await api.importProducts(branchId, items, plan.key)');
     expect(review).toContain('afterSend(slot, outcome);');
     expect(review).toContain('await onRecheck?.(true);');

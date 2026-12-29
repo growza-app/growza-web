@@ -10,8 +10,9 @@ import type { Product, ProductImportResult, ShelfSize } from '../lib/api-types';
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => undefined }) }));
 import { ImportProductDone } from './ImportProductDone';
 import { ImportProductReview } from './ImportProductReview';
-import { afterSend, keepFileSend, newFileSend, planSend, readFileSend, savedNotSeen, sentBefore, type FileSend } from './import-once';
-import { answeredRows, buildDrafts, codeHolder, countDrafts, matchExisting, problemField, rematch, reviewProblems, stockToAdd, suggest, toItems, turnedToShelf, type ProductDraft } from './product-import';
+import { ApiError } from '../lib/api';
+import { afterSend, bodyPrint, keepFileSend, newFileSend, openFileSend, planSend, readFileSend, savedNotSeen, sendOutcome, sentBefore, setAside, type FileSend } from './import-once';
+import { answeredRows, buildDrafts, codeHolder, countDrafts, differingCell, matchExisting, problemField, rematch, reviewProblems, rowsAsRead, stockToAdd, suggest, toItems, turnedToShelf, type ProductDraft } from './product-import';
 import { drawnCells } from './review-cells';
 
 /**
@@ -151,27 +152,86 @@ describe('3 — what stops a second count outlives the tab, and the answer nobod
     expect(screen.slice(screen.indexOf('const plan = planSend('), screen.indexOf('await api.importProducts('))).toContain('onSentChange?.();');
   });
 
-  it('"saved" that came to a page on its way out: the same rows go under the same id; other rows are a new import', () => {
+  /* Code review 2026-12-29 (HIGH) — the print was of the ITEMS: saved, the new product of the file is a correction, and the file was not known. */
+  const FILE = [['Football', '240', '4', ''], ['Hockey Stick', '899', '6', '']];
+  const map = suggest(PLAIN);
+  const football = product({ id: 'f', name: 'Football', stock: 10 });
+  const stick = product({ id: 's', name: 'Hockey Stick', stock: 6, priceMinor: '89900' });
+  const items = (rows: string[][], shelfNow: Product[]) => JSON.stringify({ branchId: 'loc', items: toItems(buildDrafts(rows, map, shelfNow), true) });
+  const idOf = (rows: string[][]) => bodyPrint(JSON.stringify(rowsAsRead(rows, map)));
+  const open = (s: ReturnType<typeof store>, rows: string[][], file = newFileSend()) => {
+    openFileSend(file, s, 'loc', idOf(rows), T0 + 1_000);
+    return file;
+  };
+  const savedAndClosed = () => {
+    const s = store();
+    const file = newFileSend();
+    const plan = planSend(file, items(FILE, [football]), T0, idOf(FILE)) as { send: true; key: string };
+    keepFileSend(s, 'loc', file);
+    savedNotSeen(file, items(FILE, [football]), idOf(FILE));
+    keepFileSend(s, 'loc', file);
+    return { s, key: plan.key };
+  };
+
+  it('saved, the tab closed on "Import finished": the same file is known, though its new product is on the shelf now', () => {
+    const { s, key } = savedAndClosed();
+    const now = items(FILE, [{ ...football, stock: 14 }, stick]);
+    expect(now).not.toBe(items(FILE, [football]));
+    const next = open(s, FILE);
+    expect(sentBefore(next, idOf(FILE))).toBe(true);
+    expect(planSend(next, now, T0 + 1_000, idOf(FILE))).toEqual({ send: true, key, changed: true });
+    // "Leave counts as they are" is the same file too.
+    expect(planSend(open(s, FILE), `${now} left`, T0 + 1_000, idOf(FILE))).toEqual({ send: true, key, changed: true });
+  });
+
+  it('a file with other rows is a new import, and what was kept of the first one stays', () => {
+    const { s, key } = savedAndClosed();
+    const OTHER = [FILE[0]!, ['Hockey Stick', '899', '7', '']];
+    const next = open(s, OTHER);
+    expect(next.key).toBeNull();
+    const plan = planSend(next, items(OTHER, [football]), T0 + 1_000, idOf(OTHER)) as { send: true; key: string };
+    expect(plan.send).toBe(true);
+    expect(plan.key).not.toBe(key);
+    keepFileSend(s, 'loc', next);
+    expect(open(s, FILE).key).toBe(key);
+  });
+
+  it('the dialog prints the rows as read, and the review sends and asks by that print', () => {
+    expect(src('./ImportProducts.tsx')).toMatch(/const id = bodyPrint\(JSON\.stringify\(\[branchId, rowsAsRead\(rows, map\)\]\)\);\s*setFileId\(id\);\s*openFileSend\(sent\.current, deviceStorage\(\), branchId, id\);/);
+    expect(src('./ImportProductReview.tsx')).toContain('planSend(slot, bodyOf(items), Date.now(), fileId)');
+    expect(src('./ImportProductReview.tsx')).toContain('savedNotSeen(slot, bodyOf(items), fileId)');
+  });
+
+  it.each([401, 403, 408, 413, 429])('the answer was lost, then %i: the id stays, in memory and on the device', (status) => {
     const s = store();
     const file = newFileSend();
     const first = send(s, file);
-    savedNotSeen(file);
+    afterSend(file, sendOutcome(new TypeError('Failed to fetch')));
+    planSend(file, 'rows', T0 + 1);
+    afterSend(file, sendOutcome(new ApiError(status, 'x', 'x')));
     keepFileSend(s, 'loc', file);
-    const next = readFileSend(s, 'loc', T0 + 1_000);
-    expect(next).toMatchObject({ unsure: false, answered: true });
-    expect(sentBefore(next, () => 'rows')).toBe(true);
-    expect(sentBefore(next, () => 'other rows')).toBe(false);
-    expect(planSend(next, 'rows', T0 + 1_000)).toEqual(first);
-    const other = planSend(readFileSend(s, 'loc', T0 + 1_000), 'other rows', T0 + 1_000);
-    expect(other).toMatchObject({ send: true });
-    expect(other).not.toEqual(first);
+    expect(planSend(file, 'rows', T0 + 2)).toEqual(first);
+    expect(planSend(readFileSend(s, 'loc', T0 + 2), 'rows', T0 + 2)).toEqual(first);
+    // Nothing was sent before it: it wrote nothing, and the next Import is a new one.
+    const fresh = newFileSend();
+    planSend(fresh, 'rows', T0);
+    afterSend(fresh, sendOutcome(new ApiError(status, 'x', 'x')));
+    expect(fresh).toEqual(newFileSend());
+  });
+
+  it('a row that is refused still ends it: the API looked, and wrote nothing', () => {
+    const file = newFileSend();
+    planSend(file, 'rows', T0);
+    afterSend(file, 'noAnswer');
+    afterSend(file, sendOutcome(new ApiError(400, 'x', 'x')));
+    expect(file).toEqual(newFileSend());
   });
 
   it('"Import finished" closed: the id goes, and the same file is a new import again', () => {
     const s = store();
     const file = newFileSend();
     const first = send(s, file);
-    savedNotSeen(file);
+    savedNotSeen(file, 'rows');
     afterSend(file, 'saved');
     keepFileSend(s, 'loc', file);
     expect(s.kept.size).toBe(0);
@@ -187,6 +247,28 @@ describe('3 — what stops a second count outlives the tab, and the answer nobod
     afterSend(b, 'refused');
     keepFileSend(s, 'loc', b);
     expect(readFileSend(s, 'loc', T0 + 1).key).toBe(a.key);
+  });
+
+  it('two tabs: one that only read an id neither takes it away nor writes over it', () => {
+    const s = store();
+    const running = newFileSend();
+    send(s, running, 'a');
+    const reader = readFileSend(s, 'loc', T0 + 1);
+    expect(reader.key).toBe(running.key);
+    afterSend(reader, 'refused');
+    keepFileSend(s, 'loc', reader);
+    expect(readFileSend(s, 'loc', T0 + 1).key).toBe(running.key);
+    // Another file in that tab: told once that the first may be saved, then sent under its own id. Both are kept.
+    const other = readFileSend(s, 'loc', T0 + 1);
+    expect(planSend(other, 'b', T0 + 1)).toEqual({ send: false });
+    setAside(other);
+    keepFileSend(s, 'loc', other);
+    planSend(other, 'b', T0 + 1);
+    keepFileSend(s, 'loc', other);
+    expect(readFileSend(s, 'loc', T0 + 2, bodyPrint('a')).key).toBe(running.key);
+    expect(readFileSend(s, 'loc', T0 + 2, bodyPrint('b')).key).toBe(other.key);
+    // Each has its own time.
+    expect(readFileSend(s, 'loc', T0 + 10 * 60_000, bodyPrint('a')).key).toBe(other.key);
   });
 });
 
@@ -209,6 +291,23 @@ describe('4 — the words of the review and of "Import finished"', () => {
     const heads = ['Product name', 'Size', 'Price', 'Barcode', 'Brand'];
     const rows = buildDrafts([['Adidas Runner', '9', '250', '8900000000901', 'Adidas'], ['Puma Cleats', '10', '250', '8900000001007', 'Puma']], suggest(heads), shelf, sizes);
     expect(reviewProblems(rows, shelf, options)).toEqual(['codeOnOther', null]);
+  });
+
+  it('(b) nor does it choose the cell that is marked on a later row', () => {
+    const heads = ['Product name', 'Size', 'Price', 'Barcode', 'Brand', 'HSN'];
+    const rows = buildDrafts(
+      [['Adidas Runner', '9', '250', '8900000000901', 'Adidas', '6402'], ['Puma Cleats', '10', '250', '', 'Puma', '6402'], ['Puma Cleats', '11', '250', '', 'Puma', '6403']],
+      suggest(heads), shelf, sizes,
+    );
+    expect(reviewProblems(rows, shelf, options)[0]).toBe('codeOnOther');
+    expect(differingCell(rows, 2)).toBe('hsn');
+  });
+
+  it('a name typed again takes back "Update Horlicks", which was said of the name before it', () => {
+    expect(src('./ImportProductReview.tsx')).toContain("if ('name' in patch) next.sameAs = undefined;");
+    const rows = buildDrafts([['Boost', '250', '2', '111']], suggest(PLAIN), [product({ barcode: '111' })]).map((d) => ({ ...d, sameAs: 'p1' }));
+    expect(reviewProblems(rows, [product({ barcode: '111' })], true)).toEqual([null]);
+    expect(reviewProblems(rows.map((d) => ({ ...d, name: 'Bournvita', sameAs: undefined })), [product({ barcode: '111' })], true)).toEqual(['codeOnOther']);
   });
 
   it('(c) a row that was said to be Horlicks and changes nothing says only that', () => {

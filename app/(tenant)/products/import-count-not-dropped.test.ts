@@ -283,7 +283,7 @@ describe('3 — "Try again" is there whenever the sizes are not read, and no wor
     expect(saidWith('This file may already be saved.', 'Check the rows, then press Import.', true)).toBe('This file may already be saved.');
     expect(saidWith('Row 2: the barcode is taken', null, false)).toBe('Row 2: the barcode is taken');
     expect(review).toContain('{saidWith(error, errorNext, sizesBlind)}');
-    expect(review).toMatch(/await onRecheck\?\.\(true\);\s*afterSend\(slot, 'refused'\);\s*say\(t\('importMaySaved'\), t\('importMaySavedNext'\)\);/);
+    expect(review).toMatch(/await onRecheck\?\.\(true\);\s*setAside\(slot\);\s*if \(alive\.current\) onSentChange\?\.\(\);\s*say\(t\('importMaySaved'\), t\('importMaySavedNext'\)\);/);
     expect(review).toContain("say(t('importUnsure'), t('importUnsureNext'));");
   });
 

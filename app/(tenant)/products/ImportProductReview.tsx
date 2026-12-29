@@ -7,7 +7,7 @@ import type { Product, ProductImportResult, ShelfSize } from '../lib/api-types';
 import { IconChevronRight } from '../components/icons';
 import { useAreas, useSession } from '../components/SessionProvider';
 import { businessToday } from '../lib/kitchen-units';
-import { afterSend, newFileSend, planSend, saidWith, savedNotSeen, sendOutcome, sentBefore, type FileSend } from './import-once';
+import { afterSend, bodyPrint, newFileSend, planSend, saidWith, savedNotSeen, sendOutcome, sentBefore, setAside, type FileSend } from './import-once';
 import { drawnCells, type HeldRow } from './review-cells';
 import {
   answeredRows,
@@ -92,6 +92,7 @@ export function ImportProductReview({
   without,
   onRecheck,
   sent,
+  fileId,
   onSentChange,
   stockNote,
   sizesUnread,
@@ -126,6 +127,8 @@ export function ImportProductReview({
    * draw this review again, and its own id was lost with it, so a saved import was sent again as a new one.
    */
   sent?: FileSend;
+  /** Code review 2026-12-29 — the print of the file's rows as read: the same file is known by it, whatever its items are by now. */
+  fileId?: string;
   /** QA 2026-12-29 — told after each change of `sent`, so the dialog keeps it over a reload or a closed tab (the device's storage). */
   onSentChange?: () => void;
   /** Why the stock choice was put back to "Leave counts as they are" (a row of the file is on the shelf now), or null. */
@@ -226,7 +229,7 @@ export function ImportProductReview({
   const bodyOf = (items: ReturnType<typeof itemsNow>) => JSON.stringify({ branchId, items });
   // QA 2026-12-29 — this very file was sent, and nobody saw the end of it: it may be on the shelf, and is not saved twice. Nothing is
   // then said of what Import will change ("15 → 20" was said, and 15 stayed 15). Not while it is on its way.
-  const repeat = !busy && sentBefore(slot, () => bodyOf(itemsNow()));
+  const repeat = !busy && slot.key !== null && sentBefore(slot, fileId ?? bodyPrint(bodyOf(itemsNow())));
 
   const update = (i: number, patch: Partial<ProductDraft>) =>
     setDrafts((prev) =>
@@ -235,6 +238,8 @@ export function ImportProductReview({
         const next = { ...d, ...patch };
         // Naming a different product, code or size may make this row a correction of one already on the shelf.
         if (['name', 'barcode', 'sku', 'size', 'colour'].some((k) => k in patch)) next.existing = matchExisting(next, shelf, sizes);
+        // "Update Horlicks" was said of the name that stood there: another name is asked about again.
+        if ('name' in patch) next.sameAs = undefined;
         return next;
       }),
     );
@@ -253,28 +258,29 @@ export function ImportProductReview({
     setThere(false);
     setErrorAt(null);
     const items = itemsNow();
-    // The same rows, counts and choice as were sent keep their id (the API answers a repeat as saved); anything else is a new action.
-    const plan = planSend(slot, bodyOf(items));
-    onSentChange?.();
+    // The same file, or the same rows, counts and choice, keeps its id (the API says how it ended); anything else is a new action.
+    const plan = planSend(slot, bodyOf(items), Date.now(), fileId);
     if (!plan.send) {
       // No answer came back for what was sent before, and this is not the same: it may be on the shelf. Read the shelf first, put
       // the choice back to "Leave counts as they are", and let the person look before anything is sent.
       try {
         await onRecheck?.(true);
-        afterSend(slot, 'refused');
+        setAside(slot);
+        if (alive.current) onSentChange?.();
         say(t('importMaySaved'), t('importMaySavedNext'));
       } catch {
         say(t('recheckFailed'), t('recheckFailedNext'));
       } finally {
-        if (alive.current) onSentChange?.();
         setBusy(false);
       }
       return;
     }
+    // Kept before the request goes: a tab closed from here on leaves its id behind.
+    onSentChange?.();
     try {
       const done = await api.importProducts(branchId, items, plan.key);
       // The id is kept until "Import finished" is closed (the dialog does it). A dialog that was closed meanwhile shows no answer.
-      if (alive.current) savedNotSeen(slot);
+      if (alive.current) savedNotSeen(slot, bodyOf(items), fileId);
       onImported(done);
     } catch (err) {
       const outcome = sendOutcome(err);
@@ -313,7 +319,7 @@ export function ImportProductReview({
       } else {
         // A dropped answer or a server fault is not "nothing was saved": the file may be on the shelf. Its id is kept.
         if (outcome === 'stillSaving') say(t(plan.changed ? 'importStillSavingChanged' : 'importStillSaving'), t('importStillSavingNext'));
-        else if (err instanceof ApiError && err.status < 500) say(err.message);
+        else if (err instanceof ApiError && err.status < 500) say(err.message, slot.unsure ? t('importUnsureNext') : null);
         else say(t('importUnsure'), t('importUnsureNext'));
         setErrorAt(at >= 0 ? at : null);
       }
