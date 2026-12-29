@@ -1,5 +1,9 @@
 import type { SizeAxis, SizeGridCell } from '../lib/api-types';
+import { sizeLabel } from '../lib/till-sizes';
 import { DEFAULT_AXIS_NAMES, MAX_VALUES, norm, SIZE_PRESET_GROUPS } from './[id]/sizes/grid-model';
+import { countProblem, readNewCount } from './typed-count';
+
+export { countProblem, MAX_COUNT, readNewCount } from './typed-count';
 
 /**
  * Retail QA, 25 Dec 2026 — owner: "there is no way to add colours or sizes when we add a new product". Sizes lived on a
@@ -90,32 +94,6 @@ export function newSizeGrid(
  */
 export const countKey = (option1: string, option2: string | null): string => `${norm(option1)}\u0000${option2 === null ? '' : norm(option2)}`;
 
-/** The most the API takes for a product's count or its warn line (`ProductBody.stock` / `lowStockAt`: 1,000,000). */
-export const MAX_COUNT = 1_000_000;
-
-/** What was typed, without the spaces round it and with Hindi digits as 0–9. */
-const asTypedCount = (text: string): string => text.trim().replace(/[\u0966-\u096F]/g, (d) => String(d.charCodeAt(0) - 0x0966));
-
-/**
- * A typed count as a number: blank is 0 ("none yet"), a whole number from 0 is itself (Hindi digits "१०" read as 10),
- * anything else ("1O", "2.5") is null — the form refuses it beside the box rather than saving 0 (code review).
- */
-export function readNewCount(text: string): number | null {
-  const typed = asTypedCount(text);
-  if (typed === '') return 0;
-  return /^\d+$/.test(typed) && Number(typed) <= MAX_COUNT ? Number(typed) : null;
-}
-
-/**
- * QA, 29 Dec 2026 — "2.5" in Opening count saved as 2 and said nothing. Why a typed count is refused, so the box can say
- * it: `notWhole` for anything that is not digits only ("2.5", "-3", "1e3", "abc"), `tooLarge` for a whole number past
- * what the API takes. Null when `readNewCount` reads it (blank included: no count).
- */
-export function countProblem(text: string): 'notWhole' | 'tooLarge' | null {
-  if (readNewCount(text) !== null) return null;
-  return /^\d+$/.test(asTypedCount(text)) ? 'tooLarge' : 'notWhole';
-}
-
 /**
  * Code review, 29 Dec 2026 — does Save make sizes? The one condition for the add form: with sizes each size has its own count
  * box and the Opening count box is gone; without, the Opening count box is shown, checked and sent. It is the very test
@@ -141,9 +119,17 @@ export function countOf(counts: Readonly<Record<string, string>>, option1: strin
   return readNewCount(counts[countKey(option1, option2)] ?? '') ?? 0;
 }
 
-/** True while a box for a size still picked holds something that is not a count. */
-export function newCountsBad(counts: Readonly<Record<string, string>>, sizes: readonly string[], colours: readonly string[]): boolean {
-  return countRows(sizes, colours).some((r) => readNewCount(counts[countKey(r.option1, r.option2)] ?? '') === null);
+/** The first size still picked whose box holds something that is not a count, and why it is refused; null when there is none. */
+export function badNewCount(
+  counts: Readonly<Record<string, string>>,
+  sizes: readonly string[],
+  colours: readonly string[],
+): { label: string; why: 'notWhole' | 'tooLarge' } | null {
+  for (const r of countRows(sizes, colours)) {
+    const why = countProblem(counts[countKey(r.option1, r.option2)] ?? '');
+    if (why !== null) return { label: sizeLabel(r), why };
+  }
+  return null;
 }
 
 /**

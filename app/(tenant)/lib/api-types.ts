@@ -2520,7 +2520,8 @@ export interface CounterChannelSlice {
 export interface CounterPaymentSlice {
   mode: 'upi' | 'cash' | 'card' | 'other' | 'not_recorded';
   valueMinor: string;
-  sharePct: number;
+  /** Its part of the money that came in; null for a way below zero. */
+  sharePct: number | null;
 }
 export interface CounterStrategy {
   byChannel: CounterChannelSlice[];

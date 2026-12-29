@@ -2,6 +2,7 @@
 
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { formatMoney, formatTime, type CustomerStats } from '../../lib/api';
+import { toWholeRupees } from '../../lib/format';
 import { clientNameLabel, initials, summarizeServices, type BookingGroup } from '../../lib/appointment-display';
 import type { HomeCopy } from '../../lib/home-copy';
 import { NOBODY_INITIAL } from '../../lib/use-no-provider';
@@ -40,7 +41,7 @@ export function shortRupees(minor: number): string {
 }
 
 export function rupees(minor: number): string {
-  return formatMoney(String(Math.round(minor / 100) * 100));
+  return formatMoney(String(toWholeRupees(minor)));
 }
 
 /**
@@ -489,16 +490,25 @@ export function WeekBarsCard({ title, total, bars }: { title: string; total: str
   );
 }
 
+/** Where an order came from, in the reader's language; a channel this build has no word for keeps its own name. */
+export const channelWordOf = (s: HomeCopy['shop'], c: string): string =>
+  ({ counter: s.counterChannel, flipkart: s.flipkartChannel, amazon: s.amazonChannel, swiggy: s.swiggyChannel, zomato: s.zomatoChannel })[c] ?? c.charAt(0).toUpperCase() + c.slice(1);
+
 /** A way of paying and its share of 100, biggest first; `start` is where its arc begins on the half-donut. */
 export type PaySlice = { mode: string; minor: number; pct: number; start: number };
 
-/** Splits takings by how they were paid into shares that add to exactly 100 (the last share takes the rounding). */
+/**
+ * Splits takings by how they were paid into shares that add to exactly 100 (the last share takes the rounding). A way
+ * that gave back more than it took comes last with no share: the legend names it, so the ways add up to the sales.
+ */
 export function paySlicesOf(byMode: ReadonlyArray<{ mode: string; revenueMinor: number }> | undefined): PaySlice[] {
-  const raw = (byMode ?? []).filter((m) => m.revenueMinor > 0).sort((a, b) => b.revenueMinor - a.revenueMinor);
-  const total = raw.reduce((sum, m) => sum + m.revenueMinor, 0);
+  const raw = (byMode ?? []).filter((m) => m.revenueMinor !== 0).sort((a, b) => b.revenueMinor - a.revenueMinor);
+  const taken = raw.filter((m) => m.revenueMinor > 0);
+  const total = taken.reduce((sum, m) => sum + m.revenueMinor, 0);
   let start = 0;
   return raw.map((m, i) => {
-    const pct = i === raw.length - 1 ? 100 - start : Math.round((m.revenueMinor / total) * 100);
+    if (m.revenueMinor < 0) return { mode: m.mode, minor: m.revenueMinor, pct: 0, start: 100 };
+    const pct = i === taken.length - 1 ? 100 - start : Math.round((m.revenueMinor / total) * 100);
     const slice = { mode: m.mode, minor: m.revenueMinor, pct, start };
     start += pct;
     return slice;
@@ -550,7 +560,7 @@ export function PayGaugeCard({
       <div className="rst-gauge">
         <svg viewBox="0 0 120 66" aria-hidden="true" focusable="false">
           <path className="rst-gauge-track" d="M10 60 A50 50 0 0 1 110 60" pathLength={100} />
-          {slices.map((sl, i) => (
+          {slices.filter((sl) => sl.minor > 0).map((sl, i) => (
             <path
               key={sl.mode}
               className={`rst-gauge-arc is-${i}`}
@@ -562,8 +572,8 @@ export function PayGaugeCard({
           ))}
         </svg>
         <div className="rst-gauge-mid">
-          <strong>{top.pct}%</strong>
-          <span>{nameOf(top.mode)}</span>
+          {top.minor > 0 ? <strong>{top.pct}%</strong> : null}
+          <span>{top.minor > 0 ? nameOf(top.mode) : empty}</span>
         </div>
       </div>
       <ul className="rst-gauge-legend">

@@ -284,6 +284,11 @@ button.pss-count strong {
   margin-top: var(--sp-1);
 }
 
+/* QA, 29 Dec 2026 — a long size name ("Extra long 46 inch") wraps beside its count; unshrunk, it pushed + off a 344px screen. */
+.prd-new-counts .pss-size {
+  flex: 0 1 auto;
+}
+
 .prd-new-count-step {
   margin-left: auto;
   gap: var(--sp-1);
@@ -306,6 +311,7 @@ button.pss-count strong {
   font-size: var(--fs-3);
   font-weight: 600;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .prd-new-counts-total {

@@ -49,7 +49,7 @@ import {
 import { AutopayRenewalNotice } from '../AutopayRenewalNotice';
 import { BookingSummary } from '../BookingSummary';
 import { DaySummarySheet } from './DaySummarySheet';
-import { MoneyHero } from './MoneyHero';
+import { anyWay, MoneyHero } from './MoneyHero';
 import { BranchCarousel } from './BranchCarousel';
 import { AttentionList, Avatar, avatarKey, BookingRows, Card, CardError, DarkStatCard, HomeHeader, PageHead, PayGaugeCard, paySlicesOf, QuickTiles, rupees, Segmented, SegmentCards, WeekBarsCard } from './parts';
 import { RightNow } from './RightNow';
@@ -793,7 +793,7 @@ export function OwnerHome(p: OwnerHomeProps) {
                   </div>
                 ) : null}
               </div>
-              {data?.money.byPaymentMode && data.money.byPaymentMode.length > 0 && (data.money.revenueMinor ?? 0) > 0 ? (
+              {data && anyWay(data.money.byPaymentMode) ? (
                 <div className="rst-kpi-modes" role="group" aria-label={t.howPaid}>
                   {[...data.money.byPaymentMode]
                     .sort((a, b) => b.revenueMinor - a.revenueMinor)
