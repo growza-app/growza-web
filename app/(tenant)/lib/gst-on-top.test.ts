@@ -80,3 +80,16 @@ it('the till keeps a bill at its own prices only where GST is known to be in the
   expect(words('en')).toBe('No answer, so the GST on this bill is not known. Nothing was saved. Check the internet and tap "Try again".');
   expect(words('hi')).toBe('जवाब नहीं मिला, इसलिए इस बिल का GST पता नहीं है। कुछ सेव नहीं हुआ। इंटरनेट देखें और "फिर कोशिश करें" दबाएँ।');
 });
+
+it('a full phone: the old rule never stays in the place of the new one', async () => {
+  const till = await load();
+  till.rememberGst('mg', false);
+  const set = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
+    throw new Error('QuotaExceededError');
+  });
+  till.rememberGst('mg', true);
+  expect(till.gstOnTop('mg'), 'not known, never the old "no"').toBeNull();
+  set.mockRestore();
+  till.rememberGst('mg', true);
+  expect(till.gstOnTop('mg')).toBe(true);
+});

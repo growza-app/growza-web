@@ -5,7 +5,10 @@ import { readLocal, writeLocal } from './offline-bills';
  * setting, not the bill's, so the device remembers what it heard last, for when there is no internet too: a bill whose own quote is late may be kept at its own prices only where GST is in them.
  */
 const keyOf = (branch: string) => `growza.till.gstOnTop.${branch}`;
-export const rememberGst = (branch: string, onTop: boolean): void => void writeLocal(keyOf(branch), onTop ? 'yes' : 'no');
+/** On a full phone the new word cannot take the place of the old one, so the old one goes: not known is safe, an old "no" is not. */
+export function rememberGst(branch: string, onTop: boolean): void {
+  if (!writeLocal(keyOf(branch), onTop ? 'yes' : 'no')) writeLocal(keyOf(branch), null);
+}
 /** From `/me`; an older API does not say it. */
 export const rememberGstOf = (branches?: ReadonlyArray<{ id: string; taxOnTop?: boolean }>): void =>
   branches?.forEach((b) => b.taxOnTop !== undefined && rememberGst(b.id, b.taxOnTop));
