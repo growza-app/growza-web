@@ -62,6 +62,7 @@ export function PaymentsReport() {
                           {[
                             ...ways.map((m) => `${p(`mode.${m}`)} ${f.money(x.received[m] ?? 0)}`),
                             ...(x.refundedMinor > 0 ? [p('dayRefund', { value: f.money(x.refundedMinor) })] : []),
+                            ...((x.lateCashMinor ?? 0) > 0 ? [p('lateCash', { value: f.money(x.lateCashMinor!) })] : []),
                           ].join(' · ')}
                         </p>
                       ) : null}

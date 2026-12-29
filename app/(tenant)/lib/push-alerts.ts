@@ -7,7 +7,7 @@
  */
 
 /** The kinds, in the order the screen lists them. Mirrors the API's `ALERT_KINDS`. */
-export const ALERT_KINDS = ['booking.new', 'booking.cancelled', 'walkin.waiting', 'day.summary', 'offline.flagged'] as const;
+export const ALERT_KINDS = ['booking.new', 'booking.cancelled', 'walkin.waiting', 'day.summary', 'offline.flagged', 'till.unseen'] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 
 /**
@@ -43,6 +43,7 @@ export const ALERT_MESSAGE_KEY = {
   'walkin.waiting': 'walkinWaiting',
   'day.summary': 'daySummary',
   'offline.flagged': 'offlineFlagged',
+  'till.unseen': 'tillUnseen',
 } as const satisfies Record<AlertKind, string>;
 
 /** True when the page is running as an installed app rather than in a browser tab. */

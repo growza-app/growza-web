@@ -60,6 +60,8 @@ const ALWAYS_OPEN: ReadonlySet<string> = new Set(['/help']);
 export const SHOP_REPORT_SCREENS: readonly string[] = ['/stock/channels', '/stock/sellers', '/orders/returns', '/orders/refunds'];
 /** Jira GRW-798 — bills taken offline that need checking, in every kind of business: the owner's and the manager's, or a role's that may change Reports. */
 const NEEDS_CHECKING = '/reports/needs-checking';
+/** Jira GRW-799 — the tills and what each still holds: whoever may change Reports, as the API has it, and may open Settings, where it is. */
+const TILLS = '/settings/tills';
 const isShopReportScreen = (href: string) => SHOP_REPORT_SCREENS.some((p) => href === p || href.startsWith(`${p}/`));
 
 export const PAGE_OF_HREF: ReadonlyArray<readonly [string, keyof PageGrid]> = [
@@ -98,6 +100,7 @@ export const PAGE_OF_HREF: ReadonlyArray<readonly [string, keyof PageGrid]> = [
   ['/providers', 'staff'],
   ['/attendance', 'attendance'],
   ['/reports', 'reports'],
+  [TILLS, 'reports'],
   ['/settings', 'settings'],
 ];
 
@@ -114,6 +117,7 @@ const ALSO_NEEDS: ReadonlyArray<readonly [string, keyof PageGrid]> = [
   ['/orders', 'reports'],
   ['/sales', 'reports'],
   ['/products/sell', 'services'],
+  [TILLS, 'settings'],
 ];
 
 /** Jira GRW-723 — everything a waiter is offered. Home sends them to the room (`app/(tenant)/page.tsx`). */
@@ -137,7 +141,7 @@ const OWNER_ONLY_HREF: readonly string[] = ['/settings/billing', '/settings/bran
 // Jira GRW-775 — and a shop's Stock › Suppliers, for the same reason (the API's grid asks Change on Stock for the read).
 // Jira GRW-776 — and its Deliveries: what was paid for what came in.
 // Jira GRW-778 — and its Orders to suppliers (the API's grid asks Change on Stock for the read).
-const NEEDS_CHANGE_TO_OPEN: readonly string[] = ['/products/sell', '/orders/new', '/pos', '/appointments/new', '/try-whatsapp', '/inventory/suppliers', '/stock/suppliers', '/stock/deliveries', '/stock/orders', '/stock/to-pay', NEEDS_CHECKING];
+const NEEDS_CHANGE_TO_OPEN: readonly string[] = ['/products/sell', '/orders/new', '/pos', '/appointments/new', '/try-whatsapp', '/inventory/suppliers', '/stock/suppliers', '/stock/deliveries', '/stock/orders', '/stock/to-pay', NEEDS_CHECKING, TILLS];
 
 /**
  * QA, 29 Dec 2026 — a product's Set up sizes, Marketplace codes and Choices are forms too: a front desk that may only look at the shelf opened them

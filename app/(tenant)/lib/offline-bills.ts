@@ -58,7 +58,7 @@ const UNSAVED = 'growza.till.unsaved';
 const LASTING = 'growza.till.lasting';
 const OPEN_LIMIT_MS = 3_000;
 const TX_LIMIT_MS = 5_000;
-const LOW_SPACE_BYTES = 5 * 1024 * 1024;
+export const LOW_SPACE_BYTES = 5 * 1024 * 1024;
 const DAY_MS = 86_400_000;
 
 const DEVICE_KEY = 'growza.till.device';
@@ -738,14 +738,28 @@ export async function askToLast(): Promise<void> {
 const installed = (): boolean =>
   window.matchMedia?.('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 
-/** FR-8 — under 5 MB free; and whether the browser said that it may clear what waits (never of the app on the home screen). */
-export async function health(): Promise<{ lowSpace: boolean; mayClear: boolean }> {
-  let lowSpace = false;
+export async function freeSpace(): Promise<number | null> {
   try {
     const { quota, usage } = await navigator.storage.estimate();
-    lowSpace = quota !== undefined && quota - (usage ?? 0) < LOW_SPACE_BYTES;
+    return quota === undefined ? null : Math.max(0, quota - (usage ?? 0));
   } catch {
-    // Unknown is not low.
+    return null;
   }
-  return { lowSpace, mayClear: readLocal(LASTING) === 'no' && !installed() };
+}
+/**
+ * Jira GRW-799 — the last number this till gave on each day, by its letter. Null when nobody can say: the store does not answer, or a
+ * write that failed may still have to give its number back.
+ */
+export async function lastTokens(branch: string, letter: string): Promise<Array<{ day: string; given: number }> | null> {
+  if (readUnsaved().size > 0) return null;
+  return run(['counters'], 'readonly', async (tx) =>
+    (await all<Counter>(tx, 'counters')).filter((c) => c.branch === branch && c.letter === letter && c.n > 0).map((c) => ({ day: c.day, given: c.n })),
+  ).catch(() => null);
+}
+
+/** FR-8 — under 5 MB free; and whether the browser said that it may clear what waits (never of the app on the home screen). */
+export async function health(): Promise<{ lowSpace: boolean; mayClear: boolean }> {
+  const free = await freeSpace();
+  // Unknown is not low.
+  return { lowSpace: free !== null && free < LOW_SPACE_BYTES, mayClear: readLocal(LASTING) === 'no' && !installed() };
 }

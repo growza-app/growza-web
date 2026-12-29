@@ -6,6 +6,7 @@ import { localiseApiMessage } from '../../lib/api-messages';
 import type { HomeCopy } from '../../lib/home-copy';
 import { GivenAwayCard } from './GivenAwayCard';
 import { CashDrawerCard } from './CashDrawer';
+import { TillsLine } from '../TillsLine';
 import { channelWordOf, rupees } from './parts';
 
 /**
@@ -32,6 +33,8 @@ export function ShopDayBody({ t, data, onOpenBranch }: { t: HomeCopy; data: Shop
           </span>
         </div>
       </section>
+
+      <TillsLine waiting={data.waitingOnTills} />
 
       {/* The split, directly under the total it splits — the rule the diary sheet follows (Jira GRW-450). */}
       {data.branches && data.branches.length > 0 ? (
@@ -62,7 +65,7 @@ export function ShopDayBody({ t, data, onOpenBranch }: { t: HomeCopy; data: Shop
       <GivenAwayCard t={t} givenAway={data.givenAway} />
 
       {/* And the cash that should be in the till, which the split below cannot say. */}
-      <CashDrawerCard t={t} cashDrawer={data.cashDrawer} />
+      <CashDrawerCard t={t} cashDrawer={data.cashDrawer} waiting={data.waitingOnTills} />
 
       {data.byChannel.length > 0 ? (
         <section className="hm-card">

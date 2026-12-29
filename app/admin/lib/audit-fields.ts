@@ -181,6 +181,7 @@ const ACTION_LABELS: Record<string, string> = {
   // Jira GRW-798 — a bill taken offline: looked at, or removed when nobody could save it.
   'offline.flag_checked': 'Offline bill checked',
   'offline.bill_removed': 'Offline bill removed',
+  'till.changed': 'Till named, or marked as lost or found',
   // Jira GRW-788 — a batch held off the till and released, and the bills that took one downloaded.
   'stock.batch_held': 'Batch put on hold',
   'stock.batch_released': 'Batch released from hold',

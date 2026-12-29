@@ -44,6 +44,8 @@ const isInventoryReport = (pathname: string) => matches(pathname, '/inventory/re
  */
 /* Jira GRW-647 — Phone alerts is here too: it sets up one PERSON's phone, which no branch owns a part of. */
 const WHOLE_BUSINESS = ['/settings/business', '/settings/branches', '/settings/payments', '/settings/report-access', '/settings/roles', '/settings/billing', '/settings/channels', '/settings/alerts', '/settings/rewards', '/settings/tables',
+  // Jira GRW-799 — every till this sign-in sees, each with its branch.
+  '/settings/tills',
   // Jira GRW-733 — Kitchen stations, like Tables: one screen with its own branch picker, the header picks nothing.
   '/settings/kitchen-stations',
   // Jira GRW-735 — Coupons and offers: each branch's own, with its own picker.

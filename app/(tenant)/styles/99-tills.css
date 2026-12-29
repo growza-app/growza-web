@@ -1,0 +1,32 @@
+/* Jira GRW-799 — the tills. The cards and the line are those of Needs checking (99-needs-checking.css). */
+.tl-seen {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.tl-seen.is-online {
+  color: var(--accent-deep);
+  font-weight: 600;
+}
+.tl-holds {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* Inside a page the page itself keeps the space around it. */
+.tl-line {
+  flex: none;
+  margin: 0;
+}
+.hm-sheet-grid > .tl-line {
+  grid-column: 1 / -1;
+}
+.hm-card > .tl-line {
+  margin-top: var(--sp-2);
+}
+.nc-reason input {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  /* iOS zooms into a field of less. */
+  font-size: 16px;
+}

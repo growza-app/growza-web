@@ -412,7 +412,7 @@ export function PayFlow({
   }, [branchKnown, typesHere, tablesHere, orderTab]);
   // Jira GRW-716 — this till's letter while online. What it kept offline is sent by the shell (Jira GRW-797).
   const tillBranches = useMemo(() => (session?.branches ?? []).map((b) => b.id), [session?.branches]);
-  useOfflineTill(productsOnly ? location : null);
+  useOfflineTill(productsOnly ? location : null, session?.branches?.find((b) => b.id === location)?.name ?? null);
   const branchName = (session?.branches?.length ?? 0) > 1 ? (session?.branches?.find((b) => b.id === location)?.name ?? null) : null;
   /*
    * The QR to hold up here, if the owner has uploaded one (owner, 2026-10-11).

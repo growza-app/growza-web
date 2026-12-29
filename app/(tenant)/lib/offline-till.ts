@@ -4,9 +4,10 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { AnswerTooLateError } from './answer-limit';
 import { api, ApiError } from './api';
 import type { StoredBill } from './offline-bill-check';
-import { allowBackground, askToLast, catchUp, deviceKey, dismissNotice, health, list, markRefused, markWaiting, readLocal, removeRefused, tidy, watch, writeLocal, type BillList } from './offline-bills';
+import { allowBackground, askToLast, catchUp, deviceKey, dismissNotice, health, list, markRefused, markWaiting, removeRefused, tidy, watch, type BillList } from './offline-bills';
 import { billWhole, givenOver, isHeld, maySend, nextLook, onSending, RESEND_MS, sendingNow, sendKept, type Sender, type Sending } from './offline-sender';
 import { KEPT_SENT_EVENT } from './orders-changed';
+import { keepLetter, tillBranchName, tillLeft, tillLetter, tillUp, useTillReports } from './till-report';
 
 /**
  * Jira GRW-716 — the till keeps billing when the internet drops.
@@ -25,13 +26,7 @@ import { KEPT_SENT_EVENT } from './orders-changed';
  * offline, never that it breaks.
  */
 
-export { deviceKey };
-const letterKey = (branch: string) => `growza.till.letter.${branch}`;
-
-export function tillLetter(branch: string): string | null {
-  const l = readLocal(letterKey(branch));
-  return l && /^[A-Z]{1,2}$/.test(l) ? l : null;
-}
+export { deviceKey, tillBranchName, tillLetter };
 
 /**
  * Did this request never reach the API? A fetch that could not connect throws a TypeError; a proxy in front of the API
@@ -203,6 +198,7 @@ export function useSendKept({ tenantId, branches, userId, heldTo }: Sender): voi
   const online = useOnline();
   const { bills, damaged } = useHeldTill();
   const key = branches.join(',');
+  useTillReports({ tenantId, userId, heldTo, branches }, online, bills);
   const waits = bills.filter((b) => b.state === 'waiting' && maySend(b, { tenantId, userId, heldTo, branches }));
   // Jira GRW-798 — or a record that cannot be read is to be given to the server, or one it has may have been removed there.
   const waiting = waits.length > 0 || bills.some((b) => givenOver(b) && maySend(b, { tenantId, userId, heldTo, branches })) || damaged.some(({ toGive, branch, tenantId: of }) => toGive && branch && maySend({ tenantId: of, branch }, { tenantId, userId, heldTo, branches }));
@@ -238,7 +234,7 @@ const SYNC_TAG = 'growza-till-send';
 /**
  * Mounted once on the till: asks for this till's letter whenever it is online. What it keeps is sent by the shell (`useSendKept`).
  */
-export function useOfflineTill(branch: string | null): void {
+export function useOfflineTill(branch: string | null, name: string | null): void {
   const online = useOnline();
   const waiting = useOfflineOrders().some((i) => i.state === 'waiting');
   useEffect(() => {
@@ -250,14 +246,20 @@ export function useOfflineTill(branch: string | null): void {
       .registerTill(branch, device)
       .then((r) => {
         if (gone) return;
-        writeLocal(letterKey(branch), r.letter);
+        keepLetter(branch, r.letter, name);
+        tillUp(branch); // it can say what it holds only now
         void askToLast().then(refresh);
       })
       .catch(() => undefined);
     return () => {
       gone = true;
     };
-  }, [online, branch]);
+  }, [online, branch, name]);
+  useEffect(() => {
+    if (!branch) return;
+    tillUp(branch);
+    return () => tillLeft(branch);
+  }, [branch]);
   // L1 (owner, 2026-11-17) — orders not yet sent live only in this browser: closing or reloading the tab asks first.
   useEffect(() => {
     if (!waiting) return;

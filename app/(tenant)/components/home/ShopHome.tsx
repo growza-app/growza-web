@@ -18,6 +18,7 @@ import type {
 } from '../../lib/api-types';
 import { homeCopy } from '../../lib/home-copy';
 import { DaySummarySheet } from './DaySummarySheet';
+import { TillsLine } from '../TillsLine';
 import { phoneWindow, type PhonePeriod } from '../../lib/phone-window';
 import { canSee, canSeeRevenue, type MemberRole } from '../../lib/nav-policy';
 import { ordersHref } from '../../lib/orders-filter';
@@ -1278,6 +1279,7 @@ export function ShopHome({
           </Card>
         ) : (
           <>
+            <TillsLine waiting={data?.waitingOnTills} />
             {/* Top Toolbar (Desktop Command Center period switch & quick primary actions) */}
             {showToolbar ? (
             <div className="hm-toolbar shp-desk-toolbar">

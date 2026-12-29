@@ -1,3 +1,4 @@
+import type { WaitingOnTills } from './tills';
 /**
  * Jira GRW-222 — the shapes `/api/v1/home` and `/api/v1/home/day-summary` send.
  *
@@ -15,6 +16,8 @@ export interface PaymentModeSlice {
 }
 
 export interface HomeOverview {
+  /** Jira GRW-799 — bills these figures lack. */
+  waitingOnTills?: WaitingOnTills;
   locationId: string | null;
   timezone: string;
   money: {
@@ -78,6 +81,8 @@ export interface CashDrawerFigure {
 }
 
 export interface ShopDaySummary {
+  /** Jira GRW-799 — bills these figures lack. */
+  waitingOnTills?: WaitingOnTills;
   kind: 'shop';
   date: string;
   locationId: string | null;
@@ -97,6 +102,8 @@ export interface ShopDaySummary {
 }
 
 export interface DaySummary {
+  /** Jira GRW-799 — bills these figures lack. */
+  waitingOnTills?: WaitingOnTills;
   kind?: 'diary';
   date: string;
   locationId: string | null;

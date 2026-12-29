@@ -500,6 +500,10 @@
       "billOffers": {
         "label": "Coupons and offers",
         "sub": "Coupon codes and buy one, get one"
+      },
+      "tills": {
+        "label": "Tills",
+        "sub": "When each till was last seen, and its waiting bills"
       }
     }
   },
@@ -975,6 +979,10 @@
       "offlineFlagged": {
         "title": "Bills need checking",
         "hint": "One phone sent many bills in a day that do not match"
+      },
+      "tillUnseen": {
+        "title": "A till is away with bills",
+        "hint": "A till with waiting bills was not seen for 24 hours"
       }
     },
     "deviceOn": "This phone will get them.",
@@ -4001,7 +4009,6 @@
       "removeSavedBody": "An earlier version of this bill is already saved. Before you remove this one, compare it in {menu}. Then bill only the difference, not the whole bill.",
       "alreadySaved": "This bill is already saved as No. {no}. Do not bill it again.",
       "waitsFor": "{n, plural, one {# bill} other {# bills}} cannot be sent yet: {reason}",
-      "elsewhere": "{n, plural, one {# bill is} other {# bills are}} from a branch you do not work at, so {n, plural, one {it is} other {they are}} not sent from your sign-in. Ask the owner, or somebody of that branch, to sign in here.",
       "nextTry": "{n, plural, one {# bill is} other {# bills are}} waiting. Next try at {time}.",
       "signIn": "Sign in to send {n, plural, one {# waiting bill} other {# waiting bills}}.",
       "signInGo": "Sign in",
@@ -4020,7 +4027,14 @@
       "removedTitle": "Removed bills",
       "otherRemoved": "Another bill with this number was removed. This one is not the same, so it stays here. Show it to the owner.",
       "ownerRemoves": "The owner must remove this bill. They now see it under Needs checking.",
-      "ownerMustRemove": "The owner must remove this bill."
+      "ownerMustRemove": "The owner must remove this bill.",
+      "elsewhere": "{n, plural, one {# bill of {branch} waits} other {# bills of {branch} wait}}. Sign in with a login for {branch}.",
+      "elsewhereUnnamed": "{n, plural, one {# bill of another branch waits} other {# bills of another branch wait}}. Sign in with a login for that branch.",
+      "cannotBill": "{n, plural, one {# bill of {branch} waits} other {# bills of {branch} wait}}. Sign in with a login that takes payments.",
+      "cannotBillUnnamed": "{n, plural, one {# bill waits} other {# bills wait}}. Sign in with a login that takes payments.",
+      "switchedOff": "{n, plural, one {# bill of {branch} waits. It} other {# bills of {branch} wait. They}} can be sent when your Growza plan is active again.",
+      "switchedOffUnnamed": "{n, plural, one {# bill waits. It} other {# bills wait. They}} can be sent when your Growza plan is active again.",
+      "inAll": "{total} in all."
     },
     "choices": {
       "close": "Close",
@@ -7616,7 +7630,8 @@
         "upi": "UPI",
         "bank": "Bank",
         "cheque": "Cheque"
-      }
+      },
+      "lateCash": "changed by late bills: +{value}"
     },
     "foodCost": {
       "title": "Food cost",
@@ -9308,7 +9323,8 @@
       "expired_sold": "{n, plural, one {# piece was past its date when it was sold.} other {# pieces were past their date when they were sold.}}",
       "expired_held": "{n, plural, one {# piece was from a batch that is on hold.} other {# pieces were from a batch that is on hold.}}",
       "expired_or_held": "{n} pieces were past their date, or from a batch that is on hold.",
-      "clock_before_till": "The time on this bill is before this till was set up. We used the time the bill reached us: {received}."
+      "clock_before_till": "The time on this bill is before this till was set up. We used the time the bill reached us: {received}.",
+      "till_lost": "This bill came from a till that is marked as lost."
     },
     "takenBy": "Taken by {name}",
     "sentBy": "Sent by {name}",
@@ -9343,5 +9359,57 @@
     "checkedTitle": "Checked bills",
     "notSavedIntro": "These bills were taken with no internet, and we could not save them. They are not in your sales. If the customer paid, bill it again.",
     "savedAsIntro": "These bills are in your sales, but the till had something else. Compare the two."
+  },
+  "tills": {
+    "till": "Till {letter}",
+    "named": "{name} ({letter})",
+    "ofBranch": "{till} · {branch}",
+    "waiting": "{n, plural, one {{till} has # bill} other {{till} has # bills}} ({amount}) not in these figures.",
+    "waitingMany": "{tills} tills have {n} bills ({amount}) not in these figures.",
+    "silent": "{till} was last online at {time}. It may hold more bills.",
+    "silentDay": "{till} was last online at {time} on {day}. It may hold more bills.",
+    "silentMany": "{tills} tills are offline. They may hold more bills.",
+    "see": "See tills",
+    "title": "Tills",
+    "intro": "A till is a phone or computer that takes bills. While it is online it tells us what it still holds.",
+    "none": "No tills yet.",
+    "noneHint": "A till comes here when somebody opens it to take a bill.",
+    "loading": "Loading tills",
+    "loadError": "We could not load the tills. Try again.",
+    "retry": "Try again",
+    "online": "Online now",
+    "lastSeen": "Last seen {time}",
+    "lastSeenDay": "Last seen {time}, {day}",
+    "holds": "{n, plural, one {# bill} other {# bills}} waiting ({amount})",
+    "holdsNone": "No bills waiting",
+    "mayHold": "It may hold bills we do not know of.",
+    "neverSaid": "This till has not told us what it holds yet. Open it once with internet.",
+    "oldest": "The oldest is from {when}",
+    "refused": "{n, plural, one {# bill needs help on the till} other {# bills need help on the till}}",
+    "damaged": "{n, plural, one {# bill} other {# bills}} could not be read",
+    "usedBy": "Last used by {name}",
+    "app": "App {version}",
+    "full": "This phone is almost full.",
+    "gap": "{day}: {till} gave {given, plural, one {# token} other {# tokens}}, {arrived} arrived.",
+    "gapWhich": "Not arrived: {tokens}",
+    "gapMore": "{tokens} and {n} more",
+    "gapHeld": "{held, plural, one {# is} other {# are}} still on the till, {missing, plural, one {# is} other {# are}} missing.",
+    "gapHint": "Ask who used this till what happened to these bills.",
+    "rename": "Change name",
+    "renameTitle": "Name of {till}",
+    "renameBody": "A name helps you know which till this is, like “Front counter”.",
+    "nameLabel": "Name",
+    "nameHint": "1 to 30 letters. Leave it empty to use only the letter.",
+    "save": "Save",
+    "cancel": "Cancel",
+    "markLost": "Mark as lost",
+    "lostTitle": "Mark {till} as lost?",
+    "lostBody": "Bills that still come from it are saved, and marked for you to check. No other till gets its letter for 90 days.",
+    "noteLabel": "Note",
+    "noteHint": "Where was it last? Up to 200 letters.",
+    "found": "It is found",
+    "lost": "Marked as lost, {day}",
+    "lostBy": "Marked as lost by {name}, {day}",
+    "failed": "That was not saved. Check the internet, then try again."
   }
 }

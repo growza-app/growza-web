@@ -233,6 +233,8 @@ import type {
   StockSupplier, SupplierPage, SupplierAccount, SendBack, SendBackReason, ToPayPage, ClearedBill, SupplierPaymentRow, SupplierPayMode, SupplierOrderPage, SupplierOrderDetail, SupplierOrderEdit, SupplierOrderState, DeliveryPage, DeliveryDetail, DeliveryInput, CostHistory, RememberedPack, PurchaseSummary, PurchaseDetail, PurchaseInput, WasteReason, MaterialMovement, StockCount, FinishedCount,
   BuyList, PriceTrend, DishCost, FoodCostReportPage, StockLossReportPage, RecipeCostDish, MadeBarcodes, PriceBatch, BillEditState, NeedsChecking } from './api-types';
 import type { DaySummary, HomeOverview, HomePeriod, QueueEntry, ShopDaySummary, TokenBoard } from './home-types';
+import type { TillReport, TillRow } from './tills';
+export type { TillReport };
 import type { BranchSettings } from './branch-types';
 
 /** Where a business stands on payment QRs: the business-wide one, and each branch's own. */
@@ -2170,6 +2172,12 @@ export const api = {
     post<{ removedAt: string; removedBy: string | null; was?: HeldBill }>(`/api/v1/offline/not-saved/${key}/remove`, input),
   /** Jira GRW-716 — this till's letter at its branch, so it can keep billing if the internet drops. */
   registerTill: (location: string, deviceKey: string) => post<{ letter: string }>('/api/v1/till-devices', { location, deviceKey }),
+  /** Jira GRW-799 (FR-1) — what this till still holds. By itself, so signed out takes nobody away. `last`: the page is being closed. */
+  tillReport: (key: string, says: TillReport, last = false) => send<void>('POST', `/api/v1/till-devices/${key}/report`, says, { quiet: true, keepalive: last }),
+  /** Jira GRW-799 (FR-3) — the tills of the branches this sign-in sees. */
+  tills: () => get<{ tills: TillRow[] }>('/api/v1/till-devices'),
+  /** The owner's or that branch's manager's; `lost` the owner's alone. `name` null: it goes by its letter again. */
+  changeTill: (id: string, change: { name?: string | null; lost?: boolean; note?: string }) => patch<{ id: string }>(`/api/v1/till-devices/${id}`, change),
   /**
    * Settle a counter order that was sent to the kitchen queue with payment pending (`paymentMode = null`).
    * Uses `POST /api/v1/counter-sales` with `settleSaleId` so anyone who may ring up a counter sale (including front desk)

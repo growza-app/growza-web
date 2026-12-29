@@ -11,7 +11,8 @@ import { ApiError } from '../lib/api';
 /** Jira GRW-797 — what the bar says while bills wait, on every signed-in page, in both languages. */
 let till: HeldTill;
 let online = true;
-vi.mock('../lib/offline-till', async (real) => ({ ...(await real<object>()), useHeldTill: () => till, useOnline: () => online }));
+let names: Record<string, string> = {};
+vi.mock('../lib/offline-till', async (real) => ({ ...(await real<object>()), useHeldTill: () => till, useOnline: () => online, tillBranchName: (id: string) => names[id] ?? null }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/orders' }));
 import { OfflineTillBar, RefusedBillDialog, tryTime } from './OfflineTillBar';
 import { SessionProvider, useMayBill, type SessionInfo } from './SessionProvider';
@@ -34,6 +35,7 @@ const spoken = (h: string) => words(/<div class="otb-live"[^>]*>(.*?)<\/div>/.ex
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: NOW });
   online = true;
+  names = {};
   till = { bills: [], damaged: [], notices: [], problem: null, unmoved: false, again: false, lowSpace: false, mayClear: false, round: null, signedOut: false, until: null, retryAt: null };
 });
 afterEach(() => vi.useRealTimers());
@@ -179,13 +181,37 @@ describe('what waits and why', () => {
     till.bills = [bill(1, { branch: 'closed', state: 'refused', code: 'invalid_request', reason: 'Pick one of your open branches.' })];
     expect(words(html())).toContain('A01 · ₹100 Pick one of your open branches.');
   });
-  it('a desk held to another branch is told that the bill is not sent, and by whom it can be', () => {
-    till.bills = [bill(1, { branch: 'airport' })];
-    till.heldTo = 'mg';
-    expect(words(html())).toBe('1 bill is from a branch you do not work at, so it is not sent from your sign-in. Ask the owner, or somebody of that branch, to sign in here.');
-    expect(words(html('hi'))).toContain('1 बिल उस ब्रांच का है जहाँ आप काम नहीं करते');
-    till.bills = [bill(1, { branch: 'airport', tenantId: 'other' })];
-    expect(html(), 'another business’s: nothing is said of it').toBe('');
+  // Jira GRW-799 (AC-4) — the story's words, and nobody's name.
+  it('bills of another branch: how many, of which branch, who can send them, and what they come to', () => {
+    names = { s35: 'Sector 35', air: 'Airport' };
+    const body = { customerName: 'Meena Rao', customerPhone: '+919845311101' };
+    till.bills = [bill(1, { branch: 's35', body }), bill(2, { branch: 's35', state: 'refused', reason: 'Meena Rao is blocked', body })];
+    till.heldTo = 's17';
+    expect(html()).toContain('>2 bills of Sector 35 wait. Sign in with a login for Sector 35.<');
+    expect(words(html())).toBe('2 bills of Sector 35 wait. Sign in with a login for Sector 35. ₹200 in all.');
+    expect(html('hi')).toContain('>Sector 35 के 2 बिल रुके हैं। Sector 35 के लॉगिन से साइन इन करें।<');
+    expect(html()).not.toMatch(/Meena|98453/);
+    till.bills = [bill(1, { branch: 's35' }), bill(2, { branch: 'air' })];
+    expect(words(html())).toBe('1 bill of Sector 35 waits. Sign in with a login for Sector 35. ₹100 in all. 1 bill of Airport waits. Sign in with a login for Airport. ₹100 in all.');
+  });
+  it('a branch this phone has no name for; and another business’s, of which nothing is said', () => {
+    till.bills = [bill(1, { branch: 's35' })];
+    till.heldTo = 's17';
+    expect(words(html())).toBe('1 bill of another branch waits. Sign in with a login for that branch. ₹100 in all.');
+    expect(words(html('hi'))).toContain('दूसरी ब्रांच का 1 बिल रुका है।');
+    till.bills = [bill(1, { branch: 's35', tenantId: 'other' })];
+    expect(html()).toBe('');
+  });
+  it('FR-7: a sign-in that takes no payments is told too, and sends nothing', () => {
+    names = { mg: 'MG Road' };
+    till.bills = [bill(1), bill(2, { state: 'refused', reason: 'x' })];
+    const bar = (lang: 'en' | 'hi', more: object) => page(createElement(OfflineTillBar, { shell: true, branch: null, branches: ['mg'], sends: false }), lang, { ...session, ...more } as SessionInfo);
+    expect(words(bar('en', { role: 'staff' }))).toBe('2 bills of MG Road wait. Sign in with a login that takes payments. ₹200 in all.');
+    expect(words(bar('hi', { role: 'staff' }))).toContain('ऐसे लॉगिन से साइन इन करें जो पैसे ले सकता है।');
+    expect(bar('en', { role: 'staff' })).not.toMatch(/<button/);
+    expect(words(bar('en', { writable: false })), 'a business that is switched off').toBe('2 bills of MG Road wait. They can be sent when your Growza plan is active again. ₹200 in all.');
+    online = false;
+    expect(words(bar('en', { role: 'staff' }))).toBe('2 bills of MG Road wait. Sign in with a login that takes payments. ₹200 in all.');
   });
 });
 
@@ -225,7 +251,7 @@ describe('where it is', () => {
   });
   it('in the shell of every signed-in page, once, and never for a support session', () => {
     expect(read('../layout.tsx')).toMatch(/<div className="content-banners">[\s\S]*\{impersonation \? null : <KeptBills \/>\}\s*<\/div>/);
-    expect(read('KeptBills.tsx')).toContain('return useMayBill() ? <Sending /> : null;');
+    expect(read('KeptBills.tsx'), 'only a sign-in that may bill sends, and speaks for the till').toMatch(/return useMayBill\(\) \? <Sending \/> : <Listed \/>;/);
   });
   it('BR-3: only a sign-in that may bill: an owner, a desk; not a cook, a waiter, or a business that is switched off', () => {
     const May = () => String(useMayBill());

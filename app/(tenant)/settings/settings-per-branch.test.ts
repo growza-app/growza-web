@@ -167,7 +167,7 @@ describe('the hub is grouped by task', () => {
   it('in the order the owner agreed, each row in exactly one group', () => {
     const shape = SETTINGS_GROUPS.map((g) => [g.key, g.rows.map((r) => r.key)]);
     expect(shape).toEqual([
-      ['shop', ['profile', 'business', 'branches', 'workingHours', 'bookingSettings', 'notifications', 'checkIn', 'channels']],
+      ['shop', ['profile', 'business', 'branches', 'workingHours', 'bookingSettings', 'notifications', 'checkIn', 'channels', 'tills']],
       ['dining', ['tables', 'kitchenStations']],
       ['money', ['payments', 'gst', 'billOffers', 'rewards']],
       ['team', ['roles', 'reportAccess', 'phoneAlerts']],

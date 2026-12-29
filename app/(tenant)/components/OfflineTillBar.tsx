@@ -8,6 +8,7 @@ import {
   removeOfflineOrder,
   retryOfflineOrder,
   sendOfflineOrders,
+  tillBranchName,
   tillLetter,
   useHeldTill,
   useOnline,
@@ -118,6 +119,7 @@ export function OfflineTillBar({
   branches,
   onReprint,
   shell = false,
+  sends = true,
 }: {
   branch: string | null;
   branches: readonly string[];
@@ -125,6 +127,8 @@ export function OfflineTillBar({
   onReprint?: (saleId: string) => void;
   /** Above any page, by the shell. */
   shell?: boolean;
+  /** Jira GRW-799 (FR-7) — false: this sign-in takes no payments, and only reads what waits here. */
+  sends?: boolean;
 }) {
   const t = useTranslations('payFlow.offline');
   const { customer } = useNouns();
@@ -140,9 +144,11 @@ export function OfflineTillBar({
     return () => count(-1);
   }, [shell]);
   const { till, who } = useSender(branches);
-  const held = till.bills.filter((i) => maySend(i, who));
-  const elsewhere = till.bills.filter((i) => ofBusiness(i, who)).length - held.length;
-  const renamed = till.notices.filter((r) => ofBusiness(r, who));
+  const ours = till.bills.filter((i) => ofBusiness(i, who));
+  const held = sends ? ours.filter((i) => maySend(i, who)) : [];
+  const notMine = ours.filter((i) => !held.includes(i));
+  const elsewhere = notMine.length;
+  const renamed = sends ? till.notices.filter((r) => ofBusiness(r, who)) : [];
   const [removing, setRemoving] = useState<StoredBill | null>(null);
   const [asking, setAsking] = useState(false);
   const [notRemoved, setNotRemoved] = useState<string | null>(null);
@@ -176,10 +182,9 @@ export function OfflineTillBar({
     till.lowSpace ? t('lowSpace') : null,
     waiting > 0 && till.mayClear ? t('mayClear') : null,
     ...reasons,
-    elsewhere > 0 ? t('elsewhere', { n: elsewhere }) : null,
   ].filter((w): w is string => w !== null);
   const open = removing !== null || savedAs !== null;
-  if (!open && online && waiting === 0 && needHelp === 0 && renamed.length === 0 && warnings.length === 0) return null;
+  if (!open && online && waiting === 0 && needHelp === 0 && renamed.length === 0 && warnings.length === 0 && elsewhere === 0) return null;
   if (covered || (!open && shell && waiting === 0 && failed.length === 0 && renamed.length === 0 && elsewhere === 0)) return null;
   const { round } = till;
   // Each of them has its time, or there is one for all (the server's, or nobody answers): when the first is tried.
@@ -187,7 +192,9 @@ export function OfflineTillBar({
   const nextTry = till.until ?? (tries.length > 0 && tries.every((at) => at > Date.now()) ? Math.min(...tries) : till.retryAt);
   const canKeep = branch ? Boolean(tillLetter(branch)) : false;
   const line = !online
-    ? waiting > 0
+    ? waiting === 0 && shell
+      ? null
+      : waiting > 0
       ? t('offlineWaiting', { n: waiting, total: formatMoney(String(waits.reduce((n, i) => n + i.totalMinor, 0))) })
       : till.problem
         ? null
@@ -225,6 +232,23 @@ export function OfflineTillBar({
             <span>{words}</span>
           </p>
         ))}
+        {[...new Set(notMine.map((i) => i.branch))].map((of) => {
+          const those = notMine.filter((i) => i.branch === of);
+          const name = tillBranchName(of) ?? session?.branches?.find((b) => b.id === of)?.name;
+          const why = who.heldTo !== null && of !== who.heldTo ? 'elsewhere' : session?.writable ? 'cannotBill' : 'switchedOff';
+          return (
+            // Jira GRW-799 (AC-4) — how many, of which branch and what they come to; never whose.
+            <p key={of} className="otb-line">
+              <span className="otb-icon" aria-hidden="true">
+                <IconAlert />
+              </span>
+              <span>
+                <span>{name ? t(why, { n: those.length, branch: name }) : t(`${why}Unnamed`, { n: those.length })}</span>{' '}
+                <span className="otb-keep">{t('inAll', { total: formatMoney(String(those.reduce((n, i) => n + i.totalMinor, 0))) })}</span>
+              </span>
+            </p>
+          );
+        })}
         {renamed.length > 0 ? (
           <ul className="otb-failed" aria-label={t(renamed.every((r) => r.removed) ? 'removedTitle' : 'renumberedTitle')}>
             {renamed.map((r) => (

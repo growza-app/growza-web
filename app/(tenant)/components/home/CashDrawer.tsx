@@ -1,5 +1,7 @@
 import type { CashDrawerFigure } from '../../lib/home-types';
 import type { HomeCopy } from '../../lib/home-copy';
+import type { WaitingOnTills } from '../../lib/tills';
+import { TillsLine } from '../TillsLine';
 import { rupees } from './parts';
 
 /**
@@ -28,7 +30,7 @@ export function CashDrawerLine({ t, cashDrawer }: { t: HomeCopy; cashDrawer: Cas
 }
 
 /** The day sheet's card: what came in, what went out, what is left. */
-export function CashDrawerCard({ t, cashDrawer }: { t: HomeCopy; cashDrawer: CashDrawerFigure | undefined }) {
+export function CashDrawerCard({ t, cashDrawer, waiting }: { t: HomeCopy; cashDrawer: CashDrawerFigure | undefined; waiting?: WaitingOnTills }) {
   if (!moving(cashDrawer)) return null;
   return (
     <section className="hm-card">
@@ -70,6 +72,7 @@ export function CashDrawerCard({ t, cashDrawer }: { t: HomeCopy; cashDrawer: Cas
           </span>
         </li>
       </ul>
+      {waiting ? <TillsLine waiting={waiting} /> : null}
     </section>
   );
 }
