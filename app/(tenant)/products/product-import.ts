@@ -643,6 +643,7 @@ export type ProductProblem =
   | 'hsnDigits'
   | 'barcodeSpaces'
   | 'barcodeScientific'
+  | 'nameTooLong'
   | 'tooLong'
   | 'tooLarge'
   | 'stockTooLarge'
@@ -1011,7 +1012,8 @@ export function rowProblem(d: ProductDraft, options: boolean | ReviewOptions = f
     if (options === 2 && (!d.size.trim() || !d.colour.trim())) return 'needsBoth';
     if (options === 1 && d.size.trim() && d.colour.trim() && `${d.size.trim()} / ${d.colour.trim()}`.length > 40) return 'tooLong';
   } else if (addStock && isSized(d.existing) && Number(d.stock) > 0) return 'needsSize';
-  if (d.name.trim().length > NAME_MAX || d.category.trim().length > 60 || d.sku.trim().length > 40 || d.barcode.trim().length > 64 || d.brand.trim().length > 60 || d.supplier.trim().length > 60) return 'tooLong';
+  if (d.name.trim().length > NAME_MAX) return 'nameTooLong';
+  if (d.category.trim().length > 60 || d.sku.trim().length > 40 || d.barcode.trim().length > 64 || d.brand.trim().length > 60 || d.supplier.trim().length > 60) return 'tooLong';
   if ([d.price, d.stock, d.cost, d.lowStock, d.gst].some(isNegative)) return 'negative';
   if (d.price.trim() === '') {
     if (!d.existing && !priceOptional) return 'needsPrice';

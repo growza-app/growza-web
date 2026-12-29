@@ -509,7 +509,7 @@ describe('what blocks a row', () => {
     [{ barcode: '12 34' }, 'barcodeSpaces'],
     [{ barcode: '8.90123E+12' }, 'barcodeScientific'],
     [{ barcode: '8901234567890' }, null],
-    [{ name: 'x'.repeat(121) }, 'tooLong'],
+    [{ name: 'x'.repeat(121) }, 'nameTooLong'],
     [{ sku: 'x'.repeat(41) }, 'tooLong'],
   ];
   it.each(cases)('%j → %s', (over, expected) => {

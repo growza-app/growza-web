@@ -411,7 +411,7 @@ describe('4 — the words of the review and of "Import finished"', () => {
     expect(done(result)).not.toContain('already saved');
     const again = done({ ...result, savedBefore: true });
     expect(again).toContain('This file was already saved the first time you sent it. Nothing was added again now. The first time, it did this:');
-    expect(again).toContain('To add the same counts once more, import the file again.');
+    expect(again).toContain('To add the same counts once more, import the file again after 10 minutes.');
     expect(done({ ...result, savedBefore: true }, 'hi')).toContain(hi.products.import.doneSavedBefore);
     for (const k of ['sentBefore', 'haveItSent', 'haveItSentUncounted', 'doneSavedBefore', 'doneFirstTime', 'doneOnceMore'] as const) expect(hi.products.import[k].replace('{price}', '')).not.toMatch(/[A-Za-z]{2,}/);
   });

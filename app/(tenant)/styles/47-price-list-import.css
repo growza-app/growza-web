@@ -405,6 +405,12 @@
 .rv-name {
   font-weight: 600;
   overflow-wrap: anywhere;
+  /* A cell of thousands of words must not push the next rows off the page. */
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .rv-meta {

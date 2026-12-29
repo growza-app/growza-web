@@ -9,6 +9,8 @@ import { leaveImportedIds } from '../lib/labels-handoff';
 import { useAreas } from '../components/SessionProvider';
 import { csvHeadings, datesNotSaved, datesSent, countsNotOpened, datesWaiting, mappingSummary, needingBarcode, notImported, notImportedCsv, stockNotApplied, type ColumnMap, type Field, type ProductDraft } from './product-import';
 
+/** QA, 2026-12-29 — a cell of 12,000 words was printed in full, and the rows after it were out of reach. */
+const shortName = (name: string) => (name.length > 120 ? `${name.slice(0, 120)}…` : name);
 /** Rows listed by name before the rest are counted; a thousand-row file with a wrong column could skip all of them. */
 const LISTED = 50;
 /** How many sizes whose count was not used are named, one line each, before the rest are counted. */
@@ -179,7 +181,7 @@ export function ImportProductDone({
           <ul className="import-matched">
             {skipped.slice(0, LISTED).map((r) => (
               <li key={r.row}>
-                <span className="import-matched-col">{t('notImportedRow', { row: r.row, name: r.name || t('unnamed') })}</span>
+                <span className="import-matched-col">{t('notImportedRow', { row: r.row, name: shortName(r.name) || t('unnamed') })}</span>
                 <span className="import-matched-becomes">{reasonOf(r)}</span>
               </li>
             ))}
