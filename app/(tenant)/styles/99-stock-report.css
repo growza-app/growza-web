@@ -660,6 +660,20 @@
   font-weight: 600;
   text-decoration: underline;
 }
+/* Black-box QA, 2026-12-29 — a To buy number that may not be saved, said on whatever page is in view (`ToBuyNotice`), in the banners' row. */
+.to-buy-note {
+  padding: var(--sp-2) var(--sp-4);
+  overflow-wrap: anywhere;
+}
+.to-buy-note a.ro-retry {
+  display: inline-flex;
+  align-items: center;
+}
+@media (min-width: 861px) {
+  .to-buy-note {
+    margin: var(--sp-3) var(--page-pad-x) 0;
+  }
+}
 .ro-bar {
   z-index: 2;
   position: sticky;
@@ -694,6 +708,11 @@
 }
 .ro-rule-fields .ro-field {
   align-items: flex-start;
+}
+/* Why a days field is refused wraps under its own field: at 344px the two fields stay side by side, each with its sentence. */
+.ro-rule-field {
+  min-width: 0;
+  max-width: 8.5rem;
 }
 .ro-rule-actions .btn {
   min-height: 2.75rem;

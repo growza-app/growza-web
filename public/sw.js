@@ -29,7 +29,19 @@ const CACHE_VERSION = 'v8';
 const CACHE_NAME = `booking-dashboard-${CACHE_VERSION}`;
 const OFFLINE_URL = '/offline.html';
 
+/**
+ * Blind QA (3), 2026-12-29 — a write never waits for this worker. The `fetch` listener below leaves every write to the browser, but
+ * Chromium still asks it first, and a page that is closing is gone before the answer: a number typed in To buy was never sent on a
+ * reload, on Back or on a typed address (0 of 48 tries; 48 of 48 with this rule, also with the worker asleep). The rule is read by the
+ * browser itself, so the request goes straight out. Safari has no such rule and does not lose the request.
+ */
+const WRITES = ['POST', 'PUT', 'PATCH', 'DELETE'];
+
 self.addEventListener('install', (event) => {
+  if (event.addRoutes) {
+    // A browser that refuses the rule keeps the worker it had before the rule.
+    event.waitUntil(event.addRoutes({ condition: { or: WRITES.map((requestMethod) => ({ requestMethod })) }, source: 'network' }).catch(() => {}));
+  }
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll([OFFLINE_URL])).then(() => self.skipWaiting()),
   );

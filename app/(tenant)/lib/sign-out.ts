@@ -29,17 +29,30 @@ export async function signOut(): Promise<void> {
      * still the right place to be.
      */
   }
-  /*
-   * Security audit 2026-11-14 (#14) — what this tab kept about people goes with the session: the client remembered
-   * on the booking grid (`wa-booking:rememberedCustomer`, a name and a number) and the bills held at the till
-   * (`growza.heldBills.*`, naming guests). On a shared counter tablet the next person to sign in used the same tab.
-   */
+  forgetKept();
+  // A number still in a field of To buy is kept once more as the page closes: this listener, added last, runs after that.
+  window.addEventListener('pagehide', forgetKept);
+  window.location.assign(SIGN_IN_PATH);
+}
+
+/*
+ * Security audit 2026-11-14 (#14) — what this tab kept about people goes with the session: the client remembered
+ * on the booking grid (`wa-booking:rememberedCustomer`, a name and a number) and the bills held at the till
+ * (`growza.heldBills.*`, naming guests). On a shared counter tablet the next person to sign in used the same tab.
+ * Review, 2026-12-29 — and what To buy keeps: the numbers not saved yet, and this device's id (the next number typed makes a new one).
+ */
+const KEPT_IN_THIS_TAB = ['wa-booking:', 'growza.heldBills.', 'growza.toBuyUnsaved.'];
+function forgetKept(): void {
   try {
     for (const key of Object.keys(sessionStorage)) {
-      if (key.startsWith('wa-booking:') || key.startsWith('growza.heldBills.')) sessionStorage.removeItem(key);
+      if (KEPT_IN_THIS_TAB.some((prefix) => key.startsWith(prefix))) sessionStorage.removeItem(key);
     }
   } catch {
     // Storage can be unavailable (a private window, blocked site data); leaving is still right.
   }
-  window.location.assign(SIGN_IN_PATH);
+  try {
+    localStorage.removeItem('growza:order-typed');
+  } catch {
+    // The same.
+  }
 }

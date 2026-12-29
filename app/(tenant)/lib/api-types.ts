@@ -2391,6 +2391,11 @@ export interface ReorderRow {
   locationId?: string;
   supplierId?: string | null;
   supplierName?: string | null;
+  /**
+   * Owner, 2026-12-29 — the product's "Warn me at" line, when this row is at or under it (null: the line is off or not reached).
+   * Such a row is listed even with no sales history, and has no suggestion unless the history gives one. Absent from an older API.
+   */
+  lowAt?: number | null;
   /** The days this order has to cover: what the owner's number is kept against. */
   from: string;
   to: string;
@@ -2399,7 +2404,11 @@ export interface ReorderRow {
 }
 export interface ReorderPage {
   rows: ReorderRow[];
-  totals: { sizes: number; toOrder: number; withoutBasis: number; edited: number; fromRecent?: number };
+  /**
+   * `low` (owner, 2026-12-29): how many products on the list are running low, as the Stock list and Home count it. `sized` (blind
+   * QA, 2026-12-29): how many of the list's rows (`sizes`) are a size of a style; 0 in a shop without sizes. Both absent from an older API.
+   */
+  totals: { sizes: number; toOrder: number; withoutBasis: number; edited: number; fromRecent?: number; low?: number; sized?: number };
   page: number;
   pageSize: number;
 }
@@ -2418,6 +2427,8 @@ export interface ReorderRules {
 export interface ReorderQuery {
   location?: string;
   categoryId?: string;
+  /** Only these rows of the list (2026-12-29); an older API gives the page as it is. */
+  ids?: string[];
   page?: number;
   pageSize?: number;
 }

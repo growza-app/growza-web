@@ -449,6 +449,7 @@ function reorderParams(q: ReorderQuery): string {
   if (q.categoryId) p.set('categoryId', q.categoryId);
   if (q.page !== undefined) p.set('page', String(q.page));
   if (q.pageSize !== undefined) p.set('pageSize', String(q.pageSize));
+  if (q.ids) p.set('ids', q.ids.join(','));
   return p.toString();
 }
 
@@ -480,7 +481,8 @@ function sellersParams(q: SellersQuery): string {
 
 /* ---- Reports (GRW-48) ------------------------------------------------- */
 
-async function send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
+/** `keepalive` (blind QA, 2026-12-29): the request is finished by the browser even when its page is closed while it is on its way. */
+async function send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown, keepalive = false): Promise<T> {
   const res = await apiFetch(`${API_URL}${path}`, {
     method,
     headers: {
@@ -488,6 +490,7 @@ async function send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string
       ...(await authHeaders()),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
+    ...(keepalive ? { keepalive } : {}),
   });
   if (res.status === 409) {
     // Read once: the body is consumed by `extractError`, so it hands back what it parsed (GRW-442).
@@ -578,7 +581,7 @@ const post = <T>(path: string, body: unknown) => send<T>('POST', path, body);
 const patch = <T>(path: string, body: unknown) => send<T>('PATCH', path, body);
 // PUT, not PATCH: an attendance row is identified by (provider, date), so the
 // same request twice has to mean the same thing (GRW-170).
-const put = <T>(path: string, body: unknown) => send<T>('PUT', path, body);
+const put = <T>(path: string, body: unknown, keepalive = false) => send<T>('PUT', path, body, keepalive);
 const del = <T>(path: string) => send<T>('DELETE', path);
 /** Jira GRW-647 — a DELETE that names what to forget in its body: a push endpoint is too long for a query string. */
 const delWith = <T>(path: string, body: unknown) => send<T>('DELETE', path, body);
@@ -1373,13 +1376,13 @@ export const api = {
     getText(`/api/v1/delivery-apps/payout-check/orders.csv?${payoutParams(q)}`),
   /** Jira GRW-633 — what to order before the season, size by size: last year's sales in the same days, less the shelf. */
   reorder: (q: ReorderQuery) => get<ReorderPage>(`/api/v1/reports/reorder?${reorderParams(q)}`),
-  /** Jira GRW-633 — the owner's own number over a suggestion (null clears it). */
-  setReorderOverride: (body: { keyId: string; from: string; to: string; qty: number | null }) => put<{ keyId: string; qty: number | null }>('/api/v1/reports/reorder/override', body),
+  /** Jira GRW-633 — the owner's own number over a suggestion (null clears it). `typed` (2026-12-29): the API keeps the last typed on a device; an older API does not read it. */
+  setReorderOverride: (body: { keyId: string; from: string; to: string; qty: number | null; typed: { on: string; no: number } }) => put<{ keyId: string; qty: number | null }>('/api/v1/reports/reorder/override', body, true),
   /** Jira GRW-633 — each category's lead time and coverage at one branch. */
   reorderRules: (location: string) => get<ReorderRules>(`/api/v1/reports/reorder/rules?location=${encodeURIComponent(location)}`),
   setReorderRule: (body: { categoryId: string; leadDays: number | null; coverDays: number | null }) => put<ReorderRule>('/api/v1/reports/reorder/rules', body),
   /** Jira GRW-633 — the list as a file, with the owner's own numbers; the server writes it. */
-  reorderCsv: async (q: Omit<ReorderQuery, 'page' | 'pageSize'>): Promise<string> => {
+  reorderCsv: async (q: Omit<ReorderQuery, 'page' | 'pageSize' | 'ids'>): Promise<string> => {
     const path = `/api/v1/reports/reorder/export?${reorderParams(q)}`;
     const res = await apiFetch(`${API_URL}${path}`, { cache: 'no-store', headers: await authHeaders() });
     if (!res.ok) throw await apiError(res, path);
