@@ -303,6 +303,7 @@ function OverviewMore({ data, tipCount, onOpen, money, hasTeam }: { data: SalonO
 
 export function SalonSalesTab({ data }: { data: SalonSalesPage }) {
   const t = useTranslations('salonReports');
+  const late = useTranslations('moneyReports.payments');
   const locale = useLocale();
   const money: Money = (m) => rupees(m, locale);
   if (data.averageVisit === null && data.byPayment.length === 0) return <p className="rr-empty">{t('empty')}</p>;
@@ -349,7 +350,7 @@ export function SalonSalesTab({ data }: { data: SalonSalesPage }) {
       <div className="rr-lists">
         <List
           title={t('sales.byPayment')}
-          rows={data.byPayment.filter((p) => p.minor !== 0).slice(0, LIST_SHOWN).map((p) => ({ key: p.mode, name: modeName(p.mode), value: money(p.minor) }))}
+          rows={data.byPayment.filter((p) => p.minor !== 0).slice(0, LIST_SHOWN).map((p) => ({ key: p.mode, name: modeName(p.mode), note: p.mode === 'cash' && (data.lateCashMinor ?? 0) > 0 ? late('lateCash', { value: money(data.lateCashMinor!) }) : null, value: money(p.minor) }))}
         />
       </div>
     </>

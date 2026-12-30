@@ -51,6 +51,7 @@ const FLAGS: Array<[string, Record<string, unknown>, string, string]> = [
   ['late', { receivedAt: '2026-12-29T05:30:00.000Z', counted: [{ productId: 'p', name: 'Bat' }] }, 'Bat. The stock was counted before this bill was sent. Count it again.', 'फिर से गिनें।'],
   ['clock_wrong', { takenAt: '2026-12-29T09:30:00.000Z', receivedAt: '2026-12-29T05:30:00.000Z' }, 'The till’s clock was ahead. We used the time the bill reached us: 29 Dec', 'काउंटर की घड़ी आगे थी।'],
   ['clock_wrong', { takenAt: '2026-12-29T01:30:00.000Z', receivedAt: '2026-12-29T05:30:00.000Z' }, 'The time on this bill is before this till was set up. We used the time the bill reached us: 29 Dec', 'इस बिल का समय इस काउंटर के सेट होने से पहले का है।'],
+  ['till_lost', { lostAt: '2026-12-28T05:30:00.000Z' }, 'This bill came from a till that is marked as lost.', 'जिसे खोया हुआ बताया गया है।'],
   ['customer_missing', {}, 'The customer could not be saved on this bill.', 'इस बिल पर ग्राहक सेव नहीं हो सका।'],
   ['short_stock', { items: [{ name: 'Bat', qty: 1 }] }, 'Bat. Sold 1 more than the stock had. Count this product.', 'स्टॉक से 1 ज़्यादा बिका। इस प्रोडक्ट की गिनती करें।'],
   ['short_stock', { items: [{ name: 'Bat', qty: 1 }, { name: 'Ball', qty: 2 }] }, 'Bat, Ball. Sold 3 more than the stock had. Count these products.', 'स्टॉक से 3 ज़्यादा बिका। इन प्रोडक्ट की गिनती करें।'],

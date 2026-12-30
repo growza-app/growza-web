@@ -13,6 +13,7 @@ import { useNoProvider } from '../../lib/use-no-provider';
 import { branchTag } from '../../lib/day-summary-view';
 import { GivenAwayCard } from './GivenAwayCard';
 import { ShopDayBody } from './ShopDayBody';
+import { TillsLine } from '../TillsLine';
 import { nameOrNumber } from '../../lib/name-or-number';
 
 /**
@@ -121,6 +122,8 @@ export function DaySummarySheet({
                 </span>
               </div>
             </section>
+
+            <TillsLine waiting={data.waitingOnTills} />
 
             {/*
               Jira GRW-450 — the split, directly under the total it splits.

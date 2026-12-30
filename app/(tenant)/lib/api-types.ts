@@ -1910,6 +1910,8 @@ export interface BookingCorrection {
  * omits them, the screen does not hide them.
  */
 export interface ShopHome {
+  /** Jira GRW-799 — bills these figures lack. */
+  waitingOnTills?: import('./tills').WaitingOnTills;
   timezone: string;
   today: { orders: number; takingsMinor?: number; byPaymentMode?: PaymentModeSlice[]; fromAppsMinor?: number; cashDrawer?: { takenMinor: number; refundedMinor: number; inDrawerMinor: number }; refundedMinor?: number; refunds?: number };
   yesterday: { orders: number; takingsMinor?: number };
@@ -2635,6 +2637,8 @@ export interface ByChannelPage {
   channels: ChannelRow[];
   totals: { billedMinor: string; orders: number; returnedOrders: number; previousBilledMinor: string | null; previousSoFarMinor?: string | null; changePct: number | null };
   byPaymentMode?: PaymentModeSlice[];
+  /** Jira GRW-799 (BR-2) — the cash of these days that came with bills after closing. */
+  lateCashMinor?: number;
   trend: Array<{ label: string; startISO: string; endExclusiveISO: string; billedMinor: Record<string, string> }>;
   anyOrders: boolean;
   caveat: string;
@@ -2871,7 +2875,7 @@ export interface PaymentsReportPage {
   window: MoneyWindow;
   totals: { receivedMinor: number; refundedMinor: number; netMinor: number };
   modes: Array<{ mode: MoneyPaymentMode; receivedMinor: number; refundedMinor: number; netMinor: number }>;
-  byDay: Array<{ dateISO: string; received: Partial<Record<MoneyPaymentMode, number>>; refundedMinor: number; netMinor: number }>;
+  byDay: Array<{ dateISO: string; received: Partial<Record<MoneyPaymentMode, number>>; refundedMinor: number; netMinor: number; /** Jira GRW-799 (BR-2) — cash of bills that arrived after the day was over. */ lateCashMinor?: number }>;
   /** Jira GRW-723 — who took the money; a name null when nobody was recorded. Absent from an older API. */
   byPerson?: Array<{ name: string | null; receivedMinor: number; modes: Partial<Record<MoneyPaymentMode, number>> }>;
   /** Jira GRW-724 — of the money in, what was service charge. Absent from an older API. */
@@ -3721,6 +3725,8 @@ export interface RestaurantSalesPage {
   taxMinor: number;
   busyHours: Array<{ hour: number; salesMinor: number; bills: number }>;
   byPayment: Array<{ mode: string; minor: number }>;
+  /** Jira GRW-799 (BR-2) — the cash of these days that came with bills after closing. */
+  lateCashMinor?: number;
   byOrderType: Array<{ type: string; salesMinor: number; bills: number }>;
   byChannel: Array<{ channel: string; salesMinor: number; bills: number }>;
   /** Owner, 2026-11-24 — dine-in Sales ÷ the guests at tables that said how many sat down. Absent from an older API. */
@@ -3870,6 +3876,8 @@ export interface SalonSalesPage {
   refundsMinor: number;
   busyHours: Array<{ hour: number; salesMinor: number; visits: number }>;
   byPayment: Array<{ mode: string; minor: number }>;
+  /** Jira GRW-799 (BR-2) — the cash of these days that came with bills after closing. */
+  lateCashMinor?: number;
 }
 
 export interface SalonServiceRow {

@@ -1,0 +1,91 @@
+/** Jira GRW-799 — the tills, as the API says them. */
+
+/** What a till says it still holds. No name, no phone, no item. */
+export interface TillReport {
+  location: string;
+  waiting: { count: number; amountMinor: number };
+  refused: number;
+  damaged: number;
+  oldestAt: string | null;
+  appVersion: string | null;
+  freeBytes: number | null;
+  /** Its screen is up. */
+  open: boolean;
+  /** By the till's own day: the last bill number it gave, and how many of that day's bills are still here. */
+  tokens: Array<{ day: string; given: number; held: number }>;
+}
+
+export interface TillInLine {
+  letter: string;
+  name: string | null;
+  /** Said only when more than one branch is asked for. */
+  branch: string | null;
+  count: number;
+  amountMinor: number;
+  lastSeenAt: string;
+  timezone: string;
+  /** Why it may hold more than it told of: silent with its screen up, not online on a working day, or seen since and silent about what it holds. */
+  away: 'last_online' | 'not_today' | 'not_said' | null;
+  /** The time to say with `away`. */
+  since: string;
+}
+/** Beside a day's figures: the bills they lack. Absent when no till waits, and for a sign-in that may not see the tills. */
+export interface WaitingOnTills {
+  count: number;
+  amountMinor: number;
+  lastSeenAt: string;
+  tills: TillInLine[];
+}
+
+export interface TokenGap {
+  day: string;
+  given: number;
+  arrived: number;
+  held: number;
+  missing: number;
+  /** Ten at most; none while some are still on the till, for then nobody knows which are which. */
+  tokens: string[];
+}
+export interface TillRow {
+  id: string;
+  letter: string;
+  name: string | null;
+  branch: string;
+  locationId: string;
+  timezone: string;
+  lastUsedBy: string | null;
+  lastSeenAt: string;
+  /** When it last said what it holds; null: never. */
+  saidAt: string | null;
+  /** Null: it never said. */
+  waiting: { count: number; amountMinor: number; oldestAt: string | null } | null;
+  refused: number;
+  damaged: number;
+  appVersion: string | null;
+  freeBytes: number | null;
+  /** It said what it holds in the last few minutes. */
+  online: boolean;
+  lost: { at: string; note: string | null; by: string | null } | null;
+  gaps: TokenGap[];
+}
+
+/** Seen later than this after its last word: it is there, and does not say what it holds. */
+const MUTE_MS = 10 * 60_000;
+export const isMute = (x: Pick<TillRow, 'online' | 'saidAt' | 'lastSeenAt'>): boolean => !x.online && x.saidAt !== null && Date.parse(x.lastSeenAt) - Date.parse(x.saidAt) > MUTE_MS;
+
+/** When a till was last seen, in its branch's own clock: "4:10 pm" (in Hindi "4:10", for "बजे" follows), and the day unless that is today. */
+export function seenAt(iso: string, timeZone: string, locale: string, now = Date.now()): { time: string; day: string | null } {
+  const at = Date.parse(iso);
+  const dayOf = (t: number) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(t);
+  return {
+    time: new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone })
+      .formatToParts(at)
+      .filter((p) => locale !== 'hi' || p.type !== 'dayPeriod')
+      .map((p) => p.value)
+      .join('')
+      .toLowerCase()
+      .replace(/\s/g, ' ')
+      .trim(),
+    day: dayOf(at) === dayOf(now) ? null : new Intl.DateTimeFormat(`${locale}-IN`, { day: 'numeric', month: 'short', timeZone }).format(at),
+  };
+}

@@ -85,6 +85,7 @@ const SCREENS: Readonly<Record<string, Who>> = {
   '/search': 'both',
   '/services': 'diary',
   '/settings': 'both',
+  '/settings/tills': 'both',
   '/settings/billing': 'both',
   '/settings/billing/bills': 'both',
   '/settings/billing/bills/[id]': 'both',

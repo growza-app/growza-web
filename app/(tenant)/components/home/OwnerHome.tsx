@@ -49,6 +49,7 @@ import {
 import { AutopayRenewalNotice } from '../AutopayRenewalNotice';
 import { BookingSummary } from '../BookingSummary';
 import { DaySummarySheet } from './DaySummarySheet';
+import { TillsLine } from '../TillsLine';
 import { anyWay, MoneyHero } from './MoneyHero';
 import { BranchCarousel } from './BranchCarousel';
 import { AttentionList, Avatar, avatarKey, BookingRows, Card, CardError, DarkStatCard, HomeHeader, PageHead, PayGaugeCard, paySlicesOf, QuickTiles, rupees, Segmented, SegmentCards, WeekBarsCard } from './parts';
@@ -689,6 +690,7 @@ export function OwnerHome(p: OwnerHomeProps) {
           </button>
         ) : null}
 
+        <TillsLine waiting={data?.waitingOnTills} />
         <div className="hm-toolbar">
           {/* Jira GRW-313 — the period switch is on this row at every width now: on a phone it sat
               inside the money card, which made the card a row taller. */}

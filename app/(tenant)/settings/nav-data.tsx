@@ -10,6 +10,7 @@ import {
   IconMapPin,
   IconPalette,
   IconPayUpi,
+  IconPos,
   IconShop,
   IconStar,
   IconTable,
@@ -43,6 +44,7 @@ export type SettingsRowKey =
   | 'reportAccess'
   | 'roles'
   | 'channels'
+  | 'tills'
   | 'gst'
   | 'billing'
   | 'account'
@@ -171,6 +173,8 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       { href: '/settings/check-in', key: 'checkIn', icon: IconMapPin, perBranch: true },
       // Jira GRW-641 — which shop's shelves the marketplaces sell from.
       { href: '/settings/channels', key: 'channels', icon: IconShop, shopOnly: true },
+      // Jira GRW-799 — each till, when it was last seen and what it still holds.
+      { href: '/settings/tills', key: 'tills', icon: IconPos },
     ],
   },
   /*
