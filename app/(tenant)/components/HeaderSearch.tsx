@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { leaveTill } from '../lib/no-internet';
 import { useTranslations } from 'next-intl';
 import { IconSearch } from './icons';
 import { useAreas, useLive, useMayUse } from './SessionProvider';
@@ -48,7 +49,7 @@ export function HeaderSearch({ wide = false }: { wide?: boolean }) {
       const el = e.target as HTMLElement | null;
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
       e.preventDefault();
-      router.push('/search');
+      leaveTill(() => router.push('/search'));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

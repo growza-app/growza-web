@@ -3,6 +3,8 @@
  * One write transaction at a time, in the order they were asked for; all of it stored, or none; closed by itself when nothing more is
  * asked. It proves our own logic; the real browser is proven by Playwright.
  *
+ * A database of another name is a disk of its own (Jira GRW-800); `rows` and `poke` say which when it is not the bills'.
+ *
  * `disk` outlives a "tab": two copies of the module on one disk are two tabs, and `crash()` is a page that goes away.
  */
 type Key = string;
@@ -12,6 +14,11 @@ interface Table {
   rows: Map<Key, unknown>;
 }
 type Tables = Map<string, Table>;
+interface Disk {
+  version: number;
+  tables: Tables;
+}
+const BILLS = 'growza-till';
 
 export interface Faults {
   /** `open` never answers, or throws as a browser that blocks storage does. */
@@ -33,7 +40,14 @@ const later = (f: () => void) => setImmediate(f);
 const error = (name: string) => Object.assign(new Error(name), { name });
 
 export class FakeIdb {
-  disk: { version: number; tables: Tables } = { version: 0, tables: new Map() };
+  disk: Disk = { version: 0, tables: new Map() };
+  private others = new Map<string, Disk>();
+  private of(name: string): Disk {
+    if (name === BILLS) return this.disk;
+    const had = this.others.get(name) ?? { version: 0, tables: new Map() };
+    this.others.set(name, had);
+    return had;
+  }
   faults: Faults = { open: null, put: null, commit: false, stall: false, readBack: null, crashAfter: null };
   commits = 0;
   private queue: Tx[] = [];
@@ -44,32 +58,33 @@ export class FakeIdb {
     this.queue = [];
     this.faults.crashAfter = null;
   }
-  rows<T>(store: string): T[] {
-    return [...(this.disk.tables.get(store)?.rows.values() ?? [])].map((v) => copy(v) as T);
+  rows<T>(store: string, name = BILLS): T[] {
+    return [...(this.of(name).tables.get(store)?.rows.values() ?? [])].map((v) => copy(v) as T);
   }
   /** Written past the app: what a damaged record is made with. */
-  poke(store: string, value: Record<string, unknown>): void {
-    const table = this.disk.tables.get(store)!;
+  poke(store: string, value: Record<string, unknown>, name = BILLS): void {
+    const table = this.of(name).tables.get(store)!;
     table.rows.set(keyOf(table, value), value);
   }
 
-  open(_name: string, version?: number) {
+  open(name: string, version?: number) {
+    const disk = this.of(name);
     if (this.faults.open === 'blocked') throw error('SecurityError');
     const request: Record<string, unknown> & { onsuccess?: () => void; onerror?: () => void; onupgradeneeded?: (e: { oldVersion: number }) => void } = {};
     if (this.faults.open === 'hangs') return request;
     later(() => {
-      if (version !== undefined && version < this.disk.version) {
+      if (version !== undefined && version < disk.version) {
         request.error = error('VersionError');
         request.onerror?.();
         return;
       }
-      request.result = this.connection();
-      const had = this.disk.version;
+      request.result = this.connection(disk);
+      const had = disk.version;
       if (had < (version ?? 1)) {
-        this.disk.version = version ?? 1;
-        request.transaction = { abort: () => (this.disk.version = had) };
+        disk.version = version ?? 1;
+        request.transaction = { abort: () => (disk.version = had) };
         request.onupgradeneeded?.({ oldVersion: had });
-        if (this.disk.version === had) {
+        if (disk.version === had) {
           request.error = error('AbortError');
           request.onerror?.();
           return;
@@ -80,16 +95,16 @@ export class FakeIdb {
     return request;
   }
 
-  private connection() {
+  private connection(disk: Disk) {
     let closed = false;
     return {
-      objectStoreNames: { contains: (name: string) => this.disk.tables.has(name) },
+      objectStoreNames: { contains: (name: string) => disk.tables.has(name) },
       createObjectStore: (name: string, o: { keyPath: string | string[]; autoIncrement?: boolean }) =>
-        void this.disk.tables.set(name, { keyPath: o.keyPath, auto: o.autoIncrement ? 0 : null, rows: new Map() }),
+        void disk.tables.set(name, { keyPath: o.keyPath, auto: o.autoIncrement ? 0 : null, rows: new Map() }),
       close: () => (closed = true),
       transaction: (stores: string[], mode: string) => {
         if (closed) throw error('InvalidStateError');
-        const tx = new Tx(this, stores, mode);
+        const tx = new Tx(this, disk, stores, mode);
         this.queue.push(tx);
         this.next();
         return tx;
@@ -121,6 +136,7 @@ class Tx {
 
   constructor(
     private idb: FakeIdb,
+    private disk: Disk,
     private stores: string[],
     private mode: string,
   ) {}
@@ -128,7 +144,7 @@ class Tx {
   start(): void {
     this.running = true;
     for (const s of this.stores) {
-      const t = this.idb.disk.tables.get(s)!;
+      const t = this.disk.tables.get(s)!;
       this.work.set(s, { ...t, rows: new Map(t.rows) });
     }
     later(() => this.step());
@@ -148,7 +164,7 @@ class Tx {
     if (this.idb.faults.commit && this.mode === 'readwrite') return this.fail(error('QuotaExceededError'));
     this.finished = true;
     if (this.mode === 'readwrite') {
-      for (const [s, t] of this.work) this.idb.disk.tables.set(s, t);
+      for (const [s, t] of this.work) this.disk.tables.set(s, t);
       this.idb.commits += 1;
       if (this.idb.faults.crashAfter !== null && (this.idb.faults.crashAfter -= 1) === 0) return this.idb.crash();
     }
@@ -204,6 +220,11 @@ class Tx {
         request((t) => {
           if (this.mode !== 'readwrite') throw error('ReadOnlyError');
           t.rows.delete(JSON.stringify([key].flat()));
+        }),
+      clear: () =>
+        request((t) => {
+          if (this.mode !== 'readwrite') throw error('ReadOnlyError');
+          t.rows.clear();
         }),
     };
   }

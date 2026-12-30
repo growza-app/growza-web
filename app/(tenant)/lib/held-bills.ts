@@ -58,3 +58,15 @@ export function saveHeldBills<T extends { id: string; heldAt: number }>(key: str
     // The browser would not keep it: the bills still work for as long as the till is open.
   }
 }
+
+/*
+ * Jira GRW-800 (FR-7) — the bill on the till now, kept beside the held ones on every change: a reload, or a phone that let the page go,
+ * brings it back. Session storage as they are, and gone with them at sign-out.
+ */
+export const draftKeyOf = (heldKey: string | null): string | null => heldKey && `${PREFIX}draft.${heldKey.slice(PREFIX.length)}`;
+
+/** This page took the place of one with a bill on it: a reload, Back, a tab the phone had closed, or the till opened with no internet. */
+export function pageCameBack(): boolean {
+  const how = (performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined)?.type;
+  return how === 'reload' || how === 'back_forward' || Boolean((document as { wasDiscarded?: boolean }).wasDiscarded) || document.querySelector('meta[name="till-shell"]') !== null;
+}

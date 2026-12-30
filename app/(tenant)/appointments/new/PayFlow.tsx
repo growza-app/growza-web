@@ -67,7 +67,7 @@ import { ChoiceSheet, type DishChoice } from './ChoiceSheet';
 import { useAddonsOn } from '../../components/SessionProvider';
 import { AppOrderNoSheet } from './AppOrderNoSheet';
 import { queueScan, takeScans } from '../../lib/scan-queue';
-import { heldBillsKey, heldStamp, loadHeldBills, saveHeldBills } from '../../lib/held-bills';
+import { draftKeyOf, heldBillsKey, heldStamp, loadHeldBills, pageCameBack, saveHeldBills } from '../../lib/held-bills';
 import { BUZZ, buzz, remember, remembered, setSoundOn, SOUND_EVENT, SOUND_KEY } from '../../lib/pay-feedback';
 import { nextSeedN, seedAfterScans, type SearchSeed } from './scan-seed';
 import { PaymentDone } from '../../components/PaymentDone';
@@ -90,6 +90,9 @@ import { twinWords, waitingTwin } from '../../lib/same-sale';
 import type { StoredBill } from '../../lib/offline-bill-check';
 import { hasLastWord, lostAfter, neverArrived, noAnswer, type LostSend, tillLetter, deviceKey, useAnsweredAs, useOfflineOrders, useOfflineTill, useOnline, type AnsweredSale } from '../../lib/offline-till';
 import { keep } from '../../lib/offline-bills';
+import { leaveTill, setNoAnswer } from '../../lib/no-internet';
+import { refreshWhenFree, setBillOpen } from '../../lib/open-bill';
+import { ASK_AGAIN_MS, copyForTill, SLOW_MS } from '../../lib/till-copy';
 import { OfflineTillBar, RefusedBillDialog } from '../../components/OfflineTillBar';
 import { DiscountSheet } from './DiscountSheet';
 import { freeBillBlock, isFreeBill, shownPercent } from './bill-discount';
@@ -484,6 +487,11 @@ export function PayFlow({
   const products = useMemo(() => withAreaPrices(menuProducts, atTable?.pricing), [menuProducts, atTable?.pricing]);
   const [productsLoaded, setProductsLoaded] = useState(false);
   const [productsFailed, setProductsFailed] = useState(false);
+  /** Jira GRW-712 — see `groupsOf`. */
+  const addonsOn = useAddonsOn();
+  const [addonGroups, setAddonGroups] = useState<{ groups: AddonGroup[]; products: Record<string, string[]> } | null>(null);
+  /** Jira GRW-800 — the products on screen are the ones this device keeps. */
+  const [sellsFromCopy, setSellsFromCopy] = useState(false);
   const [productCategories, setProductCategories] = useState<ProductCategory[]>([]);
   const [productCategory, setProductCategory] = useState<string>(ALL_CATEGORIES);
   const [client, setClient] = useState<Client>({ kind: 'none' });
@@ -663,29 +671,49 @@ export function PayFlow({
     setProductsLoaded(false);
     setProductsFailed(false);
     setProductCategory(ALL_CATEGORIES);
+    /*
+     * Jira GRW-800 — no internet, or none that answers in time: what this device keeps, all three from the one copy, so nothing is half
+     * new. The server's answer, whenever it comes, takes its place.
+     */
+    let arrived = false;
+    const fromCopy = async (): Promise<boolean> => {
+      const copy = productsOnly && location ? await copyForTill(location) : null;
+      if (!copy || gone || arrived) return Boolean(copy);
+      setProducts(copy.products);
+      setProductCategories(copy.categories);
+      if (addonsOn) setAddonGroups(copy.addons);
+      setProductsLoaded(true);
+      setSellsFromCopy(true);
+      return true;
+    };
+    const slow = setTimeout(() => void fromCopy(), SLOW_MS);
     void api
       .products(location)
       .then((rows) => {
         if (!gone) {
+          arrived = true;
           setProducts(rows);
           setProductsLoaded(true);
+          setSellsFromCopy(false);
         }
       })
-      .catch(() => {
+      .catch(async (e: unknown) => {
+        if (neverArrived(e) && (await fromCopy())) return;
         if (!gone) {
           setProducts([]);
           setProductsFailed(true);
           setProductsLoaded(true);
         }
-      });
+      })
+      .finally(() => clearTimeout(slow));
     if (productsOnly && location) {
       void api
         .productCategories(location)
         .then((rows) => {
           if (!gone) setProductCategories(rows);
         })
-        .catch(() => {
-          if (!gone) setProductCategories([]);
+        .catch((e: unknown) => {
+          if (!gone && !neverArrived(e)) setProductCategories([]);
         });
     } else if (productsOnly) {
       setProductCategories([]);
@@ -695,6 +723,7 @@ export function PayFlow({
       setProvidersKnown(true);
       return () => {
         gone = true;
+        clearTimeout(slow);
       };
     }
     void api
@@ -739,8 +768,35 @@ export function PayFlow({
       });
     return () => {
       gone = true;
+      clearTimeout(slow);
     };
-  }, [location, token, wide, visit, productsOnly]);
+  }, [location, token, wide, visit, productsOnly, addonsOn]);
+
+  // Jira GRW-800 (FR-9) — sold from the copy, the till asks again: the internet is back, and it is the normal till, its bill as it was.
+  useEffect(() => {
+    setNoAnswer(sellsFromCopy);
+    if (!sellsFromCopy || !location) return;
+    let gone = false;
+    const again = () => {
+      void Promise.all([api.products(location), api.productCategories(location), addonsOn ? api.addonGroups() : null])
+        .then(([rows, categories, addons]) => {
+          if (gone) return;
+          setProducts(rows);
+          setProductCategories(categories);
+          if (addons) setAddonGroups(addons);
+          setSellsFromCopy(false);
+        })
+        .catch(() => undefined);
+    };
+    const timer = setInterval(again, ASK_AGAIN_MS);
+    window.addEventListener('online', again);
+    return () => {
+      gone = true;
+      clearInterval(timer);
+      window.removeEventListener('online', again);
+      setNoAnswer(false);
+    };
+  }, [sellsFromCopy, location, addonsOn]);
 
   /*
    * Who did it: the booking's own stylist, else the phone's last answer, else the signed-in person's chair.
@@ -1020,8 +1076,6 @@ export function PayFlow({
    * Jira GRW-712 — a dish's add-on groups (Extras, Spice), read once for the till; `choosing` is the dish whose choice sheet is open.
    * A business with no add-ons never asks.
    */
-  const addonsOn = useAddonsOn();
-  const [addonGroups, setAddonGroups] = useState<{ groups: AddonGroup[]; products: Record<string, string[]> } | null>(null);
   const [choosing, setChoosing] = useState<string | null>(null);
   useEffect(() => {
     if (!addonsOn || !productsOnly) return;
@@ -1454,9 +1508,11 @@ export function PayFlow({
   };
   /** The bill on the till that came from Hold, by its key: answered as saved before, it is not the sale of whoever stands here now. */
   const resumedKey = useRef<string | null>(null);
-  const resumeHeldBill = (id: string) => {
+  /** The bill on the till now, for a page that comes back (FR-7, below). */
+  type DraftBill = HeldBill & { discountPct: number | null; firstWay: typeof firstWay; mode: PaymentMode | null; sellAnyway: string[] };
+  const resumeHeldBill = (id: string, draft?: DraftBill) => {
     if (saving) return;
-    const found = heldBills.find((h) => h.id === id);
+    const found = draft ?? heldBills.find((h) => h.id === id);
     if (!found) return;
     // A bill on the till now takes its place: it was dropped without a word.
     setHeldBills((prev) => [...(lines.length > 0 ? [heldNow()] : []), ...prev.filter((h) => h.id !== id)]);
@@ -1498,6 +1554,11 @@ export function PayFlow({
     clearSplit();
     setMissing(null);
     setError(null);
+    if (!draft) return;
+    setDiscountPct(draft.discountPct);
+    setFirstWay(draft.firstWay);
+    setSelectedMode(draft.mode);
+    setSellAnyway(new Set(draft.sellAnyway));
   };
   /** QA 2026-12-29 — a held bill that may already be saved is asked about first, in the same words. */
   const [discarding, setDiscarding] = useState<string | null>(null);
@@ -1962,7 +2023,7 @@ export function PayFlow({
       answeredKey.current = attemptKey;
       dropHeld(attemptKey);
       // Jira GRW-716 — offline there is nothing to read again; the screen refreshes when the order is sent.
-      if (!result.offlineToken) router.refresh();
+      if (!result.offlineToken) (productsOnly ? refreshWhenFree : (r: typeof router) => r.refresh())(router);
       const paidMinor = pending && !taxOnTopNow ? totalMinor : result.paidMinor;
       const stylist = result.schedulableId ? (shownProviders.find((p) => p.id === result.schedulableId)?.displayName ?? null) : null;
       const when = new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', {
@@ -2275,6 +2336,42 @@ export function PayFlow({
     // Only a new branch empties the bill: the rest is this render's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location, token]);
+  /*
+   * Jira GRW-800 (FR-7) — the bill on this till now, kept on every change: a page that came back (`pageCameBack`) shows it as it was, under
+   * its key, so that one sent before the reload is one sale. Not one that waits on Hold already (`parkLost`). Leaving the till, paying,
+   * clearing and holding drop it. After the effect above: the branch remembered arrives a moment late, and empties the bill.
+   */
+  const drafts = productsOnly && !addingTo && session?.phone ? draftKeyOf(heldKey) : null;
+  const draftRead = useRef<string | null>(null);
+  useEffect(() => {
+    if (!drafts || !branch.ready || draftRead.current === drafts) return;
+    // Only for the branch the page opened on: another one chosen starts empty.
+    const first = draftRead.current === null;
+    draftRead.current = drafts;
+    const [draft] = first && pageCameBack() ? loadHeldBills<DraftBill>(drafts) : [];
+    if (draft && !loadHeldBills<HeldBill>(heldKey).some((h) => h.key === draft.key)) resumeHeldBill(draft.id, draft);
+    // Once for each branch, with what this render reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drafts, branch.ready]);
+  const onBillNow = productsOnly && !addingTo && lines.length > 0 && sale === null && step !== 'done';
+  const tillBusy = onBillNow || (productsOnly && sale !== null);
+  useEffect(() => {
+    if (!productsOnly) return;
+    setBillOpen(tillBusy);
+    return () => setBillOpen(false);
+  }, [productsOnly, tillBusy]);
+  const draftReadAt = draftRead.current;
+  useEffect(() => {
+    // Not before it was looked for: the empty bill of a page just opened would take its place.
+    if (!drafts || draftReadAt !== drafts) return;
+    saveHeldBills(drafts, onBillNow ? [{ ...heldNow(), discountPct, firstWay, mode: selectedMode, sellAnyway: [...sellAnyway] } satisfies DraftBill] : []);
+    // What a bill is made of; the rest is this render's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drafts, draftReadAt, onBillNow, lines, client, override, discountPct, orderFrom, appOrderNo, orderTab, atTable, guests, couponCode, firstWay, selectedMode, sellAnyway, attemptKey, lost, refusals]);
+  useEffect(() => {
+    if (!drafts) return;
+    return () => saveHeldBills(drafts, []);
+  }, [drafts]);
 
   const guestOptional = productsOnly && !counted;
   /*
@@ -2488,11 +2585,12 @@ export function PayFlow({
       setStep('what');
       return;
     }
-    if (productsOnly && !addingTo && step === 'what' && lines.length > 0) holdBill();
-    if (backTo) {
-      router.push(backTo);
-      return;
-    }
+    const go = (to: string) =>
+      leaveTill(() => {
+        if (productsOnly && !addingTo && step === 'what' && lines.length > 0) holdBill();
+        router.push(to);
+      });
+    if (backTo) return go(backTo);
     /*
      * Owner, 2026-11-03 — and only while there is a bill to clear.
      *
@@ -2504,7 +2602,7 @@ export function PayFlow({
       nextCustomer();
       return;
     }
-    router.push('/');
+    go('/');
   };
   // Assigned on every render: `leave` closes over state that moves (backTo, the lines), so a stale one would
   // clear a bill that is no longer on the screen. Cleared when the flow unmounts, for the same reason: the
@@ -2547,7 +2645,7 @@ export function PayFlow({
       if (gone) return;
       setSale((was) => (was?.savedAs === savedAs ? { ...was, ...savedAs(answered, no) } : was));
       onSaleCompleted?.(answered.appointmentId);
-      router.refresh();
+      refreshWhenFree(router);
     });
     return () => {
       gone = true;
