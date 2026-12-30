@@ -30,6 +30,7 @@ function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
   let at = entries.length - 1;
   let touched = false;
   const kept = new Map<string, string>();
+  let loadedAt = 0;
   const heard = new Map<string, Set<(e: unknown) => void>>();
   const on = (type: string, fn: (e: unknown) => void) => void (heard.get(type) ?? heard.set(type, new Set()).get(type)!).add(fn);
   const off = (type: string, fn: (e: unknown) => void) => void heard.get(type)?.delete(fn);
@@ -90,6 +91,9 @@ function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
       return { key: String(entries[at]!.key) };
     } } }),
     sessionStorage: { getItem: (name: string) => kept.get(name) ?? null, setItem: (name: string, value: string) => void kept.set(name, value) },
+    get performance() {
+      return { timeOrigin: loadedAt };
+    },
     addEventListener: on,
     removeEventListener: off,
     setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
@@ -118,6 +122,16 @@ function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
       heard.clear();
       page = `tree of load ${++keys}`;
       entries[at]!.state = { ...entries[at]!.state, ...next() };
+      loadedAt = Date.now() + 60_000;
+    },
+    /** In the moment an entry was added: Chrome shows the state of that one, and stands on the one before it. */
+    reloadAtOnce: () => {
+      const { state } = entries[at]!;
+      at -= 1;
+      heard.clear();
+      page = `tree of load ${++keys}`;
+      entries[at]!.state = { ...state, ...next() };
+      loadedAt = Date.now();
     },
     /** How often the router loaded the page anew, and which pops it heard. */
     loads: () => loads,
@@ -420,8 +434,8 @@ describe('a till with no internet', () => {
 describe.each([true, false])('sheets over a till with no internet (Navigation API: %s)', (navigationApi) => {
   const TILL = en.payFlow.offline;
   type Sheets = Record<string, 'open' | 'busy'>;
-  const till = async (props: { offline: boolean; sheets: Sheets; second?: boolean }, again = false) => {
-    if (again) b.reload();
+  const till = async (props: { offline: boolean; sheets: Sheets; second?: boolean }, again: boolean | 'at once' = false) => {
+    if (again) b[again === true ? 'reload' : 'reloadAtOnce']();
     else b = browser(['/', SIZES], { navigationApi });
     vi.resetModules();
     await b.start();
@@ -581,6 +595,16 @@ describe.each([true, false])('sheets over a till with no internet (Navigation AP
         else await t.tap({ sheets: {} });
       }
       expect([t.open(), b.path(), b.loads()]).toEqual([[], SIZES, 0]);
+      await t.back();
+      expect(b.path(), 'and one Back leaves').toBe('/');
+    });
+    // QA, 30 Dec 2026 — the internet went and the page was loaded again at once: when it was back the till was left, and its bill lost.
+    it('in the moment that entry was added, and the internet is back: the till is not left', async () => {
+      await till({ offline: true, sheets: {} });
+      const t = await till({ offline: true, sheets: {} }, 'at once');
+      b.touch();
+      await t.tap({ offline: false });
+      expect([b.path(), b.loads()]).toEqual([SIZES, 0]);
       await t.back();
       expect(b.path(), 'and one Back leaves').toBe('/');
     });
