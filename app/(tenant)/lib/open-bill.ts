@@ -3,7 +3,7 @@ let open = false;
 const waiting = new Set<() => void>();
 
 export const billOpen = (): boolean => open;
-export function setBillOpen(now: boolean): void {
+export function markBillOnTill(now: boolean): void {
   open = now;
   if (open) return;
   const due = [...waiting];

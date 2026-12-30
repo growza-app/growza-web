@@ -1,30 +1,30 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { refreshWhenFree, setBillOpen, whenNoBill } from './open-bill';
+import { refreshWhenFree, markBillOnTill, whenNoBill } from './open-bill';
 
 /** Jira GRW-800 (AC-8, BR-5) — nothing redraws the till under an open bill: after an update of the app that read replaces the page. */
 afterEach(() => {
-  setBillOpen(false);
+  markBillOnTill(false);
   vi.unstubAllGlobals();
 });
 
 it('waits for the bill to be finished, and then goes once', () => {
   const go = vi.fn();
-  setBillOpen(true);
+  markBillOnTill(true);
   whenNoBill(go);
-  setBillOpen(true);
+  markBillOnTill(true);
   expect(go).not.toHaveBeenCalled();
-  setBillOpen(false);
-  setBillOpen(true);
-  setBillOpen(false);
+  markBillOnTill(false);
+  markBillOnTill(true);
+  markBillOnTill(false);
   expect(go).toHaveBeenCalledTimes(1);
 });
 it('goes at once with no bill, and not at all when it was called off', () => {
   const go = vi.fn();
   whenNoBill(go);
   expect(go).toHaveBeenCalledTimes(1);
-  setBillOpen(true);
+  markBillOnTill(true);
   whenNoBill(go)();
-  setBillOpen(false);
+  markBillOnTill(false);
   expect(go).toHaveBeenCalledTimes(1);
 });
 it('does not read the page again with no internet: the browser would load it anew', () => {
@@ -45,11 +45,18 @@ it('signed out while a bill is open: the sign-in page comes when the bill is don
   vi.stubGlobal('fetch', fetch);
   vi.stubGlobal('window', { location: { pathname: '/pos', assign }, dispatchEvent: () => true, fetch });
   const { api } = await import('./api');
-  setBillOpen(true);
+  markBillOnTill(true);
   for (let i = 0; i < 2; i += 1) await expect(api.products('mg')).rejects.toMatchObject({ status: 401 });
   expect(assign).not.toHaveBeenCalled();
-  setBillOpen(false);
+  markBillOnTill(false);
   expect(assign.mock.calls).toEqual([['/login']]);
   await expect(api.products('mg')).rejects.toMatchObject({ status: 401 });
   expect(assign, 'with no bill, at once').toHaveBeenCalledTimes(2);
+});
+
+it('the till marks a bill with this function, not with the one of its own that opens the bill sheet', async () => {
+  const { readFileSync } = await import('node:fs');
+  const flow = readFileSync(new URL('../appointments/new/PayFlow.tsx', import.meta.url), 'utf8');
+  expect(flow).toContain('markBillOnTill(tillBusy);');
+  expect(flow).not.toMatch(/const [^=]*\bmarkBillOnTill\b/);
 });

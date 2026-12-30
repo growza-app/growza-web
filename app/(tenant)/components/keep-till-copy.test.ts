@@ -140,11 +140,11 @@ describe('a tab that was told of a sign-out', () => {
     session = { ...asha, userId: null, phone: null };
     tab.redraw();
     session = asha;
-    const { setBillOpen } = await import('../lib/open-bill');
-    setBillOpen(true);
+    const { markBillOnTill } = await import('../lib/open-bill');
+    markBillOnTill(true);
     tab.redraw();
     expect(reload).not.toHaveBeenCalled();
-    setBillOpen(false);
+    markBillOnTill(false);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 

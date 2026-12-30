@@ -91,7 +91,7 @@ import type { StoredBill } from '../../lib/offline-bill-check';
 import { hasLastWord, lostAfter, neverArrived, noAnswer, type LostSend, tillLetter, deviceKey, useAnsweredAs, useOfflineOrders, useOfflineTill, useOnline, type AnsweredSale } from '../../lib/offline-till';
 import { keep } from '../../lib/offline-bills';
 import { leaveTill, setNoAnswer } from '../../lib/no-internet';
-import { refreshWhenFree, setBillOpen } from '../../lib/open-bill';
+import { refreshWhenFree, markBillOnTill } from '../../lib/open-bill';
 import { ASK_AGAIN_MS, copyForTill, daysOver, lessSold, lessWaiting, pricesRead, SLOW_MS } from '../../lib/till-copy';
 import { OfflineTillBar, RefusedBillDialog } from '../../components/OfflineTillBar';
 import { DiscountSheet } from './DiscountSheet';
@@ -2364,8 +2364,8 @@ export function PayFlow({
   const tillBusy = onBillNow || (productsOnly && sale !== null);
   useEffect(() => {
     if (!productsOnly) return;
-    setBillOpen(tillBusy);
-    return () => setBillOpen(false);
+    markBillOnTill(tillBusy);
+    return () => markBillOnTill(false);
   }, [productsOnly, tillBusy]);
   const draftReadAt = draftRead.current;
   useEffect(() => {
