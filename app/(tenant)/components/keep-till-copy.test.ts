@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TillPack } from '../lib/api';
 import { offlineDevice } from '../lib/test-support/offline-device';
 
@@ -22,7 +22,10 @@ const login = { labels: {}, workBranchName: null, branchCount: 2, whatsappDemo: 
 const page = async () => {
   vi.resetModules();
   const { KeepTillCopy } = await import('./KeepTillCopy');
-  return hooks.of!.run(KeepTillCopy, { login });
+  const props = { login };
+  const shown = hooks.of!.run(KeepTillCopy, props);
+  /** `router.refresh()`: the server draws the page again, for whoever is signed in now. */
+  return { redraw: () => ((props.login = { ...login }), void shown.words()) };
 };
 /** Timers and the store take turns. */
 const pass = async (ms: number) => {
@@ -97,4 +100,57 @@ it('taken away by another tab, it is made again at the next look; and not asked 
   await pass(61_000);
   expect(asked).toEqual(['mg', 'mg']);
   expect(packs()).toEqual(['mg']);
+});
+
+/* Review, 2026-12-30 — signed out in another tab, and the next person signed in there: this tab is drawn as theirs with no page load. */
+describe('a tab that was told of a sign-out', () => {
+  const reload = vi.fn();
+  const channels: Array<{ onmessage?: (e: MessageEvent) => void }> = [];
+  const told = async () => {
+    const tab = await page();
+    await pass(2_000);
+    channels.forEach((c) => c.onmessage?.({ data: 'signed_out' } as MessageEvent));
+    await pass(0);
+    expect(packs()).toEqual([]);
+    return tab;
+  };
+  beforeEach(() => {
+    reload.mockReset();
+    channels.length = 0;
+    vi.stubGlobal('BroadcastChannel', class { onmessage?: (e: MessageEvent) => void; constructor() { channels.push(this); } postMessage() {} });
+    Object.assign(device.window, { location: { reload } });
+  });
+
+  it.each([
+    ['the next person', { ...asha, userId: 'vikram', phone: '+919800000002' }],
+    ['the same one again', asha],
+  ])('drawn for %s, it is loaded anew: nothing of what ended is left on', async (_who, next) => {
+    const tab = await told();
+    expect(reload).not.toHaveBeenCalled();
+    session = next;
+    tab.redraw();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('not while the sign-out is owed, not when nobody is known, and not under an open bill', async () => {
+    const tab = await told();
+    Object.assign(device.document, { cookie: 'growza_sign_out_owed=1' });
+    tab.redraw();
+    Object.assign(device.document, { cookie: '' });
+    session = { ...asha, userId: null, phone: null };
+    tab.redraw();
+    session = asha;
+    const { setBillOpen } = await import('../lib/open-bill');
+    setBillOpen(true);
+    tab.redraw();
+    expect(reload).not.toHaveBeenCalled();
+    setBillOpen(false);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('a tab that was told of nothing is never loaded anew', async () => {
+    const tab = await page();
+    tab.redraw();
+    expect(reload).not.toHaveBeenCalled();
+  });
 });

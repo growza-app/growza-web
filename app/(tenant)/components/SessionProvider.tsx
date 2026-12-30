@@ -39,6 +39,8 @@ export interface SessionInfo {
   branches?: MeBranch[];
   /** QA 2026-12-12 — the one branch a non-owner works at, marked "Your branch" in the picker; null for the owner or none. */
   homeBranchId?: string | null;
+  /** Jira GRW-800 — `me.rights`: a mark of what they may do now. Another one is another login for what the till keeps. */
+  rights?: string;
   /** Jira GRW-797 — `me.member.locationId`: the one branch this member works at, open or closed; null or absent: every branch. */
   heldTo?: string | null;
   /**

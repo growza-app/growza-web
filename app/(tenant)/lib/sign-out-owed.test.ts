@@ -58,6 +58,31 @@ describe('on the device', () => {
     expect(owed()).toBe(true);
   }, 10_000);
 
+  it('a sign-in waits for the answer itself, longer than the server works on it, and then goes on', async () => {
+    jar.set('growza_sign_out_owed', '1');
+    let answer!: (r: Response) => void;
+    const signals: AbortSignal[] = [];
+    vi.stubGlobal('fetch', (_url: string, init: RequestInit) => (signals.push(init.signal!), new Promise((yes, no) => ((answer = yes), init.signal!.addEventListener('abort', () => no(init.signal!.reason))))));
+    const limit = vi.spyOn(AbortSignal, 'timeout');
+    const { sendOwedSignOut } = await import('./sign-out-owed');
+    let gone = false;
+    const wait = sendOwedSignOut().then(() => (gone = true));
+    // The server stops at 10 seconds (`/auth/logout`): after that nothing it does can end a newer session.
+    expect(limit.mock.calls).toEqual([[15_000]]);
+    await new Promise((r) => setTimeout(r, 4_300));
+    expect(gone, 'not after four seconds, as leaving does').toBe(false);
+    // The mark went meanwhile (another tab): the one on its way is waited for all the same.
+    jar.delete('growza_sign_out_owed');
+    let second = false;
+    void sendOwedSignOut().then(() => (second = true));
+    await new Promise((r) => setImmediate(r));
+    expect(second).toBe(false);
+    answer(new Response(null, { status: 200 }));
+    await wait;
+    expect(signals).toHaveLength(1);
+    limit.mockRestore();
+  }, 10_000);
+
   it('the server has it: nothing is owed', async () => {
     vi.stubGlobal('fetch', async () => new Response(null, { status: 204 }));
     await (await import('./sign-out')).signOut();

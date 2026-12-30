@@ -193,6 +193,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
    * every report route for them.
    */
   let reportTabs: string[] | undefined;
+  let rights: string | undefined;
   /** GRW-203 — the number they sign in with, for the account menu. */
   let memberPhone: string | null = null;
   let memberName: string | null = null;
@@ -266,6 +267,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     canOpenBilling = mayUse(role, 'billing.payNow');
     paymentReceived = me.paymentReceived ?? null;
     reportTabs = me.reportTabs;
+    rights = me.rights;
     memberPhone = me.member?.phone ?? null;
     memberName = me.member?.name?.trim() || null;
     memberAvatar = me.member?.avatar ?? null;
@@ -387,6 +389,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             selfCheckIn,
             timezone,
             reportTabs,
+            rights,
           }}
         >
         <ScreenAccess>

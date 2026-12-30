@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { dropDrafts } from '../lib/held-bills';
 import { askAgain, keepShell } from '../lib/keep-shell';
 import { madeDeviceKey, watch } from '../lib/offline-bills';
+import { whenNoBill } from '../lib/open-bill';
 import { PRODUCTS_CHANGED_EVENT } from '../lib/products-changed';
-import { sendOwedSignOut } from '../lib/sign-out-owed';
+import { sendOwedSignOut, signOutOwed } from '../lib/sign-out-owed';
 import { askedTills, copyIsDue, endCopy, forgetCopy, hasCopy, isStale, markStale, onTillOpened, renewCopy, type TillLogin } from '../lib/till-copy';
 import { tillLetter } from '../lib/till-report';
 import { useMayBill, useSession } from './SessionProvider';
@@ -28,14 +29,23 @@ export function KeepTillCopy({ login }: { login?: Omit<TillLogin, 'session'> }) 
   const said = login && session ? JSON.stringify({ ...login, session } satisfies TillLogin) : null;
   const branches = (session?.branches ?? []).map((b) => b.id).join(' ');
 
+  const ended = useRef(false);
   useEffect(() => {
     // Another tab signed out: nothing is written from this one either.
     watch((told) => {
       if (told !== 'signed_out') return;
+      ended.current = true;
       void endCopy();
       dropDrafts(null);
     });
   }, []);
+
+  // Somebody signed in there since, and this page was drawn again for them (`login` is a new object with each draw of the server) with no
+  // page load. What ended with the last sign-in is off for as long as a page lives, so this one is loaded anew.
+  useEffect(() => {
+    if (!ended.current || !session?.userId || signOutOwed()) return;
+    return whenNoBill(() => window.location.reload());
+  }, [login, session?.userId]);
 
   const phone = session?.phone;
   useEffect(() => {
@@ -106,7 +116,7 @@ export function KeepTillCopy({ login }: { login?: Omit<TillLogin, 'session'> }) 
       navigator.serviceWorker?.removeEventListener('controllerchange', worker);
       window.removeEventListener(PRODUCTS_CHANGED_EVENT, changed);
     };
-  }, [may, said, branches, session?.userId]);
+  }, [login, may, said, branches, session?.userId]);
 
   return null;
 }

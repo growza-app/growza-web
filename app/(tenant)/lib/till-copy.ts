@@ -142,15 +142,16 @@ let mine: string | null = null;
 let over = false;
 
 /** Who this copy is for. Any of it different is another login, or the same one with other rights (BR-1). */
-type Whose = Pick<SessionInfo, 'tenantId' | 'userId' | 'role' | 'heldTo' | 'writable' | 'reportTabs' | 'areas'>;
-const whoseOf = (s: Whose) => JSON.stringify([s.tenantId, s.userId, s.role, s.heldTo ?? null, s.writable ?? true, s.reportTabs ?? null, s.areas ?? null]);
+type Whose = Pick<SessionInfo, 'tenantId' | 'userId' | 'role' | 'heldTo' | 'writable' | 'reportTabs' | 'areas' | 'rights'>;
+/** By the server's mark of the rights, which its answers carry too (`isOf`): two pages then never disagree on whose a copy is. Without one, by each. */
+const whoseOf = (s: Whose) => JSON.stringify(s.rights ? [s.tenantId, s.userId, s.role, s.rights] : [s.tenantId, s.userId, s.role, s.heldTo ?? null, s.writable ?? true, s.reportTabs ?? null, s.areas ?? null]);
 const whose = (login: TillLogin) => whoseOf(login.session);
 /** The person the server says is signed in now, with the rights they have now, is the one this till was opened for. */
 export const sameSignIn = (login: TillLogin, me: Me): boolean =>
   whose(login) ===
   whoseOf({
     tenantId: me.tenant?.id ?? null, userId: me.member?.userId ?? null, role: me.member?.role ?? null, heldTo: me.member?.locationId ?? null,
-    writable: isWritable(me.tenant?.status), reportTabs: me.reportTabs, areas: areasOf(me),
+    writable: isWritable(me.tenant?.status), reportTabs: me.reportTabs, areas: areasOf(me), rights: me.rights,
   });
 
 export const hasCopy = (): boolean => readLocal(SIGN_IN) !== null;
@@ -284,12 +285,13 @@ const onTheirWay = new Map<string, Promise<Renewed>>();
  * signed in last, in any tab. Absent in the page the till opens with no internet: the login that is kept.
  */
 export function renewCopy(branch: string, login?: TillLogin): Promise<Renewed> {
-  const going = onTheirWay.get(branch);
+  const key = `${branch} ${login ? whose(login) : ''}`;
+  const going = onTheirWay.get(key);
   if (going) return going;
   const work = renew(branch, login)
     .catch((): Renewed => 'later') // storage is blocked or full: the till works as it did, online
-    .finally(() => onTheirWay.delete(branch));
-  onTheirWay.set(branch, work);
+    .finally(() => onTheirWay.delete(key));
+  onTheirWay.set(key, work);
   return work;
 }
 async function renew(branch: string, page?: TillLogin): Promise<Renewed> {
@@ -333,7 +335,8 @@ async function renew(branch: string, page?: TillLogin): Promise<Renewed> {
     return 'later';
   }
 }
-const isOf = ({ of }: TillPack, { session: s }: TillLogin, branch: string): boolean => of !== undefined && of.user === s.userId && of.tenant === s.tenantId && of.branch === branch;
+const isOf = ({ of }: TillPack, { session: s }: TillLogin, branch: string): boolean => 
+  of !== undefined && of.user === s.userId && of.tenant === s.tenantId && of.branch === branch && of.rights === s.rights && (of.role === undefined || of.role === s.role);
 /** By the server's clock, or this device's where that says earlier: neither one that is wrong now makes the copy younger once it is right. */
 const madeAt = (pack: TillPack, asked: number): number => Math.min(asked, Number(/^(\d{13})\./.exec(pack.version)?.[1] ?? asked));
 
@@ -384,11 +387,13 @@ export const pricesRead = (branch: string): void => void shown.set(branch, Date.
  * D5, for a till that stayed open: how many days old its prices are when that is too many to bill with, or null. Never throws.
  */
 export async function daysOver(branch: string): Promise<number | null> {
-  const read = shown.get(branch);
-  if (read !== undefined && ageOf({ at: read }) <= OVER_MS) return null;
+  const read = shown.get(branch) ?? null;
+  if (read !== null && ageOf({ at: read }) <= OVER_MS) return null;
   const known = copyTime(branch);
   const at = known !== null && ageOf({ at: known }) <= OVER_MS ? known : ((await readCopy(branch).catch(() => null))?.at ?? known);
-  const age = at === null ? 0 : ageOf({ at });
+  // No copy: storage is blocked, or it went. The prices on the screen are as old as they are.
+  const newest = at === null ? read : Math.max(at, read ?? 0);
+  const age = newest === null ? 0 : ageOf({ at: newest });
   return age > OVER_MS ? Math.floor(age / (24 * HOUR_MS)) : null;
 }
 

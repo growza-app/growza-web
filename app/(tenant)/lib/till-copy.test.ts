@@ -224,6 +224,33 @@ describe('whose it is (BR-1, AC-3, AC-4)', () => {
     expect(names(await till.readCopy('mg'))).toEqual(['bat']);
   });
 
+  it('the same login with rights that changed: the page from before stops, and the two do not take each other’s copy away', async () => {
+    const [was, now] = [login({ rights: 'aaaaaaaaaaaa' }), login({ rights: 'bbbbbbbbbbbb' })];
+    const mark = (rights: string, role = 'receptionist') => pack([BAT], { of: { user: 'asha', tenant: 'biz', branch: 'mg', role, rights } });
+    const old = await page();
+    tillPack.mockResolvedValue(mark('aaaaaaaaaaaa'));
+    expect(await old.renewCopy('mg', was)).toBe('kept');
+    tillPack.mockResolvedValue(mark('bbbbbbbbbbbb'));
+    const next = await page();
+    expect(await next.renewCopy('mg', now)).toBe('kept');
+    expect(await old.copyIsDue('mg', was)).toBe(true);
+    expect(await old.renewCopy('mg', was)).toBe('notOurs');
+    expect(await next.copyIsDue('mg', now)).toBe(false);
+    expect((await next.readLogin())?.session.rights).toBe('bbbbbbbbbbbb');
+    // The mark is what is compared, not each thing it stands for: `/me` may count what the pack does not.
+    expect(await next.copyIsDue('mg', login({ rights: 'bbbbbbbbbbbb', reportTabs: ['sales'] }))).toBe(false);
+    tillPack.mockResolvedValue(mark('bbbbbbbbbbbb', 'owner'));
+    expect(await next.renewCopy('mg', now), 'another role').toBe('notOurs');
+  });
+
+  it('two draws of one page, before and after the rights changed: the new one does not get the answer of the old', async () => {
+    const till = await page();
+    const mark = (rights: string) => pack([BAT], { of: { user: 'asha', tenant: 'biz', branch: 'mg', role: 'receptionist', rights } });
+    tillPack.mockResolvedValue(mark('bbbbbbbbbbbb'));
+    const [was, now] = await Promise.all(['aaaaaaaaaaaa', 'bbbbbbbbbbbb'].map((rights) => till.renewCopy('mg', login({ rights }))));
+    expect([was, now]).toEqual(['notOurs', 'kept']);
+  });
+
   it('while a sign-out is owed nothing is renewed', async () => {
     const till = await kept();
     Object.assign(device.document, { cookie: 'a=b; growza_sign_out_owed=1' });
@@ -285,6 +312,10 @@ describe('how old it is (D5)', () => {
     expect(await till.daysOver('mg')).toBe(8);
     till.pricesRead('mg');
     expect(await till.daysOver('mg'), 'the server has just given the prices on the screen').toBeNull();
+    // Storage kept no copy, and the till was left open all the same.
+    await till.forgetCopy();
+    vi.setSystemTime(new Date('2027-01-16T09:10:00Z'));
+    expect(await till.daysOver('mg')).toBe(9);
   });
 });
 

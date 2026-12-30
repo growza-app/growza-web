@@ -7,8 +7,13 @@
  */
 export const SIGN_OUT_OWED = 'growza_sign_out_owed';
 const DAYS = 400;
-/** The most the way out, or the sign-in after it, waits for an answer. */
-const ANSWER_MS = 4_000;
+/**
+ * A sign-out ends every session of the person, so a sign-in after it waits for the answer. Longer than the server works on one: it stops at
+ * 10 seconds (`/auth/logout`), and ends only what was there when it was asked. With no answer by then the sign-in goes on.
+ */
+const ANSWER_MS = 15_000;
+/** The way out does not wait for that: the sign-in page sends it again. */
+const LEAVE_MS = 4_000;
 
 const write = (value: string, seconds: number): void => {
   if (typeof document === 'undefined') return;
@@ -32,5 +37,7 @@ export function sendSignOut(): Promise<void> {
     });
   return sending;
 }
-/** Before a sign-in too: an answer that came after it would take the new session off. */
-export const sendOwedSignOut = (): Promise<void> => (signOutOwed() ? sendSignOut() : Promise.resolve());
+/** Before a sign-in too: one on its way is waited for, also when the mark is off by now. */
+export const sendOwedSignOut = (): Promise<void> => sending ?? (signOutOwed() ? sendSignOut() : Promise.resolve());
+/** On the way out: sent, and left behind when it is slow. */
+export const sendAndLeave = (): Promise<void> => Promise.race([sendSignOut(), new Promise<void>((late) => setTimeout(late, LEAVE_MS))]);

@@ -18,19 +18,17 @@ import { MobileNavProvider } from '../../(tenant)/components/MobileNavProvider';
 import { ScreenAccess, SessionProvider } from '../../(tenant)/components/SessionProvider';
 import { SessionRefresh } from '../../(tenant)/components/SessionRefresh';
 import { Sidebar } from '../../(tenant)/components/Sidebar';
-import { api, ApiError } from '../../(tenant)/lib/api';
 import { areasOf, servesTablesOnly } from '../../(tenant)/lib/areas';
 import { homeCopy } from '../../(tenant)/lib/home-copy';
 import { toLang, type Lang } from '../../(tenant)/lib/lang';
 import type { MemberRole } from '../../(tenant)/lib/nav-policy';
 import { leaveTill } from '../../(tenant)/lib/no-internet';
-import { whenNoBill } from '../../(tenant)/lib/open-bill';
-import { SIGN_IN_PATH } from '../../(tenant)/lib/session-policy';
-import { forgetCopy, sameSignIn, type TillLogin } from '../../(tenant)/lib/till-copy';
+import type { TillLogin } from '../../(tenant)/lib/till-copy';
 import { nounsIn } from '../../(tenant)/lib/vertical-nouns';
 import { PosClient } from '../../(tenant)/pos/PosClient';
 import { mayTakeReturns, posModeOf } from '../../(tenant)/pos/pos-helpers';
 import { SellProductClient } from '../../(tenant)/products/sell/SellProductClient';
+import { SameSignIn } from './SameSignIn';
 import { whatToShow, type Shown } from './shell-state';
 
 /**
@@ -98,46 +96,6 @@ function SignedIn({ login, labels, children }: { login: TillLogin; labels: Recor
       </ScreenAccess>
     </SessionProvider>
   );
-}
-
-const ASK_MS = 60_000;
-/**
- * BR-1, BR-3 — the server's first word after an outage: is this sign-in still good, with the same rights? If not, the copy goes at once, and
- * the page once no bill is open. The bills taken meanwhile are sent, and flagged, by the rules of their own.
- */
-function SameSignIn({ login }: { login: TillLogin }) {
-  useEffect(() => {
-    let known = false;
-    let off: () => void = () => undefined;
-    const over = (to: string) => {
-      known = true;
-      void forgetCopy();
-      off = whenNoBill(() => window.location.replace(to));
-    };
-    const ask = async () => {
-      if (known || navigator.onLine === false) return;
-      try {
-        const me = await api.meNow();
-        if (sameSignIn(login, me)) known = true;
-        else over(window.location.href);
-      } catch (e) {
-        if (e instanceof ApiError && (e.status === 401 || e.status === 403)) over(e.status === 401 ? SIGN_IN_PATH : window.location.href);
-      }
-    };
-    const again = () => {
-      known = false;
-      void ask();
-    };
-    void ask();
-    const timer = setInterval(() => void ask(), ASK_MS);
-    window.addEventListener('online', again);
-    return () => {
-      off();
-      clearInterval(timer);
-      window.removeEventListener('online', again);
-    };
-  }, [login]);
-  return null;
 }
 
 /**

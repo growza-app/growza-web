@@ -7,7 +7,7 @@ export interface TillPack {
   /** Its first 13 digits: the server's time in ms. */
   version: string;
   /** Whose session asked for it, and of which branch. Absent: a server from before it said so. */
-  of?: { user: string | null; tenant: string; branch: string };
+  of?: { user: string | null; tenant: string; branch: string; role?: string | null; /** What they may do now, as `/me` says it (`rights`). */ rights?: string };
   full: boolean;
   rows: number;
   check: number;

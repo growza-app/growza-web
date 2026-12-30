@@ -1,7 +1,7 @@
 import { stopHolding } from './held-bills';
 import { forgetBackground } from './offline-bills';
 import { SIGN_IN_PATH } from './session-policy';
-import { oweSignOut, sendSignOut } from './sign-out-owed';
+import { oweSignOut, sendAndLeave } from './sign-out-owed';
 import { endCopy } from './till-copy';
 
 /** Review, 2026-12-29 — what a screen still has on its way (To buy's numbers): waited for before the session ends, a few seconds at most. */
@@ -40,7 +40,7 @@ export async function signOut(): Promise<void> {
    * logging out. If the cookie really did survive, the sign-in screen is
    * still the right place to be: it sends the sign-out that is owed.
    */
-  await sendSignOut();
+  await sendAndLeave();
   forgetKept();
   // A number still in a field of To buy is kept once more as the page closes: this listener, added last, runs after that.
   window.addEventListener('pagehide', forgetKept);
