@@ -1,4 +1,5 @@
 import type { SessionInfo } from '../components/SessionProvider';
+import type { TillMoneyRules } from '@growza-app/shared';
 import { api, ApiError, type TillPack } from './api';
 import type { AddonGroup, Me, Product, ProductCategory } from './api-types';
 import { areasOf } from './areas';
@@ -63,6 +64,8 @@ export interface BranchCopy {
   products: Product[];
   categories: ProductCategory[];
   addons: { groups: AddonGroup[]; products: Record<string, string[]> };
+  /** Jira GRW-801 (FR-2) — GST, offers and coupons, for a bill worked out with no internet. Absent: a copy from a server before 801 (FR-9). */
+  money?: TillMoneyRules;
 }
 interface PhotoRow {
   id: string;
@@ -201,6 +204,7 @@ export function withChanges(had: BranchCopy | null, pack: TillPack, branch: stri
     products: [...rows.values()],
     categories: pack.categories ?? had?.categories ?? [],
     addons: pack.addons ?? had?.addons ?? { groups: [], products: {} },
+    ...((pack.money ?? had?.money) ? { money: pack.money ?? had!.money } : {}),
   };
   return isWhole(next) ? next : null;
 }
@@ -376,6 +380,18 @@ export async function copyForTill(branch: string): Promise<BranchCopy | null> {
     const copy = await readCopy(branch);
     if (!copy || ageOf(copy) > OVER_MS) return null;
     return { ...copy, products: lessKept(branch, copy.products, (await list()).bills) };
+  } catch {
+    return null;
+  }
+}
+/**
+ * Jira GRW-801 — the money rules of a branch's copy, to work a bill out with: null when there is none, or the copy is over seven days old
+ * (D5). Never throws.
+ */
+export async function moneyRulesFor(branch: string): Promise<TillMoneyRules | null> {
+  try {
+    const copy = await readCopy(branch);
+    return copy && ageOf(copy) <= OVER_MS ? (copy.money ?? null) : null;
   } catch {
     return null;
   }

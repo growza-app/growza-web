@@ -1,14 +1,21 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import type { TillMoneyRules } from '@growza-app/shared';
 import { api, type BillOffersQuote } from './api';
 import { rememberGst } from './gst-on-top';
+import { localQuote, sameQuote, type LocalQuote } from './offline-money';
+import { moneyRulesFor, onCopy } from './till-copy';
 import { quoteInUse } from './use-reward-quote';
 import { useTooLong } from './use-too-long';
 
 /**
  * Jira GRW-735 — what the owner's coupons and buy-get offers take off this bill, asked of the server as the bill
- * changes. Nothing is worked out here: the quote is the same arithmetic the payment runs, and the payment asks again.
+ * changes. The payment asks again.
+ *
+ * Jira GRW-801 — and worked out here too, from the till's copy of the money rules with the same shared arithmetic (`offline-money.ts`):
+ * shown at once while the server is asked, and the server's answer wins when it comes (a difference is logged, FR-3). With no answer the
+ * till's own figure is the answer (FR-4); without a copy of the rules it has none (FR-9).
  *
  * Like the points quote, an answer counts only for the bill it was asked about; while a changed bill is being asked
  * about, `checking` is true and the till holds the payment for that moment.
@@ -26,6 +33,8 @@ export type OffersAsk =
       /** Jira GRW-736 — what points take off, so GST added on top is worked out after them; and how the order is eaten. */
       redeemMinor?: number;
       orderType?: 'dine_in' | 'takeaway' | 'delivery';
+      /** Jira GRW-801 — each product line's own GST rate, for the till's own figure. Never sent. */
+      rates?: Array<number | null>;
     }
   | null;
 
@@ -36,13 +45,38 @@ export type OffersAnswer = { key: string; quote: BillOffersQuote | null };
 
 /** Asks the server. A new bill's answer says whether GST comes on top at its branch, and that is remembered; an open order has the rule it was made under. */
 export async function askOffers(ask: NonNullable<OffersAsk>): Promise<BillOffersQuote> {
-  const quote = await api.billOffersQuote({ ...ask, couponCode: ask.couponCode ?? undefined, ...('customerId' in ask ? { customerId: ask.customerId ?? undefined } : {}) });
+  const { rates: _rates, ...asked } = ask as NonNullable<OffersAsk> & { rates?: unknown };
+  const quote = await api.billOffersQuote({ ...asked, couponCode: ask.couponCode ?? undefined, ...('customerId' in ask ? { customerId: ask.customerId ?? undefined } : {}) });
   if ('location' in ask) rememberGst(ask.location, Boolean(quote.taxOnTop));
   return quote;
 }
 
+/** Jira GRW-801 — the money rules of the branch's copy on this device, kept up to date with it. Null: none (FR-9). */
+export function useMoneyRules(branch: string | null): TillMoneyRules | null {
+  const [rules, setRules] = useState<{ branch: string; rules: TillMoneyRules | null } | null>(null);
+  useEffect(() => {
+    if (!branch) return;
+    let live = true;
+    const read = () => void moneyRulesFor(branch).then((r) => live && setRules({ branch, rules: r }));
+    read();
+    const stop = onCopy(read);
+    return () => {
+      live = false;
+      stop();
+    };
+  }, [branch]);
+  return rules && rules.branch === branch ? rules.rules : null;
+}
+
+/** The till's own figure for a bill not rung up yet, or null: an unpaid bill on file, no rules, or no rate for each line. */
+function localFor(ask: OffersAsk, rules: TillMoneyRules | null): LocalQuote | null {
+  if (!ask || !rules || !('location' in ask) || !ask.rates || ask.rates.length !== ask.products.length) return null;
+  return localQuote(rules, { products: ask.products, rates: ask.rates, couponCode: ask.couponCode, discountMinor: ask.discountMinor, redeemMinor: ask.redeemMinor, orderType: ask.orderType }, new Date());
+}
+
 /** `again` — bump it to ask once more about the same bill (the bill was printed again, so its paper changed). */
 export function useBillOffers(ask: OffersAsk, again = 0) {
+  const rules = useMoneyRules(ask && 'location' in ask ? ask.location : null);
   const key = ask ? `${again}:${JSON.stringify(ask)}` : null;
   const [given, setAnswer] = useState<OffersAnswer | null>(null);
   /** Review 2026-12-29 — a bill sent with a coupon may have used it up: the answer it was sent with stands for that same bill, as its points do. */
@@ -66,7 +100,20 @@ export function useBillOffers(ask: OffersAsk, again = 0) {
       clearTimeout(timer);
     };
   }, [key, tries]);
-  const fresh = answer !== null && answer.key === key ? answer.quote : null;
+  const answered = answer !== null && answer.key === key ? answer.quote : null;
+  // Jira GRW-801 — the till's own figure for this very bill, worked out again as it changes (well under a millisecond for 30 lines).
+  const local = localFor(ask, rules);
+  useEffect(() => {
+    if (!answered || !local || 'saleId' in (ask ?? {}) || sameQuote(answered, local)) return;
+    // FR-3 — the server's figure is the one taken; the difference is said where it can be looked into.
+    console.warn('[GRW-801] the till and the server work this bill out differently; the server\'s figure stands', {
+      server: { dueMinor: answered.dueMinor, taxMinor: answered.taxMinor ?? 0, bogo: answered.bogo, coupon: answered.coupon?.offMinor ?? 0 },
+      till: { dueMinor: local.dueMinor, taxMinor: local.taxMinor ?? 0, bogo: local.bogo, coupon: local.coupon?.offMinor ?? 0 },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answered]);
+  /** What is shown and taken: the server's answer for this bill; until it comes, or when it cannot, the till's own. */
+  const fresh: (BillOffersQuote & Partial<LocalQuote>) | null = answered ?? local;
   const bogo = fresh?.bogo ?? [];
   const bogoMinor = bogo.reduce((s, o) => s + o.offMinor, 0);
   /** The coupon stands: typed, good on this bill, and not smaller than the counter's discount. */
@@ -74,8 +121,17 @@ export function useBillOffers(ask: OffersAsk, again = 0) {
   const checking = key !== null && (answer === null || answer.key !== key);
   return {
     checking,
-    /** Jira GRW-796 — the server has worked this very bill out. False with no internet: its GST on top and its offers are not known. */
-    quoted: fresh !== null,
+    /** Jira GRW-796 — the server has worked this very bill out. False with no internet. */
+    quoted: answered !== null,
+    /** Jira GRW-801 — the till has worked this bill out itself, from its copy of the rules: with no answer, its figures are the bill's. */
+    worked: local !== null,
+    /** Its figures are the ones in use: no answer from the server for this bill. */
+    ownFigures: answered === null && local !== null,
+    /** FR-7 — why a typed code is not taken by the till's own figure (it needs the internet, it ended, the bill is too small). */
+    couponNo: answered === null ? (local?.couponNo ?? null) : null,
+    /** FR-4 — each line's GST and the rules' version, kept with a bill taken on the till's own figures. */
+    lineGst: answered === null ? local?.lineGst : undefined,
+    rulesVersion: answered === null ? local?.rulesVersion : undefined,
     /** QA 2026-12-29 — that answer is taking too long: the till stops waiting, says so, and asks again when told to. */
     late: useTooLong(checking ? `${tries}:${key}` : null),
     askAgain: () => {
@@ -83,7 +139,7 @@ export function useBillOffers(ask: OffersAsk, again = 0) {
       setTries((n) => n + 1);
     },
     /** The answer, to go on Hold with a bill that may be saved already; any other bill is asked about again. */
-    hold: (sent: boolean): OffersAnswer | undefined => (sent && fresh ? answer! : undefined),
+    hold: (sent: boolean): OffersAnswer | undefined => (sent && answered ? answer! : undefined),
     /** And back; with nothing, for a new bill. */
     resume: (held?: OffersAnswer) => setAsSent(held ?? null),
     bogo,

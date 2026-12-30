@@ -15,6 +15,8 @@
  * run the test.
  */
 export const API_MESSAGES_HI: Record<string, string> = {
+  // Jira GRW-801 (FR-7) — said by the till itself, with no internet (`offline-money.ts`).
+  'This coupon needs the internet. Bill without it, or try again later.': 'इस कूपन के लिए इंटरनेट चाहिए। इसके बिना बिल करें, या बाद में कोशिश करें।',
   // Jira GRW-729 — the UPI ID a printed bill's QR pays.
   'Type a UPI ID like shopname@okicici': 'UPI ID इस तरह लिखें: shopname@okicici',
   'Keep the name to 50 letters or fewer.': 'नाम 50 अक्षरों से ज़्यादा न रखें।',

@@ -1,3 +1,5 @@
+import { isFreeBill as sharedIsFreeBill } from '@growza-app/shared';
+
 /**
  * Owner, 2026-11-15 — a discount on the whole bill, as a percentage or an amount, for every business's till.
  *
@@ -53,9 +55,9 @@ export function shownPercent(pct: number | null, listMinor: number, totalMinor: 
 export const FREE_REASON_MIN = 3;
 export const FREE_REASON_MAX = 200;
 
-/** A bill worth something at its prices, charged nothing. An item whose own price is ₹0 is not a discount. */
+/** A bill worth something at its prices, charged nothing. An item whose own price is ₹0 is not a discount. Jira GRW-801 — the shared rule. */
 export function isFreeBill(listMinor: number, totalMinor: number): boolean {
-  return listMinor > 0 && totalMinor <= 0;
+  return sharedIsFreeBill(listMinor, totalMinor);
 }
 
 /** A reason the server will take: 3 to 200 letters once trimmed. */

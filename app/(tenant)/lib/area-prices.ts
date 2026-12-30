@@ -1,3 +1,4 @@
+import { areaUnitMinor } from '@growza-app/shared';
 import type { Product } from './api-types';
 
 /**
@@ -15,11 +16,8 @@ export interface AreaPricing {
   fixed: Record<string, number>;
 }
 
-export function areaUnitMinor(menuMinor: number, changeBp: number | null, fixedMinor?: number): number {
-  if (fixedMinor !== undefined) return fixedMinor;
-  if (!changeBp) return menuMinor;
-  return Math.floor((menuMinor * (10_000 + changeBp) + 500_000) / 1_000_000) * 100;
-}
+/** Jira GRW-801 — one rule for the till and the server, from `@growza-app/shared`. */
+export { areaUnitMinor };
 
 /** True when the area prices anything differently from the menu. */
 export const hasAreaPrices = (p: AreaPricing | null | undefined): p is AreaPricing => Boolean(p && (p.changeBp || Object.keys(p.fixed).length > 0));

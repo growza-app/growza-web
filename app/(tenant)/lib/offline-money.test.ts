@@ -1,0 +1,90 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import type { TillMoneyRules } from '@growza-app/shared';
+import { localiseApiMessage } from './api-messages';
+import { COUPON_NEEDS_INTERNET, localQuote, sameQuote } from './offline-money';
+
+/**
+ * Jira GRW-801 — the till's own figure for a bill, from its copy of the money rules: the same shared arithmetic the server runs, in the
+ * shape of the server's quote.
+ */
+const NOW = new Date('2026-12-30T08:00:00Z');
+const rules = (more: Partial<TillMoneyRules> = {}): TillMoneyRules => ({
+  version: 1, timeZone: 'Asia/Kolkata', gst: { taxOnTop: false, rates: { dine_in: null, takeaway: null, delivery: null } }, bogo: [], coupons: [], ...more,
+});
+const onTop = rules({ gst: { taxOnTop: true, rates: { dine_in: null, takeaway: null, delivery: null } } });
+const line = (productId: string, qty: number, paidMinor: number) => ({ productId, qty, paidMinor });
+const ask = (products: ReturnType<typeof line>[], rates: Array<number | null>, more: { couponCode?: string; discountMinor?: number } = {}) => ({
+  products, rates, couponCode: more.couponCode ?? null, discountMinor: more.discountMinor ?? 0,
+});
+
+describe('the till works the bill out itself', () => {
+  it('AC-1 — 5% added on top of ₹100: ₹105, ₹5 of it GST, on the line too', () => {
+    const q = localQuote(onTop, ask([line('tea', 1, 10_000)], [500]), NOW);
+    expect(q).toMatchObject({ dueMinor: 10_500, taxOnTop: true, taxMinor: 500, billMinor: 10_000, rulesVersion: 1 });
+    expect(q.lineGst).toEqual([{ rateBp: 500, taxableMinor: 10_000, taxMinor: 500 }]);
+  });
+
+  it('AC-2 — ₹1,180 with 18% inside: ₹1,180 to pay, ₹1,000 + ₹180 on the line, nothing added', () => {
+    const q = localQuote(rules(), ask([line('shirt', 1, 118_000)], [1800]), NOW);
+    expect(q.dueMinor).toBe(118_000);
+    expect(q.taxOnTop).toBeUndefined();
+    expect(q.lineGst).toEqual([{ rateBp: 1800, taxableMinor: 100_000, taxMinor: 18_000 }]);
+  });
+
+  it('AC-3 — buy 1 get 1 on two of ₹500: ₹500, the offer named and on its line', () => {
+    const q = localQuote(rules({ bogo: [{ id: 'o1', name: 'Drink 1+1', productId: 'drink', buy: 1, get: 1, validFrom: null, validUntil: null }] }), ask([line('drink', 2, 100_000)], [null]), NOW);
+    expect(q).toMatchObject({ dueMinor: 50_000, bogo: [{ name: 'Drink 1+1', offMinor: 50_000 }], lineOffers: [[{ offerId: 'o1', kind: 'bogo', offMinor: 50_000 }]] });
+  });
+
+  it('AC-7 — a code the copy does not have needs the internet: said in English and Hindi, and the total does not change', () => {
+    const without = localQuote(onTop, ask([line('tea', 1, 10_000)], [500]), NOW);
+    const q = localQuote(onTop, ask([line('tea', 1, 10_000)], [500], { couponCode: 'ONCEEACH' }), NOW);
+    expect(q.couponNo).toEqual({ why: 'needs_internet' });
+    expect(q.coupon).toBeNull();
+    expect(q.couponRefusal).toBe(COUPON_NEEDS_INTERNET);
+    expect(localiseApiMessage(q.couponRefusal!, 'hi')).toBe('इस कूपन के लिए इंटरनेट चाहिए। इसके बिना बिल करें, या बाद में कोशिश करें।');
+    expect(q.dueMinor).toBe(without.dueMinor);
+  });
+
+  it('a coupon of the copy that ended is said in the API’s own words', () => {
+    const r = rules({ coupons: [{ id: 'c1', name: 'TENOFF', code: 'TENOFF', offBp: 1000, offMinor: null, minBillMinor: 0, validFrom: null, validUntil: '2026-12-29' }] });
+    expect(localQuote(r, ask([line('tea', 1, 10_000)], [null], { couponCode: 'TENOFF' }), NOW).couponRefusal).toBe('That code ended on 29 Dec');
+  });
+
+  it('a coupon of the copy is taken, and the larger of it and the discount stands', () => {
+    const r = rules({ coupons: [{ id: 'c1', name: 'TENOFF', code: 'TENOFF', offBp: 1000, offMinor: null, minBillMinor: 0, validFrom: null, validUntil: null }] });
+    expect(localQuote(r, ask([line('bag', 1, 100_000)], [null], { couponCode: 'TENOFF' }), NOW)).toMatchObject({ kept: null, coupon: { offMinor: 10_000 }, dueMinor: 90_000 });
+    // A ₹50 discount was typed too (the bill came here at ₹950): the ₹95 coupon is larger, and comes off instead.
+    expect(localQuote(r, ask([line('bag', 1, 95_000)], [null], { couponCode: 'TENOFF', discountMinor: 5_000 }), NOW)).toMatchObject({ kept: 'coupon' });
+    expect(localQuote(r, ask([line('bag', 1, 50_000)], [null], { couponCode: 'TENOFF', discountMinor: 50_000 }), NOW)).toMatchObject({ kept: 'discount' });
+  });
+});
+
+describe('FR-3 — the server’s answer against the till’s own', () => {
+  it('the same figures are the same; another GST is not', () => {
+    const q = localQuote(onTop, ask([line('tea', 1, 10_000)], [500]), NOW);
+    const server = { bogo: [], coupon: null, couponRefusal: null, kept: null, billMinor: 10_000, dueMinor: 10_500, taxOnTop: true, taxMinor: 500 };
+    expect(sameQuote(server, q)).toBe(true);
+    expect(sameQuote({ ...server, dueMinor: 11_800, taxMinor: 1_800 }, q)).toBe(false);
+  });
+});
+
+describe('where the till uses it', () => {
+  const read = (p: string) => readFileSync(resolve(__dirname, p), 'utf8');
+  it('FR-3 — the till’s own figure is shown until the server answers; the server’s stands, and a difference is logged', () => {
+    const hook = read('use-bill-offers.ts');
+    expect(hook).toContain('const fresh: (BillOffersQuote & Partial<LocalQuote>) | null = answered ?? local;');
+    expect(hook).toContain("console.warn('[GRW-801] the till and the server work this bill out differently");
+    // The rates are the till's: never sent with the question.
+    expect(hook).toContain('const { rates: _rates, ...asked } = ask as NonNullable<OffersAsk> & { rates?: unknown };');
+  });
+
+  it('FR-4 — a bill kept on the till’s own figures carries each line’s GST and the rules’ version', () => {
+    const pay = read('../appointments/new/PayFlow.tsx');
+    expect(pay).toContain('const lineGst = ownMoney && !billOffers.quoted ? billOffers.lineGst : undefined;');
+    expect(pay).toContain('...(lineGst?.[i] ? { gst: lineGst[i] } : {}),');
+    expect(pay).toContain('...(lineGst && billOffers.rulesVersion ? { rulesVersion: billOffers.rulesVersion } : {}),');
+  });
+});
