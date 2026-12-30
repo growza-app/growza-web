@@ -7,7 +7,8 @@ import { run } from '../lib/run-component';
  * Review, 29 Dec 2026 — "Discard your changes?" run for real (`LeaveAsk`, `ConfirmDialog`, the header's `BackButton`) against a history
  * that behaves like Chrome's: `back()` and `forward()` are answered later, and the phone's Back jumps over the entries of a page that
  * added one with no tap or key since the last Back (chromium: docs/history_manipulation_intervention.md). And like Next's: a
- * `router.refresh()` writes the entry's state again and drops what was not its own (app-router.js, HistoryUpdater).
+ * `router.refresh()` writes the entry's state again and drops what was not its own (app-router.js, HistoryUpdater). Its router hears each pop
+ * and draws the page the entry's `tree` says; one of another load, with another root layout, it can only load anew (`loads`).
  */
 const SIZES = '/products/p1/sizes';
 interface Entry {
@@ -18,22 +19,37 @@ interface Entry {
 }
 let keys = 0;
 function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
-  let entries: Entry[] = paths.map((path) => ({ path, state: { __NA: true }, key: ++keys }));
+  let page = 'tree of load 1';
+  const next = () => ({ __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: page });
+  let loads = 0;
+  const routed: string[] = [];
+  let entries: Entry[] = paths.map((path) => ({ path, state: next(), key: ++keys }));
   let at = entries.length - 1;
   let touched = false;
   const kept = new Map<string, string>();
   const heard = new Map<string, Set<(e: unknown) => void>>();
-  const on = (type: string, fn: (e: unknown) => void) => void (heard.get(type) ?? heard.set(type, new Set()).get(type)!).add(fn);
+  const first = new Set<unknown>();
+  const on = (type: string, fn: (e: unknown) => void, capture?: boolean) => {
+    if (capture) first.add(fn);
+    (heard.get(type) ?? heard.set(type, new Set()).get(type)!).add(fn);
+  };
   const off = (type: string, fn: (e: unknown) => void) => void heard.get(type)?.delete(fn);
   const fire = (type: string, e: unknown = {}) => [...(heard.get(type) ?? [])].forEach((fn) => fn(e));
+  const router = () => {
+    routed.push(entries[at]!.path);
+    if (entries[at]!.path === SIZES && entries[at]!.state?.__PRIVATE_NEXTJS_INTERNALS_TREE !== page) loads += 1;
+  };
   const step = (by: number) => {
     if (!entries[at + by]) return;
     at += by;
-    fire('popstate');
+    let stopped = false;
+    const e = { stopImmediatePropagation: () => (stopped = true) };
+    const all = [...(heard.get('popstate') ?? [])];
+    for (const fn of [...all.filter((f) => first.has(f)), router, ...all.filter((f) => !first.has(f))]) if (!stopped) fn(e);
   };
   const push = (path: string, state: Entry['state']) => {
     if (!touched) entries.forEach((e) => (e.skipped = true));
-    entries = [...entries.slice(0, at + 1), { path, state: { __NA: true, ...state }, key: ++keys }];
+    entries = [...entries.slice(0, at + 1), { path, state: state?.__NA ? state : { ...entries[at]!.state, growzaSheet: undefined, ...state }, key: ++keys }];
     at += 1;
   };
   const history = {
@@ -45,7 +61,7 @@ function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
       return entries.length;
     },
     pushState: (state: Entry['state']) => push(entries[at]!.path, state),
-    replaceState: (state: Entry['state']) => void (entries[at]!.state = { __NA: true, ...state }),
+    replaceState: (state: Entry['state']) => void (entries[at]!.state = state?.__NA ? state : { ...next(), __PRIVATE_NEXTJS_INTERNALS_TREE: entries[at]!.state?.__PRIVATE_NEXTJS_INTERNALS_TREE, ...state }),
     back: () => void setTimeout(() => step(-1), 0),
     forward: () => void setTimeout(() => step(1), 0),
   };
@@ -82,9 +98,19 @@ function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
     },
     go: (path: string) => push(path, null),
     /** Back in the app after a while (`LiveRefresh`): the router reads the page again. */
-    refresh: () => void (entries[at]!.state = { __NA: true }),
-    /** The entries stay, the page is a new one. */
-    reload: () => heard.clear(),
+    refresh: () => void (entries[at]!.state = next()),
+    /** The entries stay, the page is a new one: it writes itself on the entry it is on, and on no other. */
+    reload: () => {
+      heard.clear();
+      page = `tree of load ${++keys}`;
+      entries[at]!.state = { ...entries[at]!.state, ...next() };
+    },
+    /** How often the router loaded the page anew, and which pops it heard. */
+    loads: () => loads,
+    routed: () => routed,
+    /** Only the router listens. */
+    unhear: () => heard.clear(),
+    pressForward: () => step(1),
   };
 }
 
@@ -368,8 +394,9 @@ describe('a till with no internet', () => {
 describe.each([true, false])('sheets over a till with no internet (Navigation API: %s)', (navigationApi) => {
   const TILL = en.payFlow.offline;
   type Sheets = Record<string, 'open' | 'busy'>;
-  const till = async (props: { offline: boolean; sheets: Sheets; second?: boolean }) => {
-    b = browser(['/', SIZES], { navigationApi });
+  const till = async (props: { offline: boolean; sheets: Sheets; second?: boolean }, again = false) => {
+    if (again) b.reload();
+    else b = browser(['/', SIZES], { navigationApi });
     vi.resetModules();
     const { LeaveAsk } = await import('./LeaveAsk');
     const { ConfirmDialog } = await import('./ConfirmDialog');
@@ -504,6 +531,63 @@ describe.each([true, false])('sheets over a till with no internet (Navigation AP
     await t.tap({ sheets: {} });
     b.refresh();
     await asIfNoSheetWasThere(t);
+  });
+
+  /*
+   * Browser run of 2026-12-30 (spec 70, AC-7) — with a bill open and no internet the page was loaded again, and is another one then (`TillShell`).
+   * The entry under the question is of the page before: the internet came back, the question's entry came off, and the router loaded the page
+   * of that entry anew, under the bill.
+   */
+  describe('the page was loaded again on the entry of the question', () => {
+    const reloaded = async (offline: boolean) => {
+      await till({ offline: true, sheets: {} });
+      const t = await till({ offline, sheets: {} }, true);
+      b.touch();
+      return t;
+    };
+    it('and the internet is back: the page stays as it is, and so with every sheet after it', async () => {
+      const t = await reloaded(true);
+      await t.tap({ offline: false });
+      for (const end of ['button', 'back']) {
+        await t.tap({ sheets: { twin: 'open' } });
+        if (end === 'back') await t.back();
+        else await t.tap({ sheets: {} });
+      }
+      expect([t.open(), b.path(), b.loads()]).toEqual([[], SIZES, 0]);
+      await t.back();
+      expect(b.path(), 'and one Back leaves').toBe('/');
+    });
+    it('and there is no internet: Back asks', async () => {
+      const t = await reloaded(true);
+      await t.back();
+      expect([t.asked(), b.path(), b.loads()]).toEqual([1, SIZES, 0]);
+      await t.page.press(TILL.leaveStay);
+      await t.tap({ sheets: { twin: 'open' } });
+      await t.back();
+      expect([t.open(), t.asked(), b.loads()]).toEqual([[], 0, 0]);
+    });
+    it('and the internet was back by then, so nothing asks: Back and Forward stay on the page', async () => {
+      const t = await reloaded(false);
+      await t.back();
+      expect([b.path(), b.loads()]).toEqual([SIZES, 0]);
+      b.pressForward();
+      await t.page.settle();
+      expect([b.path(), b.loads()]).toEqual([SIZES, 0]);
+    });
+    it('and the till is closed later: the entries left behind are of the page that was there last', async () => {
+      const t = await reloaded(true);
+      await t.tap({ offline: false });
+      b.pressForward();
+      b.unhear();
+      b.pressBack();
+      expect([b.path(), b.loads()]).toEqual([SIZES, 0]);
+    });
+  });
+
+  it('Back to another page is the router’s own', async () => {
+    const t = await till({ offline: false, sheets: {} });
+    await t.back();
+    expect([b.path(), b.routed()]).toEqual(['/', ['/']]);
   });
 
   it('the second till is closed: a button that leaves is still asked by the first', async () => {

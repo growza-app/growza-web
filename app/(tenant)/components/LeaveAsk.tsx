@@ -4,7 +4,7 @@ import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { backCloser, onSheetEntry, pageBehind } from '../lib/back-closes';
+import { backCloser, onSheetEntry, pageBehind, watchEntries } from '../lib/back-closes';
 import { leavingLink } from '../lib/leaving-link';
 import { leaveAnswered, setLeaveQuestion } from '../lib/no-internet';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -34,6 +34,7 @@ export function LeaveAsk({ when, till = false }: { when: boolean; till?: boolean
   const going = useRef(till);
   const guard = useRef<ReturnType<typeof backCloser> | null>(null);
 
+  useEffect(() => watchEntries(window.history, window), []);
   useEffect(() => {
     const stale = !looked && !till && onSheetEntry(window.history);
     looked = true;

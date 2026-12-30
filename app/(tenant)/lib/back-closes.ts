@@ -16,6 +16,10 @@ import { useCallback, useEffect, useRef } from 'react';
  * Jira GRW-800 — a page can have more than one: a till that asks before it is left (`LeaveAsk`), a sheet over it, one more over that. The
  * entries are all of the same address, so they belong to nobody: there are as many as things are open, and each entry says how many. Back is
  * for the one on top, a sheet before a question; a step the page takes itself, to take an entry off or to go back on one, is for nobody.
+ *
+ * Nor is a step between them for Next's router. It draws what the entry says, and after a reload with no internet that is another page: the
+ * till of the service worker (`TillShell`) over an entry of the dashboard, or the other way round. Another root layout, so it loaded the page
+ * anew, under an open bill. The router does not hear these steps, and the entry is given the page that is there.
  */
 export interface BackHistory {
   readonly state: unknown;
@@ -26,7 +30,7 @@ export interface BackHistory {
   forward?(): void;
 }
 export interface BackWindow {
-  addEventListener(type: 'popstate', fn: () => void): void;
+  addEventListener(type: 'popstate', fn: (e?: PopStateEvent) => void, capture?: boolean): void;
   removeEventListener(type: 'popstate', fn: () => void): void;
   setTimeout(fn: () => void, ms: number): unknown;
   readonly location?: { readonly href: string };
@@ -37,6 +41,8 @@ type WithNavigation = { navigation?: { canGoBack?: boolean; currentEntry?: { key
 
 /** On an entry of ours: which one it is, counted from the page. */
 const MARK = 'growzaSheet';
+/** What Next's router keeps on an entry (app-router.js, `HistoryUpdater`): the page it draws there. */
+const TREE = '__PRIVATE_NEXTJS_INTERNALS_TREE';
 /** The address this tab was opened on, kept when a sheet adds its entry to that first one. */
 const FIRST = 'growzaFirstPage';
 
@@ -68,12 +74,18 @@ function entriesOf(history: BackHistory, win: BackWindow) {
   let at = 0;
   let seen = { key: undefined as string | undefined, href: undefined as string | undefined, length: 0 };
   const place = () => ({ key: (win as WithNavigation).navigation?.currentEntry?.key, href: win.location?.href, length: history.length ?? 0 });
+  /** The page that is there now, as the router wrote it on the entry. */
+  let tree: unknown;
+  /** Pages that say they are there with nothing open, too. */
+  let watchers = 0;
+  const stateNow = () => history.state as Record<string, unknown> | null;
   const isAt = (n: number) => {
     at = n;
     seen = place();
+    tree = stateNow()?.[TREE] ?? tree;
   };
   const here = (popped = false): number => {
-    const mark = (history.state as Record<string, unknown> | null)?.[MARK];
+    const mark = stateNow()?.[MARK];
     if (mark !== undefined) return typeof mark === 'number' ? mark : 1;
     const now = place();
     return now.href === seen.href && (now.key !== undefined ? now.key === seen.key : !popped && now.length === seen.length) ? at : 0;
@@ -81,6 +93,15 @@ function entriesOf(history: BackHistory, win: BackWindow) {
   const mark = () => {
     const n = here();
     if (n > 0 && !onSheetEntry(history)) history.replaceState?.({ [MARK]: n }, '');
+    if (n > 0 || win.location?.href === seen.href) isAt(n);
+  };
+  /** A step from one entry of this page to another. */
+  const stays = (e?: PopStateEvent) => {
+    if (!step && open.length === 0 && watchers === 0) return;
+    if (win.location?.href !== seen.href) return;
+    e?.stopImmediatePropagation?.();
+    const n = stateNow()?.[MARK];
+    if (tree) history.replaceState?.({ __NA: true, [TREE]: tree, ...(n === undefined ? {} : { [MARK]: n }) }, '');
   };
   const go = (to: number, how: () => void) => {
     const mine = (step = { to });
@@ -108,7 +129,9 @@ function entriesOf(history: BackHistory, win: BackWindow) {
     isAt(n + 1);
     settle();
   };
-  win.addEventListener('popstate', () => {
+  // Before the router, which listens on the window too.
+  win.addEventListener('popstate', (e) => {
+    stays(e);
     if (step) {
       const { to } = step;
       step = null;
@@ -131,11 +154,16 @@ function entriesOf(history: BackHistory, win: BackWindow) {
     // busy has its entry put back.
     if (n < open.length && history.forward && (close || top.stays)) go(n + 1, () => history.forward!());
     else settle();
-  });
+  }, true);
   return {
     open,
     settle,
     mark,
+    watch: () => {
+      watchers += 1;
+      isAt(here());
+      return () => void (watchers -= 1);
+    },
     /** Resolves when the entries are off, or at once when there are none. */
     off: () =>
       new Promise<void>((resolve) => {
@@ -146,10 +174,17 @@ function entriesOf(history: BackHistory, win: BackWindow) {
 }
 const known = new WeakMap<BackHistory, ReturnType<typeof entriesOf>>();
 
-/** The plain machine behind the hook, so a test can drive it with a fake history. `stays`: see `Open`. */
-export function backCloser(history: BackHistory, win: BackWindow, closeNow: () => (() => void) | undefined, stays = false) {
+const entriesFor = (history: BackHistory, win: BackWindow) => {
   const entries = known.get(history) ?? entriesOf(history, win);
   known.set(history, entries);
+  return entries;
+};
+/** While a page is there that may have entries of an earlier load behind or ahead of it. Returns how to stop. */
+export const watchEntries = (history: BackHistory, win: BackWindow): (() => void) => entriesFor(history, win).watch();
+
+/** The plain machine behind the hook, so a test can drive it with a fake history. `stays`: see `Open`. */
+export function backCloser(history: BackHistory, win: BackWindow, closeNow: () => (() => void) | undefined, stays = false) {
+  const entries = entriesFor(history, win);
   const { open } = entries;
   const mine: Open = { closeNow, stays };
   open.push(mine);
