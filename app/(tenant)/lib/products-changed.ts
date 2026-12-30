@@ -5,5 +5,10 @@ const CHANGES = /^\/api\/v1\/(products|product-categories|addon-groups|stock|buy
 export const changesProducts = (path: string): boolean => CHANGES.test(path);
 
 export function announceProductsChanged(): void {
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event(PRODUCTS_CHANGED_EVENT));
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(new Event(PRODUCTS_CHANGED_EVENT));
+  } catch {
+    // No window events: the copy is renewed at its next time.
+  }
 }

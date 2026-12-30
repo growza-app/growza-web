@@ -19,7 +19,7 @@ describe("A guest's orders go Back to the guest", () => {
 
   it('the header lets a real destination win over the menu button, and Back goes there', () => {
     expect(header).toContain('backHref ? <BackButton phoneOnly href={backHref} /> : menu ? <MenuButton />');
-    expect(back).toContain('href ? () => router.push(href)');
+    expect(back).toContain('href ? router.push(href)');
   });
 
   it('Guests opens the card for ?open=<id>, as the guest was left', () => {

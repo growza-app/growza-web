@@ -29,8 +29,8 @@ export function LeaveAsk({ when, till = false }: { when: boolean; till?: boolean
   const router = useRouter();
   const [asked, setAsked] = useState<'back' | HTMLAnchorElement | { go: () => void } | null>(null);
   const passing = useRef(false);
-  /** Discard was chosen: the browser does not ask a second time. */
-  const going = useRef(false);
+  /** Discard was chosen, or it is a till: the browser does not ask a second time. */
+  const going = useRef(till);
   const guard = useRef<ReturnType<typeof backCloser> | null>(null);
 
   useEffect(() => {
@@ -86,7 +86,7 @@ export function LeaveAsk({ when, till = false }: { when: boolean; till?: boolean
 
   // Closing or reloading the tab: only the browser may ask, in its own words.
   useEffect(() => {
-    if (!when || till) return;
+    if (!when) return;
     const onUnload = (e: BeforeUnloadEvent) => {
       if (going.current) return;
       e.preventDefault();
@@ -94,7 +94,7 @@ export function LeaveAsk({ when, till = false }: { when: boolean; till?: boolean
     };
     window.addEventListener('beforeunload', onUnload);
     return () => window.removeEventListener('beforeunload', onUnload);
-  }, [when, till]);
+  }, [when]);
 
   const go = async () => {
     const to = asked;

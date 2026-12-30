@@ -2564,7 +2564,7 @@ export function PayFlow({
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  const leave = () => {
+  const leave = (asked?: unknown): void => {
     /*
      * QA 2026-10-28 — somewhere to go beats starting again.
      *
@@ -2585,12 +2585,13 @@ export function PayFlow({
       setStep('what');
       return;
     }
-    const go = (to: string) =>
-      leaveTill(() => {
-        if (productsOnly && !addingTo && step === 'what' && lines.length > 0) holdBill();
-        router.push(to);
-      });
-    if (backTo) return go(backTo);
+    // Jira GRW-800 (FR-6) — with no internet the other page cannot come: asked first, and then the rest of this.
+    if (step === 'what' && asked !== true) return leaveTill(() => leave(true));
+    if (productsOnly && !addingTo && step === 'what' && lines.length > 0) holdBill();
+    if (backTo) {
+      router.push(backTo);
+      return;
+    }
     /*
      * Owner, 2026-11-03 — and only while there is a bill to clear.
      *
@@ -2602,7 +2603,7 @@ export function PayFlow({
       nextCustomer();
       return;
     }
-    go('/');
+    router.push('/');
   };
   // Assigned on every render: `leave` closes over state that moves (backTo, the lines), so a stale one would
   // clear a bill that is no longer on the screen. Cleared when the flow unmounts, for the same reason: the

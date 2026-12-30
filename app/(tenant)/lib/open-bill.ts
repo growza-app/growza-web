@@ -20,4 +20,4 @@ export function whenNoBill(go: () => void): () => void {
   return () => void waiting.delete(go);
 }
 /** The page read again, when nothing on the till can be lost by it: with no internet the browser would load it anew. */
-export const refreshWhenFree = (router: { refresh: () => void }): (() => void) => whenNoBill(() => (navigator.onLine ? router.refresh() : undefined));
+export const refreshWhenFree = (router: { refresh: () => void }): (() => void) => whenNoBill(() => (navigator.onLine === false ? undefined : router.refresh()));

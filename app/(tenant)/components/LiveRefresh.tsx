@@ -144,8 +144,8 @@ export function LiveRefresh({ initialVersion = null }: { initialVersion?: string
     held.current?.();
     held.current = whenNoBill(() => {
       held.current = null;
-      if (navigator.onLine) router.refresh();
-      else owed.current = true;
+      if (navigator.onLine === false) owed.current = true;
+      else router.refresh();
     });
   };
   useEffect(() => () => held.current?.(), []);
