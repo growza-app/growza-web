@@ -66,7 +66,7 @@ function makeWorker(network: (url: string) => Response | Promise<Response>) {
   new Function('self', 'caches', 'fetch', SOURCE)(self, caches, fetchImpl);
 
   /** One event: what the worker answered (or `undefined` if it left the request to the browser), and whether it stored anything. */
-  async function dispatch(type: 'fetch' | 'install' | 'activate', init: Record<string, unknown> = {}) {
+  async function dispatch(type: 'fetch' | 'install' | 'activate' | 'message', init: Record<string, unknown> = {}) {
     const waits: Promise<unknown>[] = [];
     let answer: Promise<Response> | undefined;
     const event = {
@@ -269,6 +269,124 @@ describe('the service worker', () => {
       await w.dispatch('activate');
       expect([...w.stores.keys()]).toEqual([CURRENT]);
       expect(w.self.clients.claim).toHaveBeenCalled();
+    });
+  });
+
+  /*
+   * Jira GRW-800 — a till opens with no internet from one page that is the same for everybody. What is in the caches is read back whole:
+   * GRW-324 was a page of clients left behind on a shared phone.
+   */
+  describe("the till's page (GRW-800)", () => {
+    const VERSION = 'abc123';
+    const SHELL = `growza-till-shell-${VERSION}`;
+    const pageOf = (version: string) =>
+      `<html><head><meta name="till-shell" content="${version}"/><link rel="stylesheet" href="/_next/static/css/a.css"/></head><body><script src="/_next/static/chunks/main-${version}.js"></script></body></html>`;
+    const PERSONAL = 'Meena Rao +919845311101 ₹24,000';
+    /** A server that answers everything a till's page loads, and whatever else is asked of it with somebody's data. */
+    const site = (state: { version: string; down?: 'offline' | number; broken?: string }) => (url: string) => {
+      const { pathname } = new URL(url, ORIGIN);
+      if (state.down === 'offline') throw new TypeError('offline');
+      if (state.down) return new Response('away', { status: state.down });
+      if (state.broken === pathname) return new Response('gone', { status: 404 });
+      if (pathname === '/offline.html') return ok('offline notice');
+      if (pathname === '/till-offline') return ok(pageOf(state.version));
+      if (pathname === '/_next/static/css/a.css') return ok('@font-face{src:url(/_next/static/media/noto.woff2)}');
+      if (pathname.startsWith('/_next/static/chunks/main-')) return ok('c.u=e=>"static/chunks/47.lazy.js"');
+      if (pathname.startsWith('/_next/static/')) return ok('part');
+      return ok(PERSONAL);
+    };
+    const keep = (w: ReturnType<typeof makeWorker>, version = VERSION) => w.dispatch('message', { data: { tillShell: version } });
+    const text = async (r: { response: Response | undefined }) => r.response!.text();
+
+    it('is kept with everything it is made of, that which its scripts load later too', async () => {
+      const w = makeWorker(site({ version: VERSION }));
+      await keep(w);
+      expect([...w.stores.get(SHELL)!.keys()].map((k) => k.replace(ORIGIN, '')).sort()).toEqual([
+        '/_next/static/chunks/47.lazy.js', `/_next/static/chunks/main-${VERSION}.js`, '/_next/static/css/a.css', '/_next/static/media/noto.woff2', '/till-offline',
+      ]);
+    });
+
+    it('nothing of anybody is ever stored, whatever a day at the till asks for', async () => {
+      const state: Parameters<typeof site>[0] = { version: VERSION };
+      const w = makeWorker(site(state));
+      await w.dispatch('install');
+      await keep(w);
+      const day = async () => {
+        for (const page of ['/', '/pos', '/orders/new', '/products/sell', '/orders', '/customers/c1', '/login', '/till-offline', '/clients?q=9900100001']) await w.get(page, { mode: 'navigate' });
+        for (const call of ['/api/v1/till-pack?locationId=mg', '/api/v1/till-pack/photos?locationId=mg&products=bat', '/api/v1/me', '/api/v1/products', '/uploads/biz/bat.webp', '/pos?_rsc=x1', '/till-offline?_rsc=x1']) await w.get(call);
+      };
+      await day();
+      state.down = 'offline';
+      await day();
+      state.down = 502;
+      await day();
+      await w.dispatch('activate');
+      for (const [name, entries] of w.stores) {
+        for (const [url, response] of entries) {
+          expect(url, name).toMatch(new RegExp(`^${ORIGIN}/(?:_next/static/|till-offline$|offline\\.html$)`));
+          expect(await response.clone().text(), url).not.toContain('Meena');
+        }
+      }
+    });
+
+    it('is asked for with no cookie', () => {
+      expect(SOURCE).toContain("fetch(SHELL_PAGE, { credentials: 'omit', cache: 'no-store' })");
+    });
+
+    it('opens when a page cannot be loaded; the platform’s own pages keep the notice', async () => {
+      const state: Parameters<typeof site>[0] = { version: VERSION };
+      const w = makeWorker(site(state));
+      await w.dispatch('install');
+      await keep(w);
+      expect(await text(await w.get('/pos', { mode: 'navigate' })), 'online: the page itself').toBe(PERSONAL);
+      state.down = 'offline';
+      for (const page of ['/', '/pos', '/orders', '/login']) expect(await text(await w.get(page, { mode: 'navigate' })), page).toBe(pageOf(VERSION));
+      expect(await text(await w.get('/admin/businesses', { mode: 'navigate' }))).toBe('offline notice');
+      state.down = 502;
+      expect(await text(await w.get('/pos', { mode: 'navigate' })), 'the server is away').toBe(pageOf(VERSION));
+      expect((await w.get('/orders', { mode: 'navigate' })).response!.status, 'no till: as it answered').toBe(502);
+    });
+
+    it('opens the till after eight seconds of no answer', async () => {
+      vi.useFakeTimers();
+      try {
+        let slow = false;
+        const answer = site({ version: VERSION });
+        const w = makeWorker((url) => (slow ? new Promise<Response>(() => undefined) : answer(url)));
+        await keep(w);
+        slow = true;
+        const opened = w.get('/pos', { mode: 'navigate' });
+        await vi.advanceTimersByTimeAsync(8_000);
+        expect(await text(await opened)).toBe(pageOf(VERSION));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('cut in the middle it is not used, and the one before opens', async () => {
+      const state: Parameters<typeof site>[0] = { version: VERSION };
+      const w = makeWorker(site(state));
+      await keep(w);
+      state.version = 'next1';
+      state.broken = '/_next/static/chunks/main-next1.js';
+      await keep(w, 'next1');
+      state.down = 'offline';
+      expect(await text(await w.get('/pos', { mode: 'navigate' }))).toBe(pageOf(VERSION));
+    });
+
+    it('a new version is stored whole beside the one before, and the update of this worker takes neither (BR-5)', async () => {
+      const state: Parameters<typeof site>[0] = { version: 'v1' };
+      const w = makeWorker(site(state));
+      for (const version of ['v1', 'v2', 'v3']) {
+        state.version = version;
+        await keep(w, version);
+      }
+      // Of another version than was asked for: a release on its way.
+      await keep(w, 'v4');
+      await w.dispatch('activate');
+      expect([...w.stores.keys()].filter((k) => k.startsWith('growza-till-shell-') && w.stores.get(k)!.has(`${ORIGIN}/till-offline`))).toEqual(['growza-till-shell-v2', 'growza-till-shell-v3']);
+      state.down = 'offline';
+      expect(await text(await w.get('/', { mode: 'navigate' }))).toBe(pageOf('v3'));
     });
   });
 });

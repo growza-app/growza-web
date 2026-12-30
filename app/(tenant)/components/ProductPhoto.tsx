@@ -1,6 +1,8 @@
 'use client';
 
 import { createElement, useState } from 'react';
+import { readPhoto } from '../lib/till-copy';
+import { photoSeen } from '../lib/till-photos';
 import type { Product } from '../lib/api-types';
 import { IconProducts } from './icons';
 import { LINE_ICONS } from './line-icons';
@@ -328,7 +330,7 @@ export function ProductPhoto({
   className,
   eager = false,
 }: {
-  product: Pick<Product, 'imageUrl'> & { name?: string | null; categoryName?: string | null };
+  product: Pick<Product, 'imageUrl'> & { id?: string; name?: string | null; categoryName?: string | null };
   className: string;
   eager?: boolean;
 }) {
@@ -337,8 +339,17 @@ export function ProductPhoto({
   const kitchen = hasOrderQueue(useAreas());
   // The API hands back a URL the browser can load as it is; a photo that fails to load falls back to the drawing.
   const src = product.imageUrl?.trim() || null;
+  /** Jira GRW-800 (FR-8) — it did not load: the small copy this till keeps, if it does. */
+  const [kept, setKept] = useState<{ of: string; photo: string } | null>(null);
+  const { id } = product;
+  const lost = async () => {
+    const photo = id && src && kept?.of !== src ? await readPhoto(id, src) : null;
+    if (src && photo) setKept({ of: src, photo });
+    else setFailedUrl(src);
+  };
   if (src && failedUrl !== src) {
-    return <img className={className} src={src} alt="" loading={eager ? 'eager' : 'lazy'} onError={() => setFailedUrl(src)} />;
+    const shown = kept?.of === src ? kept.photo : src;
+    return <img className={className} src={shown} alt="" loading={eager ? 'eager' : 'lazy'} onLoad={() => id && shown === src && photoSeen(id, src)} onError={() => void lost()} />;
   }
   const { kind, tone } = resolveProductGraphic(product, { kitchen });
   const hasName = Boolean(product.name?.trim() || product.categoryName?.trim());

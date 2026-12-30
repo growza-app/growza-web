@@ -1,8 +1,10 @@
 import type { SessionInfo } from '../components/SessionProvider';
 import { api, ApiError, type TillPack } from './api';
-import type { AddonGroup, Product, ProductCategory } from './api-types';
+import type { AddonGroup, Me, Product, ProductCategory } from './api-types';
+import { areasOf } from './areas';
 import type { StoredBill } from './offline-bill-check';
 import { list, readLocal, writeLocal } from './offline-bills';
+import { isWritable } from './read-only';
 
 /**
  * Jira GRW-800 — what a till keeps on the device, so it opens and sells with no internet: who signed in here (the login's own name,
@@ -17,6 +19,8 @@ const DB = 'growza-till-copy';
 const VERSION = 1;
 const SIGN_IN = 'growza.till.copy';
 const CLOCK = 'growza.till.clock';
+/** A product was changed from this device since the copy was made. */
+const STALE = 'growza.till.copy.stale';
 const STORES = ['login', 'packs', 'photos'] as const;
 type Store = (typeof STORES)[number];
 const LIMIT_MS = 5_000;
@@ -135,7 +139,16 @@ let mine: string | null = null;
 let over = false;
 
 /** Who this copy is for. Any of it different is another login, or the same one with other rights (BR-1). */
-const whose = ({ session: s }: TillLogin) => JSON.stringify([s.tenantId, s.userId, s.role, s.heldTo ?? null, s.writable ?? true, s.reportTabs ?? null, s.areas ?? null]);
+type Whose = Pick<SessionInfo, 'tenantId' | 'userId' | 'role' | 'heldTo' | 'writable' | 'reportTabs' | 'areas'>;
+const whoseOf = (s: Whose) => JSON.stringify([s.tenantId, s.userId, s.role, s.heldTo ?? null, s.writable ?? true, s.reportTabs ?? null, s.areas ?? null]);
+const whose = (login: TillLogin) => whoseOf(login.session);
+/** The person the server says is signed in now, with the rights they have now, is the one this till was opened for. */
+export const sameSignIn = (login: TillLogin, me: Me): boolean =>
+  whose(login) ===
+  whoseOf({
+    tenantId: me.tenant?.id ?? null, userId: me.member?.userId ?? null, role: me.member?.role ?? null, heldTo: me.member?.locationId ?? null,
+    writable: isWritable(me.tenant?.status), reportTabs: me.reportTabs, areas: areasOf(me),
+  });
 
 export const hasCopy = (): boolean => readLocal(SIGN_IN) !== null;
 
@@ -167,6 +180,7 @@ export async function readLogin(): Promise<TillLogin | null> {
 /** BR-1 — signed out, refused, suspended or given another role. At once, internet or not. The bills that wait are not here. */
 export async function forgetCopy(): Promise<void> {
   mine = null;
+  times.clear();
   writeLocal(SIGN_IN, null);
   tellCopy();
   await run('readwrite', empty).catch(() => undefined);
@@ -205,16 +219,38 @@ export async function readCopy(branch: string): Promise<BranchCopy | null> {
   const [login, copy] = await run('readonly', (store) =>
     Promise.all([done<LoginRow | undefined>(store('login').get('now')), done<BranchCopy | undefined>(store('packs').get(branch))]),
   );
-  return login?.signIn === signIn && copy && isWhole(copy) ? copy : null;
+  if (login?.signIn !== signIn || !copy || !isWhole(copy)) return null;
+  times.set(branch, copy.at);
+  return copy;
 }
 
-async function write(copy: BranchCopy): Promise<void> {
+async function write(copy: BranchCopy): Promise<boolean> {
   const signIn = mine;
-  await run('readwrite', async (store) => {
+  return run('readwrite', async (store) => {
     const login = await done<LoginRow | undefined>(store('login').get('now'));
-    if (over || !signIn || login?.signIn !== signIn || readLocal(SIGN_IN) !== signIn) return;
+    if (over || !signIn || login?.signIn !== signIn || readLocal(SIGN_IN) !== signIn) return false;
     await done(store('packs').put(copy));
+    return true;
   });
+}
+
+/** What this tab knows of the copies' times: the bar says it, and a copy of megabytes is not read for that. */
+const times = new Map<string, number>();
+export const copyTime = (branch: string): number | null => times.get(branch) ?? null;
+export const markStale = (): void => void writeLocal(STALE, '1');
+export const isStale = (): boolean => readLocal(STALE) !== null;
+
+/** The tills opened in this tab and not renewed since. */
+const asked = new Set<string>();
+const openers = new Set<() => void>();
+export const askedTills = (): Set<string> => asked;
+export function tillOpened(branch: string): void {
+  asked.add(branch);
+  for (const l of openers) l();
+}
+export function onTillOpened(cb: () => void): () => void {
+  openers.add(cb);
+  return () => void openers.delete(cb);
 }
 
 const onTheirWay = new Map<string, Promise<void>>();
@@ -226,12 +262,15 @@ export function renewCopy(branch: string): Promise<void> {
     .catch(async (e: unknown) => {
       // BR-1, BR-3 — signed out for good (`apiFetch` has tried to renew), or this login may not bill here any more. (404: a server from before this story.)
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) await forgetCopy();
+      else if (!(e instanceof ApiError) || e.status >= 500) markStale(); // asked again at the next look
     })
     .finally(() => onTheirWay.delete(branch));
   onTheirWay.set(branch, work);
   return work;
 }
 async function renew(branch: string): Promise<void> {
+  // Before it is asked: a change made meanwhile is asked for again.
+  writeLocal(STALE, null);
   const had = await readCopy(branch).catch(() => null);
   let at = Date.now();
   let next = withChanges(had, await api.tillPack(branch, had?.version), branch, at);
@@ -240,7 +279,8 @@ async function renew(branch: string): Promise<void> {
     next = withChanges(null, await api.tillPack(branch), branch, at);
   }
   if (!next) return;
-  await write(next);
+  if (!(await write(next))) return;
+  times.set(branch, next.at);
   clockIsRight();
   tellCopy();
 }

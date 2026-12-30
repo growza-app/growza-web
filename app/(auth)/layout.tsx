@@ -1,5 +1,6 @@
 import '../(tenant)/globals.css';
 import { BrowserGate } from '../(tenant)/components/BrowserGate';
+import { ForgetTillCopy } from '../(tenant)/components/KeepTillCopy';
 import { PwaRegister } from '../(tenant)/components/PwaRegister';
 import { InstallBanner } from '../shared/install/InstallBanner';
 import { InstallPromptCapture } from '../shared/install/InstallPromptCapture';
@@ -77,6 +78,7 @@ export default async function AuthLayout({ children }: { children: ReactNode }) 
         <InstallPromptCapture nonce={nonce} />
         {children}
         <PwaRegister />
+        <ForgetTillCopy />
         <InstallBanner app="salon" />
         </NextIntlClientProvider>
       </body>

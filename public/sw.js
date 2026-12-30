@@ -18,6 +18,9 @@
 // straight to the network, untouched. If a PAGE load fails because the device
 // is offline, a small honest offline notice replaces the browser's error page.
 //
+// Jira GRW-800 — and one page more: `/till-offline`, that a till opens from with no internet. It is asked for with no cookie, is the same
+// for everybody, and says nothing of anybody: names, products and prices are in this device's own store, which signing out empties.
+//
 // Only an OK, non-redirected response is ever stored, and every write is held
 // open with event.waitUntil so the worker cannot be stopped mid-write.
 
@@ -53,10 +56,85 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME && !key.startsWith(SHELL)).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });
+
+/*
+ * Jira GRW-800 (FR-1, BR-5) — the till's page with everything it is made of, in one cache for each version of the app: the page is put in
+ * last, so a cache that has it is whole, and a till is never half old and half new. A page of a browser that is a till asks for it
+ * (`KeepTillCopy`). A new version is stored beside the one before, and is what the NEXT load opens: nothing here replaces an open page.
+ */
+const SHELL = 'growza-till-shell-';
+const SHELL_PAGE = '/till-offline';
+/** A page of a till is not waited for longer than this, where the till can open from here. */
+const SHELL_AFTER_MS = 8000;
+const PARTS_MAX = 400;
+/** Every build file named in the page, in its styles and in the scripts themselves (those they load later). */
+const PARTS = /(?:\/_next\/)?static\/(?:chunks|css|media)\/[\w.~%()[\]/-]+?\.(?:js|css|woff2)/g;
+const partsIn = (text) => [...new Set(text.match(PARTS) ?? [])].map((path) => (path.startsWith('/') ? path : `/_next/${path}`));
+
+self.addEventListener('message', (event) => {
+  const version = event.data?.tillShell;
+  if (typeof version === 'string' && /^[\w.-]{1,80}$/.test(version)) event.waitUntil(keepShell(version).catch(() => {}));
+});
+
+async function keepShell(version) {
+  const name = SHELL + version;
+  const cache = await caches.open(name);
+  // `dev`: a build with no version of its own is every time another one.
+  if (version !== 'dev' && (await cache.match(SHELL_PAGE))) return;
+  const page = await fetch(SHELL_PAGE, { credentials: 'omit', cache: 'no-store' });
+  if (!page.ok || page.redirected) return;
+  const html = await page.clone().text();
+  // Another version answers while a new one is put out: that one's own pages ask for it.
+  if (!html.includes(`name="till-shell" content="${version}"`)) return;
+  const all = new Set(partsIn(html));
+  for (const path of all) {
+    if (all.size > PARTS_MAX) return;
+    const had = await caches.match(path);
+    const part = had ?? (await fetch(path, { credentials: 'omit' }));
+    if (!part.ok || part.redirected) return;
+    if (/\.(?:js|css)$/.test(path)) for (const more of partsIn(await part.clone().text())) all.add(more);
+    await cache.put(path, part);
+  }
+  await cache.put(SHELL_PAGE, page);
+  // The one before stays, for a page still open.
+  const shells = (await caches.keys()).filter((key) => key.startsWith(SHELL) && key !== name);
+  await Promise.all(shells.slice(0, -1).map((key) => caches.delete(key)));
+}
+
+/** The newest whole one, or nothing: this browser is no till. */
+async function shell() {
+  for (const key of (await caches.keys()).filter((k) => k.startsWith(SHELL)).reverse()) {
+    const page = await (await caches.open(key)).match(SHELL_PAGE);
+    if (page) return page;
+  }
+  return undefined;
+}
+
+/** Where a till is, and where the app's icon opens. */
+const OPENS_TILL = ['/', '/pos', '/orders/new', '/products/sell'];
+/** The platform's own pages, and what the API answers itself, are no till's. */
+const notOurs = (pathname) => /^\/(?:admin|api|uploads|d)(?:\/|$)/.test(pathname);
+
+async function openPage(request, pathname) {
+  const kept = OPENS_TILL.includes(pathname) ? await shell() : undefined;
+  let timer;
+  try {
+    const late = new Promise((_, reject) => {
+      if (kept) timer = setTimeout(() => reject(new Error('No answer')), SHELL_AFTER_MS);
+    });
+    const response = await Promise.race([fetch(request), late]);
+    // The API or the server behind the proxy is away: a till bills all the same.
+    return kept && [502, 503, 504].includes(response.status) ? kept : response;
+  } catch {
+    return kept ?? (notOurs(pathname) ? undefined : await shell()) ?? (await caches.match(OFFLINE_URL)) ?? Response.error();
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** Hashed build output: the same for everyone, and a URL never changes its content. */
 const isBuildAsset = (pathname) => pathname.startsWith('/_next/static/');
@@ -95,9 +173,9 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   // A page load: always the network. Only a failed load — the device is offline —
-  // gets the offline notice; nothing about the page was ever kept.
+  // gets the till's page or the offline notice; nothing about the page was ever kept.
   if (request.mode === 'navigate') {
-    event.respondWith(fetch(request).catch(async () => (await caches.match(OFFLINE_URL)) ?? Response.error()));
+    event.respondWith(openPage(request, url.pathname));
     return;
   }
 
