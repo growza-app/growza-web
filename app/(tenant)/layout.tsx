@@ -363,6 +363,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <NextIntlClientProvider locale={lang} messages={pickNamespaces(messages as Messages, CLIENT_MESSAGES)}>
         <SessionProvider
           session={{
+            rights,
             initial: Array.from(memberName ?? tenantName ?? 'S')[0]!.toUpperCase(),
             role: role ?? null,
             phone: memberPhone,
@@ -389,7 +390,6 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             selfCheckIn,
             timezone,
             reportTabs,
-            rights,
           }}
         >
         <ScreenAccess>
