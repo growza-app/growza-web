@@ -10,7 +10,7 @@ import type { BillOffersQuote } from './api-types';
 
 /** A bill not rung up yet, as the till asks about it. `rates`: each product line's own GST rate, in the order of `products`. */
 export interface LocalAsk {
-  products: ReadonlyArray<{ productId: string; qty: number; paidMinor: number }>;
+  products: ReadonlyArray<{ productId: string; qty: number; paidMinor: number; drawnMinor?: number }>;
   rates: ReadonlyArray<number | null>;
   couponCode: string | null;
   discountMinor: number;
@@ -38,7 +38,7 @@ export function couponWords(no: OfflineCouponNo): string {
 
 export function localQuote(rules: TillMoneyRules, ask: LocalAsk, at: Date): LocalQuote {
   const out = workOutFromCopy(rules, {
-    lines: ask.products.map((p, i) => ({ productId: p.productId, qty: p.qty, paidMinor: p.paidMinor, dishRateBp: ask.rates[i] ?? null })),
+    lines: ask.products.map((p, i) => ({ productId: p.productId, qty: p.qty, paidMinor: p.paidMinor, ...(p.drawnMinor !== undefined ? { drawnMinor: p.drawnMinor } : {}), dishRateBp: ask.rates[i] ?? null })),
     couponCode: ask.couponCode,
     discountMinor: ask.discountMinor,
     pointsMinor: ask.redeemMinor ?? 0,

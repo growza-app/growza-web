@@ -34,3 +34,12 @@ describe('nothing to say', () => {
     expect(gstInPrice(price, rate)).toBeNull();
   });
 });
+
+describe('Jira GRW-801 — the one rule of the invoice', () => {
+  it('is the shared `taxIncludedIn`, also on a price whose GST is half a paisa either way', async () => {
+    const { taxIncludedIn } = await import('@growza-app/shared');
+    // 14 paise at 12%: ₹0.125 taxable rounds up to 13 paise, so the GST is 1 paisa, not 2.
+    expect(gstInPrice(14, 1200)).toEqual({ taxMinor: 1 });
+    for (const [price, rate] of [[118_000, 1800], [10_500, 500], [99_999, 2800], [14, 1200]] as const) expect(gstInPrice(price, rate)?.taxMinor).toBe(taxIncludedIn(price, rate));
+  });
+});

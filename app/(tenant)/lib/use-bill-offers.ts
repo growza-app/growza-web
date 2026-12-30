@@ -24,7 +24,7 @@ export type OffersAsk =
   | { saleId: string; couponCode: string | null; discountMinor: number; redeemMinor?: number }
   | {
       location: string;
-      products: Array<{ productId: string; qty: number; paidMinor: number }>;
+      products: Array<{ productId: string; qty: number; paidMinor: number; drawnMinor?: number }>;
       couponCode: string | null;
       discountMinor: number;
       customerId: string | null;

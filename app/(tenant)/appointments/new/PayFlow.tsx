@@ -976,10 +976,11 @@ export function PayFlow({
   /** The question about this bill at a total of `atMinor`: the one it has, or the one a discount being typed would give it. */
   const offersAskAt = (atMinor: number) => {
     const at = offersOnBill(baseAmounts, atMinor, couponOn);
-    const grouped = groupProductLines(lines, at.amounts);
+    const grouped = groupProductLines(lines, at.amounts, baseAmounts);
     return {
       location: location!,
-      products: grouped.map((p) => ({ productId: p.productId, qty: p.qty, paidMinor: p.paidMinor })),
+      // Jira GRW-801 (BR-1) — with what each line was drawn at: the offers are worked out on it, and the bill's discount after them.
+      products: grouped.map((p) => ({ productId: p.productId, qty: p.qty, paidMinor: p.paidMinor, ...(p.drawnMinor !== undefined ? { drawnMinor: p.drawnMinor } : {}) })),
       // Jira GRW-801 — each line's own GST rate, for the till's own figure (never sent): the shelf's, as the server reads it.
       rates: grouped.map((p) => products.find((x) => x.id === p.productId)?.gstRateBp ?? null),
       couponCode: couponOn ? couponCode : null,

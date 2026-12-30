@@ -345,8 +345,8 @@ describe('what the bill came to before its discount is sent with it, so the orde
 
   it('the till sends it on every bill it sends: paid now, sent to the Queue, offline, and more for an open order', () => {
     expect(flow.match(/withSellAnyway\(groupProductLines\(lines, amounts, baseAmounts\)/g)).toHaveLength(2);
-    // The offers are still asked with the money alone.
-    expect(flow).toContain('({ productId: p.productId, qty: p.qty, paidMinor: p.paidMinor })');
+    // Jira GRW-801 (BR-1) — and the offers are asked with it too: they are worked out on it, and the bill's discount after them.
+    expect(flow).toContain('({ productId: p.productId, qty: p.qty, paidMinor: p.paidMinor, ...(p.drawnMinor !== undefined ? { drawnMinor: p.drawnMinor } : {}) })');
   });
 });
 
@@ -455,8 +455,7 @@ describe('what the till asks about its offers', () => {
     // QA, 2026-12-29 — the same question for the total it has and for a discount being typed.
     expect(flow).toContain('useBillOffers(offersHere ? offersAskAt(totalMinor) : null)');
     expect(flow).toContain('const at = offersOnBill(baseAmounts, atMinor, couponOn);');
-    expect(flow).toContain('const grouped = groupProductLines(lines, at.amounts);');
-    expect(flow).toContain('products: grouped.map((p) => ({ productId: p.productId, qty: p.qty, paidMinor: p.paidMinor })),');
+    expect(flow).toContain('const grouped = groupProductLines(lines, at.amounts, baseAmounts);');
     expect(flow).toContain('discountMinor: at.discountMinor,');
     // Below 0 it is refused. (A bill kept offline does record it so: Jira GRW-796.)
     expect(flow.slice(flow.indexOf('const offersAskAt = '), flow.indexOf('useBillOffers(offersHere'))).not.toContain('listMinor - totalMinor');

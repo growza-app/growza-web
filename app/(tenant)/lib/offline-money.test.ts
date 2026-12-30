@@ -15,7 +15,7 @@ const rules = (more: Partial<TillMoneyRules> = {}): TillMoneyRules => ({
 });
 const onTop = rules({ gst: { taxOnTop: true, rates: { dine_in: null, takeaway: null, delivery: null } } });
 const line = (productId: string, qty: number, paidMinor: number) => ({ productId, qty, paidMinor });
-const ask = (products: ReturnType<typeof line>[], rates: Array<number | null>, more: { couponCode?: string; discountMinor?: number } = {}) => ({
+const ask = (products: Array<ReturnType<typeof line> & { drawnMinor?: number }>, rates: Array<number | null>, more: { couponCode?: string; discountMinor?: number } = {}) => ({
   products, rates, couponCode: more.couponCode ?? null, discountMinor: more.discountMinor ?? 0,
 });
 
@@ -36,6 +36,12 @@ describe('the till works the bill out itself', () => {
   it('AC-3 — buy 1 get 1 on two of ₹500: ₹500, the offer named and on its line', () => {
     const q = localQuote(rules({ bogo: [{ id: 'o1', name: 'Drink 1+1', productId: 'drink', buy: 1, get: 1, validFrom: null, validUntil: null }] }), ask([line('drink', 2, 100_000)], [null]), NOW);
     expect(q).toMatchObject({ dueMinor: 50_000, bogo: [{ name: 'Drink 1+1', offMinor: 50_000 }], lineOffers: [[{ offerId: 'o1', kind: 'bogo', offMinor: 50_000 }]] });
+  });
+
+  it('BR-1 — ₹100 off a bill with buy 1 get 1: the offer at the row prices, then the discount: ₹700, not ₹738.46', () => {
+    const r = rules({ bogo: [{ id: 'o1', name: 'Drink 1+1', productId: 'drink', buy: 1, get: 1, validFrom: null, validUntil: null }] });
+    const products = [{ ...line('drink', 2, 92_308), drawnMinor: 100_000 }, { ...line('tape', 1, 27_692), drawnMinor: 30_000 }];
+    expect(localQuote(r, ask(products, [null, null], { discountMinor: 10_000 }), NOW)).toMatchObject({ dueMinor: 70_000, bogo: [{ offMinor: 50_000 }] });
   });
 
   it('AC-7 — a code the copy does not have needs the internet: said in English and Hindi, and the total does not change', () => {
