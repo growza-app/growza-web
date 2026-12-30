@@ -39,7 +39,8 @@ export interface BackWindow {
   removeEventListener(type: 'popstate', fn: () => void): void;
   setTimeout(fn: () => void, ms: number): unknown;
   readonly location?: { readonly href: string };
-  readonly sessionStorage?: { setItem(key: string, value: string): void };
+  readonly sessionStorage?: { setItem(key: string, value: string): void; getItem?(key: string): string | null };
+  readonly performance?: { readonly timeOrigin: number };
 }
 /** The Navigation API, where the browser has it (Safari before 26.2 does not). */
 type WithNavigation = { navigation?: { canGoBack?: boolean; currentEntry?: { key: string } | null } };
@@ -50,6 +51,13 @@ const MARK = 'growzaSheet';
 const TREE = '__PRIVATE_NEXTJS_INTERNALS_TREE';
 /** The address this tab was opened on, kept when a sheet adds its entry to that first one. */
 const FIRST = 'growzaFirstPage';
+/** When this tab last added an entry of ours. */
+const ADDED = 'growzaAddedAt';
+/**
+ * QA, 30 Dec 2026 — the page loaded again in the moment an entry was added: Chrome shows the added entry's state, but stands on the one
+ * before it. A step back then left the till, open bill and all. So close to a load, the entry is the page's own: at worst, one Back more.
+ */
+const TOO_CLOSE_MS = 1_000;
 
 /** True on an entry a sheet added: just after a load, one from before it, with this same page right behind. */
 export const onSheetEntry = (history: BackHistory): boolean => (history.state as Record<string, unknown> | null)?.[MARK] !== undefined;
@@ -84,6 +92,11 @@ function entriesOf(history: BackHistory, win: BackWindow) {
   /** Pages that say they are there with nothing open, too. */
   let watchers = 0;
   const stateNow = () => history.state as Record<string, unknown> | null;
+  const addedAt = Number(win.sessionStorage?.getItem?.(ADDED) ?? 0);
+  if (onSheetEntry(history) && win.performance && win.performance.timeOrigin - addedAt < TOO_CLOSE_MS) {
+    const { [MARK]: _ours, ...rest } = stateNow()!;
+    history.replaceState?.(rest, '');
+  }
   const isAt = (n: number) => {
     at = n;
     seen = place();
@@ -137,6 +150,7 @@ function entriesOf(history: BackHistory, win: BackWindow) {
     for (let next = n + 1; next <= open.length; next += 1) {
       history.pushState({ [MARK]: next }, '');
       isAt(next);
+      win.sessionStorage?.setItem(ADDED, String(Date.now()));
     }
     answered();
   };

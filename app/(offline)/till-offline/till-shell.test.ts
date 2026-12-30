@@ -83,7 +83,10 @@ describe('the words', () => {
   it('are those of the story, in both languages', () => {
     const [e, h] = [en.payFlow.offline, hi.payFlow.offline];
     expect([e.noCopy, e.leaveTitle, e.signInFirst]).toEqual(['Open the till once with the internet on. After that it also works without it.', 'This page needs the internet. Stay on the till?', 'Connect to the internet to sign in']);
-    expect([h.noCopy, h.leaveTitle]).toEqual(['एक बार इंटरनेट के साथ till खोलें। उसके बाद यह बिना इंटरनेट भी चलेगा।', 'इस पेज के लिए इंटरनेट चाहिए। Till पर ही रहें?']);
+    expect([h.noCopy, h.leaveTitle]).toEqual(['एक बार इंटरनेट के साथ काउंटर खोलें। उसके बाद यह बिना इंटरनेट भी चलेगा।', 'इस पेज के लिए इंटरनेट चाहिए। काउंटर पर ही रहें?']);
+  });
+  it('in Hindi the till is the counter, as everywhere else', () => {
+    for (const [key, words] of Object.entries(hi.payFlow.offline)) expect(words, key).not.toMatch(/\btill\b/i);
   });
   it('of when the prices are: today, yesterday, or the day', async () => {
     const { pricesFrom } = await import('../../(tenant)/components/OfflineTillBar');
@@ -91,5 +94,9 @@ describe('the words', () => {
     const at = Date.parse('2026-12-30T03:40:00Z');
     const said = (hours: number) => pricesFrom(at, at + hours * 3_600_000, 'en', 'Asia/Kolkata', t);
     expect([said(1), said(24), said(72)]).toEqual(['today 9:10 am', 'yesterday 9:10 am', '30 Dec 9:10 am']);
+    // QA, 30 Dec 2026 — "आज 9:29 pm" was half English.
+    const tHi: typeof t = (key, v) => hi.payFlow.offline[key].replace('{time}', v.time).replace('{day}', v.day);
+    const saidHi = (iso: string) => pricesFrom(Date.parse(iso), Date.parse(iso) + 60_000, 'hi', 'Asia/Kolkata', tHi);
+    expect(['2026-12-30T03:40:00Z', '2026-12-30T07:35:00Z', '2026-12-30T15:59:00Z', '2026-12-30T18:35:00Z'].map(saidHi)).toEqual(['आज सुबह 9:10 बजे', 'आज दोपहर 1:05 बजे', 'आज रात 9:29 बजे', 'आज रात 12:05 बजे']);
   });
 });

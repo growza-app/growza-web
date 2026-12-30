@@ -153,6 +153,21 @@ async function tillOpens() {
   }
 }
 
+/**
+ * QA, 30 Dec 2026 — a till's address with no till's page here: no till was ever opened on this browser, and it says so. A copy of its own, so
+ * that the notice stays one file; the words are those of `payFlow.offline.noCopy`.
+ */
+const NO_TILL = 'Open the till once with the internet on. After that it also works without it.';
+const NO_TILL_HI = 'एक बार इंटरनेट के साथ काउंटर खोलें। उसके बाद यह बिना इंटरनेट भी चलेगा।';
+async function offlineNotice(pathname) {
+  const notice = await caches.match(OFFLINE_URL);
+  if (!notice || pathname === '/' || !OPENS_TILL.includes(pathname)) return notice;
+  const hindi = (await self.cookieStore?.get('growza_lang').catch(() => null))?.value === 'hi';
+  let html = (await notice.text()).replace(/<p>.*<\/p>/, `<p>${hindi ? NO_TILL_HI : NO_TILL}</p>`);
+  if (hindi) html = html.replace("You're offline", 'इंटरनेट नहीं है').replace('>Retry<', '>फिर कोशिश करें<');
+  return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+}
+
 async function openPage(request, pathname) {
   const atTill = OPENS_TILL.includes(pathname);
   const till = async () => (atTill && (await tillOpens()) ? shell() : undefined);
@@ -166,7 +181,7 @@ async function openPage(request, pathname) {
     // The API or the server behind the proxy is away: a till bills all the same.
     return [502, 503, 504].includes(response.status) ? ((await till()) ?? response) : response;
   } catch {
-    return (notOurs(pathname) ? undefined : await shell()) ?? (await caches.match(OFFLINE_URL)) ?? Response.error();
+    return (notOurs(pathname) ? undefined : await shell()) ?? (await offlineNotice(pathname)) ?? Response.error();
   } finally {
     clearTimeout(timer);
   }
