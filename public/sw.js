@@ -75,27 +75,42 @@ const PARTS_MAX = 400;
 const PARTS = /(?:\/_next\/)?static\/(?:chunks|css|media)\/[\w.~%()[\]/-]+?\.(?:js|css|woff2)/g;
 const partsIn = (text) => [...new Set(text.match(PARTS) ?? [])].map((path) => (path.startsWith('/') ? path : `/_next/${path}`));
 
+/** What is being got now, by the version asked for: a page asks again while it waits. */
+const keeping = new Map();
 self.addEventListener('message', (event) => {
   const version = event.data?.tillShell;
-  if (typeof version === 'string' && /^[\w.-]{1,80}$/.test(version)) event.waitUntil(keepShell(version).catch(() => {}));
+  if (typeof version !== 'string' || !VERSION_TEXT.test(version)) return;
+  const work =
+    keeping.get(version) ??
+    keepShell(version)
+      .catch(() => false)
+      .finally(() => keeping.delete(version));
+  keeping.set(version, work);
+  // The page asks until it hears that this browser has it (`keep-shell.ts`).
+  event.waitUntil(work.then((kept) => event.ports?.[0]?.postMessage({ kept })));
 });
+const VERSION_TEXT = /^[\w.-]{1,80}$/;
 
-async function keepShell(version) {
+/** True: the page is here, whole, for the version asked for or a newer one that is out already. */
+async function keepShell(asked) {
+  // `dev`: a build with no version of its own is every time another one.
+  const has = async (version) => version !== 'dev' && (await caches.keys()).includes(SHELL + version) && Boolean(await (await caches.open(SHELL + version)).match(SHELL_PAGE));
+  if (await has(asked)) return true;
+  const page = await fetch(SHELL_PAGE, { credentials: 'omit', cache: 'no-store' });
+  if (!page.ok || page.redirected) return false;
+  const html = await page.clone().text();
+  // The page says of which version it is, and is kept as that one.
+  const version = /name="till-shell" content="([^"]+)"/.exec(html)?.[1];
+  if (!version || !VERSION_TEXT.test(version)) return false;
+  if (await has(version)) return true;
   const name = SHELL + version;
   const cache = await caches.open(name);
-  // `dev`: a build with no version of its own is every time another one.
-  if (version !== 'dev' && (await cache.match(SHELL_PAGE))) return;
-  const page = await fetch(SHELL_PAGE, { credentials: 'omit', cache: 'no-store' });
-  if (!page.ok || page.redirected) return;
-  const html = await page.clone().text();
-  // Another version answers while a new one is put out: that one's own pages ask for it.
-  if (!html.includes(`name="till-shell" content="${version}"`)) return;
   const all = new Set(partsIn(html));
   for (const path of all) {
-    if (all.size > PARTS_MAX) return;
+    if (all.size > PARTS_MAX) return false;
     const had = await caches.match(path);
     const part = had ?? (await fetch(path, { credentials: 'omit' }));
-    if (!part.ok || part.redirected) return;
+    if (!part.ok || part.redirected) return false;
     if (/\.(?:js|css)$/.test(path)) for (const more of partsIn(await part.clone().text())) all.add(more);
     await cache.put(path, part);
   }
@@ -103,6 +118,7 @@ async function keepShell(version) {
   // The one before stays, for a page still open.
   const shells = (await caches.keys()).filter((key) => key.startsWith(SHELL) && key !== name);
   await Promise.all(shells.slice(0, -1).map((key) => caches.delete(key)));
+  return true;
 }
 
 /** The newest whole one, or nothing: this browser is no till. */
@@ -119,18 +135,38 @@ const OPENS_TILL = ['/', '/pos', '/orders/new', '/products/sell'];
 /** The platform's own pages, and what the API answers itself, are no till's. */
 const notOurs = (pathname) => /^\/(?:admin|api|uploads|d)(?:\/|$)/.test(pathname);
 
+const WEEK_MS = 7 * 86_400_000;
+/**
+ * Would a till open here: somebody who bills is signed in, with prices of the last seven days (`till-copy.ts`)? The page decides that by
+ * itself; this is only whether to stop waiting for the network. With nothing to open, the page that was asked for is all there is.
+ */
+async function tillOpens() {
+  const db = await openStore('growza-till-copy').catch(() => null); // storage is blocked
+  if (!db) return false;
+  try {
+    const login = await inStore(db, ['login'], 'readonly', (store) => store('login').get('now'));
+    return login?.newest > Date.now() - WEEK_MS;
+  } catch {
+    return false;
+  } finally {
+    db.close();
+  }
+}
+
 async function openPage(request, pathname) {
-  const kept = OPENS_TILL.includes(pathname) ? await shell() : undefined;
+  const atTill = OPENS_TILL.includes(pathname);
+  const till = async () => (atTill && (await tillOpens()) ? shell() : undefined);
   let timer;
   try {
-    const late = new Promise((_, reject) => {
-      if (kept) timer = setTimeout(() => reject(new Error('No answer')), SHELL_AFTER_MS);
-    });
-    const response = await Promise.race([fetch(request), late]);
+    const page = fetch(request);
+    const late = new Promise((resolve) => {
+      if (atTill) timer = setTimeout(resolve, SHELL_AFTER_MS);
+    }).then(async () => (await till()) ?? page);
+    const response = await Promise.race([page, late]);
     // The API or the server behind the proxy is away: a till bills all the same.
-    return kept && [502, 503, 504].includes(response.status) ? kept : response;
+    return [502, 503, 504].includes(response.status) ? ((await till()) ?? response) : response;
   } catch {
-    return kept ?? (notOurs(pathname) ? undefined : await shell()) ?? (await caches.match(OFFLINE_URL)) ?? Response.error();
+    return (notOurs(pathname) ? undefined : await shell()) ?? (await caches.match(OFFLINE_URL)) ?? Response.error();
   } finally {
     clearTimeout(timer);
   }
@@ -348,9 +384,10 @@ async function sameSignIn(db, who) {
 }
 
 /** Null: this device keeps no bills, and none is made here. */
-const openTill = () =>
+const openTill = () => openStore('growza-till');
+const openStore = (name) =>
   new Promise((resolve) => {
-    const ask = indexedDB.open('growza-till');
+    const ask = indexedDB.open(name);
     ask.onupgradeneeded = () => ask.transaction.abort();
     ask.onerror = () => resolve(null);
     ask.onsuccess = () => {

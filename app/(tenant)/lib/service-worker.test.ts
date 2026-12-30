@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fromDashboard } from './dashboard-root';
+import { FakeIdb } from './test-support/fake-idb';
 
 /**
  * Jira GRW-324 — the service worker stores no logged-in page.
@@ -63,7 +64,17 @@ function makeWorker(network: (url: string) => Response | Promise<Response>) {
     return network(keyOf(r));
   };
 
-  new Function('self', 'caches', 'fetch', SOURCE)(self, caches, fetchImpl);
+  const idb = new FakeIdb();
+  new Function('self', 'caches', 'fetch', 'indexedDB', SOURCE)(self, caches, fetchImpl, idb);
+  /** What `till-copy.ts` keeps of who is signed in here: a till can open. Null: nobody. */
+  const till = async (newest: number | null) => {
+    const ask = idb.open('growza-till-copy', 1) as { onupgradeneeded?: () => void; onsuccess?: () => void; result?: never };
+    await new Promise<void>((done) => {
+      ask.onupgradeneeded = () => void (ask.result as unknown as { createObjectStore: (n: string, o: object) => void }).createObjectStore('login', { keyPath: 'id' });
+      ask.onsuccess = () => done();
+    });
+    if (newest !== null) idb.poke('login', { id: 'now', newest }, 'growza-till-copy');
+  };
 
   /** One event: what the worker answered (or `undefined` if it left the request to the browser), and whether it stored anything. */
   async function dispatch(type: 'fetch' | 'install' | 'activate' | 'message', init: Record<string, unknown> = {}) {
@@ -90,7 +101,7 @@ function makeWorker(network: (url: string) => Response | Promise<Response>) {
       },
     });
 
-  return { dispatch, get, stores, fetches, self };
+  return { dispatch, get, stores, fetches, self, idb, till };
 }
 
 const ok = (body = 'ok') => new Response(body, { status: 200 });
@@ -295,7 +306,13 @@ describe('the service worker', () => {
       if (pathname.startsWith('/_next/static/')) return ok('part');
       return ok(PERSONAL);
     };
-    const keep = (w: ReturnType<typeof makeWorker>, version = VERSION) => w.dispatch('message', { data: { tillShell: version } });
+    /** Asked by a page of a till; what the worker answered. */
+    const keep = async (w: ReturnType<typeof makeWorker>, version = VERSION) => {
+      const said: unknown[] = [];
+      await w.dispatch('message', { data: { tillShell: version }, ports: [{ postMessage: (m: unknown) => said.push(m) }] });
+      return said;
+    };
+    const DAY = 86_400_000;
     const text = async (r: { response: Response | undefined }) => r.response!.text();
 
     it('is kept with everything it is made of, that which its scripts load later too', async () => {
@@ -338,6 +355,7 @@ describe('the service worker', () => {
       const w = makeWorker(site(state));
       await w.dispatch('install');
       await keep(w);
+      await w.till(Date.now() - DAY);
       expect(await text(await w.get('/pos', { mode: 'navigate' })), 'online: the page itself').toBe(PERSONAL);
       state.down = 'offline';
       for (const page of ['/', '/pos', '/orders', '/login']) expect(await text(await w.get(page, { mode: 'navigate' })), page).toBe(pageOf(VERSION));
@@ -348,12 +366,13 @@ describe('the service worker', () => {
     });
 
     it('opens the till after eight seconds of no answer', async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       try {
         let slow = false;
         const answer = site({ version: VERSION });
         const w = makeWorker((url) => (slow ? new Promise<Response>(() => undefined) : answer(url)));
         await keep(w);
+        await w.till(Date.now() - DAY);
         slow = true;
         const opened = w.get('/pos', { mode: 'navigate' });
         await vi.advanceTimersByTimeAsync(8_000);
@@ -361,6 +380,55 @@ describe('the service worker', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it.each([
+      ['nobody is signed in here', null],
+      ['its prices are more than seven days old', Date.now() - 8 * DAY],
+    ])('%s: a slow page is waited for, and an answer of 502 is shown, for the till has nothing to open', async (_why, newest) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        let answer!: (r: Response) => void;
+        const state = { slow: false };
+        const online = site({ version: VERSION });
+        const w = makeWorker((url) => (state.slow ? new Promise<Response>((r) => (answer = r)) : online(url)));
+        await keep(w);
+        await w.till(newest);
+        state.slow = true;
+        const opened = w.get('/pos', { mode: 'navigate' });
+        await vi.advanceTimersByTimeAsync(20_000);
+        for (let i = 0; i < 20; i += 1) await new Promise((r) => setImmediate(r));
+        answer(ok('the page, late'));
+        expect(await text(await opened)).toBe('the page, late');
+        const away = w.get('/pos', { mode: 'navigate' });
+        answer(new Response('away', { status: 502 }));
+        expect((await away).response!.status).toBe(502);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('says whether it has the page: not when the internet went meanwhile, and at once when it is there', async () => {
+      const state: Parameters<typeof site>[0] = { version: VERSION, down: 'offline' };
+      const w = makeWorker(site(state));
+      expect(await keep(w)).toEqual([{ kept: false }]);
+      state.down = undefined;
+      expect(await keep(w)).toEqual([{ kept: true }]);
+      const before = w.fetches.length;
+      expect(await keep(w)).toEqual([{ kept: true }]);
+      expect(w.fetches).toHaveLength(before);
+    });
+
+    it('asked twice at once, it is got once', async () => {
+      const w = makeWorker(site({ version: VERSION }));
+      expect(await Promise.all([keep(w), keep(w)])).toEqual([[{ kept: true }], [{ kept: true }]]);
+      expect(w.fetches.filter((u) => u.endsWith('/till-offline'))).toHaveLength(1);
+    });
+
+    it('a till left open over a release has the page of the release: whole, under its own version', async () => {
+      const w = makeWorker(site({ version: 'v2' }));
+      expect(await keep(w, 'v1')).toEqual([{ kept: true }]);
+      expect([...w.stores].filter(([, entries]) => entries.has(`${ORIGIN}/till-offline`)).map(([name]) => name)).toEqual(['growza-till-shell-v2']);
     });
 
     it('cut in the middle it is not used, and the one before opens', async () => {
@@ -381,7 +449,7 @@ describe('the service worker', () => {
         state.version = version;
         await keep(w, version);
       }
-      // Of another version than was asked for: a release on its way.
+      // Not out yet: what the server has is kept already.
       await keep(w, 'v4');
       await w.dispatch('activate');
       expect([...w.stores.keys()].filter((k) => k.startsWith('growza-till-shell-') && w.stores.get(k)!.has(`${ORIGIN}/till-offline`))).toEqual(['growza-till-shell-v2', 'growza-till-shell-v3']);
