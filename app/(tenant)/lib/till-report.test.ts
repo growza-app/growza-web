@@ -147,7 +147,7 @@ describe('when', () => {
     sayGone();
     expect(tillReport, 'not up: nothing to take back').toHaveBeenCalledTimes(4);
   });
-  it('the till is left inside the minute: said at once, and not again', async () => {
+  it('the till is left, or opened again, inside the minute: each is said at once, and not again', async () => {
     const { tellTills, tillUp, tillLeft } = await load();
     tillUp('mg');
     await tellTills(WHO);
@@ -157,11 +157,13 @@ describe('when', () => {
     expect(said(1).open).toBe(false);
     now += 5_000;
     await tellTills(WHO);
+    expect(tillReport).toHaveBeenCalledTimes(2);
     tillUp('mg');
     await tellTills(WHO);
-    tillLeft('mg');
+    expect(said(2).open, 'the internet may go in the next seconds, and nobody would miss this till').toBe(true);
+    now += 5_000;
     await tellTills(WHO);
-    expect(tillReport, 'up and left again, with nobody told that it was up').toHaveBeenCalledTimes(2);
+    expect(tillReport).toHaveBeenCalledTimes(3);
   });
   it('left, and the page closed before that was said: the closing call says it', async () => {
     const { tellTills, tillUp, tillLeft, sayGone } = await load();

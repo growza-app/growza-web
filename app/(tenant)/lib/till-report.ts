@@ -93,12 +93,13 @@ async function reportOf(branch: string, letter: string, who: Sender): Promise<Ti
 /** The last of each till, for the moment its page is closed: there is no time then to read anything. */
 const last = new Map<string, TillReport>();
 /** `open`: the server was last told that the till's screen is up, or that is on its way. */
-type Said = { at: number; what: string | null; open: boolean };
+/** `out`: said by a sign-out, that ends the session of every tab. */
+type Said = { at: number; what: string | null; open: boolean; out?: boolean };
 function saidAt(branch: string): Said {
   try {
-    const { at, what, open } = JSON.parse(readLocal(saidKey(branch)) ?? 'null') as Said;
+    const { at, what, open, out } = JSON.parse(readLocal(saidKey(branch)) ?? 'null') as Said;
     // Ahead of now: the clock was set back.
-    return at <= Date.now() ? { at, what, open } : { at: 0, what: null, open };
+    return at <= Date.now() ? { at, what, open, out } : { at: 0, what: null, open };
   } catch {
     return { at: 0, what: null, open: false };
   }
@@ -119,8 +120,8 @@ async function tellOne(branch: string, letter: string, key: string, who: Sender)
   const what = JSON.stringify({ ...report, freeBytes: null });
   const was = saidAt(branch);
   const due = was.at + (was.what === what ? STILL_HERE_MS : AT_MOST_MS) - Date.now();
-  // The till was left: said at once, or an owner would wait for bills of a till that is put away. Coming back waits its minute, so this is rare.
-  if (due > 0 && (!was.open || report.open)) return due;
+  // Left or opened again: said at once. An owner would wait for bills of a till that is put away, or miss none of one whose internet goes right after it opened.
+  if (due > 0 && (was.open === report.open || was.out)) return due;
   nowSaid(branch, { at: Date.now(), what: null, open: report.open }); // before it is sent: another tab must not say it too
   let late: ReturnType<typeof setTimeout>;
   const sent = Promise.race([api.tillReport(key, report), new Promise<never>((_, no) => (late = setTimeout(() => no(new Error('No answer')), ANSWER_MS)))]).finally(() => clearTimeout(late));
@@ -160,7 +161,7 @@ export function sayGone(everywhere = false): Promise<unknown> {
     const report = last.get(branch);
     if (!key || !report || !saidAt(branch).open || (!here && !everywhere && isUp(branch))) continue;
     // The other tab may look before the session is gone: it has its minute to wait.
-    nowSaid(branch, { at: everywhere ? Date.now() : 0, what: null, open: false });
+    nowSaid(branch, { at: everywhere ? Date.now() : 0, what: null, open: false, out: everywhere });
     sent.push(api.tillReport(key, { ...report, open: false }, true).catch(() => undefined));
   }
   return Promise.all(sent);
