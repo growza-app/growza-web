@@ -36,6 +36,11 @@ describe('the till and the device’s answer', () => {
     expect(save).toContain('...(largeConfirmed ? { confirmLargeAmount: true } : {}), offline: {');
   });
 
+  it('review of GRW-801 (#3) — the large amount is measured by the catalogue prices, as online: a ₹100 item typed as ₹50,000 is asked', () => {
+    expect(save).toContain('if (!largeConfirmed && paidHere > largeAmountCeiling(worth)) throw new ApiError(409,');
+    expect(save).not.toContain('const listHere = ');
+  });
+
   it('Jira GRW-800 (D5) — a till left open past the seventh day keeps no bill: it says how old its prices are, and the bill stays', () => {
     const over = save.indexOf("if (days !== null) throw new BillNotKept('pricesOver', days);");
     expect(over).toBeGreaterThan(save.indexOf('const keepOffline = async () => {'));

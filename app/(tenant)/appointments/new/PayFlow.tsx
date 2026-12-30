@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { largeAmountCeiling } from '@growza-app/shared';
+import { largeAmountCeiling, MONEY_RULES_VERSION } from '@growza-app/shared';
 import { api, ApiError, formatMoney } from '../../lib/api';
 import { fixVisitHref, nextCustomerHref } from '../../lib/pay-token';
 import type { AddonGroup, Appointment, Offer, PaymentMode, Product, ProductCategory, Provider, Service, TillSize } from '../../lib/api-types';
@@ -989,12 +989,15 @@ export function PayFlow({
       // L2 — a new guest's number, typed here: a per-guest coupon can be counted against them, so it is quoted (else refused, with the reason).
       ...(client.kind === 'named' && client.phone ? { customerPhone: client.phone } : {}),
       redeemMinor: pointsAsked,
-      orderType: tablesHere && orderTab === 'dine_in' ? ('dine_in' as const) : ('takeaway' as const),
+      // Review of Jira GRW-801 (#5) — as the server reads it: an order type only where there is a kitchen (`makesKitchenTickets`).
+      ...(hasOrderQueue(areas) ? { orderType: tablesHere && orderTab === 'dine_in' ? ('dine_in' as const) : ('takeaway' as const) } : {}),
     };
   };
   const billOffers = useBillOffers(offersHere ? offersAskAt(totalMinor) : null);
+  /** Review of Jira GRW-801 (#4) — the server answered, or did not in time and the till's own figure stands: the coupon or the discount is chosen. */
+  const offersDecided = !billOffers.checking || (billOffers.late && billOffers.worked);
   useEffect(() => {
-    if (!couponOn || billOffers.checking || !billOffers.coupon) return;
+    if (!couponOn || !offersDecided || !billOffers.coupon) return;
     if (billOffers.kept === 'discount') setCouponLost(billOffers.coupon.name);
     else if (billOffers.kept === 'coupon') {
       // The coupon is larger, or as large: the discount comes off the bill, so the two never stack.
@@ -1002,7 +1005,7 @@ export function PayFlow({
       setOverride(null);
       setDiscountPct(null);
     }
-  }, [couponOn, billOffers.checking, billOffers.coupon, billOffers.kept, onBill.discountMinor]);
+  }, [couponOn, offersDecided, billOffers.coupon, billOffers.kept, onBill.discountMinor]);
   /** What the bill comes to after its billOffers, before points (BR-03). */
   const afterOffersMinor = Math.max(0, totalMinor - (offersHere ? billOffers.offersMinor : 0));
   // Review, 2026-12-29 — worth its list prices: a row typed down to ₹0 takes `listMinor` with it, and the server would refuse a bill
@@ -1921,6 +1924,8 @@ export function PayFlow({
             const appOrder = fromApp ? { channel: fromApp, ...(appOrderNo.trim() ? { externalRef: appOrderNo.trim() } : {}) } : null;
             const common = {
               ...who,
+              // Jira GRW-801 — this till works bills out by the shared money rules: its bill's discount comes after the offers (BR-1).
+              moneyRules: MONEY_RULES_VERSION,
               services: legs,
               ...howPaid,
               ...(pending ? { paymentPending: true } : {}),
@@ -1956,10 +1961,10 @@ export function PayFlow({
               if (days !== null) throw new BillNotKept('pricesOver', days);
               // Jira GRW-801 (FR-9) — no copy of the money rules, and GST may be added on top: what the guest owes is not known here.
               if (offersHere && !ownMoney && !gstKnownInside) throw new BillNotKept('rulesMissing');
-              // FR-8 — far more than the lines' prices: asked here, as online, and the yes goes with the bill.
+              // FR-8 — far more than the catalogue prices (`worth`, as the server's `listPriceOf`; a typed row price is not one): asked here, as
+              // online, and the yes goes with the bill.
               const paidHere = productLines.reduce((n, p) => n + p.paidMinor, 0);
-              const listHere = productLines.reduce((n, p) => n + (p.drawnMinor ?? p.paidMinor), 0);
-              if (!largeConfirmed && paidHere > largeAmountCeiling(listHere)) throw new ApiError(409, 'That amount is far more than this visit usually costs.', 'amount_unusually_large');
+              if (!largeConfirmed && paidHere > largeAmountCeiling(worth)) throw new ApiError(409, 'That amount is far more than this visit usually costs.', 'amount_unusually_large');
               const takenAt = new Date();
               const lineGst = ownMoney && !billOffers.quoted ? billOffers.lineGst : undefined;
               const kept = await keep({

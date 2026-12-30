@@ -54,6 +54,13 @@ describe('the till works the bill out itself', () => {
     expect(q.dueMinor).toBe(without.dueMinor);
   });
 
+  it('review #1 — a code typed beside a discount and refused: the discount still comes off (₹1,000, ₹100 off, 5% on top: ₹945, not ₹1,050)', () => {
+    const meal = [{ ...line('meal', 1, 100_000), drawnMinor: 100_000 }];
+    expect(localQuote(onTop, ask(meal, [500], { couponCode: 'ONCEEACH', discountMinor: 10_000 }), NOW)).toMatchObject({ couponNo: { why: 'needs_internet' }, dueMinor: 94_500 });
+    const ended = rules({ gst: onTop.gst, coupons: [{ id: 'c1', name: 'FIVE', code: 'FIVE', offBp: 500, offMinor: null, minBillMinor: 0, validFrom: null, validUntil: '2026-12-29' }] });
+    expect(localQuote(ended, ask(meal, [500], { couponCode: 'FIVE', discountMinor: 10_000 }), NOW)).toMatchObject({ coupon: null, dueMinor: 94_500 });
+  });
+
   it('a coupon of the copy that ended is said in the API’s own words', () => {
     const r = rules({ coupons: [{ id: 'c1', name: 'TENOFF', code: 'TENOFF', offBp: 1000, offMinor: null, minBillMinor: 0, validFrom: null, validUntil: '2026-12-29' }] });
     expect(localQuote(r, ask([line('tea', 1, 10_000)], [null], { couponCode: 'TENOFF' }), NOW).couponRefusal).toBe('That code ended on 29 Dec');
@@ -85,6 +92,22 @@ describe('where the till uses it', () => {
     expect(hook).toContain("console.warn('[GRW-801] the till and the server work this bill out differently");
     // The rates are the till's: never sent with the question.
     expect(hook).toContain('const { rates: _rates, ...asked } = ask as NonNullable<OffersAsk> & { rates?: unknown };');
+  });
+
+  it('review #4 — no answer in time: the till’s own figure decides between the coupon and the discount, so the two never both come off', () => {
+    const pay = read('../appointments/new/PayFlow.tsx');
+    expect(pay).toContain('const offersDecided = !billOffers.checking || (billOffers.late && billOffers.worked);');
+    expect(pay).toContain('if (!couponOn || !offersDecided || !billOffers.coupon) return;');
+  });
+
+  it('review #2 — every sale says it is worked out by the shared money rules, so the server takes its discount after the offers', () => {
+    const pay = read('../appointments/new/PayFlow.tsx');
+    expect(pay).toMatch(/const common = \{\n\s+\.\.\.who,\n(\s+\/\/.*\n)+\s+moneyRules: MONEY_RULES_VERSION,/);
+  });
+
+  it('review #5 — the order type is the one the server uses: none for a business with no kitchen', () => {
+    const pay = read('../appointments/new/PayFlow.tsx');
+    expect(pay).toContain("...(hasOrderQueue(areas) ? { orderType: tablesHere && orderTab === 'dine_in' ? ('dine_in' as const) : ('takeaway' as const) } : {}),");
   });
 
   it('FR-4 — a bill kept on the till’s own figures carries each line’s GST and the rules’ version', () => {
