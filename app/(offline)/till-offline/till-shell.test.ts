@@ -9,7 +9,7 @@ import hi from '../../../messages/hi.json';
 
 /** Jira GRW-800 — what the page kept for a till with no internet shows, and that nobody's data is in it. */
 const DAY_MS = 86_400_000;
-const pack: TillPack = { version: 'v', full: true, rows: 1, check: 1, products: [{ id: 'bat', v: '00000001' }] as unknown as TillPack['products'], removed: [], categories: [], addons: { groups: [], products: {} } };
+const pack: TillPack = { version: 'v', of: { user: 'asha', tenant: 'biz', branch: 'mg' }, full: true, rows: 1, check: 1, products: [{ id: 'bat', v: '00000001' }] as unknown as TillPack['products'], removed: [], categories: [], addons: { groups: [], products: {} } };
 vi.mock('../../(tenant)/lib/api', async (real) => ({ ...(await real<object>()), api: { tillPack: async () => pack } }));
 
 const login = (more: Partial<TillLogin['session']> = {}): TillLogin => ({
@@ -27,8 +27,7 @@ beforeEach(() => {
 
 const used = async () => {
   const copy = await till();
-  await copy.saveLogin(login());
-  await copy.renewCopy('mg');
+  await copy.renewCopy('mg', login());
 };
 
 describe('what it shows', () => {
@@ -45,8 +44,10 @@ describe('what it shows', () => {
     await (await till()).endCopy();
     expect(await show('/')).toEqual({ is: 'signIn' });
   });
-  it('signed in, and no till opened here yet', async () => {
-    await (await till()).saveLogin(login());
+  it('signed in, and no whole copy got here yet', async () => {
+    pack.rows = 2;
+    await (await till()).renewCopy('mg', login());
+    pack.rows = 1;
     expect(await show('/')).toMatchObject({ is: 'noCopy' });
   });
   it('AC-5, AC-6 — 30 hours old it opens; eight days old it does not, and says how old', async () => {

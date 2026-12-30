@@ -4,7 +4,10 @@ import type { AddonGroup, Product, ProductCategory } from './api-types';
 
 /** Jira GRW-800 — `GET /api/v1/till-pack`: one branch's shelf for a till with no internet, or what changed on it. `check`: the `v` of all its rows, XORed. */
 export interface TillPack {
+  /** Its first 13 digits: the server's time in ms. */
   version: string;
+  /** Whose session asked for it, and of which branch. Absent: a server from before it said so. */
+  of?: { user: string | null; tenant: string; branch: string };
   full: boolean;
   rows: number;
   check: number;

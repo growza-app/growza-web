@@ -5,6 +5,7 @@ import { areasOf } from './areas';
 import type { StoredBill } from './offline-bill-check';
 import { list, readLocal, writeLocal } from './offline-bills';
 import { isWritable } from './read-only';
+import { signOutOwed } from './sign-out-owed';
 
 /**
  * Jira GRW-800 — what a till keeps on the device, so it opens and sells with no internet: who signed in here (the login's own name,
@@ -49,10 +50,12 @@ export interface TillLogin {
 interface LoginRow extends TillLogin {
   id: 'now';
   signIn: string;
+  /** When its newest copy was made: the service worker reads this one small row, not the products (`public/sw.js`). */
+  newest?: number;
 }
 export interface BranchCopy {
   branch: string;
-  /** This device's time when the server was asked: the prices are of then. */
+  /** When the server was asked (`madeAt`): the prices are of then. */
   at: number;
   version: string;
   rows: number;
@@ -123,9 +126,9 @@ export function newestTime(): number {
   writeLocal(CLOCK, String(Math.floor(now)));
   return now;
 }
-/** The server has just answered: the clock is taken as it is, or one that once stood in 2030 would keep every copy old. */
-function clockIsRight(): void {
-  seen = Date.now();
+/** The server has just answered: this is the time, or a clock that once stood in 2030 would keep every copy old. */
+function clockIsRight(at: number): void {
+  seen = at;
   seenUp = performance.now();
   writeLocal(CLOCK, String(seen));
 }
@@ -152,28 +155,16 @@ export const sameSignIn = (login: TillLogin, me: Me): boolean =>
 
 export const hasCopy = (): boolean => readLocal(SIGN_IN) !== null;
 
-/** The login the server has just drawn a page for. Another one than before: what was kept for that one goes first. */
-export async function saveLogin(login: TillLogin): Promise<void> {
-  if (over) return;
-  const signIn = await run('readwrite', async (store) => {
-    const had = await done<LoginRow | undefined>(store('login').get('now'));
-    const same = had !== undefined && had.signIn === readLocal(SIGN_IN) && whose(had) === whose(login);
-    if (!same) await empty(store);
-    const id = same ? had.signIn : crypto.randomUUID();
-    await done(store('login').put({ ...login, id: 'now', signIn: id } satisfies LoginRow));
-    return id;
-  });
-  // Signed out while it was written.
-  if (over) return forgetCopy();
-  mine = writeLocal(SIGN_IN, signIn) ? signIn : null;
-}
-
-export async function readLogin(): Promise<TillLogin | null> {
+async function storedLogin(): Promise<LoginRow | null> {
   const signIn = readLocal(SIGN_IN);
   if (!signIn) return null;
   const had = await run('readonly', (store) => done<LoginRow | undefined>(store('login').get('now')));
-  if (had?.signIn !== signIn) return null;
-  mine = signIn;
+  return had?.signIn === signIn ? had : null;
+}
+/** For the page the till opens with no internet: from here on it is this login's. */
+export async function readLogin(): Promise<TillLogin | null> {
+  const had = await storedLogin();
+  mine = had?.signIn ?? null;
   return had;
 }
 
@@ -181,6 +172,7 @@ export async function readLogin(): Promise<TillLogin | null> {
 export async function forgetCopy(): Promise<void> {
   mine = null;
   times.clear();
+  renewed.clear();
   writeLocal(SIGN_IN, null);
   tellCopy();
   await run('readwrite', empty).catch(() => undefined);
@@ -220,23 +212,39 @@ export async function readCopy(branch: string): Promise<BranchCopy | null> {
     Promise.all([done<LoginRow | undefined>(store('login').get('now')), done<BranchCopy | undefined>(store('packs').get(branch))]),
   );
   if (login?.signIn !== signIn || !copy || !isWhole(copy)) return null;
-  times.set(branch, copy.at);
+  times.set(branch, { at: copy.at, signIn });
   return copy;
 }
 
-async function write(copy: BranchCopy): Promise<boolean> {
-  const signIn = mine;
-  return run('readwrite', async (store) => {
-    const login = await done<LoginRow | undefined>(store('login').get('now'));
-    if (over || !signIn || login?.signIn !== signIn || readLocal(SIGN_IN) !== signIn) return false;
-    await done(store('packs').put(copy));
-    return true;
+/**
+ * The copy, and who it is for, in one go. Not when the sign-in on this device is another one than when the server was asked (`before`):
+ * somebody signed out, or in, meanwhile.
+ */
+async function write(login: TillLogin, copy: BranchCopy | null, before: string | null): Promise<boolean> {
+  const signIn = await run('readwrite', async (store) => {
+    if (over || readLocal(SIGN_IN) !== before) return null;
+    const had = await done<LoginRow | undefined>(store('login').get('now'));
+    const same = had !== undefined && had.signIn === before && whose(had) === whose(login);
+    if (!same) await empty(store);
+    const id = same ? had.signIn : crypto.randomUUID();
+    const newest = copy?.at ?? (same ? had.newest : undefined);
+    await done(store('login').put({ ...login, id: 'now', signIn: id, ...(newest ? { newest } : {}) } satisfies LoginRow));
+    if (copy) await done(store('packs').put(copy));
+    return id;
   });
+  if (signIn === null) return false;
+  // Signed out, or somebody else in, while it was written.
+  if (over || readLocal(SIGN_IN) !== before) return false;
+  mine = writeLocal(SIGN_IN, signIn) ? signIn : null;
+  return mine !== null;
 }
 
 /** What this tab knows of the copies' times: the bar says it, and a copy of megabytes is not read for that. */
-const times = new Map<string, number>();
-export const copyTime = (branch: string): number | null => times.get(branch) ?? null;
+const times = new Map<string, { at: number; signIn: string }>();
+export const copyTime = (branch: string): number | null => {
+  const known = times.get(branch);
+  return known && known.signIn === readLocal(SIGN_IN) ? known.at : null;
+};
 export const markStale = (): void => void writeLocal(STALE, '1');
 export const isStale = (): boolean => readLocal(STALE) !== null;
 
@@ -253,68 +261,119 @@ export function onTillOpened(cb: () => void): () => void {
   return () => void openers.delete(cb);
 }
 
-const onTheirWay = new Map<string, Promise<void>>();
-/** Asks for what changed and keeps it. Not whole: all of it is asked for, once; still not: the copy before stays. Never throws. */
-export function renewCopy(branch: string): Promise<void> {
+/** When this tab last renewed each, by this device's clock. */
+const renewed = new Map<string, number>();
+/** Is it time to ask? Also when the copy is gone or another person's: another tab signed out, or in. */
+export async function copyIsDue(branch: string, login?: TillLogin): Promise<boolean> {
+  const stored = await storedLogin();
+  if (!stored || (login && whose(stored) !== whose(login))) return true;
+  mine = stored.signIn;
+  const at = renewed.get(branch);
+  if (at !== undefined) return Math.abs(Date.now() - at) >= RENEW_MS;
+  const copy = await readCopy(branch);
+  return !copy || ageOf(copy) >= RENEW_MS;
+}
+
+/** `notOurs`: the server refused, or answered for another sign-in than this page's. This page keeps nothing more. */
+export type Renewed = 'kept' | 'later' | 'notOurs';
+const onTheirWay = new Map<string, Promise<Renewed>>();
+/**
+ * Asks for what changed and keeps it. Not whole: all of it is asked for, once; still not: the copy before stays. Never throws.
+ *
+ * `login`: who the page was drawn for. It is kept only when the server says that this is whose session asked: the cookie is of whoever
+ * signed in last, in any tab. Absent in the page the till opens with no internet: the login that is kept.
+ */
+export function renewCopy(branch: string, login?: TillLogin): Promise<Renewed> {
   const going = onTheirWay.get(branch);
   if (going) return going;
-  const work = renew(branch)
-    .catch(async (e: unknown) => {
-      // BR-1, BR-3 — signed out for good (`apiFetch` has tried to renew), or this login may not bill here any more. (404: a server from before this story.)
-      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) await forgetCopy();
-      else if (!(e instanceof ApiError) || e.status >= 500) markStale(); // asked again at the next look
-    })
+  const work = renew(branch, login)
+    .catch((): Renewed => 'later') // storage is blocked or full: the till works as it did, online
     .finally(() => onTheirWay.delete(branch));
   onTheirWay.set(branch, work);
   return work;
 }
-async function renew(branch: string): Promise<void> {
+async function renew(branch: string, page?: TillLogin): Promise<Renewed> {
+  if (over || signOutOwed()) return 'notOurs';
+  const before = readLocal(SIGN_IN);
+  const stored = await storedLogin();
+  const login = page ?? stored;
+  if (!login) return 'notOurs';
+  const ours = stored !== null && whose(stored) === whose(login);
+  if (ours) mine = stored.signIn;
   // Before it is asked: a change made meanwhile is asked for again.
   writeLocal(STALE, null);
-  const had = await readCopy(branch).catch(() => null);
-  let at = Date.now();
-  let next = withChanges(had, await api.tillPack(branch, had?.version), branch, at);
-  if (!next && had) {
-    at = Date.now();
-    next = withChanges(null, await api.tillPack(branch), branch, at);
-  }
-  if (!next) return;
-  if (!(await write(next))) return;
-  times.set(branch, next.at);
-  clockIsRight();
-  tellCopy();
-}
-
-/** A bill kept after the copy was made has taken its pieces off the shelf already. */
-export function lessKept(copy: BranchCopy, bills: readonly StoredBill[]): Product[] {
-  const taken = new Map<string, number>();
-  for (const b of bills) {
-    if (b.branch !== copy.branch || Date.parse(b.takenAt) < copy.at) continue;
-    for (const l of (b.body.products ?? []) as Array<{ productId: string; variantId?: string; qty: number }>) {
-      const key = `${l.productId} ${l.variantId ?? ''}`;
-      taken.set(key, (taken.get(key) ?? 0) + l.qty);
+  try {
+    const had = ours ? await readCopy(branch) : null;
+    let asked = Date.now();
+    let pack = await api.tillPack(branch, had?.version);
+    if (!isOf(pack, login, branch)) return 'notOurs';
+    let next = withChanges(had, pack, branch, madeAt(pack, asked));
+    if (!next && had) {
+      asked = Date.now();
+      pack = await api.tillPack(branch);
+      if (!isOf(pack, login, branch)) return 'notOurs';
+      next = withChanges(null, pack, branch, madeAt(pack, asked));
     }
+    if (!(await write(login, next, before))) return over ? 'notOurs' : 'later';
+    if (!next) return 'later';
+    times.set(branch, { at: next.at, signIn: mine! });
+    renewed.set(branch, Date.now());
+    clockIsRight(next.at);
+    tellCopy();
+    return 'kept';
+  } catch (e) {
+    // BR-1, BR-3 — signed out for good (`apiFetch` has tried to renew), or this login may not bill here any more. Only its own copy goes:
+    // the refusal may be of the next person's session, whose copy this is not.
+    if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+      if (ours && readLocal(SIGN_IN) === before) await forgetCopy();
+      return 'notOurs';
+    }
+    // Asked again at the next look. (404: a server from before this story.)
+    if (!(e instanceof ApiError) || e.status >= 500) markStale();
+    return 'later';
   }
-  if (taken.size === 0) return copy.products;
+}
+const isOf = ({ of }: TillPack, { session: s }: TillLogin, branch: string): boolean => of !== undefined && of.user === s.userId && of.tenant === s.tenantId && of.branch === branch;
+/** By the server's clock, or this device's where that says earlier: neither one that is wrong now makes the copy younger once it is right. */
+const madeAt = (pack: TillPack, asked: number): number => Math.min(asked, Number(/^(\d{13})\./.exec(pack.version)?.[1] ?? asked));
+
+/** The shelf after these pieces are gone from it. */
+export function lessSold(products: Product[], sold: ReadonlyArray<{ productId: string; variantId?: string | null; qty: number }>): Product[] {
+  const taken = new Map<string, number>();
+  for (const l of sold) {
+    const key = `${l.productId} ${l.variantId ?? ''}`;
+    taken.set(key, (taken.get(key) ?? 0) + l.qty);
+  }
+  if (taken.size === 0) return products;
   const left = <T extends { stock?: number | null }>(row: T, key: string): T => {
     const off = taken.get(key);
     return off && typeof row.stock === 'number' ? { ...row, stock: Math.max(0, row.stock - off) } : row;
   };
-  return copy.products.map((p) => {
+  return products.map((p) => {
     const row = left(p, `${p.id} `);
     return row.sizes ? { ...row, sizes: row.sizes.map((z) => left(z, `${p.id} ${z.id}`)) } : row;
   });
 }
+/** A bill this device still has is not in the server's count, however old it is. */
+export const lessKept = (branch: string, products: Product[], bills: readonly StoredBill[]): Product[] =>
+  lessSold(products, bills.flatMap((b) => (b.branch === branch ? ((b.body.products ?? []) as Array<{ productId: string; variantId?: string; qty: number }>) : [])));
 
 /** What a till sells from when the server cannot be reached. Null: no copy, or one of more than seven days. Never throws. */
 export async function copyForTill(branch: string): Promise<BranchCopy | null> {
   try {
     const copy = await readCopy(branch);
     if (!copy || ageOf(copy) > OVER_MS) return null;
-    return { ...copy, products: lessKept(copy, (await list()).bills) };
+    return { ...copy, products: lessKept(branch, copy.products, (await list()).bills) };
   } catch {
     return null;
   }
+}
+/** D5, for a till that stayed open: how many days old its prices are when that is too many to bill with, or null. Never throws. */
+export async function daysOver(branch: string): Promise<number | null> {
+  const known = copyTime(branch);
+  const at = known !== null && ageOf({ at: known }) <= OVER_MS ? known : ((await readCopy(branch).catch(() => null))?.at ?? known);
+  const age = at === null ? 0 : ageOf({ at });
+  return age > OVER_MS ? Math.floor(age / (24 * HOUR_MS)) : null;
 }
 
 /* ---------------------------------------------------------------- the photos (FR-8) */
