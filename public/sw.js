@@ -376,9 +376,10 @@ async function notNow(db, { waitMs }) {
 }
 
 /** The very person who kept them, in the same business; never a support session: else null. The session is renewed once, as a page does. */
-async function sameSignIn(db, who) {
+async function sameSignIn(db, who, stillAllowed) {
   let me = await ours('/api/v1/me');
-  if (me.status === 401 && (await ours('/api/v1/auth/refresh', { method: 'POST' })).status < 300) me = await ours('/api/v1/me');
+  // Not after a sign-out in a tab: it would bring the session back.
+  if (me.status === 401 && (await stillAllowed()) && (await ours('/api/v1/auth/refresh', { method: 'POST' })).status < 300) me = await ours('/api/v1/me');
   if (me.status >= 500 || me.status === 429) await notNow(db, me);
   return me.status === 200 && !me.body?.impersonation && me.body?.member?.userId === who.userId && me.body?.tenant?.id === who.tenantId ? me.body.member : null;
 }
@@ -441,7 +442,7 @@ async function sendAllowed() {
       // Before each: they may have signed out (the page takes the record away, internet or not), or somebody else in.
       const still = await said('background');
       if (still?.userId !== who.userId || still.tenantId !== who.tenantId) return 0;
-      const member = await sameSignIn(db, who);
+      const member = await sameSignIn(db, who, async () => Boolean(await said('background')));
       if (!member) return 0;
       if (member.locationId && member.locationId !== bill.branch) {
         // Moved to another branch since: the page says so.

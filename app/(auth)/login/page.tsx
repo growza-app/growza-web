@@ -7,7 +7,7 @@ import { GrowzaMark } from '../../(tenant)/components/GrowzaMark';
 import { PhoneField } from '../../(tenant)/components/PhoneField';
 import { toStoredPhone } from '../../(tenant)/lib/phone';
 import { rememberLang, type Lang } from '../../(tenant)/lib/lang';
-import { sendOwedSignOut, signOutSettled } from '../../(tenant)/lib/sign-out-owed';
+import { sendOwedSignOut, signedIn } from '../../(tenant)/lib/sign-out-owed';
 import { localiseApiMessage } from '../../(tenant)/lib/api-messages';
 import { autoFocusField } from '../../shared/a11y/soft-keyboard';
 
@@ -114,7 +114,7 @@ export default function LoginPage() {
        * from the dashboard should take an owner out of the app, not show them
        * a login form for the session they are already inside.
        */
-      signOutSettled();
+      signedIn();
       window.location.replace('/');
     } catch {
       setError(t('errors.unreachable'));
@@ -157,7 +157,7 @@ export default function LoginPage() {
         setLoading(false);
         return;
       }
-      signOutSettled();
+      signedIn();
       window.location.replace('/');
     } catch {
       setError(t('errors.unreachable'));

@@ -47,7 +47,7 @@ describe('on the device', () => {
     await Promise.all([sendOwedSignOut(), sendOwedSignOut()]);
     expect(owed()).toBe(false);
     await sendOwedSignOut();
-    expect(calls).toEqual(['/api/v1/auth/logout', '/api/v1/auth/logout', '/api/v1/auth/logout']);
+    expect(calls).toEqual(Array(3).fill('/api/v1/auth/refresh/sign-out')); // the refresh cookie is sent there only, and outlives the session
   });
 
   it('a "Wi-Fi without internet" that never answers holds nobody for longer than a few seconds', async () => {
@@ -96,7 +96,55 @@ describe('on the device', () => {
   ])('%s: a sign-in waits for the sign-out before it, or that would end the new session, and settles it', (file, ways) => {
     const src = readFileSync(fromDashboard(`app/(auth)/${file}`), 'utf8');
     expect(src.match(/await sendOwedSignOut\(\);/g)).toHaveLength(ways);
-    expect(src.match(/signOutSettled\(\);\s+window\.location\.replace\('\/'\)/g)).toHaveLength(ways);
+    expect(src.match(/signedIn\(\);\s+window\.location\.replace\('\/'\)/g)).toHaveLength(ways);
+  });
+});
+
+/* Security, 2026-12-30 — a second tab renewed the session while the sign-out was on its way: answered last, it signed the person in again. */
+describe('a renewal beside a sign-out', () => {
+  const asked: string[] = [];
+  let answer: (r: Response) => void;
+  const start = async () => {
+    const tab = { ...(await import('./renew-session')), ...(await import('./sign-out-owed')) };
+    const how = tab.renewSession();
+    await new Promise((r) => setImmediate(r));
+    return { ...tab, how };
+  };
+  const ok = () => new Response('{}', { status: 200 });
+  beforeEach(() => {
+    asked.length = 0;
+    vi.stubGlobal('fetch', (url: string) => (asked.push(url), url.endsWith('/refresh') ? new Promise<Response>((r) => (answer = r)) : Promise.resolve(ok())));
+  });
+
+  it('none is asked for while a sign-out is owed', async () => {
+    jar.set('growza_sign_out_owed', '1');
+    expect(await (await start()).how).toBe('signedOut');
+    expect(asked).toEqual([]);
+  });
+
+  it.each([['still owed', false], ['answered already', true]])('one answered after it is ended too (the sign-out is %s)', async (_when, settled) => {
+    const { how, oweSignOut, signOutSettled } = await start();
+    oweSignOut();
+    if (settled) signOutSettled();
+    answer(ok());
+    expect(await how).toBe('signedOut');
+    expect(asked).toEqual(['/api/v1/auth/refresh', '/api/v1/auth/refresh/sign-out']);
+    expect(owed()).toBe(false);
+  });
+
+  it('somebody has signed in since: their session is not ended by it', async () => {
+    const { how, oweSignOut, signedIn } = await start();
+    oweSignOut();
+    signedIn();
+    answer(ok());
+    expect(await how).toBe('signedOut');
+    expect(asked).toEqual(['/api/v1/auth/refresh']);
+  });
+
+  it('with no sign-out it is a renewal as before', async () => {
+    const { how } = await start();
+    answer(ok());
+    expect(await how).toBe('renewed');
   });
 });
 

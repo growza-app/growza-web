@@ -2,29 +2,37 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { refreshWhenFree, markBillOnTill, whenNoBill } from './open-bill';
 
 /** Jira GRW-800 (AC-8, BR-5) — nothing redraws the till under an open bill: after an update of the app that read replaces the page. */
-afterEach(() => {
-  markBillOnTill(false);
-  vi.unstubAllGlobals();
-});
+afterEach(() => vi.unstubAllGlobals());
 
 it('waits for the bill to be finished, and then goes once', () => {
   const go = vi.fn();
-  markBillOnTill(true);
+  const done = markBillOnTill();
   whenNoBill(go);
-  markBillOnTill(true);
   expect(go).not.toHaveBeenCalled();
-  markBillOnTill(false);
-  markBillOnTill(true);
-  markBillOnTill(false);
+  done();
+  markBillOnTill()();
   expect(go).toHaveBeenCalledTimes(1);
+});
+/* Review, 2026-12-30 — "Add items" opens a second till over the one that sells, whose bill is still there. */
+it('two tills: what waits goes when the last of the two bills is done, in whatever order they end', () => {
+  for (const first of [0, 1]) {
+    const go = vi.fn();
+    const bills = [markBillOnTill(), markBillOnTill()];
+    whenNoBill(go);
+    bills[first]!();
+    bills[first]!(); // the same till, told twice
+    expect(go).not.toHaveBeenCalled();
+    bills[1 - first]!();
+    expect(go).toHaveBeenCalledTimes(1);
+  }
 });
 it('goes at once with no bill, and not at all when it was called off', () => {
   const go = vi.fn();
   whenNoBill(go);
   expect(go).toHaveBeenCalledTimes(1);
-  markBillOnTill(true);
+  const done = markBillOnTill();
   whenNoBill(go)();
-  markBillOnTill(false);
+  done();
   expect(go).toHaveBeenCalledTimes(1);
 });
 it('does not read the page again with no internet: the browser would load it anew', () => {
@@ -45,10 +53,10 @@ it('signed out while a bill is open: the sign-in page comes when the bill is don
   vi.stubGlobal('fetch', fetch);
   vi.stubGlobal('window', { location: { pathname: '/pos', assign }, dispatchEvent: () => true, fetch });
   const { api } = await import('./api');
-  markBillOnTill(true);
+  const done = markBillOnTill();
   for (let i = 0; i < 2; i += 1) await expect(api.products('mg')).rejects.toMatchObject({ status: 401 });
   expect(assign).not.toHaveBeenCalled();
-  markBillOnTill(false);
+  done();
   expect(assign.mock.calls).toEqual([['/login']]);
   await expect(api.products('mg')).rejects.toMatchObject({ status: 401 });
   expect(assign, 'with no bill, at once').toHaveBeenCalledTimes(2);
@@ -57,6 +65,6 @@ it('signed out while a bill is open: the sign-in page comes when the bill is don
 it('the till marks a bill with this function, not with the one of its own that opens the bill sheet', async () => {
   const { readFileSync } = await import('node:fs');
   const flow = readFileSync(new URL('../appointments/new/PayFlow.tsx', import.meta.url), 'utf8');
-  expect(flow).toContain('markBillOnTill(tillBusy);');
+  expect(flow).toContain('if (tillBusy) return markBillOnTill();');
   expect(flow).not.toMatch(/const [^=]*\bmarkBillOnTill\b/);
 });

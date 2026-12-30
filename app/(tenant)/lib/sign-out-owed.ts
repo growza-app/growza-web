@@ -9,7 +9,7 @@ export const SIGN_OUT_OWED = 'growza_sign_out_owed';
 const DAYS = 400;
 /**
  * A sign-out ends every session of the person, so a sign-in after it waits for the answer. Longer than the server works on one: it stops at
- * 10 seconds (`/auth/logout`), and ends only what was there when it was asked. With no answer by then the sign-in goes on.
+ * 10 seconds (`/auth/refresh/sign-out`), and ends only what was there when it was asked. With no answer by then the sign-in goes on.
  */
 const ANSWER_MS = 15_000;
 /** The way out does not wait for that: the sign-in page sends it again. */
@@ -20,14 +20,39 @@ const write = (value: string, seconds: number): void => {
   document.cookie = `${SIGN_OUT_OWED}=${value}; path=/; max-age=${seconds}; samesite=lax${globalThis.location?.protocol === 'https:' ? '; secure' : ''}`;
 };
 export const signOutOwed = (): boolean => typeof document !== 'undefined' && (document.cookie ?? '').split('; ').includes(`${SIGN_OUT_OWED}=1`);
-export const oweSignOut = (): void => write('1', DAYS * 86_400);
-/** The server has it, or somebody signed in: their cookies took the place of the ones that were left. */
+/** The last sign-in or sign-out on this device: `out …` or `in …`. What was asked before it is of another session (`renew-session.ts`). */
+const LAST = 'growza.session.last';
+export const lastChange = (): string | null => {
+  try {
+    return localStorage.getItem(LAST);
+  } catch {
+    return null; // storage is blocked: the server refuses a late renewal as well
+  }
+};
+const changed = (to: 'in' | 'out'): void => {
+  try {
+    localStorage.setItem(LAST, `${to} ${crypto.randomUUID()}`);
+  } catch {
+    // The same.
+  }
+};
+export const oweSignOut = (): void => {
+  write('1', DAYS * 86_400);
+  changed('out');
+};
+/** The server has it. */
 export const signOutSettled = (): void => write('', 0);
+/** Somebody signed in: their cookies took the place of the ones that were left. */
+export const signedIn = (): void => {
+  signOutSettled();
+  changed('in');
+};
 
 let sending: Promise<void> | null = null;
 /** Ends the session of the cookies this browser has. Never throws; not answered, it stays owed. */
 export function sendSignOut(): Promise<void> {
-  sending ??= fetch('/api/v1/auth/logout', { method: 'POST', signal: AbortSignal.timeout(ANSWER_MS) })
+  // This path, for the refresh cookie is sent to no other, and it alone is left when the session of an hour is over.
+  sending ??= fetch('/api/v1/auth/refresh/sign-out', { method: 'POST', signal: AbortSignal.timeout(ANSWER_MS) })
     .then((res) => {
       if (res.ok) signOutSettled();
     })

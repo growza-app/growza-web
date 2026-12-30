@@ -2361,12 +2361,11 @@ export function PayFlow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drafts, branch.ready]);
   const onBillNow = productsOnly && !addingTo && lines.length > 0 && sale === null && step !== 'done';
-  const tillBusy = onBillNow || (productsOnly && sale !== null);
+  // Items being added to an order too: they are no draft, and a page loaded anew would lose them.
+  const tillBusy = productsOnly && (sale !== null || (lines.length > 0 && step !== 'done'));
   useEffect(() => {
-    if (!productsOnly) return;
-    markBillOnTill(tillBusy);
-    return () => markBillOnTill(false);
-  }, [productsOnly, tillBusy]);
+    if (tillBusy) return markBillOnTill();
+  }, [tillBusy]);
   const draftReadAt = draftRead.current;
   useEffect(() => {
     // Not before it was looked for: the empty bill of a page just opened would take its place.

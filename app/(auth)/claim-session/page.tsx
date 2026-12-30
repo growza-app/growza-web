@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { sendOwedSignOut, signOutSettled } from '../../(tenant)/lib/sign-out-owed';
+import { sendOwedSignOut, signedIn } from '../../(tenant)/lib/sign-out-owed';
 import { ADMIN_HOST } from '../../shared/admin-address';
 
 /**
@@ -32,7 +32,7 @@ export default function ClaimSession() {
       await sendOwedSignOut();
       const res = await fetch('/api/v1/auth/claim-impersonation', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ grant }) });
       if (!res.ok) return setFailed(true);
-      signOutSettled();
+      signedIn();
       window.location.replace('/');
     };
     claim().catch(() => setFailed(true));

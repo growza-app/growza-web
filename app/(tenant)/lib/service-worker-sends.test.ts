@@ -23,7 +23,7 @@ let windows: Array<{ visibilityState: string }>;
 let lockTaken: boolean;
 
 /** The browser says there is internet again. `later`: the worker asked to be called once more. */
-async function sync(tag = 'growza-till-send'): Promise<'done' | 'later'> {
+async function sync(tag = 'growza-till-send', meanwhile?: () => Promise<unknown>): Promise<'done' | 'later'> {
   const listeners: Record<string, (e: unknown) => void> = {};
   const self = {
     addEventListener: (type: string, fn: (e: unknown) => void) => void (listeners[type] = fn),
@@ -33,6 +33,7 @@ async function sync(tag = 'growza-till-send'): Promise<'done' | 'later'> {
   };
   const net = async (path: string, init: RequestInit = {}) => {
     asked.push(`${init.method ?? 'GET'} ${path}`);
+    if (path === '/api/v1/me') await meanwhile?.();
     if (path === '/api/v1/me') return Response.json(session.body ?? null, { status: session.status });
     if (path === '/api/v1/auth/refresh') {
       session = signedIn();
@@ -122,6 +123,13 @@ describe('the browser sends the kept bills with the app closed', () => {
     expect(await sync()).toBe('done');
     expect(asked.slice(0, 3)).toEqual(['GET /api/v1/me', 'POST /api/v1/auth/refresh', 'GET /api/v1/me']);
     expect(holds()).toEqual([]);
+  });
+
+  it('signed out while it asks who is signed in: the session is not renewed', async () => {
+    session = { status: 401 };
+    await sync('growza-till-send', () => store.forgetBackground());
+    expect(asked).toEqual(['GET /api/v1/me']);
+    expect(holds()).toHaveLength(2);
   });
 
   it.each([

@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
-import { sendOwedSignOut, signOutSettled } from '../../../(tenant)/lib/sign-out-owed';
+import { sendOwedSignOut, signedIn } from '../../../(tenant)/lib/sign-out-owed';
 
 /**
  * Jira GRW-63 · GRW-67 — the invitee's first and only sign-up screen.
@@ -98,7 +98,7 @@ export function JoinForm({ token }: { token: string }) {
        * one: server-rendered pages may be held from before this cookie
        * existed, and `replace` keeps a spent invite link out of history.
        */
-      signOutSettled();
+      signedIn();
       window.location.replace('/');
     } catch {
       setError(t('unreachable'));
