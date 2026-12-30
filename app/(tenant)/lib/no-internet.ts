@@ -28,6 +28,8 @@ export function useNoInternet(): boolean {
 export function setLeaveQuestion(question: typeof ask): void {
   ask = question;
 }
+/** The till asks by itself before it is left: no other question is needed. */
+export const tillAsks = (): boolean => ask !== null;
 /** FR-6 — goes, unless a till with no internet is open: then it asks first. */
 export function leaveTill(go: () => void): void {
   if (ask) ask(go);

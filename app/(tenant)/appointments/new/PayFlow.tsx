@@ -92,7 +92,7 @@ import { hasLastWord, lostAfter, neverArrived, noAnswer, type LostSend, tillLett
 import { keep } from '../../lib/offline-bills';
 import { leaveTill, setNoAnswer } from '../../lib/no-internet';
 import { refreshWhenFree, setBillOpen } from '../../lib/open-bill';
-import { ASK_AGAIN_MS, copyForTill, SLOW_MS } from '../../lib/till-copy';
+import { ASK_AGAIN_MS, copyForTill, daysOver, lessSold, lessWaiting, SLOW_MS } from '../../lib/till-copy';
 import { OfflineTillBar, RefusedBillDialog } from '../../components/OfflineTillBar';
 import { DiscountSheet } from './DiscountSheet';
 import { freeBillBlock, isFreeBill, shownPercent } from './bill-discount';
@@ -124,7 +124,7 @@ const inWholeView = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: 'n
  * that led here is: whether the bill may be saved already is judged by that (`lostAfter`).
  */
 class BillNotKept extends TypeError {
-  constructor(readonly words: 'writeFailed' | 'keepFailed') {
+  constructor(readonly words: 'writeFailed' | 'keepFailed' | 'pricesOver', readonly days = 0) {
     super(words);
   }
 }
@@ -492,6 +492,8 @@ export function PayFlow({
   const [addonGroups, setAddonGroups] = useState<{ groups: AddonGroup[]; products: Record<string, string[]> } | null>(null);
   /** Jira GRW-800 — the products on screen are the ones this device keeps. */
   const [sellsFromCopy, setSellsFromCopy] = useState(false);
+  /** When the server last gave the prices on the screen. */
+  const pricesRead = useRef<number | null>(null);
   const [productCategories, setProductCategories] = useState<ProductCategory[]>([]);
   const [productCategory, setProductCategory] = useState<string>(ALL_CATEGORIES);
   const [client, setClient] = useState<Client>({ kind: 'none' });
@@ -676,6 +678,7 @@ export function PayFlow({
      * new. The server's answer, whenever it comes, takes its place.
      */
     let arrived = false;
+    pricesRead.current = null;
     const fromCopy = async (): Promise<boolean> => {
       const copy = productsOnly && location ? await copyForTill(location) : null;
       if (!copy || gone || arrived) return Boolean(copy);
@@ -692,6 +695,7 @@ export function PayFlow({
       .then((rows) => {
         if (!gone) {
           arrived = true;
+          pricesRead.current = Date.now();
           setProducts(rows);
           setProductsLoaded(true);
           setSellsFromCopy(false);
@@ -779,9 +783,11 @@ export function PayFlow({
     let gone = false;
     const again = () => {
       void Promise.all([api.products(location), api.productCategories(location), addonsOn ? api.addonGroups() : null])
-        .then(([rows, categories, addons]) => {
+        .then(async ([rows, categories, addons]) => {
+          const shelf = await lessWaiting(location, rows);
           if (gone) return;
-          setProducts(rows);
+          pricesRead.current = Date.now();
+          setProducts(shelf);
           setProductCategories(categories);
           if (addons) setAddonGroups(addons);
           setSellsFromCopy(false);
@@ -1937,6 +1943,9 @@ export function PayFlow({
             const keepOffline = async () => {
               const device = deviceKey();
               if (!tillAt || !letter || !device) return null;
+              // Jira GRW-800 (D5) — a till that was never closed: the prices were young enough when it opened.
+              const days = await daysOver(tillAt, pricesRead.current);
+              if (days !== null) throw new BillNotKept('pricesOver', days);
               const takenAt = new Date();
               const kept = await keep({
                 id: attemptKey, tenantId: session?.tenantId ?? null, branch: tillAt, letter, takenAt: takenAt.toISOString(),
@@ -1963,6 +1972,7 @@ export function PayFlow({
               // the menu yet, and rung up again it is sold twice. The way on, a new bill, is beside it.
               if (!kept.ok && kept.why === 'changed') throw new ApiError(409, t('offline.keptAlready', { token: kept.token }), 'idempotency_key_in_use');
               if (!kept.ok) throw new BillNotKept(kept.why === 'write_failed' ? 'writeFailed' : 'keepFailed');
+              setProducts((shelf) => lessSold(shelf, productLines));
               const offlineToken = kept.token;
               // Jira GRW-730 — the slip printed offline names whoever is at this till, as the server's would.
               // QA 2026-12-29 — a shop has no kitchen: no slip, and its paid screen says "Print bill", as online.
@@ -2237,7 +2247,7 @@ export function PayFlow({
         // Jira GRW-716 — no internet, and this is not an order the till can keep (the Queue, a table, points, a service):
         // said plainly, so the counter knows to take it as a paid counter order or wait for the connection.
         // Review 2026-12-29 — only when the till knew it before it sent. A send with no answer may be saved: `lost` says so.
-        setError(expired ? t(expired.held ? 'expiry.atSaveHeld' : 'expiry.atSave') : sizeRefused ? (refusedLine ? ts('refused', { name: refusedLine }) : ts('changed')) : e instanceof BillNotKept ? t(`offline.${e.words}`) : knownOffline && e instanceof TypeError ? notKept : e instanceof ApiError && !noAnswer(e) && !refusal ? e.message : null);
+        setError(expired ? t(expired.held ? 'expiry.atSaveHeld' : 'expiry.atSave') : sizeRefused ? (refusedLine ? ts('refused', { name: refusedLine }) : ts('changed')) : e instanceof BillNotKept ? t(`offline.${e.words}`, { n: e.days }) : knownOffline && e instanceof TypeError ? notKept : e instanceof ApiError && !noAnswer(e) && !refusal ? e.message : null);
         if (e instanceof ApiError && e.field === 'products') void api.products(location).then(setProducts).catch(() => {});
       }
     } finally {

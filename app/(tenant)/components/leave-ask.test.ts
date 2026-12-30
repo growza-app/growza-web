@@ -88,8 +88,9 @@ function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
 }
 
 let b: ReturnType<typeof browser>;
+let push = (path: string) => b.go(path);
 vi.mock('react', async (real) => (await import('../lib/run-component')).withHooks(await real()));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ back: () => b.history.back(), push: (path: string) => b.go(path) }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ back: () => b.history.back(), push: (path: string) => push(path) }) }));
 vi.mock('next-intl', async (real) => {
   const intl = await real<typeof import('next-intl')>();
   return { ...intl, useTranslations: (namespace: string) => intl.createTranslator({ locale: 'en', messages: en, namespace: namespace as never }) };
@@ -299,5 +300,52 @@ describe('a new tab in a browser that cannot say what is behind', () => {
     expect(page.asked()).toBe(true);
     await page.press('Discard');
     expect(b.path()).toBe('/');
+  });
+});
+
+/* Jira GRW-800, review of 2026-12-30 — the router of the page the till opens with no internet asks too, for a button that forgot to. Asked
+   twice, the bill was on Hold by then, and Stay left an empty till. */
+describe('a till with no internet', () => {
+  const TILL = en.payFlow.offline;
+  const till = async () => {
+    vi.resetModules();
+    const { LeaveAsk } = await import('./LeaveAsk');
+    const { ConfirmDialog } = await import('./ConfirmDialog');
+    const { leaveTill } = await import('../lib/no-internet');
+    push = (path) => leaveTill(() => b.go(path));
+    const page = run(LeaveAsk, { when: true, till: true }, { inside: [ConfirmDialog] });
+    await page.settle();
+    b.touch();
+    return { page, leaveTill, asked: () => page.words().includes(TILL.leaveTitle) };
+  };
+  beforeEach(() => {
+    b = browser([SIZES]);
+    return () => void (push = (path) => b.go(path));
+  });
+
+  it('a button that puts the bill on Hold and goes: asked once, and it is on Hold only after Leave', async () => {
+    const { page, leaveTill, asked } = await till();
+    let held = 0;
+    const leave = () => leaveTill(() => ((held += 1), push('/')));
+    leave();
+    await page.settle();
+    expect(asked()).toBe(true);
+    await page.press(TILL.leaveStay);
+    expect([asked(), held]).toEqual([false, 0]);
+    leave();
+    await page.settle();
+    await page.press(TILL.leaveGo);
+    await page.settle();
+    expect([asked(), held, b.path()]).toEqual([false, 1, '/']);
+  });
+
+  it('Back with no page behind it: asked once', async () => {
+    const { page, asked } = await till();
+    b.pressBack();
+    await page.settle();
+    expect(asked()).toBe(true);
+    await page.press(TILL.leaveGo);
+    await page.settle();
+    expect([asked(), b.path()]).toEqual([false, '/']);
   });
 });

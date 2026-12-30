@@ -101,6 +101,8 @@ export function LeaveAsk({ when, till = false }: { when: boolean; till?: boolean
     going.current = true;
     setAsked(null);
     if (!to) return;
+    // Answered: a router that asks for every way out (`TillShell`) must not ask again, when the bill may be on Hold already.
+    if (till) setLeaveQuestion(null);
     await guard.current?.leave();
     if (to === 'back') {
       if (pageBehind()) router.back();
