@@ -1,3 +1,4 @@
+import { hindiPart } from './hindi-time';
 import type { Lang } from './lang';
 import { copy } from './copy';
 import { isLocalised, nounInSentence } from './nouns';
@@ -64,8 +65,7 @@ export function homeCopy(lang: Lang, labels: Labels = {}) {
       const clock = `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''}`;
       if (!hi) return `Your work for today. Open till ${h === 0 && m === 0 ? 'midnight' : `${clock} ${h < 12 ? 'am' : 'pm'}`}.`;
       // The same 12-hour clock as the English, said the Hindi way: सुबह / दोपहर / शाम / रात.
-      const part = h < 4 ? 'रात' : h < 12 ? 'सुबह' : h < 16 ? 'दोपहर' : h < 20 ? 'शाम' : 'रात';
-      return `आज आपका काम। शाखा ${part} ${clock} बजे तक खुली है।`;
+      return `आज आपका काम। शाखा ${hindiPart(h)} ${clock} बजे तक खुली है।`;
     },
     stylistSubClosedToday: S('Your branch is closed today.', 'आज आपकी शाखा बंद है।'),
     /** Jira GRW-251 — a branch closed while they still work there. */

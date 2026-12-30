@@ -14,6 +14,7 @@ import {
   useOnline,
 } from '../lib/offline-till';
 import { ofBusiness, type StoredBill } from '../lib/offline-bill-check';
+import { hindiPart } from '../lib/hindi-time';
 import { givenOver, maySend } from '../lib/offline-sender';
 import { useNoInternet } from '../lib/no-internet';
 import { photosOf } from '../lib/till-photos';
@@ -108,10 +109,11 @@ export const tryTime = (at: number, locale: string, timeZone?: string): string =
     .trim();
 
 const DAY_MS = 86_400_000;
-/** "today 9:10 am", "yesterday 9:10 am", "28 Dec 9:10 am": the business's own days. */
+/** "today 9:10 am", "yesterday 9:10 am", "28 Dec 9:10 am"; in Hindi "आज सुबह 9:10 बजे": the business's own days. */
 export function pricesFrom(at: number, now: number, locale: string, timeZone: string | undefined, t: (key: 'todayAt' | 'yesterdayAt' | 'dayAt', values: { time: string; day: string }) => string): string {
   const day = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(ms);
-  const values = { time: tryTime(at, 'en', timeZone), day: new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', { day: 'numeric', month: 'short', timeZone }).format(at) };
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone }).format(at));
+  const values = { time: locale === 'hi' ? `${hindiPart(hour)} ${tryTime(at, 'hi', timeZone)} बजे` : tryTime(at, 'en', timeZone), day: new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', { day: 'numeric', month: 'short', timeZone }).format(at) };
   return t(day(at) === day(now) ? 'todayAt' : day(at) === day(now - DAY_MS) ? 'yesterdayAt' : 'dayAt', values);
 }
 
