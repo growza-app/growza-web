@@ -19,6 +19,17 @@ export function orderTypeFromUrl(): TillOrderType | null {
   return orderTypeOf(new URLSearchParams(window.location.search).get('type'));
 }
 
+/** Two addresses of one page: the same but for the order type, which is written on one entry only. */
+export function samePage(a: string | undefined, b: string | undefined): boolean {
+  if (a === b || !a || !b) return a === b;
+  const [one, two] = [a, b].map((href) => {
+    const url = new URL(href);
+    url.searchParams.delete('type');
+    return url.href;
+  });
+  return one === two;
+}
+
 export function writeOrderTypeToUrl(next: TillOrderType): void {
   if (typeof window === 'undefined') return;
   try {

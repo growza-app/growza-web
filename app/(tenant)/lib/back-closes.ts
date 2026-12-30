@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef } from 'react';
+import { samePage } from './order-type-url';
 
 /**
  * QA round 3 (#8) — the phone's Back closes an open sheet instead of leaving the page and losing what was typed. Escape already
@@ -19,13 +20,14 @@ import { useCallback, useEffect, useRef } from 'react';
  *
  * Nor is a step between them for Next's router. It draws what the entry says, and after a reload with no internet that is another page: the
  * till of the service worker (`TillShell`) over an entry of the dashboard, or the other way round. Another root layout, so it loaded the page
- * anew, under an open bill. The router does not hear these steps, and the entry is given the page that is there.
+ * anew, under an open bill. The router does not hear these steps, and the entry is given the page that is there, and its address: a till's
+ * order type is written on the entry on top only.
  */
 export interface BackHistory {
   readonly state: unknown;
   readonly length?: number;
   pushState(data: unknown, unused: string): void;
-  replaceState?(data: unknown, unused: string): void;
+  replaceState?(data: unknown, unused: string, url?: string): void;
   back(): void;
   forward?(): void;
 }
@@ -33,6 +35,7 @@ export interface BackWindow {
   addEventListener(type: 'popstate', fn: (e?: PopStateEvent) => void): void;
   /** Heard before Next's router: see `instrumentation-client.ts`. */
   growzaFirstPop?: ((e: PopStateEvent) => void) | null;
+  readonly growzaAddress?: string;
   removeEventListener(type: 'popstate', fn: () => void): void;
   setTimeout(fn: () => void, ms: number): unknown;
   readonly location?: { readonly href: string };
@@ -90,20 +93,23 @@ function entriesOf(history: BackHistory, win: BackWindow) {
     const mark = stateNow()?.[MARK];
     if (mark !== undefined) return typeof mark === 'number' ? mark : 1;
     const now = place();
-    return now.href === seen.href && (now.key !== undefined ? now.key === seen.key : !popped && now.length === seen.length) ? at : 0;
+    return samePage(now.href, seen.href) && (now.key !== undefined ? now.key === seen.key : !popped && now.length === seen.length) ? at : 0;
   };
   const mark = () => {
     const n = here();
     if (n > 0 && !onSheetEntry(history)) history.replaceState?.({ [MARK]: n }, '');
-    if (n > 0 || win.location?.href === seen.href) isAt(n);
+    if (n > 0 || samePage(win.location?.href, seen.href)) isAt(n);
   };
   /** A step from one entry of this page to another. */
   const stays = (e?: PopStateEvent) => {
     if (!step && open.length === 0 && watchers === 0) return;
-    if (win.location?.href !== seen.href) return;
+    const from = win.growzaAddress ?? seen.href;
+    const to = win.location?.href;
+    // Our own step never goes to another view of the page; the person's may (`?mode=queue`), and that one is the router's.
+    if (step ? from?.split('?')[0] !== to?.split('?')[0] : !samePage(from, to)) return;
     e?.stopImmediatePropagation?.();
     const n = stateNow()?.[MARK];
-    if (tree) history.replaceState?.({ __NA: true, [TREE]: tree, ...(n === undefined ? {} : { [MARK]: n }) }, '');
+    if (tree) history.replaceState?.({ __NA: true, [TREE]: tree, ...(n === undefined ? {} : { [MARK]: n }) }, '', from);
   };
   const go = (to: number, how: () => void) => {
     const mine = (step = { to });

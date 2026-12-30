@@ -33,7 +33,7 @@ function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
   const fire = (type: string, e: unknown = {}) => [...(heard.get(type) ?? [])].forEach((fn) => fn(e));
   const router = () => {
     routed.push(entries[at]!.path);
-    if (entries[at]!.path === SIZES && entries[at]!.state?.__PRIVATE_NEXTJS_INTERNALS_TREE !== page) loads += 1;
+    if (entries[at]!.path.startsWith(SIZES) && entries[at]!.state?.__PRIVATE_NEXTJS_INTERNALS_TREE !== page) loads += 1;
   };
   const step = (by: number) => {
     if (!entries[at + by]) return;
@@ -56,8 +56,11 @@ function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
     get length() {
       return entries.length;
     },
-    pushState: (state: Entry['state']) => push(entries[at]!.path, state),
-    replaceState: (state: Entry['state']) => void (entries[at]!.state = state?.__NA ? state : { ...next(), __PRIVATE_NEXTJS_INTERNALS_TREE: entries[at]!.state?.__PRIVATE_NEXTJS_INTERNALS_TREE, ...state }),
+    pushState: (state: Entry['state'], _title = '', path = entries[at]!.path) => push(path, state),
+    replaceState: (state: Entry['state'], _title = '', url?: string) => {
+      if (url) entries[at]!.path = url.replace('http://shop.localhost', '');
+      entries[at]!.state = state?.__NA ? state : { ...next(), __PRIVATE_NEXTJS_INTERNALS_TREE: entries[at]!.state?.__PRIVATE_NEXTJS_INTERNALS_TREE, ...state };
+    },
     back: () => void setTimeout(() => step(-1), 0),
     forward: () => void setTimeout(() => step(1), 0),
   };
@@ -92,7 +95,7 @@ function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
       touched = false;
       if (to >= 0) step(to - at);
     },
-    go: (path: string) => push(path, null),
+    go: (path: string) => history.pushState(next(), '', path),
     /** Back in the app after a while (`LiveRefresh`): the router reads the page again. */
     refresh: () => void (entries[at]!.state = next()),
     /** The entries stay, the page is a new one: it writes itself on the entry it is on, and on no other. */
@@ -589,6 +592,62 @@ describe.each([true, false])('sheets over a till with no internet (Navigation AP
       b.pressBack();
       expect([b.path(), b.loads()]).toEqual([SIZES, 0]);
     });
+  });
+
+  /*
+   * Review of e0f4b8ea — a restaurant's till writes `?type=` on the entry it is on, and only there (`order-type-url.ts`): the entry below then
+   * had another address, and the router heard the step to it.
+   */
+  describe('the order type is in the address of the entry on top only', () => {
+    const TAKEAWAY = `${SIZES}?type=takeaway`;
+    const takeaway = async (offline: boolean) => {
+      const { writeOrderTypeToUrl } = await import('../lib/order-type-url');
+      await till({ offline: true, sheets: {} });
+      writeOrderTypeToUrl('takeaway');
+      const t = await till({ offline, sheets: {} }, true);
+      b.touch();
+      return t;
+    };
+    it('the internet is back: the page stays, and its address still says takeaway', async () => {
+      const t = await takeaway(true);
+      await t.tap({ offline: false });
+      expect([b.path(), b.loads(), b.routed()]).toEqual([TAKEAWAY, 0, []]);
+      await t.tap({ sheets: { twin: 'open' } });
+      await t.back();
+      expect([t.open(), b.path(), b.loads()]).toEqual([[], TAKEAWAY, 0]);
+      await t.back();
+      expect(b.path(), 'and one Back leaves').toBe('/');
+    });
+    it('no internet: Back asks, and on Stay it is the same', async () => {
+      const t = await takeaway(true);
+      await t.back();
+      await t.page.press(TILL.leaveStay);
+      expect([t.asked(), b.path(), b.loads()]).toEqual([0, TAKEAWAY, 0]);
+    });
+    it('nothing asks: Back and Forward stay on the page and the type', async () => {
+      const t = await takeaway(false);
+      await t.back();
+      expect([b.path(), b.loads()]).toEqual([TAKEAWAY, 0]);
+      b.pressForward();
+      expect([b.path(), b.loads()]).toEqual([TAKEAWAY, 0]);
+    });
+    it('changed on a sheet that is then closed: the later one', async () => {
+      const { writeOrderTypeToUrl } = await import('../lib/order-type-url');
+      const t = await takeaway(false);
+      await t.tap({ sheets: { table: 'open' } });
+      writeOrderTypeToUrl('delivery');
+      await t.tap({ sheets: {} });
+      expect(b.path()).toBe(`${SIZES}?type=delivery`);
+    });
+  });
+
+  it.each(['?mode=queue', '?view=list', '?type=takeaway&status=paid'])('Back from %s of the same page is the router’s', async (query) => {
+    const t = await till({ offline: false, sheets: {} });
+    b.touch();
+    b.go(`${SIZES}${query}`);
+    b.touch();
+    await t.back();
+    expect([b.path(), b.routed()]).toEqual([SIZES, [SIZES]]);
   });
 
   it('Back to another page is the router’s own', async () => {
