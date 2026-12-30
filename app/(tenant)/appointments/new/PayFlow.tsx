@@ -67,7 +67,7 @@ import { ChoiceSheet, type DishChoice } from './ChoiceSheet';
 import { useAddonsOn } from '../../components/SessionProvider';
 import { AppOrderNoSheet } from './AppOrderNoSheet';
 import { queueScan, takeScans } from '../../lib/scan-queue';
-import { draftKeyOf, heldBillsKey, heldStamp, loadHeldBills, pageCameBack, saveHeldBills } from '../../lib/held-bills';
+import { draftKeyOf, heldBillsKey, heldStamp, loadHeldBills, saveHeldBills } from '../../lib/held-bills';
 import { BUZZ, buzz, remember, remembered, setSoundOn, SOUND_EVENT, SOUND_KEY } from '../../lib/pay-feedback';
 import { nextSeedN, seedAfterScans, type SearchSeed } from './scan-seed';
 import { PaymentDone } from '../../components/PaymentDone';
@@ -2344,8 +2344,8 @@ export function PayFlow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location, token]);
   /*
-   * Jira GRW-800 (FR-7) — the bill on this till now, kept on every change: a page that came back (`pageCameBack`) shows it as it was, under
-   * its key, so that one sent before the reload is one sale. Not one that waits on Hold already (`parkLost`). Leaving the till, paying,
+   * Jira GRW-800 (FR-7) — the bill on this till now, kept on every change: the next load of a till in this tab shows it as it was, under
+   * its key, so that one sent before the load is one sale. Not one that waits on Hold already (`parkLost`). Leaving the till, paying,
    * clearing and holding drop it. After the effect above: the branch remembered arrives a moment late, and empties the bill.
    */
   const drafts = productsOnly && !addingTo && session?.phone ? draftKeyOf(heldKey) : null;
@@ -2355,7 +2355,7 @@ export function PayFlow({
     // Only for the branch the page opened on: another one chosen starts empty.
     const first = draftRead.current === null;
     draftRead.current = drafts;
-    const [draft] = first && pageCameBack() ? loadHeldBills<DraftBill>(drafts) : [];
+    const [draft] = first ? loadHeldBills<DraftBill>(drafts) : [];
     if (draft && !loadHeldBills<HeldBill>(heldKey).some((h) => h.key === draft.key)) resumeHeldBill(draft.id, draft);
     // Once for each branch, with what this render reads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
