@@ -127,6 +127,18 @@ describe('whose it is (BR-1, AC-3, AC-4)', () => {
     expect(await (await page()).readLogin()).toBeNull();
   });
 
+  // QA, 30 Dec 2026 — "Main Road" stayed on the phone after signing out.
+  it('takes the names of the branches with it, but for one whose bill still waits here', async () => {
+    const till = await kept();
+    const { keepLetter, tillBranchName } = await import('./till-report');
+    const bills = await import('./offline-bills');
+    keepLetter('mg', 'A', 'Main Road');
+    keepLetter('air', 'B', 'Airport');
+    vi.spyOn(bills, 'list').mockResolvedValue({ bills: [{ branch: 'air' }] } as never);
+    await till.endCopy();
+    expect([tillBranchName('mg'), tillBranchName('air')]).toEqual([null, 'Airport']);
+  });
+
   it('is no copy from the moment of signing out, also when the store could not be emptied', async () => {
     const till = await kept();
     device.idb.faults.commit = true;

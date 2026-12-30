@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { api, ApiError, type TillReport } from './api';
 import { ofBusiness } from './offline-bill-check';
-import { freeSpace, lastTokens, list, madeDeviceKey, readLocal, writeLocal } from './offline-bills';
+import { BRANCH_NAME, freeSpace, lastTokens, list, madeDeviceKey, readLocal, writeLocal } from './offline-bills';
 import { givenOver, type Sender } from './offline-sender';
 import { beforeSignOut } from './sign-out';
 
@@ -24,7 +24,7 @@ const GOODBYE_MS = 2_000;
 const DAYS = 9;
 
 const letterKey = (branch: string) => `growza.till.letter.${branch}`;
-const nameKey = (branch: string) => `growza.till.branch.${branch}`;
+const nameKey = (branch: string) => BRANCH_NAME + branch;
 /** In `localStorage`: two tabs are one till. */
 const saidKey = (branch: string) => `growza.till.said.${branch}`;
 const upKey = (branch: string) => `growza.till.up.${branch}`;
