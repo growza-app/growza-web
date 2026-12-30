@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { backCloser, onSheetEntry, pageBehind } from '../lib/back-closes';
 import { leavingLink } from '../lib/leaving-link';
 import { leaveAnswered, setLeaveQuestion } from '../lib/no-internet';
@@ -118,7 +119,8 @@ export function LeaveAsk({ when, till = false }: { when: boolean; till?: boolean
 
   if (!when || asked === null) return null;
   if (till) {
-    return (
+    // On the page itself: with the Queue or a table's payment open, the box this till stands in is hidden, and the question with it.
+    return createPortal(
       <ConfirmDialog
         title={tTill('leaveTitle')}
         body={tTill('leaveBody')}
@@ -126,7 +128,8 @@ export function LeaveAsk({ when, till = false }: { when: boolean; till?: boolean
         cancelLabel={tTill('leaveStay')}
         onConfirm={() => void go()}
         onCancel={() => setAsked(null)}
-      />
+      />,
+      document.body,
     );
   }
   return (

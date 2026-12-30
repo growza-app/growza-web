@@ -64,7 +64,7 @@ function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
     removeEventListener: off,
     setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
   });
-  vi.stubGlobal('document', { addEventListener: on, removeEventListener: off });
+  vi.stubGlobal('document', { addEventListener: on, removeEventListener: off, body: BODY });
   return {
     history,
     path: () => entries[at]!.path,
@@ -91,6 +91,14 @@ function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
 let b: ReturnType<typeof browser>;
 let push = (path: string) => b.go(path);
 vi.mock('react', async (real) => (await import('../lib/run-component')).withHooks(await real()));
+const drawnIn: unknown[] = [];
+const BODY = { theBody: true };
+vi.mock('react-dom', () => ({
+  createPortal: (node: unknown, box: unknown) => {
+    drawnIn.push(box);
+    return node;
+  },
+}));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ back: () => b.history.back(), push: (path: string) => push(path) }) }));
 vi.mock('next-intl', async (real) => {
   const intl = await real<typeof import('next-intl')>();
@@ -328,9 +336,11 @@ describe('a till with no internet', () => {
     const { page, leaveTill, asked } = await till();
     let held = 0;
     const leave = () => leaveTill(() => ((held += 1), push('/')));
+    drawnIn.length = 0;
     leave();
     await page.settle();
     expect(asked()).toBe(true);
+    expect(drawnIn.at(-1), 'on the page itself: the box of the till is hidden while the Queue is open').toBe(BODY);
     await page.press(TILL.leaveStay);
     expect([asked(), held]).toEqual([false, 0]);
     leave();
