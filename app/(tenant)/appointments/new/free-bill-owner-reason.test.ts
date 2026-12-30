@@ -62,7 +62,8 @@ describe('the till’s payment step', () => {
   it('the Discount sheet refuses the whole bill for anyone but the owner, in words', () => {
     expect(payFlow).toContain('ownerOnlyFree={!isOwner}');
     const sheet = read('./DiscountSheet.tsx');
-    expect(sheet).toMatch(/const wholeBillRefused = ownerOnlyFree && 'offMinor' in result && listMinor > 0 && result\.offMinor >= listMinor;/);
+    // Jira GRW-801 (BR-1) — the whole bill is what the buy-get offers leave of it.
+    expect(sheet).toMatch(/const wholeBillRefused = ownerOnlyFree && 'offMinor' in result && leftMinor > 0 && result\.offMinor >= leftMinor;/);
     expect(sheet).toContain("t('ownerOnly')");
   });
 });

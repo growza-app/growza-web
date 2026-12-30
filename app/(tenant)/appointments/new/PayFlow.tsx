@@ -2855,7 +2855,7 @@ export function PayFlow({
    * total "Change the total" does (that is what the API is sent); the % is named on the bill and the receipt while
    * the total is still exactly what that % gave.
    */
-  const offPct = shownPercent(discountPct, listMinor, totalMinor);
+  const offPct = shownPercent(discountPct, listMinor, totalMinor, listMinor - (offersHere ? billOffers.bogoMinor : 0));
   const billOffMinor = listMinor - totalMinor;
   /*
    * Owner, 2026-11-15 — "give discount option at the final payment screen only": where money is being taken. Not
@@ -2922,6 +2922,8 @@ export function PayFlow({
     <DiscountSheet
       ownerOnlyFree={!isOwner}
       listMinor={listMinor}
+      // Jira GRW-801 (BR-1) — the offers come first: a % of the bill is of what they leave.
+      offersMinor={offersHere ? billOffers.bogoMinor : 0}
       current={billOffMinor > 0 ? { pct: offPct, offMinor: billOffMinor } : null}
       askFor={billOffers.taxOnTop ? (offMinor) => offersAskAt(listMinor - offMinor) : undefined}
       onApply={(offMinor, pct) => {
