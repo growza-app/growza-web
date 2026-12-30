@@ -1,0 +1,13 @@
+/*
+ * Next runs this before its own scripts. Jira GRW-800 — a step between two entries of one page is not for the router (`lib/back-closes.ts`),
+ * and the browser calls what listens on the window in the order it came: only what is here comes before the router's own listener.
+ */
+declare global {
+  interface Window {
+    growzaFirstPop?: ((e: PopStateEvent) => void) | null;
+  }
+}
+window.growzaFirstPop = null;
+window.addEventListener('popstate', (e) => window.growzaFirstPop?.(e));
+
+export {};

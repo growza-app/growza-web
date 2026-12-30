@@ -30,7 +30,9 @@ export interface BackHistory {
   forward?(): void;
 }
 export interface BackWindow {
-  addEventListener(type: 'popstate', fn: (e?: PopStateEvent) => void, capture?: boolean): void;
+  addEventListener(type: 'popstate', fn: (e?: PopStateEvent) => void): void;
+  /** Heard before Next's router: see `instrumentation-client.ts`. */
+  growzaFirstPop?: ((e: PopStateEvent) => void) | null;
   removeEventListener(type: 'popstate', fn: () => void): void;
   setTimeout(fn: () => void, ms: number): unknown;
   readonly location?: { readonly href: string };
@@ -129,8 +131,7 @@ function entriesOf(history: BackHistory, win: BackWindow) {
     isAt(n + 1);
     settle();
   };
-  // Before the router, which listens on the window too.
-  win.addEventListener('popstate', (e) => {
+  const onPop = (e?: PopStateEvent) => {
     stays(e);
     if (step) {
       const { to } = step;
@@ -154,7 +155,9 @@ function entriesOf(history: BackHistory, win: BackWindow) {
     // busy has its entry put back.
     if (n < open.length && history.forward && (close || top.stays)) go(n + 1, () => history.forward!());
     else settle();
-  }, true);
+  };
+  if (win.growzaFirstPop === undefined) win.addEventListener('popstate', onPop);
+  else win.growzaFirstPop = onPop;
   return {
     open,
     settle,

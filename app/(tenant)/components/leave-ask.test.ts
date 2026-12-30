@@ -28,11 +28,7 @@ function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
   let touched = false;
   const kept = new Map<string, string>();
   const heard = new Map<string, Set<(e: unknown) => void>>();
-  const first = new Set<unknown>();
-  const on = (type: string, fn: (e: unknown) => void, capture?: boolean) => {
-    if (capture) first.add(fn);
-    (heard.get(type) ?? heard.set(type, new Set()).get(type)!).add(fn);
-  };
+  const on = (type: string, fn: (e: unknown) => void) => void (heard.get(type) ?? heard.set(type, new Set()).get(type)!).add(fn);
   const off = (type: string, fn: (e: unknown) => void) => void heard.get(type)?.delete(fn);
   const fire = (type: string, e: unknown = {}) => [...(heard.get(type) ?? [])].forEach((fn) => fn(e));
   const router = () => {
@@ -44,8 +40,8 @@ function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
     at += by;
     let stopped = false;
     const e = { stopImmediatePropagation: () => (stopped = true) };
-    const all = [...(heard.get('popstate') ?? [])];
-    for (const fn of [...all.filter((f) => first.has(f)), router, ...all.filter((f) => !first.has(f))]) if (!stopped) fn(e);
+    // As Chrome does for what happens on the window itself: in the order they came, whether they capture or not.
+    for (const fn of [...(heard.get('popstate') ?? [])]) if (!stopped) fn(e);
   };
   const push = (path: string, state: Entry['state']) => {
     if (!touched) entries.forEach((e) => (e.skipped = true));
@@ -109,7 +105,15 @@ function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
     loads: () => loads,
     routed: () => routed,
     /** Only the router listens. */
-    unhear: () => heard.clear(),
+    unhear: () => {
+      heard.clear();
+      on('popstate', router);
+    },
+    /** The scripts of the page run: ours that Next runs first, and then its router. */
+    start: async () => {
+      await import('../../../instrumentation-client');
+      on('popstate', router);
+    },
     pressForward: () => step(1),
   };
 }
@@ -139,6 +143,7 @@ const QUESTION = 'Discard your changes?';
 /** The page as the browser has just loaded it. */
 async function load() {
   vi.resetModules();
+  await b.start();
   const { LeaveAsk } = await import('./LeaveAsk');
   const { ConfirmDialog } = await import('./ConfirmDialog');
   const { BackButton } = await import('./BackButton');
@@ -344,6 +349,7 @@ describe('a till with no internet', () => {
   const TILL = en.payFlow.offline;
   const till = async () => {
     vi.resetModules();
+    await b.start();
     const { LeaveAsk } = await import('./LeaveAsk');
     const { ConfirmDialog } = await import('./ConfirmDialog');
     const { leaveTill } = await import('../lib/no-internet');
@@ -398,6 +404,7 @@ describe.each([true, false])('sheets over a till with no internet (Navigation AP
     if (again) b.reload();
     else b = browser(['/', SIZES], { navigationApi });
     vi.resetModules();
+    await b.start();
     const { LeaveAsk } = await import('./LeaveAsk');
     const { ConfirmDialog } = await import('./ConfirmDialog');
     const { useBackCloses } = await import('../lib/back-closes');
