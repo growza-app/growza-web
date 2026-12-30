@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { sendOwedSignOut, signOutSettled } from '../../(tenant)/lib/sign-out-owed';
 import { ADMIN_HOST } from '../../shared/admin-address';
 
 /**
@@ -27,9 +28,14 @@ export default function ClaimSession() {
       setFailed(true);
       return;
     }
-    fetch('/api/v1/auth/claim-impersonation', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ grant }) })
-      .then((res) => (res.ok ? window.location.replace('/') : setFailed(true)))
-      .catch(() => setFailed(true));
+    const claim = async () => {
+      await sendOwedSignOut();
+      const res = await fetch('/api/v1/auth/claim-impersonation', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ grant }) });
+      if (!res.ok) return setFailed(true);
+      signOutSettled();
+      window.location.replace('/');
+    };
+    claim().catch(() => setFailed(true));
   }, []);
   return (
     <main className="claim-session" style={{ padding: 'var(--sp-6) var(--sp-4)', maxWidth: '28rem', margin: '0 auto' }}>

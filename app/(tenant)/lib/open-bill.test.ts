@@ -36,3 +36,20 @@ it('does not read the page again with no internet: the browser would load it ane
   refreshWhenFree({ refresh });
   expect(refresh).toHaveBeenCalledTimes(1);
 });
+
+/* Review, 2026-12-30 — the till that asks for its products again met "signed out", and the sign-in page took the bill away. */
+it('signed out while a bill is open: the sign-in page comes when the bill is done, once', async () => {
+  const assign = vi.fn();
+  vi.stubGlobal('document', { documentElement: { lang: 'en' }, cookie: '' });
+  const fetch = async () => new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 });
+  vi.stubGlobal('fetch', fetch);
+  vi.stubGlobal('window', { location: { pathname: '/pos', assign }, dispatchEvent: () => true, fetch });
+  const { api } = await import('./api');
+  setBillOpen(true);
+  for (let i = 0; i < 2; i += 1) await expect(api.products('mg')).rejects.toMatchObject({ status: 401 });
+  expect(assign).not.toHaveBeenCalled();
+  setBillOpen(false);
+  expect(assign.mock.calls).toEqual([['/login']]);
+  await expect(api.products('mg')).rejects.toMatchObject({ status: 401 });
+  expect(assign, 'with no bill, at once').toHaveBeenCalledTimes(2);
+});

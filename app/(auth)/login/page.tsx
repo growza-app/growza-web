@@ -7,6 +7,7 @@ import { GrowzaMark } from '../../(tenant)/components/GrowzaMark';
 import { PhoneField } from '../../(tenant)/components/PhoneField';
 import { toStoredPhone } from '../../(tenant)/lib/phone';
 import { rememberLang, type Lang } from '../../(tenant)/lib/lang';
+import { sendOwedSignOut, signOutSettled } from '../../(tenant)/lib/sign-out-owed';
 import { localiseApiMessage } from '../../(tenant)/lib/api-messages';
 import { autoFocusField } from '../../shared/a11y/soft-keyboard';
 
@@ -63,6 +64,7 @@ export default function LoginPage() {
     setError(null);
 
     try {
+      await sendOwedSignOut();
       const res = await fetch('/api/v1/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -112,6 +114,7 @@ export default function LoginPage() {
        * from the dashboard should take an owner out of the app, not show them
        * a login form for the session they are already inside.
        */
+      signOutSettled();
       window.location.replace('/');
     } catch {
       setError(t('errors.unreachable'));
@@ -140,6 +143,7 @@ export default function LoginPage() {
     setLoading(true);
     setError(null);
     try {
+      await sendOwedSignOut();
       const res = await fetch('/api/v1/auth/first-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -153,6 +157,7 @@ export default function LoginPage() {
         setLoading(false);
         return;
       }
+      signOutSettled();
       window.location.replace('/');
     } catch {
       setError(t('errors.unreachable'));

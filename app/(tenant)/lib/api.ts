@@ -257,6 +257,7 @@ import type { ReceivedDate, BillOffer, BillOffersQuote, DocumentTicket, KitchenS
 import { downscaleImage } from './downscale';
 import { stockReportParams } from './stock-report-params';
 import { renewForRequest } from './resume-session';
+import { whenNoBill } from './open-bill';
 import { announceProductsChanged, changesProducts } from './products-changed';
 import { withSessionRenewal } from './session-renewal';
 import type {
@@ -455,6 +456,9 @@ function fieldOf(body: unknown): string | undefined {
   return typeof field === 'string' ? field : undefined;
 }
 
+/** One function, so that a till that is refused again and again goes once. */
+const toSignIn = () => window.location.assign('/login');
+
 async function extractError(
   res: Response,
   path: string,
@@ -479,7 +483,8 @@ async function extractError(
   // leave a button that can only fail; a wrong password elsewhere (sign-in, invites) sends a sentence, not this code.
   if (!stay && res.status === 401 && body?.error === 'unauthorized' && typeof window !== 'undefined' && window.location.pathname !== '/login') {
     // `SIGN_IN_PATH` (session-policy.ts), written out: that file imports this one.
-    window.location.assign('/login');
+    // Not under an open bill (Jira GRW-800): a till that reads by itself would take it away. What the person did says that it needs a sign-in.
+    whenNoBill(toSignIn);
   }
   return {
     // Jira GRW-365 — in the browser, a sentence we have in Hindi shows in Hindi when the page is; the server side

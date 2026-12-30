@@ -1,9 +1,11 @@
 'use client';
 
 import { useEffect } from 'react';
+import { dropDrafts } from '../lib/held-bills';
 import { askAgain, keepShell } from '../lib/keep-shell';
 import { madeDeviceKey, watch } from '../lib/offline-bills';
 import { PRODUCTS_CHANGED_EVENT } from '../lib/products-changed';
+import { sendOwedSignOut } from '../lib/sign-out-owed';
 import { askedTills, copyIsDue, endCopy, forgetCopy, hasCopy, isStale, markStale, onTillOpened, renewCopy, type TillLogin } from '../lib/till-copy';
 import { tillLetter } from '../lib/till-report';
 import { useMayBill, useSession } from './SessionProvider';
@@ -29,9 +31,16 @@ export function KeepTillCopy({ login }: { login?: Omit<TillLogin, 'session'> }) 
   useEffect(() => {
     // Another tab signed out: nothing is written from this one either.
     watch((told) => {
-      if (told === 'signed_out') void endCopy();
+      if (told !== 'signed_out') return;
+      void endCopy();
+      dropDrafts(null);
     });
   }, []);
+
+  const phone = session?.phone;
+  useEffect(() => {
+    if (phone) dropDrafts(phone);
+  }, [phone]);
 
   useEffect(() => {
     if (!may) {
@@ -102,10 +111,15 @@ export function KeepTillCopy({ login }: { login?: Omit<TillLogin, 'session'> }) 
   return null;
 }
 
-/** BR-1 — a page only somebody signed out, refused or suspended is shown: what the till kept of the last sign-in goes. */
+/** BR-1 — a page only somebody signed out, refused or suspended is shown: what the till kept of the last sign-in goes, and a sign-out the server has not heard of is sent. */
 export function ForgetTillCopy() {
   useEffect(() => {
     if (hasCopy() || madeDeviceKey()) void endCopy();
+    dropDrafts(null);
+    const send = () => void sendOwedSignOut();
+    send();
+    window.addEventListener('online', send);
+    return () => window.removeEventListener('online', send);
   }, []);
   return null;
 }
