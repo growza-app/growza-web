@@ -35,6 +35,8 @@ export type OffersAsk =
       orderType?: 'dine_in' | 'takeaway' | 'delivery';
       /** Jira GRW-801 — each product line's own GST rate, for the till's own figure. Never sent. */
       rates?: Array<number | null>;
+      /** Security review of GRW-801 (#4) — each product line at its catalogue price, for the till's own figure. Never sent. */
+      lists?: number[];
     }
   | null;
 
@@ -45,7 +47,7 @@ export type OffersAnswer = { key: string; quote: BillOffersQuote | null };
 
 /** Asks the server. A new bill's answer says whether GST comes on top at its branch, and that is remembered; an open order has the rule it was made under. */
 export async function askOffers(ask: NonNullable<OffersAsk>): Promise<BillOffersQuote> {
-  const { rates: _rates, ...asked } = ask as NonNullable<OffersAsk> & { rates?: unknown };
+  const { rates: _rates, lists: _lists, ...asked } = ask as NonNullable<OffersAsk> & { rates?: unknown; lists?: unknown };
   const quote = await api.billOffersQuote({ ...asked, couponCode: ask.couponCode ?? undefined, ...('customerId' in ask ? { customerId: ask.customerId ?? undefined } : {}) });
   if ('location' in ask) rememberGst(ask.location, Boolean(quote.taxOnTop));
   return quote;
@@ -71,7 +73,7 @@ export function useMoneyRules(branch: string | null): TillMoneyRules | null {
 /** The till's own figure for a bill not rung up yet, or null: an unpaid bill on file, no rules, or no rate for each line. */
 function localFor(ask: OffersAsk, rules: TillMoneyRules | null): LocalQuote | null {
   if (!ask || !rules || !('location' in ask) || !ask.rates || ask.rates.length !== ask.products.length) return null;
-  return localQuote(rules, { products: ask.products, rates: ask.rates, couponCode: ask.couponCode, discountMinor: ask.discountMinor, redeemMinor: ask.redeemMinor, orderType: ask.orderType }, new Date());
+  return localQuote(rules, { products: ask.products, rates: ask.rates, ...(ask.lists && ask.lists.length === ask.products.length ? { lists: ask.lists } : {}), couponCode: ask.couponCode, discountMinor: ask.discountMinor, redeemMinor: ask.redeemMinor, orderType: ask.orderType }, new Date());
 }
 
 /** `again` — bump it to ask once more about the same bill (the bill was printed again, so its paper changed). */

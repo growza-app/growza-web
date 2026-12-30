@@ -45,6 +45,10 @@ const FLAGS: Array<[string, Record<string, unknown>, string, string]> = [
   ['offer_ended', { code: null, offMinor: 10_000 }, 'The offer on this bill is not valid now. ₹100 was taken off.', 'इस बिल का ऑफ़र अब मान्य नहीं है। ₹100 कम किए गए थे।'],
   ['coupon_over_limit', { code: 'NEW10', offMinor: 10_000 }, 'Coupon NEW10 was used more times than allowed. ₹100 was taken off.', 'कूपन NEW10 तय सीमा से ज़्यादा बार लगा।'],
   ['large_amount', { totalMinor: 8_500_000 }, 'This is a large amount. Check that it is right.', 'यह बड़ी रकम है।'],
+  // Security review of GRW-801 (#5a) — the yes at the till is shown, and the owner still checks.
+  ['large_amount', { totalMinor: 8_500_000, confirmed: true }, 'This is a large amount. The till asked, and the cashier said it is right. Check that it is.', 'काउंटर ने पूछा था और कैशियर ने कहा कि सही है।'],
+  // (#5b) — GST moved between lines: the lines are named.
+  ['tax_differs', { tookMinor: 2_300, serverMinor: 2_300, lines: [{ name: 'Cap', tookMinor: 1_800, serverMinor: 500 }, { name: 'Shirt', tookMinor: 500, serverMinor: 1_800 }] }, 'Cap, Shirt. GST taken: ₹23. By today’s settings it is ₹23.', 'GST ₹23 लिया गया।'],
   ['branch_closed', {}, 'This branch was closed after the sale.', 'बिक्री के बाद यह ब्रांच बंद की गई थी।'],
   ['free_bill', { listMinor: 20_000 }, 'This bill was free. The list price is ₹200.', 'यह बिल मुफ़्त था। लिस्ट की क़ीमत ₹200 है।'],
   ['late', { receivedAt: '2026-12-29T05:30:00.000Z' }, 'This bill was sent late. It reached us on 29 Dec', 'यह बिल देर से भेजा गया।'],

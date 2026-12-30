@@ -983,6 +983,8 @@ export function PayFlow({
       products: grouped.map((p) => ({ productId: p.productId, qty: p.qty, paidMinor: p.paidMinor, ...(p.drawnMinor !== undefined ? { drawnMinor: p.drawnMinor } : {}) })),
       // Jira GRW-801 — each line's own GST rate, for the till's own figure (never sent): the shelf's, as the server reads it.
       rates: grouped.map((p) => products.find((x) => x.id === p.productId)?.gstRateBp ?? null),
+      // Security review of GRW-801 (#4) — each line at its catalogue price, in the same order: an offer frees no more (never sent).
+      lists: groupProductLines(lines, lines.map((l) => l.priceMinor)).map((p) => p.paidMinor),
       couponCode: couponOn ? couponCode : null,
       discountMinor: at.discountMinor,
       customerId: client.kind === 'existing' ? client.id : null,

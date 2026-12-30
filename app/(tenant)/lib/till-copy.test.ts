@@ -345,7 +345,7 @@ it('photos: another picture of a product is got again, and the oldest go first w
 });
 
 describe('Jira GRW-801 (FR-2) — the money rules in the copy', () => {
-  const money = { version: 1, timeZone: 'Asia/Kolkata', gst: { taxOnTop: true, rates: { dine_in: null, takeaway: null, delivery: null } }, bogo: [], coupons: [] };
+  const money = { version: 1, timeZone: 'Asia/Kolkata', gst: { taxOnTop: true, rates: { dine_in: null, takeaway: null, delivery: null } }, bogo: [], coupons: [], couponSalt: 'mg' };
   it('are kept with the products, kept when a renewal does not send them again, and read for the till', async () => {
     const till = await page();
     tillPack.mockResolvedValueOnce(pack([BAT], { money }));

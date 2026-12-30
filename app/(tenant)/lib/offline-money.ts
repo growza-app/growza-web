@@ -12,6 +12,8 @@ import type { BillOffersQuote } from './api-types';
 export interface LocalAsk {
   products: ReadonlyArray<{ productId: string; qty: number; paidMinor: number; drawnMinor?: number }>;
   rates: ReadonlyArray<number | null>;
+  /** Security review of GRW-801 (#4) — each line's pieces at their catalogue price: a buy-get offer frees no more than that, as on the server. */
+  lists?: ReadonlyArray<number>;
   couponCode: string | null;
   discountMinor: number;
   redeemMinor?: number;
@@ -38,7 +40,7 @@ export function couponWords(no: OfflineCouponNo): string {
 
 export function localQuote(rules: TillMoneyRules, ask: LocalAsk, at: Date): LocalQuote {
   const out = workOutFromCopy(rules, {
-    lines: ask.products.map((p, i) => ({ productId: p.productId, qty: p.qty, paidMinor: p.paidMinor, ...(p.drawnMinor !== undefined ? { drawnMinor: p.drawnMinor } : {}), dishRateBp: ask.rates[i] ?? null })),
+    lines: ask.products.map((p, i) => ({ productId: p.productId, qty: p.qty, paidMinor: p.paidMinor, ...(p.drawnMinor !== undefined ? { drawnMinor: p.drawnMinor } : {}), ...(ask.lists?.[i] !== undefined ? { listMinor: ask.lists[i] } : {}), dishRateBp: ask.rates[i] ?? null })),
     couponCode: ask.couponCode,
     discountMinor: ask.discountMinor,
     pointsMinor: ask.redeemMinor ?? 0,

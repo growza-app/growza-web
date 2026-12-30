@@ -9324,6 +9324,7 @@
       "offer_ended_none": "The offer on this bill is not valid now. {off} was taken off.",
       "coupon_over_limit": "Coupon {code} was used more times than allowed. {off} was taken off.",
       "large_amount": "This is a large amount. Check that it is right.",
+      "large_amount_confirmed": "This is a large amount. The till asked, and the cashier said it is right. Check that it is.",
       "branch_closed": "This branch was closed after the sale.",
       "free_bill": "This bill was free. The list price is {list}.",
       "late": "This bill was sent late. It reached us on {received}.",

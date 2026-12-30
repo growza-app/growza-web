@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { TillMoneyRules } from '@growza-app/shared';
+import { couponCodeHash, type TillMoneyRules } from '@growza-app/shared';
 import { localiseApiMessage } from './api-messages';
 import { COUPON_NEEDS_INTERNET, localQuote, sameQuote } from './offline-money';
 
@@ -11,8 +11,10 @@ import { COUPON_NEEDS_INTERNET, localQuote, sameQuote } from './offline-money';
  */
 const NOW = new Date('2026-12-30T08:00:00Z');
 const rules = (more: Partial<TillMoneyRules> = {}): TillMoneyRules => ({
-  version: 1, timeZone: 'Asia/Kolkata', gst: { taxOnTop: false, rates: { dine_in: null, takeaway: null, delivery: null } }, bogo: [], coupons: [], ...more,
+  version: 1, timeZone: 'Asia/Kolkata', gst: { taxOnTop: false, rates: { dine_in: null, takeaway: null, delivery: null } }, bogo: [], coupons: [], couponSalt: 'mg', ...more,
 });
+/** A coupon as the copy holds it: its code's hash, never the code (security review of GRW-801, #3). */
+const held = (code: string, terms: { offBp: number | null; validUntil: string | null }) => ({ id: 'c1', name: '', codeHash: couponCodeHash('mg', code), offMinor: null, minBillMinor: 0, validFrom: null, ...terms });
 const onTop = rules({ gst: { taxOnTop: true, rates: { dine_in: null, takeaway: null, delivery: null } } });
 const line = (productId: string, qty: number, paidMinor: number) => ({ productId, qty, paidMinor });
 const ask = (products: Array<ReturnType<typeof line> & { drawnMinor?: number }>, rates: Array<number | null>, more: { couponCode?: string; discountMinor?: number } = {}) => ({
@@ -57,17 +59,24 @@ describe('the till works the bill out itself', () => {
   it('review #1 — a code typed beside a discount and refused: the discount still comes off (₹1,000, ₹100 off, 5% on top: ₹945, not ₹1,050)', () => {
     const meal = [{ ...line('meal', 1, 100_000), drawnMinor: 100_000 }];
     expect(localQuote(onTop, ask(meal, [500], { couponCode: 'ONCEEACH', discountMinor: 10_000 }), NOW)).toMatchObject({ couponNo: { why: 'needs_internet' }, dueMinor: 94_500 });
-    const ended = rules({ gst: onTop.gst, coupons: [{ id: 'c1', name: 'FIVE', code: 'FIVE', offBp: 500, offMinor: null, minBillMinor: 0, validFrom: null, validUntil: '2026-12-29' }] });
+    const ended = rules({ gst: onTop.gst, coupons: [held('FIVE', { offBp: 500, validUntil: '2026-12-29' })] });
     expect(localQuote(ended, ask(meal, [500], { couponCode: 'FIVE', discountMinor: 10_000 }), NOW)).toMatchObject({ coupon: null, dueMinor: 94_500 });
   });
 
+  it('security review #4 — two drinks of ₹500 (buy 1 get 1) typed up to ₹5,000 each: the free one is ₹500 off, as the server says', () => {
+    const r = rules({ bogo: [{ id: 'o1', name: 'Drink 1+1', productId: 'drink', buy: 1, get: 1, validFrom: null, validUntil: null }] });
+    expect(localQuote(r, { ...ask([line('drink', 2, 1_000_000)], [null]), lists: [100_000] }, NOW)).toMatchObject({ bogo: [{ offMinor: 50_000 }], dueMinor: 950_000 });
+    const pay = readFileSync(resolve(__dirname, '../appointments/new/PayFlow.tsx'), 'utf8');
+    expect(pay).toContain('lists: groupProductLines(lines, lines.map((l) => l.priceMinor)).map((p) => p.paidMinor),');
+  });
+
   it('a coupon of the copy that ended is said in the API’s own words', () => {
-    const r = rules({ coupons: [{ id: 'c1', name: 'TENOFF', code: 'TENOFF', offBp: 1000, offMinor: null, minBillMinor: 0, validFrom: null, validUntil: '2026-12-29' }] });
+    const r = rules({ coupons: [held('TENOFF', { offBp: 1000, validUntil: '2026-12-29' })] });
     expect(localQuote(r, ask([line('tea', 1, 10_000)], [null], { couponCode: 'TENOFF' }), NOW).couponRefusal).toBe('That code ended on 29 Dec');
   });
 
   it('a coupon of the copy is taken, and the larger of it and the discount stands', () => {
-    const r = rules({ coupons: [{ id: 'c1', name: 'TENOFF', code: 'TENOFF', offBp: 1000, offMinor: null, minBillMinor: 0, validFrom: null, validUntil: null }] });
+    const r = rules({ coupons: [held('TENOFF', { offBp: 1000, validUntil: null })] });
     expect(localQuote(r, ask([line('bag', 1, 100_000)], [null], { couponCode: 'TENOFF' }), NOW)).toMatchObject({ kept: null, coupon: { offMinor: 10_000 }, dueMinor: 90_000 });
     // A ₹50 discount was typed too (the bill came here at ₹950): the ₹95 coupon is larger, and comes off instead.
     expect(localQuote(r, ask([line('bag', 1, 95_000)], [null], { couponCode: 'TENOFF', discountMinor: 5_000 }), NOW)).toMatchObject({ kept: 'coupon' });
@@ -90,8 +99,8 @@ describe('where the till uses it', () => {
     const hook = read('use-bill-offers.ts');
     expect(hook).toContain('const fresh: (BillOffersQuote & Partial<LocalQuote>) | null = answered ?? local;');
     expect(hook).toContain("console.warn('[GRW-801] the till and the server work this bill out differently");
-    // The rates are the till's: never sent with the question.
-    expect(hook).toContain('const { rates: _rates, ...asked } = ask as NonNullable<OffersAsk> & { rates?: unknown };');
+    // The rates and the catalogue prices are the till's: never sent with the question.
+    expect(hook).toContain('const { rates: _rates, lists: _lists, ...asked } = ask as NonNullable<OffersAsk> & { rates?: unknown; lists?: unknown };');
   });
 
   it('review #4 — no answer in time: the till’s own figure decides between the coupon and the discount, so the two never both come off', () => {
