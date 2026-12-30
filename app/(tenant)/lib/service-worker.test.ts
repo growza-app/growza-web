@@ -323,6 +323,25 @@ describe('the service worker', () => {
       ]);
     });
 
+    // QA, 30 Dec 2026 — the general notice said nothing of how to make the till open.
+    it.each([
+      ['en', '/pos', 'Open the till once with the internet on. After that it also works without it.'],
+      ['hi', '/orders/new', 'एक बार इंटरनेट के साथ काउंटर खोलें। उसके बाद यह बिना इंटरनेट भी चलेगा।'],
+      ['en', '/stock', 'Growza needs an internet connection'],
+      ['en', '/', 'Growza needs an internet connection'],
+    ])('no till was opened on this browser (%s): %s says "%s"', async (lang, path, words) => {
+      const state: Parameters<typeof site>[0] = { version: VERSION };
+      const notice = readFileSync(fromDashboard('public/offline.html'), 'utf8');
+      const w = makeWorker((url) => (url.endsWith('/offline.html') ? ok(notice) : site(state)(url)));
+      Object.assign(w.self, { cookieStore: { get: async () => ({ value: lang }) } });
+      await w.dispatch('install');
+      state.down = 'offline';
+      const said = await text(await w.get(path, { mode: 'navigate' }));
+      expect(said).toContain(words);
+      expect(said.match(/<p>/g)).toHaveLength(1);
+      expect(said.includes('Retry')).toBe(lang === 'en');
+    });
+
     it('nothing of anybody is ever stored, whatever a day at the till asks for', async () => {
       const state: Parameters<typeof site>[0] = { version: VERSION };
       const w = makeWorker(site(state));
