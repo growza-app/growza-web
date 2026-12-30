@@ -18,10 +18,13 @@ interface Entry {
   key: number;
 }
 let keys = 0;
+const redrawn = new Set<() => void>();
 function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
   let page = 'tree of load 1';
   const next = () => ({ __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: page });
   let loads = 0;
+  let draws = 0;
+  let writes = 0;
   const routed: string[] = [];
   let entries: Entry[] = paths.map((path) => ({ path, state: next(), key: ++keys }));
   let at = entries.length - 1;
@@ -56,8 +59,20 @@ function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
     get length() {
       return entries.length;
     },
-    pushState: (state: Entry['state'], _title = '', path = entries[at]!.path) => push(path, state),
+    pushState: (state: Entry['state'], _title = '', path = entries[at]!.path) => {
+      writes += 1;
+      push(path, state);
+    },
     replaceState: (state: Entry['state'], _title = '', url?: string) => {
+      writes += 1;
+      // As Next's own `replaceState`: an address that is not from the router makes it draw, and what it then writes has no mark of ours.
+      if (url && !state?.__NA) {
+        draws += 1;
+        entries[at]!.path = url.replace('http://shop.localhost', '');
+        entries[at]!.state = next();
+        for (const fn of redrawn) fn();
+        return;
+      }
       if (url) entries[at]!.path = url.replace('http://shop.localhost', '');
       entries[at]!.state = state?.__NA ? state : { ...next(), __PRIVATE_NEXTJS_INTERNALS_TREE: entries[at]!.state?.__PRIVATE_NEXTJS_INTERNALS_TREE, ...state };
     },
@@ -106,6 +121,8 @@ function browser(paths: string[], opts: { navigationApi?: boolean } = {}) {
     },
     /** How often the router loaded the page anew, and which pops it heard. */
     loads: () => loads,
+    /** What was written to the history, and how often that made the router draw. */
+    wrote: () => ({ writes, draws }),
     routed: () => routed,
     /** Only the router listens. */
     unhear: () => {
@@ -648,6 +665,22 @@ describe.each([true, false])('sheets over a till with no internet (Navigation AP
     b.touch();
     await t.back();
     expect([b.path(), b.routed()]).toEqual([SIZES, [SIZES]]);
+  });
+
+  it('it writes when something opens or closes, not at every draw, and no write makes the router draw', async () => {
+    const t = await till({ offline: true, sheets: {} });
+    // The router draws the page: LeaveAsk is drawn with it.
+    redrawn.add(() => void t.page.words());
+    b.refresh();
+    await t.page.settle();
+    await t.tap({ sheets: { table: 'open', twin: 'open' } });
+    await t.tap({ sheets: {} });
+    const { writes, draws } = b.wrote();
+    expect(draws).toBe(0);
+    expect(writes).toBeLessThan(12);
+    await t.page.settle();
+    expect(b.wrote().writes, 'forty draws later').toBe(writes);
+    redrawn.clear();
   });
 
   it('Back to another page is the router’s own', async () => {

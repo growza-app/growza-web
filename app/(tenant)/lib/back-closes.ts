@@ -133,9 +133,12 @@ function entriesOf(history: BackHistory, win: BackWindow) {
     if (n === open.length) return answered();
     mark();
     if (history.length === 1 && win.location) win.sessionStorage?.setItem(FIRST, win.location.href);
-    history.pushState({ [MARK]: n + 1 }, '');
-    isAt(n + 1);
-    settle();
+    // Counted, not read back from the browser after each one: it adds what is missing and ends.
+    for (let next = n + 1; next <= open.length; next += 1) {
+      history.pushState({ [MARK]: next }, '');
+      isAt(next);
+    }
+    answered();
   };
   const onPop = (e?: PopStateEvent) => {
     stays(e);
