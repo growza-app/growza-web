@@ -12,6 +12,10 @@ import { useCallback, useEffect, useRef } from 'react';
  *
  * `leave()` is for a save that may move to another page next: it takes the entry off and waits until the browser has, so a
  * navigation after it is never undone by a late Back.
+ *
+ * Jira GRW-800 — a page can have more than one: a till that asks before it is left (`LeaveAsk`), a sheet over it, one more over that. The
+ * entries are all of the same address, so they belong to nobody: there are as many as things are open, and each entry says how many. Back is
+ * for the one on top, a sheet before a question; a step the page takes itself, to take an entry off or to go back on one, is for nobody.
  */
 export interface BackHistory {
   readonly state: unknown;
@@ -31,10 +35,10 @@ export interface BackWindow {
 /** The Navigation API, where the browser has it (Safari before 26.2 does not). */
 type WithNavigation = { navigation?: { canGoBack?: boolean; currentEntry?: { key: string } | null } };
 
+/** On an entry of ours: which one it is, counted from the page. */
 const MARK = 'growzaSheet';
 /** The address this tab was opened on, kept when a sheet adds its entry to that first one. */
 const FIRST = 'growzaFirstPage';
-let nextId = 0;
 
 /** True on an entry a sheet added: just after a load, one from before it, with this same page right behind. */
 export const onSheetEntry = (history: BackHistory): boolean => (history.state as Record<string, unknown> | null)?.[MARK] !== undefined;
@@ -50,95 +54,121 @@ export function pageBehind(): boolean {
   return onSheetEntry(history) || history.length > 2 || (history.length === 2 && sessionStorage.getItem(FIRST) !== location.href);
 }
 
-/**
- * The plain machine behind the hook, so a test can drive it with a fake history. `stepsBackOn` is for one that stays through many Backs:
- * it goes forward to its entry in place of adding another, because Chrome's Back jumps over an entry added with no tap since the last Back.
- */
-export function backCloser(history: BackHistory, win: BackWindow, closeNow: () => (() => void) | undefined, stepsBackOn = false) {
-  const id = `s${++nextId}`;
-  const place = () => ({ key: (win as WithNavigation).navigation?.currentEntry?.key, href: win.location?.href, length: history.length });
-  /** Our entry, and whether the person is on it: a refresh of the page (Next) writes `history.state` anew, and our mark is gone. */
-  let entry = place();
-  let onIt = true;
-  const add = () => {
-    history.pushState({ [MARK]: id }, '');
-    entry = place();
-    onIt = true;
+interface Open {
+  closeNow: () => (() => void) | undefined;
+  /** One that stays through many Backs, under every sheet: a page that asks before it is left. */
+  stays: boolean;
+}
+function entriesOf(history: BackHistory, win: BackWindow) {
+  const open: Open[] = [];
+  /** A step of ours that the browser has not answered yet, and the entry it goes to. */
+  let step: { to: number } | null = null;
+  let landed: Array<() => void> = [];
+  /** The entry the person was last seen on: a refresh of the page (Next) writes `history.state` anew, and our mark is gone. */
+  let at = 0;
+  let seen = { key: undefined as string | undefined, href: undefined as string | undefined, length: 0 };
+  const place = () => ({ key: (win as WithNavigation).navigation?.currentEntry?.key, href: win.location?.href, length: history.length ?? 0 });
+  const isAt = (n: number) => {
+    at = n;
+    seen = place();
   };
-  const ours = () => {
+  const here = (popped = false): number => {
     const mark = (history.state as Record<string, unknown> | null)?.[MARK];
-    if (mark !== undefined) return mark === id;
+    if (mark !== undefined) return typeof mark === 'number' ? mark : 1;
     const now = place();
-    return now.href === entry.href && (entry.key !== undefined ? now.key === entry.key : onIt && now.length === entry.length);
+    return now.href === seen.href && (now.key !== undefined ? now.key === seen.key : !popped && now.length === seen.length) ? at : 0;
   };
-  let gone = false;
-  let returning = false;
-  let leaving: (() => void) | null = null;
-  if (history.length === 1 && entry.href) win.sessionStorage?.setItem(FIRST, entry.href);
-  add();
-  const onPop = () => {
-    if (gone) return;
-    if (leaving) {
-      const done = leaving;
-      leaving = null;
-      gone = true;
-      done();
-      return;
-    }
-    if (returning) {
-      returning = false;
-      onIt = true;
-      return;
-    }
-    onIt = false;
-    const close = closeNow();
-    if (!close && stepsBackOn) {
-      returning = true;
-      history.forward?.();
-      return;
-    }
-    if (!close) {
-      // Busy: keep the sheet, and the entry Back just took off.
-      add();
-      return;
-    }
-    gone = true;
-    close();
+  const mark = () => {
+    const n = here();
+    if (n > 0 && !onSheetEntry(history)) history.replaceState?.({ [MARK]: n }, '');
   };
-  win.addEventListener('popstate', onPop);
+  const go = (to: number, how: () => void) => {
+    const mine = (step = { to });
+    how();
+    // A browser that never answers (it should) holds nothing up.
+    win.setTimeout(() => {
+      if (step === mine) answered();
+    }, 400);
+  };
+  const answered = () => {
+    step = null;
+    const waiting = landed;
+    landed = [];
+    for (const done of waiting) done();
+  };
+  /** As many entries as things are open. */
+  const settle = () => {
+    if (step) return;
+    const n = here();
+    if (n > open.length) return go(n - 1, () => history.back());
+    if (n === open.length) return answered();
+    mark();
+    if (history.length === 1 && win.location) win.sessionStorage?.setItem(FIRST, win.location.href);
+    history.pushState({ [MARK]: n + 1 }, '');
+    isAt(n + 1);
+    settle();
+  };
+  win.addEventListener('popstate', () => {
+    if (step) {
+      const { to } = step;
+      step = null;
+      isAt(to);
+      mark();
+      return settle();
+    }
+    const n = here(true);
+    isAt(n);
+    if (open.length === 0) return;
+    const top = open.filter((o) => !o.stays).at(-1) ?? open.at(-1)!;
+    // Not off one of ours: forward, onto one that a closed sheet left there.
+    if (n >= open.length) return settle();
+    const close = top.closeNow();
+    if (close) {
+      open.splice(open.indexOf(top), 1);
+      close();
+    }
+    // Forward to the entry in place of adding another: Chrome's Back jumps over one added with no tap since the last Back. A sheet that is
+    // busy has its entry put back.
+    if (n < open.length && history.forward && (close || top.stays)) go(n + 1, () => history.forward!());
+    else settle();
+  });
   return {
-    onPop,
+    open,
+    settle,
+    mark,
+    /** Resolves when the entries are off, or at once when there are none. */
+    off: () =>
+      new Promise<void>((resolve) => {
+        landed.push(resolve);
+        settle();
+      }),
+  };
+}
+const known = new WeakMap<BackHistory, ReturnType<typeof entriesOf>>();
+
+/** The plain machine behind the hook, so a test can drive it with a fake history. `stays`: see `Open`. */
+export function backCloser(history: BackHistory, win: BackWindow, closeNow: () => (() => void) | undefined, stays = false) {
+  const entries = known.get(history) ?? entriesOf(history, win);
+  known.set(history, entries);
+  const { open } = entries;
+  const mine: Open = { closeNow, stays };
+  open.push(mine);
+  entries.settle();
+  return {
     /** The mark again after a refresh took it, so a reload still finds this entry (`onSheetEntry`). */
-    mark(): void {
-      if (!gone && !onSheetEntry(history) && ours()) history.replaceState?.({ [MARK]: id }, '');
-    },
-    /** Take the entry off before moving on; resolves once the browser has (or at once when it is not on top). */
+    mark: () => entries.mark(),
+    /** Take the entry off before moving on; resolves once the browser has. The page is left when what guards it goes: then all of them. */
     leave(): Promise<void> {
-      if (gone || !ours()) {
-        gone = true;
-        return Promise.resolve();
-      }
-      return new Promise<void>((resolve) => {
-        leaving = resolve;
-        history.back();
-        // A browser that never answers (it should) does not hold the save up.
-        win.setTimeout(() => {
-          if (leaving === resolve) {
-            leaving = null;
-            gone = true;
-            resolve();
-          }
-        }, 400);
-      });
+      if (!open.includes(mine)) return Promise.resolve();
+      if (stays) open.length = 0;
+      else open.splice(open.indexOf(mine), 1);
+      return entries.off();
     },
-    /** The sheet went away without Back: take the entry off once nothing else has replaced it (a remount pushes its own). */
+    /** It went away without Back: the entry comes off, unless another one opens in the same moment and has it. */
     dispose(): void {
-      win.removeEventListener('popstate', onPop);
-      if (gone) return;
-      gone = true;
-      win.setTimeout(() => {
-        if (ours()) history.back();
-      }, 0);
+      if (!open.includes(mine)) return;
+      open.splice(open.indexOf(mine), 1);
+      win.setTimeout(entries.settle, 0);
     },
   };
 }

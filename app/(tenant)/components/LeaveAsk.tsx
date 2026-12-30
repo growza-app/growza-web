@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { backCloser, onSheetEntry, pageBehind } from '../lib/back-closes';
 import { leavingLink } from '../lib/leaving-link';
-import { setLeaveQuestion } from '../lib/no-internet';
+import { leaveAnswered, setLeaveQuestion } from '../lib/no-internet';
 import { ConfirmDialog } from './ConfirmDialog';
 
 /** Once for each load of the page: is this the entry it had added before a reload? */
@@ -80,8 +80,7 @@ export function LeaveAsk({ when, till = false }: { when: boolean; till?: boolean
 
   useEffect(() => {
     if (!when || !till) return;
-    setLeaveQuestion((go) => setAsked({ go }));
-    return () => setLeaveQuestion(null);
+    return setLeaveQuestion((go) => setAsked({ go }));
   }, [when, till]);
 
   // Closing or reloading the tab: only the browser may ask, in its own words.
@@ -102,7 +101,7 @@ export function LeaveAsk({ when, till = false }: { when: boolean; till?: boolean
     setAsked(null);
     if (!to) return;
     // Answered: a router that asks for every way out (`TillShell`) must not ask again, when the bill may be on Hold already.
-    if (till) setLeaveQuestion(null);
+    if (till) leaveAnswered();
     await guard.current?.leave();
     if (to === 'back') {
       if (pageBehind()) router.back();

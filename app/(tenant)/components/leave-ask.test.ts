@@ -1,3 +1,4 @@
+import { createElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import en from '../../../messages/en.json';
 import { run } from '../lib/run-component';
@@ -347,5 +348,168 @@ describe('a till with no internet', () => {
     await page.press(TILL.leaveGo);
     await page.settle();
     expect([asked(), b.path()]).toEqual([false, '/']);
+  });
+});
+
+/*
+ * Browser run of 2026-12-30 (spec 68) — "Yes, same sale" closes its sheet, whose entry then comes off with `history.back()`, and the till heard
+ * the person's own Back: "Stay on the till?" lay over the payment buttons. A sheet over a till that asks, and one more over that.
+ */
+describe.each([true, false])('sheets over a till with no internet (Navigation API: %s)', (navigationApi) => {
+  const TILL = en.payFlow.offline;
+  type Sheets = Record<string, 'open' | 'busy'>;
+  const till = async (props: { offline: boolean; sheets: Sheets; second?: boolean }) => {
+    b = browser(['/', SIZES], { navigationApi });
+    vi.resetModules();
+    const { LeaveAsk } = await import('./LeaveAsk');
+    const { ConfirmDialog } = await import('./ConfirmDialog');
+    const { useBackCloses } = await import('../lib/back-closes');
+    const closed: string[] = [];
+    const close = (name: string) => {
+      closed.push(name);
+      const { [name]: _gone, ...rest } = props.sheets;
+      props.sheets = rest;
+    };
+    function Sheet({ name, busy }: { name: string; busy: boolean }) {
+      useBackCloses(busy ? undefined : () => close(name));
+      return null;
+    }
+    const Till = () => [
+      ...Object.entries(props.sheets).map(([name, how]) => createElement(Sheet, { key: name, name, busy: how === 'busy' })),
+      createElement(LeaveAsk, { key: 'ask', when: props.offline, till: true }),
+      // "Add items" is a second till over the first.
+      props.second ? createElement(LeaveAsk, { key: 'second', when: props.offline, till: true }) : null,
+    ];
+    const page = run(Till, {}, { inside: [LeaveAsk, ConfirmDialog, Sheet] });
+    const at = page.settle;
+    const asked = () => page.words().split(TILL.leaveTitle).length - 1;
+    await at();
+    return {
+      page,
+      asked,
+      open: () => Object.keys(props.sheets),
+      /** A tap that changes what is open; `now`: the next one comes before the browser has answered. */
+      tap: async (next: Partial<typeof props>, now = false) => {
+        b.touch();
+        Object.assign(props, next);
+        page.words();
+        if (!now) await at();
+      },
+      back: async () => {
+        b.pressBack();
+        await at();
+      },
+    };
+  };
+  type Till = Awaited<ReturnType<typeof till>>;
+  /** Nothing is left over: one Back asks, Leave goes to the page before. */
+  const asIfNoSheetWasThere = async (t: Till) => {
+    expect([t.open(), t.asked(), b.path()]).toEqual([[], 0, SIZES]);
+    b.touch();
+    await t.back();
+    expect([t.asked(), b.path()]).toEqual([1, SIZES]);
+    await t.page.press(TILL.leaveGo);
+    expect([t.asked(), b.path()]).toEqual([0, '/']);
+  };
+
+  it('a sheet closed by its own button asks nothing; the next Back does', async () => {
+    const t = await till({ offline: true, sheets: {} });
+    for (let i = 0; i < 3; i += 1) {
+      await t.tap({ sheets: { twin: 'open' } });
+      await t.tap({ sheets: {} });
+      expect(t.asked()).toBe(0);
+    }
+    await asIfNoSheetWasThere(t);
+  });
+
+  it('Back with a sheet open closes that sheet only, the one on top first', async () => {
+    const t = await till({ offline: true, sheets: {} });
+    await t.tap({ sheets: { table: 'open' } });
+    await t.tap({ sheets: { table: 'open', twin: 'open' } });
+    await t.back();
+    expect([t.open(), t.asked()]).toEqual([['table'], 0]);
+    await t.back();
+    await asIfNoSheetWasThere(t);
+  });
+
+  it('two sheets, the one on top closed by its button, then both at once', async () => {
+    const t = await till({ offline: true, sheets: {} });
+    await t.tap({ sheets: { table: 'open' } });
+    await t.tap({ sheets: { table: 'open', twin: 'open' } });
+    await t.tap({ sheets: { table: 'open' } });
+    expect([t.open(), t.asked()]).toEqual([['table'], 0]);
+    await t.tap({ sheets: { table: 'open', twin: 'open' } });
+    await t.tap({ sheets: {} });
+    await asIfNoSheetWasThere(t);
+  });
+
+  it.each([['in the same moment', false], ['before the browser has taken the first one off', true]])('a sheet closes and another opens %s', async (_when, late) => {
+    for (const end of ['button', 'back']) {
+      const t = await till({ offline: true, sheets: {} });
+      await t.tap({ sheets: { twin: 'open' } });
+      if (late) {
+        await t.tap({ sheets: {} }, true);
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      await t.tap({ sheets: { opened: 'open' } });
+      expect([t.open(), t.asked()], end).toEqual([['opened'], 0]);
+      if (end === 'back') await t.back();
+      else await t.tap({ sheets: {} });
+      await asIfNoSheetWasThere(t);
+    }
+  });
+
+  it('a sheet that is saving stays, and nothing is asked', async () => {
+    const t = await till({ offline: true, sheets: {} });
+    await t.tap({ sheets: { table: 'busy' } });
+    await t.back();
+    expect([t.open(), t.asked()]).toEqual([['table'], 0]);
+    await t.tap({ sheets: {} });
+    await asIfNoSheetWasThere(t);
+  });
+
+  it('the internet goes away while a sheet is open: Back is still the sheet’s', async () => {
+    const t = await till({ offline: false, sheets: {} });
+    await t.tap({ sheets: { twin: 'open' } });
+    await t.tap({ offline: true });
+    await t.back();
+    await asIfNoSheetWasThere(t);
+  });
+
+  it('the internet comes back while a sheet is open: Back closes it, and the next Back leaves', async () => {
+    const t = await till({ offline: true, sheets: {} });
+    await t.tap({ sheets: { twin: 'open' } });
+    await t.tap({ offline: false });
+    await t.back();
+    expect([t.open(), t.asked(), b.path()]).toEqual([[], 0, SIZES]);
+    await t.back();
+    expect(b.path()).toBe('/');
+  });
+
+  it('the page read again meanwhile: the same', async () => {
+    const t = await till({ offline: true, sheets: {} });
+    b.refresh();
+    await t.tap({ sheets: { twin: 'open' } });
+    b.refresh();
+    await t.tap({ sheets: {} });
+    b.refresh();
+    await asIfNoSheetWasThere(t);
+  });
+
+  it('the second till is closed: a button that leaves is still asked by the first', async () => {
+    const t = await till({ offline: true, sheets: {}, second: true });
+    await t.tap({ second: false });
+    const { leaveTill } = await import('../lib/no-internet');
+    const go = vi.fn();
+    leaveTill(go);
+    await t.page.settle();
+    expect([t.asked(), go.mock.calls.length]).toEqual([1, 0]);
+  });
+
+  it('two tills, "Add items" over the first: asked once, and Leave leaves', async () => {
+    const t = await till({ offline: true, sheets: {}, second: true });
+    await t.tap({ sheets: { twin: 'open' } });
+    await t.tap({ sheets: {} });
+    await asIfNoSheetWasThere(t);
   });
 });

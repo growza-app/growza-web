@@ -6,8 +6,8 @@ import { useOnline } from './offline-till';
  * had to read its products from this device, and takes it back when the server answered.
  */
 let cut = false;
-/** The question of an open till: see `StayOnTill`. */
-let ask: ((go: () => void) => void) | null = null;
+/** The question of each open till ("Add items" opens a second one): see `LeaveAsk`. */
+const asks: Array<(go: () => void) => void> = [];
 const listeners = new Set<() => void>();
 
 export function setNoAnswer(now: boolean): void {
@@ -24,14 +24,18 @@ export function useNoInternet(): boolean {
   return useSyncExternalStore(subscribe, () => cut, () => false) || !online;
 }
 
-/** The open till, or null: it is asked before a button of ours goes to another page. */
-export function setLeaveQuestion(question: typeof ask): void {
-  ask = question;
+/** The open till is asked before a button of ours goes to another page. Returns how to take its question back. */
+export function setLeaveQuestion(question: (typeof asks)[number]): () => void {
+  asks.push(question);
+  return () => void (asks.includes(question) && asks.splice(asks.indexOf(question), 1));
 }
+/** Answered: nothing more is asked. */
+export const leaveAnswered = (): void => void (asks.length = 0);
 /** The till asks by itself before it is left: no other question is needed. */
-export const tillAsks = (): boolean => ask !== null;
+export const tillAsks = (): boolean => asks.length > 0;
 /** FR-6 — goes, unless a till with no internet is open: then it asks first. */
 export function leaveTill(go: () => void): void {
+  const ask = asks.at(-1);
   if (ask) ask(go);
   else go();
 }
