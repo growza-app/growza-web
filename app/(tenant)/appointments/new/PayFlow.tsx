@@ -92,7 +92,7 @@ import { hasLastWord, lostAfter, neverArrived, noAnswer, type LostSend, tillLett
 import { keep } from '../../lib/offline-bills';
 import { leaveTill, setNoAnswer } from '../../lib/no-internet';
 import { refreshWhenFree, setBillOpen } from '../../lib/open-bill';
-import { ASK_AGAIN_MS, copyForTill, daysOver, lessSold, lessWaiting, SLOW_MS } from '../../lib/till-copy';
+import { ASK_AGAIN_MS, copyForTill, daysOver, lessSold, lessWaiting, pricesRead, SLOW_MS } from '../../lib/till-copy';
 import { OfflineTillBar, RefusedBillDialog } from '../../components/OfflineTillBar';
 import { DiscountSheet } from './DiscountSheet';
 import { freeBillBlock, isFreeBill, shownPercent } from './bill-discount';
@@ -492,8 +492,6 @@ export function PayFlow({
   const [addonGroups, setAddonGroups] = useState<{ groups: AddonGroup[]; products: Record<string, string[]> } | null>(null);
   /** Jira GRW-800 — the products on screen are the ones this device keeps. */
   const [sellsFromCopy, setSellsFromCopy] = useState(false);
-  /** When the server last gave the prices on the screen. */
-  const pricesRead = useRef<number | null>(null);
   const [productCategories, setProductCategories] = useState<ProductCategory[]>([]);
   const [productCategory, setProductCategory] = useState<string>(ALL_CATEGORIES);
   const [client, setClient] = useState<Client>({ kind: 'none' });
@@ -678,7 +676,6 @@ export function PayFlow({
      * new. The server's answer, whenever it comes, takes its place.
      */
     let arrived = false;
-    pricesRead.current = null;
     const fromCopy = async (): Promise<boolean> => {
       const copy = productsOnly && location ? await copyForTill(location) : null;
       if (!copy || gone || arrived) return Boolean(copy);
@@ -695,7 +692,7 @@ export function PayFlow({
       .then((rows) => {
         if (!gone) {
           arrived = true;
-          pricesRead.current = Date.now();
+          if (location) pricesRead(location);
           setProducts(rows);
           setProductsLoaded(true);
           setSellsFromCopy(false);
@@ -786,7 +783,7 @@ export function PayFlow({
         .then(async ([rows, categories, addons]) => {
           const shelf = await lessWaiting(location, rows);
           if (gone) return;
-          pricesRead.current = Date.now();
+          pricesRead(location);
           setProducts(shelf);
           setProductCategories(categories);
           if (addons) setAddonGroups(addons);
@@ -1944,7 +1941,7 @@ export function PayFlow({
               const device = deviceKey();
               if (!tillAt || !letter || !device) return null;
               // Jira GRW-800 (D5) — a till that was never closed: the prices were young enough when it opened.
-              const days = await daysOver(tillAt, pricesRead.current);
+              const days = await daysOver(tillAt);
               if (days !== null) throw new BillNotKept('pricesOver', days);
               const takenAt = new Date();
               const kept = await keep({

@@ -283,7 +283,8 @@ describe('how old it is (D5)', () => {
     expect(await till.daysOver('mg')).toBeNull();
     vi.setSystemTime(new Date('2027-01-07T09:10:00Z'));
     expect(await till.daysOver('mg')).toBe(8);
-    expect(await till.daysOver('mg', Date.now() - 60_000), 'the server gave the prices on the screen a minute ago').toBeNull();
+    till.pricesRead('mg');
+    expect(await till.daysOver('mg'), 'the server has just given the prices on the screen').toBeNull();
   });
 });
 

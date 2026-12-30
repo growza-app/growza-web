@@ -377,12 +377,15 @@ export async function copyForTill(branch: string): Promise<BranchCopy | null> {
     return null;
   }
 }
+/** The server has just given the products on the screen, which may be after the copy was made. */
+const shown = new Map<string, number>();
+export const pricesRead = (branch: string): void => void shown.set(branch, Date.now());
 /**
  * D5, for a till that stayed open: how many days old its prices are when that is too many to bill with, or null. Never throws.
- * `read`: when the products on the screen came from the server, which may be after the copy was made.
  */
-export async function daysOver(branch: string, read: number | null = null): Promise<number | null> {
-  if (read !== null && ageOf({ at: read }) <= OVER_MS) return null;
+export async function daysOver(branch: string): Promise<number | null> {
+  const read = shown.get(branch);
+  if (read !== undefined && ageOf({ at: read }) <= OVER_MS) return null;
   const known = copyTime(branch);
   const at = known !== null && ageOf({ at: known }) <= OVER_MS ? known : ((await readCopy(branch).catch(() => null))?.at ?? known);
   const age = at === null ? 0 : ageOf({ at });
