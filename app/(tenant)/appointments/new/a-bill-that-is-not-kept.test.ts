@@ -14,8 +14,8 @@ describe('the till and the device’s answer', () => {
   const save = src.slice(src.indexOf('  const completePay = async ('), src.indexOf('  // … and is let go when the quote takes too long'));
 
   it('waits for the answer, both when it knows there is no internet and when the send did not arrive', () => {
-    expect(save).toContain('const kept = tillAt && letter && (knownOffline || unquoted) ? await keepOffline() : null;');
-    expect(save).toContain('const held = neverArrived(e) ? await keepOffline() : null;');
+    expect(save).toContain('const kept = tillAt && letter && (knownOffline || unquoted) ? await guard((confirmed) => keepOffline(confirmed)) : null;');
+    expect(save).toContain('const held = neverArrived(e) ? await guard((confirmed) => keepOffline(confirmed)) : null;');
   });
 
   it('not kept: it throws, so the bill is not sent on, not cleared, and nothing is printed; the kitchen slip and the receipt come after', () => {
@@ -25,6 +25,15 @@ describe('the till and the device’s answer', () => {
     expect(save).toContain('e instanceof BillNotKept ? t(`offline.${e.words}`, { n: e.days })');
     // A TypeError, so that "may already be saved" is said only when a send really left the till (`lostAfter`).
     expect(src).toContain('class BillNotKept extends TypeError {');
+  });
+
+  it('Jira GRW-801 — no money rules and GST maybe on top keeps no bill (FR-9); far more than the prices is asked first, and the yes goes with it (FR-8)', () => {
+    const rules = save.indexOf("if (offersHere && !ownMoney && !gstKnownInside) throw new BillNotKept('rulesMissing');");
+    const large = save.indexOf("throw new ApiError(409, 'That amount is far more than this visit usually costs.', 'amount_unusually_large')");
+    expect(rules).toBeGreaterThan(save.indexOf('const keepOffline = async (largeConfirmed = false) => {'));
+    expect(large).toBeGreaterThan(rules);
+    expect(save.indexOf('await keep({')).toBeGreaterThan(large);
+    expect(save).toContain('...(largeConfirmed ? { confirmLargeAmount: true } : {}), offline: {');
   });
 
   it('Jira GRW-800 (D5) — a till left open past the seventh day keeps no bill: it says how old its prices are, and the bill stays', () => {
@@ -54,7 +63,7 @@ describe('the till and the device’s answer', () => {
   it('Jira GRW-798 (FR-9): a bill that looks like one still waiting here is asked about before anything is saved; leaving the question takes no money', () => {
     const asks = save.indexOf('waitingTwin(keptHere,');
     expect(asks).toBeGreaterThan(0);
-    for (const after of ['paying.current = true;', 'api.recordCounterSale(', 'await keepOffline()']) expect(save.indexOf(after), after).toBeGreaterThan(asks);
+    for (const after of ['paying.current = true;', 'api.recordCounterSale(', 'keepOffline(confirmed)']) expect(save.indexOf(after), after).toBeGreaterThan(asks);
     const dialog = src.slice(src.indexOf('const twinDialog = '), src.indexOf('const queuedPrint ='));
     expect(dialog.slice(dialog.indexOf('onCancel='))).not.toContain('completePay');
     expect(src.match(/\{twinDialog\}/g), 'the phone, its two payment screens and the laptop').toHaveLength(4);

@@ -268,9 +268,10 @@ describe('where it is', () => {
 describe('FR-5 — no answer about the offers in 8 s: the bill is kept at its own prices', () => {
   const pay = read('../appointments/new/PayFlow.tsx');
   it('not with a coupon, points, or GST known to come on top, nor on a till that cannot keep it; and never one to be paid later', () => {
-    expect(pay).toContain('const unquoted = offersHere && billOffers.late && gstKnownInside && !couponOn && quotedPoints === 0 && tillLetter(location!) !== null && deviceKey() !== null;');
+    // Jira GRW-801 — or anywhere the till has its copy of the money rules: it works the bill out itself, a coupon of the copy too.
+    expect(pay).toContain('const unquoted = offersHere && billOffers.late && (ownMoney || (gstKnownInside && !couponOn)) && quotedPoints === 0 && tillLetter(location!) !== null && deviceKey() !== null;');
     expect(pay).toContain('const quoteLate = pointsLate || (offersHere && billOffers.late && !unquoted);');
-    expect(pay).toContain('const kept = tillAt && letter && (knownOffline || unquoted) ? await keepOffline() : null;');
+    expect(pay).toContain('const kept = tillAt && letter && (knownOffline || unquoted) ? await guard((confirmed) => keepOffline(confirmed)) : null;');
     expect(pay).toMatch(/if \(tap\.pending && unquoted\) \{\s*setSaving\(null\);\s*setError\(t\('noQuote'\)\);\s*return;/);
   });
 });

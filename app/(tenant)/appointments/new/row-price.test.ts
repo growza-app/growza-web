@@ -455,7 +455,8 @@ describe('what the till asks about its offers', () => {
     // QA, 2026-12-29 — the same question for the total it has and for a discount being typed.
     expect(flow).toContain('useBillOffers(offersHere ? offersAskAt(totalMinor) : null)');
     expect(flow).toContain('const at = offersOnBill(baseAmounts, atMinor, couponOn);');
-    expect(flow).toContain('products: groupProductLines(lines, at.amounts)');
+    expect(flow).toContain('const grouped = groupProductLines(lines, at.amounts);');
+    expect(flow).toContain('products: grouped.map((p) => ({ productId: p.productId, qty: p.qty, paidMinor: p.paidMinor })),');
     expect(flow).toContain('discountMinor: at.discountMinor,');
     // Below 0 it is refused. (A bill kept offline does record it so: Jira GRW-796.)
     expect(flow.slice(flow.indexOf('const offersAskAt = '), flow.indexOf('useBillOffers(offersHere'))).not.toContain('listMinor - totalMinor');

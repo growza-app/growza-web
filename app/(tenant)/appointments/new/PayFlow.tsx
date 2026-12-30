@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { largeAmountCeiling } from '@growza-app/shared';
 import { api, ApiError, formatMoney } from '../../lib/api';
 import { fixVisitHref, nextCustomerHref } from '../../lib/pay-token';
 import type { AddonGroup, Appointment, Offer, PaymentMode, Product, ProductCategory, Provider, Service, TillSize } from '../../lib/api-types';
@@ -124,7 +125,7 @@ const inWholeView = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: 'n
  * that led here is: whether the bill may be saved already is judged by that (`lostAfter`).
  */
 class BillNotKept extends TypeError {
-  constructor(readonly words: 'writeFailed' | 'keepFailed' | 'pricesOver', readonly days = 0) {
+  constructor(readonly words: 'writeFailed' | 'keepFailed' | 'pricesOver' | 'rulesMissing', readonly days = 0) {
     super(words);
   }
 }
@@ -975,9 +976,12 @@ export function PayFlow({
   /** The question about this bill at a total of `atMinor`: the one it has, or the one a discount being typed would give it. */
   const offersAskAt = (atMinor: number) => {
     const at = offersOnBill(baseAmounts, atMinor, couponOn);
+    const grouped = groupProductLines(lines, at.amounts);
     return {
       location: location!,
-      products: groupProductLines(lines, at.amounts).map((p) => ({ productId: p.productId, qty: p.qty, paidMinor: p.paidMinor })),
+      products: grouped.map((p) => ({ productId: p.productId, qty: p.qty, paidMinor: p.paidMinor })),
+      // Jira GRW-801 — each line's own GST rate, for the till's own figure (never sent): the shelf's, as the server reads it.
+      rates: grouped.map((p) => products.find((x) => x.id === p.productId)?.gstRateBp ?? null),
       couponCode: couponOn ? couponCode : null,
       discountMinor: at.discountMinor,
       customerId: client.kind === 'existing' ? client.id : null,
@@ -1697,7 +1701,13 @@ export function PayFlow({
    * the till says so.
    */
   const gstKnownInside = location ? gstOnTop(location) === false : false;
-  const unquoted = offersHere && billOffers.late && gstKnownInside && !couponOn && quotedPoints === 0 && tillLetter(location!) !== null && deviceKey() !== null;
+  /*
+   * Jira GRW-801 — a till with its copy of the money rules works the bill out itself (`billOffers.worked`): GST, offers and a coupon of
+   * the copy, and it is final. A coupon the copy does not have is said to need the internet, and the bill goes on without it (FR-7).
+   * Without the rules, only a business whose prices are known to include GST may bill (FR-9).
+   */
+  const ownMoney = billOffers.worked;
+  const unquoted = offersHere && billOffers.late && (ownMoney || (gstKnownInside && !couponOn)) && quotedPoints === 0 && tillLetter(location!) !== null && deviceKey() !== null;
   const quoting = pointsChecking || (offersHere && !unquoted && (billOffers.checking || (billOffers.taxOnTop && !taxOnTopNow)));
   // QA 2026-12-29 — a quote that never answers held the tap for ever. Nothing has been sent, unless this bill was sent before (`lostWords`).
   const quoteLate = pointsLate || (offersHere && billOffers.late && !unquoted);
@@ -1705,7 +1715,7 @@ export function PayFlow({
     if (pointsLate) askPointsAgain();
     if (billOffers.late) billOffers.askAgain();
   };
-  const noQuote = t(offersHere && billOffers.late && !gstKnownInside ? 'noQuoteGst' : 'noQuote');
+  const noQuote = t(offersHere && billOffers.late && !gstKnownInside && !ownMoney ? 'noQuoteGst' : 'noQuote');
   const error = [refusedWords ?? (lostWords ? t(lostWords, { menu: salesMenu }) : quoteLate && noQuote), reason].filter(Boolean).join(' ') || null;
   const [heldTap, setHeldTap] = useState<{ mode: PaymentMode; pending: boolean } | null>(null);
   const [deletedGuest, setDeletedGuest] = useState<RefusedNumber | null>(null);
@@ -1937,13 +1947,20 @@ export function PayFlow({
             const tillAt = location && !token && !atTable && !pending && !fromApp && legs.length === 0 && redeemPoints === 0 ? location : null;
             const letter = tillAt ? tillLetter(tillAt) : null;
             // Jira GRW-796 — null: not a bill this till can keep. A bill it can, and could not store, stays open (`BillNotKept`).
-            const keepOffline = async () => {
+            const keepOffline = async (largeConfirmed = false) => {
               const device = deviceKey();
               if (!tillAt || !letter || !device) return null;
               // Jira GRW-800 (D5) — a till that was never closed: the prices were young enough when it opened.
               const days = await daysOver(tillAt);
               if (days !== null) throw new BillNotKept('pricesOver', days);
+              // Jira GRW-801 (FR-9) — no copy of the money rules, and GST may be added on top: what the guest owes is not known here.
+              if (offersHere && !ownMoney && !gstKnownInside) throw new BillNotKept('rulesMissing');
+              // FR-8 — far more than the lines' prices: asked here, as online, and the yes goes with the bill.
+              const paidHere = productLines.reduce((n, p) => n + p.paidMinor, 0);
+              const listHere = productLines.reduce((n, p) => n + (p.drawnMinor ?? p.paidMinor), 0);
+              if (!largeConfirmed && paidHere > largeAmountCeiling(listHere)) throw new ApiError(409, 'That amount is far more than this visit usually costs.', 'amount_unusually_large');
               const takenAt = new Date();
+              const lineGst = ownMoney && !billOffers.quoted ? billOffers.lineGst : undefined;
               const kept = await keep({
                 id: attemptKey, tenantId: session?.tenantId ?? null, branch: tillAt, letter, takenAt: takenAt.toISOString(),
                 day: new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(takenAt),
@@ -1954,8 +1971,11 @@ export function PayFlow({
                     productId: p.productId, ...(p.variantId ? { variantId: p.variantId } : {}), ...(p.addons ? { addons: p.addons } : {}), name, ...(size ? { size } : {}),
                     qty: p.qty, listMinor: p.drawnMinor ?? p.paidMinor, paidMinor: p.paidMinor,
                     ...(billOffers.lineOffers ? { offers: (billOffers.lineOffers[i] ?? []).map(({ offerId, kind, offMinor }) => ({ offerId, kind, offMinor })) } : {}),
+                    // Jira GRW-801 (FR-4) — the line's GST as the till worked it out: what the guest paid, saved as it is.
+                    ...(lineGst?.[i] ? { gst: lineGst[i] } : {}),
                   };
                 }),
+                ...(lineGst && billOffers.rulesVersion ? { rulesVersion: billOffers.rulesVersion } : {}),
                 discountMinor: listMinor - totalMinor,
                 offers: { offMinor: totalMinor - afterOffersMinor, ...(common.couponCode ? { couponCode: common.couponCode } : {}) },
                 gst: { onTop: taxOnTopNow, taxMinor: billOffers.taxMinor, quoted: billOffers.quoted },
@@ -1963,7 +1983,7 @@ export function PayFlow({
                 payments: ways,
                 // Security 2026-12-29 — a customer on file is their id: no name or phone is left on the device.
                 customer: client.kind === 'none' ? {} : client.kind === 'existing' ? { id: client.id } : { ...(client.name ? { name: client.name } : {}), ...(client.phone ? { phone: client.phone } : {}) },
-                bodyFor: (tokenNo) => ({ ...common, noStylist: true, location: tillAt, idempotencyKey: attemptKey, offline: { deviceKey: device, tokenNo, takenAt: takenAt.toISOString(), ...(session?.userId ? { takenBy: session.userId } : {}) } }),
+                bodyFor: (tokenNo) => ({ ...common, noStylist: true, location: tillAt, idempotencyKey: attemptKey, ...(largeConfirmed ? { confirmLargeAmount: true } : {}), offline: { deviceKey: device, tokenNo, takenAt: takenAt.toISOString(), ...(session?.userId ? { takenBy: session.userId } : {}) } }),
               });
               // Kept before as another bill (on Hold, opened in two tabs): refused, as the server would, in words of its own. It is not in
               // the menu yet, and rung up again it is sold twice. The way on, a new bill, is beside it.
@@ -1978,7 +1998,7 @@ export function PayFlow({
                 : undefined;
               return { appointmentId: attemptKey, tokenNo: null, offlineToken, legs: [], schedulableId: null, startAt: takenAt.toISOString(), rewards: undefined, kot };
             };
-            const kept = tillAt && letter && (knownOffline || unquoted) ? await keepOffline() : null;
+            const kept = tillAt && letter && (knownOffline || unquoted) ? await guard((confirmed) => keepOffline(confirmed)) : null;
             const r =
               kept ??
               (await guard((confirmed) =>
@@ -1988,7 +2008,7 @@ export function PayFlow({
                     : { ...common, noStylist: true, ...(confirmed ? { confirmLargeAmount: true } : {}) },
                 ),
               ).catch(async (e: unknown) => {
-                const held = neverArrived(e) ? await keepOffline() : null;
+                const held = neverArrived(e) ? await guard((confirmed) => keepOffline(confirmed)) : null;
                 if (held) return held;
                 throw e;
               }));
@@ -2879,7 +2899,8 @@ export function PayFlow({
           coupon={couponLost ? { code: couponCode, name: couponLost, offMinor: 0 } : billOffers.coupon}
           refusal={couponOn ? billOffers.couponRefusal : null}
           kept={couponLost ? 'discount' : (couponWon ?? billOffers.kept)}
-          checking={couponOn && billOffers.checking}
+          // Jira GRW-801 (FR-7) — no answer in time: the till's own figure for the code is said, "needs the internet" among them.
+          checking={couponOn && billOffers.checking && !(billOffers.late && billOffers.worked)}
           disabled={saving !== null}
           onApply={(code) => {
             setCouponLost(null);

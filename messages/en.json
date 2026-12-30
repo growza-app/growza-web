@@ -4039,6 +4039,7 @@
       "pricesOnly": "Prices from {time}.",
       "pricesOld": "No internet. Prices are from {time}. They can be old: check the price before you bill.",
       "pricesOver": "Prices on this phone are {n, plural, one {# day} other {# days}} old. Connect to the internet to bill.",
+      "rulesMissing": "Connect to the internet once so this till can work out GST.",
       "noCopy": "Open the till once with the internet on. After that it also works without it.",
       "todayAt": "today {time}",
       "yesterdayAt": "yesterday {time}",
