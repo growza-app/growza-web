@@ -228,7 +228,7 @@ export function OfflineTillBar({
     ...reasons,
   ].filter((w): w is string => w !== null);
   const open = removing !== null || savedAs !== null;
-  if (!open && online && !cut && waiting === 0 && needHelp === 0 && renamed.length === 0 && warnings.length === 0 && elsewhere === 0) return null;
+  if (!open && online && prices === null && waiting === 0 && needHelp === 0 && renamed.length === 0 && warnings.length === 0 && elsewhere === 0) return null;
   if (covered || (!open && shell && waiting === 0 && failed.length === 0 && renamed.length === 0 && elsewhere === 0)) return null;
   const { round } = till;
   // Each of them has its time, or there is one for all (the server's, or nobody answers): when the first is tried.

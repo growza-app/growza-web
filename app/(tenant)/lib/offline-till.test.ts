@@ -544,6 +544,6 @@ describe('UX — plain words, both languages', () => {
     expect(bar).toContain("done.phone ? t('removeFailed') : (done.why ?? t(done.words ?? 'removeNoAnswer'))");
     // Only while a bill waits; and a till online with nothing to say draws nothing, as before.
     expect(bar).toContain("waiting > 0 && till.mayClear ? t('mayClear') : null,");
-    expect(bar).toContain('if (!open && online && !cut && waiting === 0 && needHelp === 0 && renamed.length === 0 && warnings.length === 0 && elsewhere === 0) return null;');
+    expect(bar).toContain('if (!open && online && prices === null && waiting === 0 && needHelp === 0 && renamed.length === 0 && warnings.length === 0 && elsewhere === 0) return null;');
   });
 });
