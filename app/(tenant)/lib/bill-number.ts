@@ -49,8 +49,12 @@ export function taxInsideOf(preview: Awaited<ReturnType<typeof api.documentPrevi
   const taxMinor = cgstMinor + sgstMinor + igstMinor;
   return taxMinor > 0 ? { taxableMinor, taxMinor } : null;
 }
-/** The till's own figures for a bill kept with no internet: each line's GST as it worked it out, inside the prices. */
-export function taxInsideOfLines(lines: ReadonlyArray<{ taxableMinor: number; taxMinor: number }> | undefined): TaxInside | null {
+/**
+ * The till's own figures for a bill kept with no internet: each line's GST as it worked it out, inside the prices. Review of GRW-801 (#1) —
+ * only for a GST-registered business, as online: an unregistered or composition shop's bill says no tax, whatever rates its products carry.
+ */
+export function taxInsideOfLines(lines: ReadonlyArray<{ taxableMinor: number; taxMinor: number }> | undefined, registered: boolean): TaxInside | null {
+  if (!registered) return null;
   const taxMinor = (lines ?? []).reduce((n, l) => n + l.taxMinor, 0);
   return taxMinor > 0 ? { taxableMinor: lines!.reduce((n, l) => n + l.taxableMinor, 0), taxMinor } : null;
 }

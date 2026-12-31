@@ -133,6 +133,8 @@ export function useBillOffers(ask: OffersAsk, again = 0) {
     couponNo: answered === null ? (local?.couponNo ?? null) : null,
     /** FR-4 — each line's GST and the rules' version, kept with a bill taken on the till's own figures. */
     lineGst: answered === null ? local?.lineGst : undefined,
+    /** Review of GRW-801 (#1) — the copy says the business is GST-registered: a bill kept offline may say the GST its prices hold. Read loosely: a copy written before says nothing. */
+    registered: (rules?.gst as { registered?: boolean } | undefined)?.registered === true,
     rulesVersion: answered === null ? local?.rulesVersion : undefined,
     /** QA 2026-12-29 — that answer is taking too long: the till stops waiting, says so, and asks again when told to. */
     late: useTooLong(checking ? `${tries}:${key}` : null),

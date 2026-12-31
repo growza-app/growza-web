@@ -38,3 +38,14 @@ export function dueWithoutPoints(dueMinor: number, taxMinor: number, pointsMinor
   const gross = net + pointsMinor;
   return net > 0 ? gross + Math.round((taxMinor * gross) / net) : gross;
 }
+
+/**
+ * Review of GRW-801 (#2) — the Total the till shows is the money taken (after a coupon, an offer, points; with GST on top), but its keypad
+ * changes the bill BEFORE those: what comes off is worked out again on the figure typed. So the keypad says plainly which figure it
+ * takes whenever the two differ, and the cashier never types ₹250 meaning ₹250 paid when it is the bill before a ₹50 coupon.
+ */
+export type TotalKeypadTitle = 'keypadTitle' | 'keypadTitleNoGst' | 'keypadTitleBeforeOff' | 'keypadTitleBeforeOffNoGst';
+export function totalKeypadTitle(bill: { offMinor: number; gstOnTop: boolean }): TotalKeypadTitle {
+  if (bill.offMinor > 0) return bill.gstOnTop ? 'keypadTitleBeforeOffNoGst' : 'keypadTitleBeforeOff';
+  return bill.gstOnTop ? 'keypadTitleNoGst' : 'keypadTitle';
+}

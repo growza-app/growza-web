@@ -328,6 +328,13 @@ export function BookingSummary({
               <span>+ {formatMoney(String(taxOnTopMinor))}</span>
             </div>
           )}
+          {productsRefunded > 0 && (
+            <div className="summary-line">
+              <span>{t('refunded')}</span>
+              <span className="summary-refund">− {formatMoney(String(productsRefunded))}</span>
+            </div>
+          )}
+          {/* Review of GRW-801 (#3) — what the Total holds, from the bill after any return: after Refunded, so the rows add up in order. */}
           {taxInside ? (
             <>
               <div className="summary-line">
@@ -340,12 +347,6 @@ export function BookingSummary({
               </div>
             </>
           ) : null}
-          {productsRefunded > 0 && (
-            <div className="summary-line">
-              <span>{t('refunded')}</span>
-              <span className="summary-refund">− {formatMoney(String(productsRefunded))}</span>
-            </div>
-          )}
           <div className="summary-line summary-line-total">
             <span>{t('total')}</span>
             <span className="summary-total-value">{formatMoney(String(totalPaid))}</span>

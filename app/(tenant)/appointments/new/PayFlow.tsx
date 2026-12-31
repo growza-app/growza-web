@@ -98,7 +98,7 @@ import { OfflineTillBar, RefusedBillDialog } from '../../components/OfflineTillB
 import { DiscountSheet } from './DiscountSheet';
 import { freeBillBlock, isFreeBill, shownPercent } from './bill-discount';
 import { FreeBillReason } from './FreeBillReason';
-import { paidOnBill } from './paid-amount';
+import { paidOnBill, totalKeypadTitle } from './paid-amount';
 
 /**
  * Record payment in three taps (owner, 2026-10-09).
@@ -1055,6 +1055,8 @@ export function PayFlow({
    */
   const taxOnTopNow = offersHere && billOffers.taxOnTop && billOffers.dueMinor !== null && pointsAsked === discountMinor;
   const dueMinor = taxOnTopNow ? billOffers.dueMinor! : Math.max(0, afterOffersMinor - discountMinor);
+  /** Review of GRW-801 (#2) — what comes off between the bill and the Total shown: its keypad says it takes the bill before them. */
+  const offBeforeTotal = Math.max(0, totalMinor - Math.max(0, afterOffersMinor - discountMinor));
 
   /** Owner, 2026-10-15 — every package on the bill, one entry per time it was rung up, in the order picked. */
   const pkgsOnBill = useMemo(() => {
@@ -2101,7 +2103,8 @@ export function PayFlow({
       const facts = receipt || channel !== 'counter' ? null : await billFactsWithin(result.appointmentId, { issue: countedShelf }, ANSWER_LIMIT_MS);
       const billNo = facts?.number ?? null;
       // Jira GRW-801 (AC-2) — the GST the prices hold: the bill's own document says it; a bill kept with no internet, the till's own figures.
-      const taxInside = receipt ? (taxOnTopNow ? null : taxInsideOfLines(billOffers.lineGst)) : (facts?.taxInside ?? null);
+      // Review of GRW-801 (#1) — offline as online: only a GST-registered business's bill says it (`showsTax`).
+      const taxInside = receipt ? (taxOnTopNow ? null : taxInsideOfLines(billOffers.lineGst, billOffers.registered)) : (facts?.taxInside ?? null);
       if (receipt) printer.autoReceipt(receipt);
       else if (productsOnly && channel === 'counter') printer.autoBill(result.appointmentId);
       const here = branch.branches.find((b) => b.id === location) ?? session?.branches?.find((b) => b.id === location);
@@ -4055,7 +4058,7 @@ export function PayFlow({
         ) : null}
         {keypad !== null ? (
           <Keypad
-            title={keypadFor ? t(keypadFor.one ? 'desk.priceForOne' : 'desk.priceFor', { name: keypadFor.name }) : t(offersHere && billOffers.taxOnTopLast ? 'keypadTitleNoGst' : 'keypadTitle')}
+            title={keypadFor ? t(keypadFor.one ? 'desk.priceForOne' : 'desk.priceFor', { name: keypadFor.name }) : t(totalKeypadTitle({ offMinor: offBeforeTotal, gstOnTop: offersHere && billOffers.taxOnTopLast }))}
             value={keypad}
             hint={keypadFor ? t('listPrice', { amount: money(keypadFor.list) }) : t('billAddsUp', { amount: money(listMinor) })}
             onChange={setKeypad}
@@ -4437,7 +4440,7 @@ export function PayFlow({
           onClick={() => setKeypad(rupeesText(totalMinor))}
           disabled={lines.length === 0}
         >
-          <strong className="pf-total-figure">{money(taxOnTopNow ? dueMinor : totalMinor)}</strong>
+          <strong className="pf-total-figure">{money(dueMinor)}</strong>
         </button>
         {/*
           Two things stop Next, and each says which (owner, 2026-10-10). `aria-disabled` rather than `disabled`:
@@ -4537,7 +4540,7 @@ export function PayFlow({
       ) : null}
       {keypad !== null ? (
         <Keypad
-          title={keypadFor ? t(keypadFor.one ? 'desk.priceForOne' : 'desk.priceFor', { name: keypadFor.name }) : t(offersHere && billOffers.taxOnTopLast ? 'keypadTitleNoGst' : 'keypadTitle')}
+          title={keypadFor ? t(keypadFor.one ? 'desk.priceForOne' : 'desk.priceFor', { name: keypadFor.name }) : t(totalKeypadTitle({ offMinor: offBeforeTotal, gstOnTop: offersHere && billOffers.taxOnTopLast }))}
           value={keypad}
           hint={keypadFor ? t('listPrice', { amount: money(keypadFor.list) }) : t('billAddsUp', { amount: money(listMinor) })}
           onChange={setKeypad}

@@ -25,12 +25,14 @@ describe('GST added on top is in the totals', () => {
     }
   });
   it('the keypad for the total says it takes the price before GST, in both languages', () => {
-    expect((till.match(/: t\(offersHere && billOffers\.taxOnTopLast \? 'keypadTitleNoGst' : 'keypadTitle'\)\}/g) ?? []).length).toBe(2);
+    // Review of GRW-801 (#2) — through `totalKeypadTitle`, which also says when a coupon, an offer or points come off after it.
+    expect((till.match(/t\(totalKeypadTitle\(\{ offMinor: offBeforeTotal, gstOnTop: offersHere && billOffers\.taxOnTopLast \}\)\)/g) ?? []).length).toBe(2);
     expect(words('en').keypadTitleNoGst).toBe('Total before GST');
     expect(words('hi').keypadTitleNoGst).toBe('GST से पहले की कुल रकम');
   });
   it('the phone till shows the amount to be taken', () => {
-    expect(till).toContain('<strong className="pf-total-figure">{money(taxOnTopNow ? dueMinor : totalMinor)}</strong>');
+    // Review of GRW-801 (#4) — the money taken whatever changed it: GST on top, a coupon, an offer, points.
+    expect(till).toContain('<strong className="pf-total-figure">{money(dueMinor)}</strong>');
     expect(till).toContain('dueMinor={taxOnTopNow ? dueMinor : undefined}');
   });
 });
