@@ -40,12 +40,26 @@ export function dueWithoutPoints(dueMinor: number, taxMinor: number, pointsMinor
 }
 
 /**
- * Review of GRW-801 (#2) — the Total the till shows is the money taken (after a coupon, an offer, points; with GST on top), but its keypad
- * changes the bill BEFORE those: what comes off is worked out again on the figure typed. So the keypad says plainly which figure it
- * takes whenever the two differ, and the cashier never types ₹250 meaning ₹250 paid when it is the bill before a ₹50 coupon.
+ * Review of GRW-801 (#2, money) — the figure typed on the Total is what the customer pays. The Total shows the money taken (after the
+ * offers, the coupon and the points, with GST on top), so its keypad takes that figure, and the till works it back to the bill's own total
+ * (before them), which is what it sends: the server takes the offers and points off and puts GST on again with the same arithmetic
+ * (`workOutBill`) and arrives at the figure typed.
+ *
+ * `dueAt` is the money taken at a bill total, rising as it rises. The answer is the lowest total that takes `wantMinor`. GST on top is
+ * rounded per line, and a paisa can step over the figure (5% on top: ₹238.09 takes ₹249.99, ₹238.10 takes ₹250.01): then the nearer
+ * of the two, and of two as near the one that takes less.
  */
-export type TotalKeypadTitle = 'keypadTitle' | 'keypadTitleNoGst' | 'keypadTitleBeforeOff' | 'keypadTitleBeforeOffNoGst';
-export function totalKeypadTitle(bill: { offMinor: number; gstOnTop: boolean }): TotalKeypadTitle {
-  if (bill.offMinor > 0) return bill.gstOnTop ? 'keypadTitleBeforeOffNoGst' : 'keypadTitleBeforeOff';
-  return bill.gstOnTop ? 'keypadTitleNoGst' : 'keypadTitle';
+export function totalForDue(wantMinor: number, dueAt: (totalMinor: number) => number, ceilingMinor: number): number {
+  const want = Math.max(0, Math.round(wantMinor));
+  let lo = 0;
+  let hi = Math.max(1, Math.round(ceilingMinor));
+  while (dueAt(hi) < want && hi < 1e11) hi *= 2;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (dueAt(mid) >= want) hi = mid;
+    else lo = mid + 1;
+  }
+  const at = dueAt(lo);
+  if (at === want || lo === 0) return lo;
+  return want - dueAt(lo - 1) <= at - want ? lo - 1 : lo;
 }

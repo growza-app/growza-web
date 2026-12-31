@@ -133,6 +133,11 @@ export function useBillOffers(ask: OffersAsk, again = 0) {
     couponNo: answered === null ? (local?.couponNo ?? null) : null,
     /** FR-4 — each line's GST and the rules' version, kept with a bill taken on the till's own figures. */
     lineGst: answered === null ? local?.lineGst : undefined,
+    /**
+     * Review of GRW-801 (#2) — the money taken for another bill, as the till's copy of the rules works it out (the server's arithmetic):
+     * what a typed Total is worked back with. Null with no copy.
+     */
+    dueAt: (other: OffersAsk): number | null => localFor(other, rules)?.dueMinor ?? null,
     /** Review of GRW-801 (#1) — the copy says the business is GST-registered: a bill kept offline may say the GST its prices hold. Read loosely: a copy written before says nothing. */
     registered: (rules?.gst as { registered?: boolean } | undefined)?.registered === true,
     rulesVersion: answered === null ? local?.rulesVersion : undefined,

@@ -98,7 +98,7 @@ import { OfflineTillBar, RefusedBillDialog } from '../../components/OfflineTillB
 import { DiscountSheet } from './DiscountSheet';
 import { freeBillBlock, isFreeBill, shownPercent } from './bill-discount';
 import { FreeBillReason } from './FreeBillReason';
-import { paidOnBill, totalKeypadTitle } from './paid-amount';
+import { paidOnBill, totalForDue } from './paid-amount';
 
 /**
  * Record payment in three taps (owner, 2026-10-09).
@@ -974,8 +974,8 @@ export function PayFlow({
   const couponOn = couponCode !== null && couponLost === null;
   const onBill = offersOnBill(baseAmounts, totalMinor, couponOn);
   /** The question about this bill at a total of `atMinor`: the one it has, or the one a discount being typed would give it. */
-  const offersAskAt = (atMinor: number) => {
-    const at = offersOnBill(baseAmounts, atMinor, couponOn);
+  const offersAskAt = (atMinor: number, withCoupon = couponOn) => {
+    const at = offersOnBill(baseAmounts, atMinor, withCoupon);
     const grouped = groupProductLines(lines, at.amounts, baseAmounts);
     return {
       location: location!,
@@ -985,7 +985,7 @@ export function PayFlow({
       rates: grouped.map((p) => products.find((x) => x.id === p.productId)?.gstRateBp ?? null),
       // Security review of GRW-801 (#4) — each line at its catalogue price, in the same order: an offer frees no more (never sent).
       lists: groupProductLines(lines, lines.map((l) => l.priceMinor)).map((p) => p.paidMinor),
-      couponCode: couponOn ? couponCode : null,
+      couponCode: withCoupon ? couponCode : null,
       discountMinor: at.discountMinor,
       customerId: client.kind === 'existing' ? client.id : null,
       // L2 — a new guest's number, typed here: a per-guest coupon can be counted against them, so it is quoted (else refused, with the reason).
@@ -1055,8 +1055,6 @@ export function PayFlow({
    */
   const taxOnTopNow = offersHere && billOffers.taxOnTop && billOffers.dueMinor !== null && pointsAsked === discountMinor;
   const dueMinor = taxOnTopNow ? billOffers.dueMinor! : Math.max(0, afterOffersMinor - discountMinor);
-  /** Review of GRW-801 (#2) — what comes off between the bill and the Total shown: its keypad says it takes the bill before them. */
-  const offBeforeTotal = Math.max(0, totalMinor - Math.max(0, afterOffersMinor - discountMinor));
 
   /** Owner, 2026-10-15 — every package on the bill, one entry per time it was rung up, in the order picked. */
   const pkgsOnBill = useMemo(() => {
@@ -1417,6 +1415,30 @@ export function PayFlow({
     setCouponLost(null);
     setCouponWon(null);
     billOffers.resume();
+  };
+  /**
+   * Review of GRW-801 (#2, money) — "Change the total": the figure typed is what the customer pays (₹310 with a ₹50 coupon shows ₹260;
+   * typing 250 takes ₹250). It is worked back to the bill's own total, which is sent as its discount, with the server's arithmetic
+   * (`totalForDue`, `billOffers.dueAt`): the buy-get offers and the points stay, GST on top is added on again. A coupon does not stack with a
+   * discount (BR-1), so a typed total takes its place.
+   */
+  const takeTotal = (wantMinor: number) => {
+    if (wantMinor === dueMinor) return;
+    const dueAt = (atMinor: number): number => {
+      if (offersHere) {
+        const own = billOffers.dueAt(offersAskAt(atMinor, false));
+        if (own !== null) return own;
+        // No copy of the rules on this device: the offers as they stand, and GST on top at the bill's rate.
+        const net = Math.max(0, atMinor - billOffers.bogoMinor - discountMinor);
+        const rate = taxOnTopNow && dueMinor > billOffers.taxMinor ? billOffers.taxMinor / (dueMinor - billOffers.taxMinor) : 0;
+        return net + Math.round(net * rate);
+      }
+      return Math.max(0, atMinor - discountMinor);
+    };
+    const at = totalForDue(wantMinor, dueAt, Math.max(listMinor, wantMinor) * 2);
+    if (couponCode !== null) dropCoupon();
+    setDiscountPct(null);
+    setOverride(at !== listMinor ? at : null);
   };
   const clearBill = () => {
     if (saving) return;
@@ -2979,7 +3001,7 @@ export function PayFlow({
 
   /** The wide till's Total, which can be typed over (owner, 2026-10-14: the pencil and the word say so). `shown`: the figure on it. */
   const wideTotal = (shown: number) => (
-    <button type="button" className="pf-wide-total" aria-label={t('changeTotal')} onClick={() => setKeypad(rupeesText(totalMinor))} disabled={lines.length === 0}>
+    <button type="button" className="pf-wide-total" aria-label={t('changeTotal')} onClick={() => setKeypad(rupeesText(shown))} disabled={lines.length === 0}>
       <span className="pf-wide-total-words">
         {t('total')}
         <span className="pf-wide-total-edit">
@@ -4058,7 +4080,7 @@ export function PayFlow({
         ) : null}
         {keypad !== null ? (
           <Keypad
-            title={keypadFor ? t(keypadFor.one ? 'desk.priceForOne' : 'desk.priceFor', { name: keypadFor.name }) : t(totalKeypadTitle({ offMinor: offBeforeTotal, gstOnTop: offersHere && billOffers.taxOnTopLast }))}
+            title={keypadFor ? t(keypadFor.one ? 'desk.priceForOne' : 'desk.priceFor', { name: keypadFor.name }) : t('keypadTitle')}
             value={keypad}
             hint={keypadFor ? t('listPrice', { amount: money(keypadFor.list) }) : t('billAddsUp', { amount: money(listMinor) })}
             onChange={setKeypad}
@@ -4067,7 +4089,7 @@ export function PayFlow({
               const ok = Number.isFinite(rupees) && keypad !== '';
               if (keypadFor) {
                 if (ok) setRowPrice(keypadFor.key, Math.round(rupees * 100));
-              } else setOverride(ok && Math.round(rupees * 100) !== listMinor ? Math.round(rupees * 100) : null);
+              } else if (ok) takeTotal(Math.round(rupees * 100));
               setKeypad(null);
               setKeypadFor(null);
             }}
@@ -4437,7 +4459,7 @@ export function PayFlow({
           type="button"
           className="pf-total"
           aria-label={t('changeTotal')}
-          onClick={() => setKeypad(rupeesText(totalMinor))}
+          onClick={() => setKeypad(rupeesText(dueMinor))}
           disabled={lines.length === 0}
         >
           <strong className="pf-total-figure">{money(dueMinor)}</strong>
@@ -4540,7 +4562,7 @@ export function PayFlow({
       ) : null}
       {keypad !== null ? (
         <Keypad
-          title={keypadFor ? t(keypadFor.one ? 'desk.priceForOne' : 'desk.priceFor', { name: keypadFor.name }) : t(totalKeypadTitle({ offMinor: offBeforeTotal, gstOnTop: offersHere && billOffers.taxOnTopLast }))}
+          title={keypadFor ? t(keypadFor.one ? 'desk.priceForOne' : 'desk.priceFor', { name: keypadFor.name }) : t('keypadTitle')}
           value={keypad}
           hint={keypadFor ? t('listPrice', { amount: money(keypadFor.list) }) : t('billAddsUp', { amount: money(listMinor) })}
           onChange={setKeypad}
@@ -4549,7 +4571,7 @@ export function PayFlow({
             const ok = Number.isFinite(rupees) && keypad !== '';
             if (keypadFor) {
               if (ok) setRowPrice(keypadFor.key, Math.round(rupees * 100));
-            } else setOverride(ok && Math.round(rupees * 100) !== listMinor ? Math.round(rupees * 100) : null);
+            } else if (ok) takeTotal(Math.round(rupees * 100));
             setKeypad(null);
             setKeypadFor(null);
           }}

@@ -4162,8 +4162,6 @@
     "soundOff": "Sound off",
     "keypadTitle": "Total to take",
     "keypadTitleNoGst": "Total before GST",
-    "keypadTitleBeforeOff": "Total before the coupon, offers and points",
-    "keypadTitleBeforeOffNoGst": "Total before the coupon, offers, points and GST",
     "keypadDone": "Done",
     "keypadClear": "Clear",
     "keypadEmpty": "Nothing typed",

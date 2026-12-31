@@ -1,15 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { taxInsideOfLines } from '../../lib/bill-number';
-import { totalKeypadTitle } from './paid-amount';
+import { totalForDue } from './paid-amount';
 
 /**
  * Code review of Jira GRW-801, 2026-12-31 — four places where the till, its receipt and View bill did not say the same money.
  *
  * 1. A bill kept with no internet said "Price before GST ₹1,000 / GST included ₹180" at an unregistered or composition shop, from its
  *    products' rates; online the same bill says no tax. Offline must match online.
- * 2. The wide till's Total is the money taken (₹260 after a ₹50 coupon), but its keypad changes the bill before the coupon (₹310):
- *    typing 250 took ~₹200. The keypad says plainly which figure it takes.
+ * 2. The Total is the money taken (₹260 after a ₹50 coupon), but its keypad changed the bill before the coupon (₹310): typing 250
+ *    took ~₹200. Now the keypad opens on the money taken, and the figure typed is what is paid: worked back to the bill's own total.
  * 3. View bill drew "Price before GST / GST included" (the bill after returns) above Refunded: the rows did not add up in order.
  * 4. The phone till's tray showed ₹310 on a bill with a ₹50 coupon while How to pay said "Total ₹260".
  */
@@ -31,19 +31,34 @@ describe('1 — offline, a bill says the GST inside its prices only at a GST-reg
   });
 });
 
-describe('2 — the keypad on the Total says which figure it changes', () => {
-  it('the bill before the coupon, offers and points when they come off; before GST when it goes on top', () => {
-    expect(totalKeypadTitle({ offMinor: 5_000, gstOnTop: false })).toBe('keypadTitleBeforeOff');
-    expect(totalKeypadTitle({ offMinor: 5_000, gstOnTop: true })).toBe('keypadTitleBeforeOffNoGst');
-    expect(totalKeypadTitle({ offMinor: 0, gstOnTop: true })).toBe('keypadTitleNoGst');
-    expect(totalKeypadTitle({ offMinor: 0, gstOnTop: false })).toBe('keypadTitle');
+describe('2 — the figure typed on the Total is what the customer pays', () => {
+  // The server's arithmetic, in short: ₹310 of lines, a ₹40 buy-get offer, ₹20 of points; a total typed is the bill's own total.
+  const plain = (total: number) => Math.max(0, total - 4_000 - 2_000);
+  it('₹310 with ₹50 off shows ₹260: typing ₹250 is a bill total that takes exactly ₹250, with the offers and the points kept', () => {
+    expect(plain(totalForDue(25_000, plain, 31_000))).toBe(25_000);
+    expect(totalForDue(25_000, plain, 31_000)).toBe(31_000);
   });
-  it('both keypads (wide and phone) use it, in English and Hindi', () => {
-    expect(till.match(/t\(totalKeypadTitle\(\{ offMinor: offBeforeTotal, gstOnTop: offersHere && billOffers\.taxOnTopLast \}\)\)/g) ?? []).toHaveLength(2);
-    expect(words('en').keypadTitleBeforeOff).toBe('Total before the coupon, offers and points');
-    expect(words('en').keypadTitleBeforeOffNoGst).toBe('Total before the coupon, offers, points and GST');
-    expect(words('hi').keypadTitleBeforeOff).toBe('कूपन, ऑफ़र और पॉइंट्स से पहले की कुल रकम');
-    expect(words('hi').keypadTitleBeforeOffNoGst).toBe('कूपन, ऑफ़र, पॉइंट्स और GST से पहले की कुल रकम');
+  it('a 10% coupon is no sum for the cashier: typing ₹250 takes ₹250', () => {
+    const none = (total: number) => total;
+    expect(totalForDue(25_000, none, 31_000)).toBe(25_000);
+  });
+  it('GST on top, 5%: ₹250 is taken to the paisa where it can be, else the nearer paisa, and of two as near the lower', () => {
+    const onTop = (total: number) => total + Math.round(total * 0.05);
+    expect(onTop(totalForDue(21_000, onTop, 31_000))).toBe(21_000);
+    expect(onTop(totalForDue(25_000, onTop, 31_000))).toBe(24_999);
+  });
+  it('₹0 typed is a free bill, and more than the bill is taken too', () => {
+    expect(totalForDue(0, plain, 31_000)).toBe(0);
+    expect(plain(totalForDue(40_000, plain, 31_000))).toBe(40_000);
+  });
+  it('both keypads open on the money taken and take it back through the same sum; a coupon gives way to the total typed', () => {
+    expect(till).toContain('onClick={() => setKeypad(rupeesText(shown))}');
+    expect(till).toContain('onClick={() => setKeypad(rupeesText(dueMinor))}');
+    expect(till.match(/\} else if \(ok\) takeTotal\(Math\.round\(rupees \* 100\)\);/g) ?? []).toHaveLength(2);
+    expect(till).toContain('const own = billOffers.dueAt(offersAskAt(atMinor, false));');
+    expect(till).toContain('if (couponCode !== null) dropCoupon();');
+    expect(till).not.toContain('keypadTitleBeforeOff');
+    expect(words('en').keypadTitle).toBe('Total to take');
   });
 });
 

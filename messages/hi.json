@@ -4162,8 +4162,6 @@
     "soundOff": "आवाज़ बंद",
     "keypadTitle": "कुल रकम",
     "keypadTitleNoGst": "GST से पहले की कुल रकम",
-    "keypadTitleBeforeOff": "कूपन, ऑफ़र और पॉइंट्स से पहले की कुल रकम",
-    "keypadTitleBeforeOffNoGst": "कूपन, ऑफ़र, पॉइंट्स और GST से पहले की कुल रकम",
     "keypadDone": "ठीक है",
     "keypadClear": "साफ़ करें",
     "keypadEmpty": "कुछ नहीं लिखा",
