@@ -4293,7 +4293,8 @@
       "heldSwapBody": "The bill on the till now goes on hold, so nothing is lost.",
       "heldSwapYes": "Hold and open",
       "heldSwapNo": "Keep this bill",
-      "noneLeftOf": "None left of {name}."
+      "noneLeftOf": "None left of {name}.",
+      "heldOneLine": "{name} ×{qty}"
     },
     "sellTitle": "Sell {product}",
     "pickProduct": "Select a product",

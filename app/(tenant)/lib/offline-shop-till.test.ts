@@ -10,6 +10,7 @@ import { groupProductLines, QUICK_LINE_ID, QUICK_PREFIX, quickBarcode } from './
 import { flagWords } from '../reports/needs-checking/flag-words';
 import { ledgerKindKey } from '../products/throw-away-words';
 import { readQuickItem } from '../appointments/new/QuickItemSheet';
+import { heldFirst } from '../appointments/new/HeldBillsSheet';
 
 /** Jira GRW-804 — a shop's till with no internet: its own counts, expiry by the day of sale, quick items and pieces counted by hand. */
 const bar = (more: Partial<Product> = {}): Product =>
@@ -271,8 +272,22 @@ describe('blind QA 2027-01-01 — GRW-804 round 3', () => {
     expect(read('../components/KeepTillCopy.tsx')).toContain('if (hasCopy() || madeDeviceKey() || keptOpenHeld()) void endCopy();');
   });
 
+  it('R1 — a held bill is named by its first row and how many OTHER rows: "Team Jersey ×2", not "+ 1 more"', () => {
+    const line = (id: string, name: string, variantId?: string) => ({ serviceId: '', name, priceMinor: 59900, product: { id, ...(variantId ? { variantId } : {}) } });
+    const jersey = line('jersey', 'Team Jersey');
+    expect(heldFirst([jersey, jersey])).toEqual({ name: 'Team Jersey', qty: 2, more: 0 });
+    expect(heldFirst([jersey])).toEqual({ name: 'Team Jersey', qty: 1, more: 0 });
+    expect(heldFirst([jersey, jersey, line('cap', 'Team Cap'), line('cap', 'Team Cap'), line('jersey', 'Team Jersey L', 'l')])).toEqual({ name: 'Team Jersey', qty: 2, more: 2 });
+    expect(heldFirst([])).toEqual({ name: '', qty: 0, more: 0 });
+    const say = (locale: 'en' | 'hi') => createTranslator({ locale, messages: locale === 'en' ? en : hi, namespace: 'payFlow.desk' });
+    expect(say('en')('heldOneLine', { name: 'Team Jersey', qty: 2 })).toBe('Team Jersey ×2');
+    expect(say('hi')('heldOneLine', { name: 'Team Jersey', qty: 2 })).toBe('Team Jersey ×2');
+    expect(say('en')('heldFirstItem', { name: 'Team Jersey ×2', more: 1 })).toBe('Team Jersey ×2 + 1 more');
+    expect(flow).toContain("who: name ?? (first.more > 0 ? t('desk.heldFirstItem', { name: row, more: first.more }) : row),");
+  });
+
   it('every new word is in English and in Hindi', () => {
-    for (const k of ['heldFull', 'pickHeld', 'heldClose', 'heldAt', 'discardHeldOf', 'heldFirstItem', 'heldSwapTitle', 'heldSwapBody', 'heldSwapYes', 'heldSwapNo', 'noneLeftOf']) {
+    for (const k of ['heldOneLine', 'heldFull', 'pickHeld', 'heldClose', 'heldAt', 'discardHeldOf', 'heldFirstItem', 'heldSwapTitle', 'heldSwapBody', 'heldSwapYes', 'heldSwapNo', 'noneLeftOf']) {
       expect((en.payFlow.desk as Record<string, string>)[k], k).toBeTruthy();
       expect((hi.payFlow.desk as Record<string, string>)[k], k).toBeTruthy();
     }

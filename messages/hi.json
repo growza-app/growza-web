@@ -4293,7 +4293,8 @@
       "heldSwapBody": "टिल पर अभी का बिल होल्ड में चला जाएगा, कुछ नहीं खोएगा।",
       "heldSwapYes": "होल्ड करें और खोलें",
       "heldSwapNo": "यही बिल रखें",
-      "noneLeftOf": "{name} एक भी नहीं बचा।"
+      "noneLeftOf": "{name} एक भी नहीं बचा।",
+      "heldOneLine": "{name} ×{qty}"
     },
     "sellTitle": "{product} बेचें",
     "pickProduct": "एक सामान चुनें",

@@ -97,7 +97,7 @@ import { leaveTill, setNoAnswer } from '../../lib/no-internet';
 import { refreshWhenFree, markBillOnTill } from '../../lib/open-bill';
 import { ASK_AGAIN_MS, claimHeldBill, copyForTill, daysOver, dropHeldBill, expiredOnDay, hasCopy, heldKept, keepHeldBill, lessSold, lessWaiting, onCopy, pricesRead, SLOW_MS, tillOpen } from '../../lib/till-copy';
 import { QuickItemSheet, type QuickItemTyped } from './QuickItemSheet';
-import { HeldBillsSheet } from './HeldBillsSheet';
+import { heldFirst, HeldBillsSheet } from './HeldBillsSheet';
 import { OfflineTillBar, RefusedBillDialog } from '../../components/OfflineTillBar';
 import { useTillPerson } from '../../components/TillPerson';
 import { customerHash, rememberCustomer, signFor } from '../../lib/till-people';
@@ -3074,11 +3074,12 @@ export function PayFlow({
         <HeldBillsSheet
           rows={heldBills.map((h) => {
             const name = h.client.kind === 'existing' ? (h.client.name ?? (h.client.phone ? displayPhone(h.client.phone) : null)) : h.client.kind === 'named' ? h.client.name || null : null;
-            const more = itemsOnBill(h.lines) - 1;
+            const first = heldFirst(h.lines);
+            const row = first.qty > 1 ? t('desk.heldOneLine', { name: first.name, qty: first.qty }) : first.name;
             const warn = heldAs(h);
             return {
               id: h.id,
-              who: name ?? (more > 0 ? t('desk.heldFirstItem', { name: h.lines[0]?.name ?? '', more }) : (h.lines[0]?.name ?? '')),
+              who: name ?? (first.more > 0 ? t('desk.heldFirstItem', { name: row, more: first.more }) : row),
               total: money(h.override ?? h.lines.reduce((sum, l) => sum + lineMinor(l), 0)),
               heldAt: savedAtWords(new Date(h.heldAt).toISOString()),
               ...(warn ? { warn: t(warn === 'noAnswerTable' ? 'desk.heldSent' : 'desk.heldSaved') } : {}),

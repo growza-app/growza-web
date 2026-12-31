@@ -5,6 +5,18 @@ import { useRef } from 'react';
 import { useDialog } from '../../../shared/a11y/useDialog';
 import { useScrimDismiss } from '../../../shared/a11y/scrim-dismiss';
 import { IconClose } from '../../components/icons';
+import { lineKey, type BillLine } from './BillCard';
+
+/**
+ * Blind QA R1 — what a held bill with no customer is called: its first row, and how many OTHER rows it has. Pieces are lines on the bill
+ * (two jerseys are two lines of one row), so "Team Jersey ×2" was called "Team Jersey + 1 more".
+ */
+export function heldFirst(lines: readonly BillLine[]): { name: string; qty: number; more: number } {
+  const first = lines[0];
+  if (!first) return { name: '', qty: 0, more: 0 };
+  const key = lineKey(first);
+  return { name: first.name, qty: lines.filter((l) => lineKey(l) === key).length, more: new Set(lines.map(lineKey).filter((k) => k !== key)).size };
+}
 
 /** One held bill as the list shows it: who or what it is, what it comes to, when it was held, and a warning when it may be saved. */
 export interface HeldRowView {
