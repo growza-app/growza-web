@@ -19,6 +19,9 @@ import { oklch } from '../tokens';
  * "who suspended this business, and why" was offered a filter that could not
  * express the question. `audit-fields.test.ts` now fails if the two diverge.
  */
+/** Actions the API writes that the pinned `@growza-app/shared` does not list yet. `audit-fields.test.ts` says when one should leave. */
+export const AUDIT_ACTIONS_AHEAD = ['offline.flag_checked', 'offline.bill_removed', 'till.changed'] as const;
+
 export const KNOWN_ACTIONS = [
   'appointment.create',
   'appointment.status_change',
@@ -170,7 +173,11 @@ export const KNOWN_ACTIONS = [
   'catalog.batches_split',
   // Jira GRW-785 — the owner or a manager sold expired stock anyway at the till.
   'stock.expired_sold',
-  // Jira GRW-798, GRW-799 — `offline.flag_checked`, `offline.bill_removed` and `till.changed` join with `@growza-app/shared` 1.0.92.
+  // Jira GRW-798, GRW-799 — written by the API already; `@growza-app/shared` 1.0.89, which this dashboard pins, does not list them yet
+  // (AUDIT_ACTIONS_AHEAD). Review of GRW-801 (#3): offered in the filter all the same, so an admin can find them.
+  'offline.flag_checked',
+  'offline.bill_removed',
+  'till.changed',
   // Jira GRW-788 — a batch held off the till and released, and the bills that took one downloaded.
   'stock.batch_held',
   'stock.batch_released',

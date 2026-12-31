@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fieldLabel, renderDiffField } from './audit-fields';
-import { KNOWN_ACTIONS } from '../components/AuditLogList';
+import { AUDIT_ACTIONS_AHEAD, KNOWN_ACTIONS } from '../components/AuditLogList';
 import { AUDIT_ACTIONS } from '@growza-app/shared';
 
 describe('renderDiffField', () => {
@@ -80,7 +80,11 @@ describe('fieldLabel', () => {
  * all. Pinning the two lists together is what stops it drifting again.
  */
 describe('the audit filter offers every action the platform can write', () => {
-  it('matches AUDIT_ACTIONS exactly', () => {
-    expect([...KNOWN_ACTIONS].sort()).toEqual([...AUDIT_ACTIONS].sort());
+  it('matches AUDIT_ACTIONS exactly, with the ones the API writes ahead of the pinned shared', () => {
+    expect([...KNOWN_ACTIONS].sort()).toEqual([...AUDIT_ACTIONS, ...AUDIT_ACTIONS_AHEAD].sort());
+  });
+  it('review of GRW-801 (#3) — the offline bills and tills are in the filter; one the pinned shared lists now leaves AUDIT_ACTIONS_AHEAD', () => {
+    for (const a of ['offline.flag_checked', 'offline.bill_removed', 'till.changed']) expect(KNOWN_ACTIONS).toContain(a);
+    for (const a of AUDIT_ACTIONS_AHEAD) expect(AUDIT_ACTIONS as readonly string[]).not.toContain(a);
   });
 });
