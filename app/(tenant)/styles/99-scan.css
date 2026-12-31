@@ -153,3 +153,37 @@
 .pf-wide-tools > .pos-search-row {
   flex: 1;
 }
+
+/* Owner, 2026-12-31 — each size's barcode on the product sheet, and Generate for the sizes with none. */
+.prd-size-codes {
+  display: grid;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+.prd-size-codes-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-1);
+}
+.prd-size-code {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.prd-size-code-name {
+  font-weight: 600;
+}
+.prd-size-code-value {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+.prd-size-code-value.is-none {
+  color: var(--muted);
+}
+.prd-size-codes .prd-gen-code {
+  justify-self: start;
+}

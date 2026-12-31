@@ -5,9 +5,10 @@ import { useTranslations } from 'next-intl';
 import { useNewVisitCopy } from '../../lib/use-copy';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { applySeed, type SearchSeed } from './scan-seed';
-import type { Offer, Product, Service } from '../../lib/api-types';
+import type { Offer, Product, Service, TillSize } from '../../lib/api-types';
 import { asMinor, matchItems } from '../../lib/service-match';
 import { productByCode, productMatchable } from '../../lib/product-match';
+import { sizeByCode } from '../../lib/till-sizes';
 import { ServicePhoto } from '../../components/ServicePhoto';
 import { ProductPhoto } from '../../components/ProductPhoto';
 import { IconInfo, IconMinus, IconPlus, IconSearch } from '../../components/icons';
@@ -80,7 +81,8 @@ export function DeskServiceGrid({
   /** Owner, 2026-10-14 — the branch's shelf (migration 0115): the third tab, the same tiles with a stock line. */
   products?: Product[];
   productCountOf?: (productId: string) => number;
-  onMoreProduct?: (p: Product) => void;
+  /** Owner, 2026-12-31 — with `size` when a size's own code was typed: that size goes on, not the size picker. */
+  onMoreProduct?: (p: Product, size?: TillSize) => void;
   onLessProduct?: (productId: string) => void;
   initialTab?: 'services' | 'packages' | 'products';
   /** Retail / Sell product screen: hides the Services/Packages/Products tabs and filters by the left panel's category. */
@@ -213,11 +215,17 @@ export function DeskServiceGrid({
    */
   const onSearchKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter' || e.nativeEvent.isComposing || tab !== 'products' || !onMoreProduct) return;
-    const hit = productByCode(products, e.currentTarget.value);
+    // Owner, 2026-12-31 — a size's barcode typed and Enter put the product's size picker up; a scan of the same label put
+    // the size straight on. Typed or scanned, a size's own code now lands on that size.
+    // A size with none left goes the old way, to the size picker, which shows why it cannot go on (code review).
+    const found = sizeByCode(products, e.currentTarget.value);
+    const bySize = found && found.size.stock > 0 ? found : null;
+    const hit = bySize ? bySize.product : found ? found.product : productByCode(products, e.currentTarget.value);
     if (!hit) return;
     e.preventDefault();
     if (full) return;
-    onMoreProduct(hit);
+    if (bySize) onMoreProduct(bySize.product, bySize.size);
+    else onMoreProduct(hit);
     setTerm('');
   };
 
