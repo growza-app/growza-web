@@ -313,6 +313,34 @@ export function ProductSheet({
       setGenerating(false);
     }
   };
+  /*
+   * Owner, 2026-12-31 — a suit in M, L and XL: the sheet had no Generate for its sizes and showed none of their codes,
+   * so the owner could not tell the labels' barcodes were saved. Each live size's code is listed here, and the sizes
+   * with none get theirs from the same numbering Print labels uses.
+   */
+  const liveSizes = (sizeList ?? []).filter((v) => v.active);
+  const sizesWithoutCode = liveSizes.filter((v) => !v.barcode).length;
+  const [sizeCodesNote, setSizeCodesNote] = useState<string | null>(null);
+  const generateSizeCodes = async () => {
+    if (!product || generating) return;
+    setGenerating(true);
+    setError(null);
+    setSizeCodesNote(null);
+    try {
+      const made = await api.makeBarcodes(product.locationId, product.id);
+      // The codes are stored: if reading the sizes again fails, the ones just made are put in place, so the rows never
+      // say "No barcode" over a code the server holds (code review).
+      if (!(await reloadSizes(product.id))) {
+        const byVariant = new Map(made.codes.filter((c) => c.variantId).map((c) => [c.variantId!, c.barcode]));
+        setSizeList((cur) => (cur ?? []).map((v) => (byVariant.has(v.id) ? { ...v, barcode: byVariant.get(v.id)! } : v)));
+      }
+      setSizeCodesNote(t('sizeCodesMade', { count: made.sizes }));
+    } catch (err) {
+      setError(err instanceof ApiError && err.status < 500 ? err.message : tc('actionFailed'));
+    } finally {
+      setGenerating(false);
+    }
+  };
   // QA 2026-10-23 — a minus sign greyed Save out and said nothing; the sheet says why, where it is.
   const belowZero = [price, cost].some((v) => v.trim() !== '' && Number(v) < 0);
   /**
@@ -1543,6 +1571,31 @@ export function ProductSheet({
               ) : (
                 <div id="prd-codes-hint" className="sheet-foot">{t('codesHint')}</div>
               )}
+              {product && sizeCount > 0 && liveSizes.length > 0 ? (
+                <div className="prd-size-codes">
+                  <p className="prd-field-label" id="prd-size-codes-title">
+                    {t('sizeCodesTitle')}
+                  </p>
+                  <ul className="prd-size-codes-list" aria-labelledby="prd-size-codes-title">
+                    {liveSizes.map((v) => (
+                      <li key={v.id} className="prd-size-code">
+                        <span className="prd-size-code-name">{v.option2 ? `${v.option1} / ${v.option2}` : v.option1}</span>
+                        <span className={v.barcode ? 'prd-size-code-value' : 'prd-size-code-value is-none'}>{v.barcode ?? t('sizeCodeNone')}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {product.active && sizesWithoutCode > 0 ? (
+                    <button type="button" className="btn btn-ghost prd-gen-code" disabled={generating} aria-label={t('generateSizeCodesAria')} onClick={() => void generateSizeCodes()}>
+                      {t('generateSizeCodes', { count: sizesWithoutCode })}
+                    </button>
+                  ) : null}
+                  {sizeCodesNote ? (
+                    <p className="sheet-foot" role="status">
+                      {sizeCodesNote}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
               </>
               ) : null}
 

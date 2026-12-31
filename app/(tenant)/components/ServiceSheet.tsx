@@ -3,9 +3,10 @@
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { formatMoney } from '../lib/api';
-import type { Offer, Product, Service } from '../lib/api-types';
+import type { Offer, Product, Service, TillSize } from '../lib/api-types';
 import { asMinor, matchItems } from '../lib/service-match';
 import { productByCode, productMatchable } from '../lib/product-match';
+import { sizeByCode } from '../lib/till-sizes';
 import { ServicePhoto } from './ServicePhoto';
 import { ProductPhoto } from './ProductPhoto';
 import { useNewVisitCopy } from '../lib/use-copy';
@@ -69,7 +70,8 @@ export function ServiceSheet({
   /** Owner, 2026-10-14 — the branch's shelf, as one more chip: rows that read like services, with how many are left. */
   products?: Product[];
   productCounts?: Map<string, number>;
-  onPickProduct?: (p: Product) => void;
+  /** Owner, 2026-12-31 — with `size` when a size's own code was typed: that size goes on, not the size picker. */
+  onPickProduct?: (p: Product, size?: TillSize) => void;
   initialKind?: 'products';
   /** A scanned code that matched nothing, so the box opens with it and the cashier can edit it into a name. */
   initialTerm?: string;
@@ -124,10 +126,15 @@ export function ServiceSheet({
   /** Jira GRW-574 — under Products, Enter on exactly one product's barcode or SKU picks it, as the desk till does. */
   const onSearchKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter' || e.nativeEvent.isComposing || !productMode || !onPickProduct) return;
-    const hit = productByCode(shelf, e.currentTarget.value);
+    // Owner, 2026-12-31 — a size's own code, typed, lands on that size (as a scan of its label does).
+    // A size with none left goes the old way, to the size picker, which shows why it cannot go on (code review).
+    const found = sizeByCode(shelf, e.currentTarget.value);
+    const bySize = found && found.size.stock > 0 ? found : null;
+    const hit = bySize ? bySize.product : found ? found.product : productByCode(shelf, e.currentTarget.value);
     if (!hit) return;
     e.preventDefault();
-    onPickProduct(hit);
+    if (bySize) onPickProduct(bySize.product, bySize.size);
+    else onPickProduct(hit);
     setTerm('');
   };
   const shown = useMemo(() => {
