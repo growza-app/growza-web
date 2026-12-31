@@ -111,6 +111,16 @@ describe('the browser sends the kept bills with the app closed', () => {
     expect((bodies[0] as { offline: { bill: object } }).offline.bill).not.toHaveProperty('rulesVersion');
   });
 
+  it('security review of GRW-801 (#1) — a paper that said "GST included" says so with the bill, the same as the page sends it', async () => {
+    await store.keep(aBill('d', { takenAt: '2026-12-29T10:06:00.000Z', gstShown: true }));
+    await allow();
+    const page = (await store.list()).bills.map((b) => b.body);
+    await sync();
+    expect(bodies).toEqual(page);
+    expect(bodies.at(-1)).toMatchObject({ offline: { bill: { gstShown: true } } });
+    expect((bodies[0] as { offline: { bill: object } }).offline.bill).not.toHaveProperty('gstShown');
+  });
+
   it('the app is behind another one: it sends', async () => {
     windows = [{ visibilityState: 'hidden' }];
     expect(await sync()).toBe('done');

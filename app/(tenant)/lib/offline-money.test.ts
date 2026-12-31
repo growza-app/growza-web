@@ -125,4 +125,12 @@ describe('where the till uses it', () => {
     expect(pay).toContain('...(lineGst?.[i] ? { gst: lineGst[i] } : {}),');
     expect(pay).toContain('...(lineGst && billOffers.rulesVersion ? { rulesVersion: billOffers.rulesVersion } : {}),');
   });
+
+  it('security review of GRW-801 (#1) — the paper\'s "GST included" goes with the bill; once saved, Print bill has the server\'s GST rows', () => {
+    const pay = read('../appointments/new/PayFlow.tsx');
+    expect(pay).toContain('...(!taxOnTopNow && taxInsideOfLines(lineGst, billOffers.registered) ? { gstShown: true } : {}),');
+    expect(pay).toContain('void billFactsWithin(answered.appointmentId, { issue: countedShelf }).then(({ number: no, taxInside: inside }) => {');
+    expect(pay).toContain('bill: billOf(r.rewards, { tokenNo: at, billNo: no, taxInside: inside }),');
+    expect(pay).toContain('taxInside: no.taxInside === undefined ? taxInside : no.taxInside,');
+  });
 });

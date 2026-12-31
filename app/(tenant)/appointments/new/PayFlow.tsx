@@ -15,7 +15,7 @@ import type { QueueEntry } from '../../lib/home-types';
 import { receiptRows, splitSized, type ReceiptRow } from '../../lib/receipt-text';
 import { thankYouFrom } from '../../lib/social-links';
 import { ANSWER_LIMIT_MS } from '../../lib/answer-limit';
-import { billFactsWithin, billGoesByNumber, billNumberWithin, taxInsideOfLines, tokenOnBill } from '../../lib/bill-number';
+import { billFactsWithin, billGoesByNumber, taxInsideOfLines, tokenOnBill, type TaxInside } from '../../lib/bill-number';
 import { numberAloneIsACustomer, shopSaleNeedsNoName } from './walk-in-sale';
 import { nameOrNumber, queueName, realName } from '../../lib/name-or-number';
 import { useFitToWindow } from '../../lib/use-fit-to-window';
@@ -157,7 +157,7 @@ interface Sale {
   offlineToken?: string;
   receipt?: BillData;
   /** QA 2026-12-29 — kept on this device, not sent yet: what this screen shows once the server has it, under its own number. */
-  savedAs?: (r: AnsweredSale, billNo: string | null) => Partial<Sale>;
+  savedAs?: (r: AnsweredSale, billNo: string | null, taxInside?: TaxInside | null) => Partial<Sale>;
 }
 
 /**
@@ -2008,6 +2008,8 @@ export function PayFlow({
                   };
                 }),
                 ...(lineGst && billOffers.rulesVersion ? { rulesVersion: billOffers.rulesVersion } : {}),
+                // Security review of GRW-801 (#1) — the paper says "GST included" from this device's copy: said with the bill, for the server to judge.
+                ...(!taxOnTopNow && taxInsideOfLines(lineGst, billOffers.registered) ? { gstShown: true } : {}),
                 discountMinor: listMinor - totalMinor,
                 offers: { offMinor: totalMinor - afterOffersMinor, ...(common.couponCode ? { couponCode: common.couponCode } : {}) },
                 gst: { onTop: taxOnTopNow, taxMinor: billOffers.taxMinor, quoted: billOffers.quoted },
@@ -2132,7 +2134,8 @@ export function PayFlow({
       const here = branch.branches.find((b) => b.id === location) ?? session?.branches?.find((b) => b.id === location);
       // QA 2026-12-12 — kept as a function: a number typed on the bill after payment earns its points, and the bill is built again.
       // QA 2026-12-29 — and with its number: a bill kept on this device gets one when it is sent.
-      const billOf = (rewardsNow: VisitRewards | null | undefined, no: { tokenNo: number | null; billNo: string | null } = { tokenNo, billNo }) =>
+      // Security review of GRW-801 (#1) — a kept bill once it is saved: the GST rows the server's own document has (`showsTax`), never the copy's.
+      const billOf = (rewardsNow: VisitRewards | null | undefined, no: { tokenNo: number | null; billNo: string | null; taxInside?: TaxInside | null } = { tokenNo, billNo }) =>
         receiptRows(
         {
           businessName: session?.businessName ?? null,
@@ -2158,7 +2161,7 @@ export function PayFlow({
           totalMinor: paidMinor,
           adjustMinor: totalMinor - listMinor,
           taxMinor: taxOnTopNow ? billOffers.taxMinor : 0,
-          taxInside,
+          taxInside: no.taxInside === undefined ? taxInside : no.taxInside,
           // Owner, 2026-11-15 — "Discount (10%): −₹38" on the WhatsApp receipt when the counter gave a percentage.
           discountPct: offPct,
           /*
@@ -2252,15 +2255,15 @@ export function PayFlow({
               offlineToken,
               receipt,
               // QA 2026-12-29 — sent since, by itself: the screen said "Kept on this device" for ever. Print bill is then the saved bill.
-              savedAs: (r: AnsweredSale, no: string | null): Partial<Sale> => {
+              savedAs: (r: AnsweredSale, no: string | null, inside: TaxInside | null = null): Partial<Sale> => {
                 const at = r.tokenNo ?? null;
                 const goesBy = countedShelf && no ? nv.receiptBillNo(no) : (r.offlineToken ?? (at !== null ? nv.token(at) : null));
                 return {
                   appointmentId: r.appointmentId,
                   tokenNo: at,
                   offlineToken: r.offlineToken ?? undefined,
-                  bill: billOf(r.rewards, { tokenNo: at, billNo: no }),
-                  billWith: (rewards: VisitRewards) => billOf(rewards, { tokenNo: at, billNo: no }),
+                  bill: billOf(r.rewards, { tokenNo: at, billNo: no, taxInside: inside }),
+                  billWith: (rewards: VisitRewards) => billOf(rewards, { tokenNo: at, billNo: no, taxInside: inside }),
                   summary: summaryOf(goesBy, r.rewards?.earnedPoints ?? 0),
                   ...(slipsOf(r) ? { kot: slipsOf(r) } : {}),
                   receipt: undefined,
@@ -2714,9 +2717,10 @@ export function PayFlow({
   useEffect(() => {
     if (!answered || !savedAs) return;
     let gone = false;
-    void billNumberWithin(answered.appointmentId, { issue: countedShelf }).then((no) => {
+    // Security review of GRW-801 (#1) — with the bill's number, the GST its own document says: Print bill is then the server's bill.
+    void billFactsWithin(answered.appointmentId, { issue: countedShelf }).then(({ number: no, taxInside: inside }) => {
       if (gone) return;
-      setSale((was) => (was?.savedAs === savedAs ? { ...was, ...savedAs(answered, no) } : was));
+      setSale((was) => (was?.savedAs === savedAs ? { ...was, ...savedAs(answered, no, inside) } : was));
       onSaleCompleted?.(answered.appointmentId);
       refreshWhenFree(router);
     });

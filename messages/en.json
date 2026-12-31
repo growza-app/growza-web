@@ -9357,7 +9357,10 @@
       "expired_held": "{n, plural, one {# piece was from a batch that is on hold.} other {# pieces were from a batch that is on hold.}}",
       "expired_or_held": "{n} pieces were past their date, or from a batch that is on hold.",
       "clock_before_till": "The time on this bill is before this till was set up. We used the time the bill reached us: {received}.",
-      "till_lost": "This bill came from a till that is marked as lost."
+      "till_lost": "This bill came from a till that is marked as lost.",
+      "tax_shown_unregistered": "The till’s bill said “GST included”. By your GST settings at that time, this bill has no GST. The saved bill follows your settings.",
+      "total_differs_less": "Taken: {took}. By your prices, offers and GST at that time it is {server}. {gap} less was taken.",
+      "total_differs_more": "Taken: {took}. By your prices, offers and GST at that time it is {server}. {gap} more was taken."
     },
     "takenBy": "Taken by {name}",
     "sentBy": "Sent by {name}",
