@@ -2183,7 +2183,9 @@ export const api = {
     return get<NeedsChecking>(`/api/v1/offline/needs-checking${q ? `?${q}` : ''}`);
   },
   /** Who marked it, and when: the first of two who did at once. */
-  checkFlag: (flagId: string) => post<{ checkedAt: string; checkedBy: string | null }>(`/api/v1/offline/needs-checking/${flagId}/checked`, {}),
+  /** Jira GRW-802 — `today`: a bill of an ended year that waits is dated today; `billNo`: the number it got when it waited for this. */
+  checkFlag: (flagId: string, date?: 'today') =>
+    post<{ checkedAt: string; checkedBy: string | null; billNo?: string }>(`/api/v1/offline/needs-checking/${flagId}/checked`, date ? { date } : {}),
   /** Jira GRW-798 (FR-7) — a kept bill that can never be saved, whole: the owner sees it under Needs checking. */
   offlineNotSaved: (input: { key: string } & UnsavedCopy) =>
     post<{ kept: true; removed?: boolean; was?: HeldBill }>('/api/v1/offline/not-saved', input),

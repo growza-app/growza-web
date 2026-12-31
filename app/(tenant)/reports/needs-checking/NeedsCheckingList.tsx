@@ -30,7 +30,8 @@ export function NeedsCheckingList({
   shop: boolean;
   /** Flags, and bills saved differently, being marked now. */
   busy: ReadonlySet<string>;
-  onMark: (flag: FlagToCheck) => void;
+  /** `today`: Jira GRW-802 — a bill of an ended year that waits is dated today, not with its sale's time. */
+  onMark: (flag: FlagToCheck, date?: 'today') => void;
   /** A bill saved differently is looked at. */
   onSeen: (bill: NeedsChecking['notSaved'][number]) => void;
   /** The list whose next page is being read. */
@@ -209,9 +210,15 @@ export function NeedsCheckingList({
                             ) : null}
                             {b.own ? null : (
                               <button type="button" className={`btn${words.count ? ' btn-ghost' : ''} nc-btn`} disabled={busy.has(f.id)} onClick={() => onMark(f)}>
-                                {t('looksRight')}
+                                {t(words.key === 'month_closed_held' ? 'keepDate' : 'looksRight')}
                               </button>
                             )}
+                            {/* Jira GRW-802 (re-review #1) — or its GST bill is dated today, in this year's series. */}
+                            {!b.own && words.key === 'month_closed_held' ? (
+                              <button type="button" className="btn btn-ghost nc-btn" disabled={busy.has(f.id)} onClick={() => onMark(f, 'today')}>
+                                {t('dateToday')}
+                              </button>
+                            ) : null}
                           </div>
                         )}
                       </li>
