@@ -265,6 +265,21 @@ export function onTillOpened(cb: () => void): () => void {
   openers.add(cb);
   return () => void openers.delete(cb);
 }
+/**
+ * Jira GRW-801 (FR-2) — the tills on screen in this tab now, with or without a letter for offline tokens (a desk has none): each is asked for
+ * at once and renewed as it falls due while it stays open. The returned function says it closed.
+ */
+const open = new Map<string, number>();
+export const openTills = (): ReadonlySet<string> => new Set(open.keys());
+export function tillOpen(branch: string): () => void {
+  open.set(branch, (open.get(branch) ?? 0) + 1);
+  tillOpened(branch);
+  return () => {
+    const left = (open.get(branch) ?? 1) - 1;
+    if (left > 0) open.set(branch, left);
+    else open.delete(branch);
+  };
+}
 
 /** When this tab last renewed each, by this device's clock. */
 const renewed = new Map<string, number>();
