@@ -33,9 +33,17 @@ export interface ReceiptWords {
   taxable: (rate: number) => string;
 }
 
-/** The head of the bill: from the till copy, or the session's business name when the copy is older than 802. */
-export function receiptHeadOf(head: ReceiptHead | null | undefined, fallbackName: string): Pick<BillData, 'businessName' | 'legalName' | 'address' | 'phone' | 'gstin' | 'fssai' | 'footer'> & { collectsTax: boolean } {
-  if (!head) return { businessName: fallbackName, collectsTax: false };
+/**
+ * The head of the bill: from the till copy, or the session's business name when the copy is older than 802.
+ * Merge review #2 — `registered` is the money copy's GST registration (GRW-801), the one source the WhatsApp bill and `gstShown` read
+ * too: the paper never says GST where the screen does not, or leaves it out where the screen has it. `head.collectsTax` is not read.
+ */
+export function receiptHeadOf(
+  head: ReceiptHead | null | undefined,
+  fallbackName: string,
+  registered: boolean,
+): Pick<BillData, 'businessName' | 'legalName' | 'address' | 'phone' | 'gstin' | 'fssai' | 'footer'> & { collectsTax: boolean } {
+  if (!head) return { businessName: fallbackName, collectsTax: registered };
   return {
     businessName: head.name || fallbackName,
     legalName: head.legalName && head.legalName !== head.name ? head.legalName : null,
@@ -45,7 +53,7 @@ export function receiptHeadOf(head: ReceiptHead | null | undefined, fallbackName
     gstin: head.gstin,
     fssai: head.fssai,
     footer: head.footer,
-    collectsTax: head.collectsTax,
+    collectsTax: registered,
   };
 }
 

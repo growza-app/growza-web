@@ -17,19 +17,28 @@ const copy: BillCopy = {
 const text = (b: BillData) => billTicket(b, copy).lines.map((l) => ('text' in l ? l.text : 'left' in l ? `${l.left}|${l.right}` : 'name' in l ? `${l.name}|${l.qty}|${l.price}|${l.amount}` : ''));
 
 describe('FR-1 · BR-5 — the head', () => {
+  it('merge review #2 — GST rows follow the money copy’s registration, as the WhatsApp bill and gstShown do, not the paper', () => {
+    // A copy written before 802: money rules, no paper. Registered: the receipt has its GST rows, as the WhatsApp bill.
+    expect(receiptHeadOf(undefined, 'Kapoor Garments', true)).toEqual({ businessName: 'Kapoor Garments', collectsTax: true });
+    // The paper and the money copy disagree: the money copy decides, for the paper and the screen alike.
+    expect(receiptHeadOf({ ...HEAD, collectsTax: true }, 'x', false).collectsTax).toBe(false);
+    expect(receiptHeadOf({ ...HEAD, collectsTax: false }, 'x', true).collectsTax).toBe(true);
+    const flow = readFileSync(new URL('../appointments/new/PayFlow.tsx', import.meta.url), 'utf8');
+    expect(flow).toContain("receiptHeadOf(head, session?.businessName ?? '', billOffers.registered)");
+  });
   it('the business, its legal name, the branch’s address and phone, and its GSTIN', () => {
-    expect(receiptHeadOf(HEAD, 'x')).toMatchObject({ businessName: 'Kapoor Garments', legalName: 'Kapoor Garments Private Limited', address: HEAD.address, phone: HEAD.phone, gstin: HEAD.gstin, collectsTax: true });
+    expect(receiptHeadOf(HEAD, 'x', true)).toMatchObject({ businessName: 'Kapoor Garments', legalName: 'Kapoor Garments Private Limited', address: HEAD.address, phone: HEAD.phone, gstin: HEAD.gstin, collectsTax: true });
   });
   it('review #6 — a composition dealer prints its GSTIN, as its online bill does, and no GST lines', () => {
-    const top = receiptHeadOf({ ...HEAD, collectsTax: false }, 'x');
+    const top = receiptHeadOf({ ...HEAD, collectsTax: false }, 'x', false);
     expect(top).toMatchObject({ gstin: GSTIN_OF(HEAD), collectsTax: false });
     expect(gstAdjustments({ collectsTax: top.collectsTax, lineGst: [{ rateBp: 500, taxableMinor: 76_095, taxMinor: 3_805 }], onTopMinor: 0, onTopLabel: 'GST' }, words, figure)).toEqual([]);
   });
   it('an unregistered business has no GSTIN to print (the till copy sends none)', () => {
-    expect(receiptHeadOf({ ...HEAD, gstin: null, collectsTax: false }, 'x').gstin).toBeNull();
+    expect(receiptHeadOf({ ...HEAD, gstin: null, collectsTax: false }, 'x', false).gstin).toBeNull();
   });
   it('a copy from before 802 has no head: the business name alone, as before', () => {
-    expect(receiptHeadOf(undefined, 'Kapoor Garments')).toEqual({ businessName: 'Kapoor Garments', collectsTax: false });
+    expect(receiptHeadOf(undefined, 'Kapoor Garments', false)).toEqual({ businessName: 'Kapoor Garments', collectsTax: false });
   });
   it('the copy keeps it, and a pack that does not send it keeps the one it had', () => {
     const pack = (paper?: typeof HEAD): TillPack => ({ version: '1', full: true, rows: 0, check: 0, products: [], removed: [], ...(paper ? { paper } : {}) });
@@ -78,7 +87,7 @@ describe('FR-1 — GST by rate', () => {
 
 describe('FR-2 · FR-8 — the paper', () => {
   const bill: BillData = {
-    ...receiptHeadOf(HEAD, ''), docTitle: 'Receipt', customerName: 'Meera', when: '30/12/26 15:05', orderLabel: null, cashier: 'Ritu', number: null, tokenNo: null, offlineToken: 'A05',
+    ...receiptHeadOf(HEAD, '', true), docTitle: 'Receipt', customerName: 'Meera', when: '30/12/26 15:05', orderLabel: null, cashier: 'Ritu', number: null, tokenNo: null, offlineToken: 'A05',
     numberLater: 'Receipt. Your GST bill number follows.', items: receiptItems([{ name: 'Linen shirt', size: 'M', hsn: '6205', qty: 1, eachMinor: 79_900, amountMinor: 79_900 }], figure),
     totalQty: 1, subTotal: '799.00', adjustments: [], roundOff: null, grandTotal: '₹799.00', paidBy: 'Paid by Cash',
   };

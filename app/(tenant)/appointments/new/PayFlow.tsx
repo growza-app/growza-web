@@ -1855,7 +1855,8 @@ export function PayFlow({
       // QA, 2026-12-29 — as the receipt on the screen: each line as it was drawn, the bill's discount on a line of its own.
       const rung = rungUpLines(productLines);
       const sums = slipSums(rung, offersTaken, paidTotal);
-      const top = receiptHeadOf(head, session?.businessName ?? '');
+      // Merge review #2 — GST rows by the money copy's registration, as the WhatsApp bill and gstShown (one source).
+      const top = receiptHeadOf(head, session?.businessName ?? '', billOffers.registered);
       // AC-1 — each line by its own key, so two sizes of one shirt are two lines, each with its size.
       const items = receiptItems(
         productLines.map((p, i) => {
