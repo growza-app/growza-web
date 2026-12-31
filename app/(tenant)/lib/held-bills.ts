@@ -32,15 +32,22 @@ export function heldBillsKey(locationId: string | null, who: string | null): str
 export function loadHeldBills<T extends { id: string }>(key: string | null, now: number = Date.now(), s: Storage | null = store()): Stamped<T>[] {
   if (!key || !s) return [];
   try {
-    const raw = JSON.parse(s.getItem(key) ?? '[]') as unknown;
-    if (!Array.isArray(raw)) return [];
-    return raw.filter(
-      (b): b is Stamped<T> => !!b && typeof b.id === 'string' && typeof b.heldAt === 'number' && Array.isArray(b.lines) && now - b.heldAt <= HELD_BILLS_TTL_MS,
-    );
+    return freshHeld<T>(JSON.parse(s.getItem(key) ?? '[]') as unknown, now);
   } catch {
     return [];
   }
 }
+
+/** Jira GRW-804 (FR-7) — the held bills of a list read from anywhere (the till's copy, after a restart): well formed, of the last 24 hours, at most 20. */
+export function freshHeld<T extends { id: string }>(raw: unknown, now: number = Date.now()): Stamped<T>[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((b): b is Stamped<T> => !!b && typeof b.id === 'string' && typeof b.heldAt === 'number' && Array.isArray(b.lines) && now - b.heldAt <= HELD_BILLS_TTL_MS)
+    .slice(0, HELD_BILLS_MAX);
+}
+
+/** Jira GRW-804 (FR-1) — when a till read its counts: "0 left (as of 9:10 am)". */
+export const countsReadAt = (): number => Date.now();
 
 /** Security 2026-12-29 — signing out: from here on this page keeps no bill. Its `pagehide` wrote one back, client's name and all, after the clear. */
 let signingOut = false;

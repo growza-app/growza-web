@@ -19,7 +19,7 @@ import { useNouns } from '../lib/use-nouns';
  * The code is digits only, 4 to 8, because that is what an invoice line can hold. Filtered as it is typed rather than
  * refused later: "ARG-1" on a shelf that then fails a customer's invoice at the till was how this was found.
  */
-const GST_SLABS_BP = [0, 500, 1200, 1800, 2800] as const;
+export const GST_SLABS_BP = [0, 500, 1200, 1800, 2800] as const;
 
 export function TaxFields({
   idPrefix,

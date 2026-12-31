@@ -2204,6 +2204,8 @@ export const api = {
       /** Jira GRW-716 — an offline order's token ("A12"; `tokenNo` is then null), and whether it was flagged for the owner. */
       offlineToken?: string;
       sentLate?: boolean;
+      /** Jira GRW-804 (review C2) — a kept bill: when the server saved it, by its clock. Absent from an older API. */
+      savedAt?: string;
       /** Jira GRW-802 — a kept bill's GST bill number, given as it was saved; `billNoLater`: owed, not ready yet; `billNoMissing`: none will
        * come by waiting (`not_configured`: the GST details are not filled in). Absent from an older API. */
       billNo?: string;

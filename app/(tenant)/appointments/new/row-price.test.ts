@@ -301,8 +301,11 @@ describe('the till uses the rule everywhere a row is priced or grows', () => {
   it('every way a piece goes on a row joins it at the row\'s typed price: a service, a product, a size, a dish with choices', () => {
     expect(flow).toMatch(/setLines\(\(prev\) => \[\.\.\.prev, joinRow\(prev, toLine\(s\)\)\]\);/);
     expect(flow).toMatch(/setLines\(\(prev\) => \[\.\.\.prev, joinRow\(prev, again\)\]\);/);
-    expect(flow).toMatch(/setLines\(\(prev\) => \[\.\.\.prev, joinRow\(prev, \{ serviceId: '', name: sizedName\(p, size\), priceMinor: sizePriceMinor\(p, size\), product: \{ id: p\.id, variantId: size\.id \} \}\)\]\);/);
-    expect(flow).toMatch(/setLines\(\(prev\) => \[\.\.\.prev, joinRow\(prev, \{ serviceId: '', name: p\.name, priceMinor: Number\(p\.priceMinor \?\? 0\), product: \{ id: p\.id \} \}\)\]\);/);
+    // Jira GRW-804 (FR-2) — a piece counted by hand says so on its line; it still joins at the row's price.
+    expect(flow).toMatch(/setLines\(\(prev\) => \[\.\.\.prev, joinRow\(prev, \{ serviceId: '', name: sizedName\(p, size\), priceMinor: sizePriceMinor\(p, size\), product: \{ id: p\.id, variantId: size\.id, \.\.\.\(handSize \? \{ handCounted: true as const \} : \{\}\) \} \}\)\]\);/);
+    expect(flow).toMatch(/setLines\(\(prev\) => \[\.\.\.prev, joinRow\(prev, \{ serviceId: '', name: p\.name, priceMinor: Number\(p\.priceMinor \?\? 0\), product: \{ id: p\.id, \.\.\.\(handPlain \? \{ handCounted: true as const \} : \{\}\) \} \}\)\]\);/);
+    // Jira GRW-804 (FR-5) — a quick item's pieces too.
+    expect(flow).toMatch(/setLines\(\(prev\) => \[\.\.\.prev, \.\.\.Array\.from\(\{ length: item\.pieces \}, \(\) => joinRow\(prev, line\)\)\]\);/);
     expect(flow).toMatch(/setLines\(\(prev\) => \[\.\.\.prev, \.\.\.Array\.from\(\{ length: n \}, \(\) => joinRow\(prev, line\)\)\]\);/);
   });
 

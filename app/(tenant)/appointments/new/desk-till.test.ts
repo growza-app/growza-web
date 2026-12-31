@@ -139,8 +139,9 @@ describe('the desk grid shows what a till sells', () => {
     const grid = here('DeskServiceGrid.tsx');
     expect(grid).toMatch(/onClick=\{\(\) => setTab\('products'\)\}>\s*\{t\(counted \? 'desk\.products' : 'desk\.menu'\)\}/);
     // QA round 3 (#11) — "N left" is what the till lets go: the stock less what is expired or held.
-    expect(grid).toMatch(/\{p\.stock <= 0 \? t\('outOfStock'\) : t\('left', \{ n: leftToSell\(p\) \}\)\}/);
-    expect(flow).toMatch(/products=\{products\}\s+productCountOf=\{productCountOf\}\s+onMoreProduct=\{addProduct\}\s+onLessProduct=\{\(id\) => oneLess\(`p:\$\{id\}`\)\}/);
+    // Jira GRW-804 (FR-2) — with no internet (asOf set) a tile at 0 says "0 left (as of 9:10 am)" instead.
+    expect(grid).toMatch(/\{p\.stock <= 0 && asOf === null \? t\('outOfStock'\) : t\('left', \{ n: leftToSell\(p\) \}\)\}/);
+    expect(flow).toMatch(/products=\{products\}\s+productCountOf=\{productCountOf\}\s+onMoreProduct=\{addSaying\}\s+onLessProduct=\{\(id\) => oneLess\(`p:\$\{id\}`\)\}/);
     // Grouped for the route: which, how many, what the line came to — and never among the service legs.
     expect(flow).toMatch(/const legs = lines\.flatMap\(\(l, i\) => \(l\.product \? \[\] : \[\{ serviceId: l\.serviceId, paidAmountMinor: amounts\[i\]!, \.\.\.\(l\.pkg \? \{ offerId: l\.pkg\.id \} : \{\}\) \}\]\)\);/);
     expect((flow.match(/\.\.\.soldProducts,/g) ?? []).length).toBe(2);

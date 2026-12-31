@@ -55,15 +55,16 @@ describe('the wide till had the same bug, and worse', () => {
   it('its filter starts off and asks `counted` too', () => {
     expect(grid).toContain('const counted = useAreas().stock;');
     expect(grid).toContain('const [inStockOnly, setInStockOnly] = useState(counted);');
-    expect(grid).toContain('const pool = inStockOnly && counted ? byCat.filter((p) => p.stock > 0');
-    expect(grid).toMatch(/\}, \[products, productCategory, term, sort, inStockOnly, counted, productCountOf\]\);/);
+    // Jira GRW-804 (FR-2) — `asOf` is set only for a shop's till with no internet: a tile at 0 stays, to be asked about.
+    expect(grid).toContain('const pool = inStockOnly && counted && asOf === null ? byCat.filter((p) => p.stock > 0');
+    expect(grid).toMatch(/\}, \[products, productCategory, term, sort, inStockOnly, counted, productCountOf, asOf\]\);/);
     expect(grid).toContain("{tab === 'products' && counted ? (");
   });
 
   it('a dish tile is never disabled for running out, because a dish cannot run out', () => {
     // The worst of it: `|| p.stock <= 0 || count >= p.stock` disabled EVERY tile at 0 stock, so even
     // with the grid full a restaurant could not put a dish on the bill.
-    expect(grid).toContain('disabled={(full && count === 0) || (counted && (p.stock <= 0 || count >= p.stock))}');
+    expect(grid).toContain('disabled={(full && count === 0) || (counted && asOf === null && (p.stock <= 0 || count >= p.stock))}');
     expect(grid).not.toMatch(/disabled=\{\(full && count === 0\) \|\| p\.stock <= 0/);
   });
 

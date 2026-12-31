@@ -86,8 +86,9 @@ describe('where Scan is', () => {
     expect(pay).toContain("setCameraLast({ note: t('desk.scanShelfFailed') });");
     // Blind QA 2026-12-27, F1 — an unknown code from the camera is said in the sheet only: no products panel behind it.
     expect(pay).toContain('if (productsLoaded) return onScans([code], true);');
-    expect(pay).toContain("if (problem?.kind === 'miss' && !wide && !fromCamera) setMenuOpen(true);");
-    expect(pay).toContain("problem?.kind === 'miss' && !fromCamera ? problem.code : null");
+    // Jira GRW-804 (FR-5) — with no internet the code is offered as a quick item instead (quickCode).
+    expect(pay).toContain("if (problem?.kind === 'miss' && !wide && !fromCamera && quickCode === null) setMenuOpen(true);");
+    expect(pay).toContain("problem?.kind === 'miss' && !fromCamera && quickCode === null ? problem.code : null");
     const grid = read('../appointments/new/DeskServiceGrid.tsx');
     expect(grid).toContain('{productsOnly && onCameraScan ? <ScanBarcodeButton className="pos-scan" keepOpen status={cameraStatus} onOpen={onCameraOpen} closeN={cameraCloseN} onScan={onCameraScan} /> : null}');
     // QA 2026-11-30 (F2) — on the search's own row, not wrapped under it.

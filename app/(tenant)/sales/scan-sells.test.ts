@@ -61,9 +61,10 @@ describe('the sell page takes the queued scans', () => {
 
   it('puts a code that matched nothing in the search box, desktop and phone', () => {
     // Blind QA, 25 Dec 2026 — the seed rules live in scan-seed.ts (tested in pos/till-after-a-miss.test.ts).
-    expect(flow).toContain("setSearchSeed((prev) => seedAfterScans(prev, problem?.kind === 'miss' && !fromCamera ? problem.code : null, landed !== null, seedN));");
+    // Jira GRW-804 (FR-5) — not while the code is offered as a quick item (no internet).
+    expect(flow).toContain("setSearchSeed((prev) => seedAfterScans(prev, problem?.kind === 'miss' && !fromCamera && quickCode === null ? problem.code : null, landed !== null, seedN));");
     // …from a scanner; the camera's sheet says it itself (blind QA 2026-12-27, F1).
-    expect(flow).toContain("if (problem?.kind === 'miss' && !wide && !fromCamera) setMenuOpen(true);");
+    expect(flow).toContain("if (problem?.kind === 'miss' && !wide && !fromCamera && quickCode === null) setMenuOpen(true);");
     expect(flow).toContain('searchSeed={searchSeed}');
     expect(flow).toContain("initialTerm={searchSeed?.text ?? ''}");
     expect(read('../appointments/new/DeskServiceGrid.tsx')).toContain('if (next.term !== null) setTerm(next.term);');
@@ -77,7 +78,8 @@ describe('the sell page takes the queued scans', () => {
 
   it('works out a whole run before applying any of it', () => {
     // `counted` — a kitchen has no shelf, so a scan there is never refused for stock (only a full bill, or an unknown code).
-    expect(flow).toContain('planScans(codes, products, productCountOf, lines.length, MAX_LINES, counted)');
+    // Jira GRW-804 (FR-2) — with no internet a code at 0 left still comes on, and the till asks "Is the piece in your hand?".
+    expect(flow).toContain('planScans(codes, products, productCountOf, lines.length, MAX_LINES, counted && !offlineNow)');
   });
 });
 

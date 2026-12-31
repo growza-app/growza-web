@@ -63,6 +63,7 @@ export function DeskServiceGrid({
   cameraStatus = null,
   onCameraOpen,
   cameraCloseN = 0,
+  asOf = null,
 }: {
   /** In display order: most sold first. */
   services: Service[];
@@ -100,6 +101,11 @@ export function DeskServiceGrid({
   onCameraOpen?: () => void;
   /** Bumped to close the camera from outside (a queued scan opened a size sheet). */
   cameraCloseN?: number;
+  /**
+   * Jira GRW-804 (FR-2) — set while a shop's till has no internet: when its counts were read ("9:10 am"). A tile at 0 then stays, says
+   * "0 left (as of 9:10 am)" and can still be tapped: the till asks whether the piece is in the cashier's hand.
+   */
+  asOf?: string | null;
 }) {
   const t = useTranslations('payFlow');
   const tc = useTranslations('common');
@@ -196,7 +202,7 @@ export function DeskServiceGrid({
     const byCat = productCategory
       ? products.filter((p) => (productCategory === NO_CATEGORY ? p.categoryId === null : p.categoryId === productCategory))
       : products;
-    const pool = inStockOnly && counted ? byCat.filter((p) => p.stock > 0 || productCountOf(p.id) > 0) : byCat;
+    const pool = inStockOnly && counted && asOf === null ? byCat.filter((p) => p.stock > 0 || productCountOf(p.id) > 0) : byCat;
     const q = term.trim();
     if (!q)
       return sortMenu(
@@ -206,7 +212,7 @@ export function DeskServiceGrid({
         (p) => asMinor(p.priceMinor),
       );
     return matchItems(pool.map(productMatchable), q);
-  }, [products, productCategory, term, sort, inStockOnly, counted, productCountOf]);
+  }, [products, productCategory, term, sort, inStockOnly, counted, productCountOf, asOf]);
 
   /**
    * Jira GRW-574 (AC-07) — a barcode scanned, or a code typed, then Enter on the Products tab: that product goes on
@@ -249,8 +255,8 @@ export function DeskServiceGrid({
     const byCat = productCategory
       ? products.filter((p) => (productCategory === NO_CATEGORY ? p.categoryId === null : p.categoryId === productCategory))
       : products;
-    return inStockOnly && counted ? byCat.filter((p) => p.stock > 0 || productCountOf(p.id) > 0) : byCat;
-  }, [products, productCategory, inStockOnly, counted, productCountOf]);
+    return inStockOnly && counted && asOf === null ? byCat.filter((p) => p.stock > 0 || productCountOf(p.id) > 0) : byCat;
+  }, [products, productCategory, inStockOnly, counted, productCountOf, asOf]);
 
   const productById = useMemo(() => new Map(productPool.map((p) => [p.id, p])), [productPool]);
   const servicePool = useMemo(() => (kind ? services.filter((s) => s.categoryName === kind) : services), [services, kind]);
@@ -391,7 +397,7 @@ export function DeskServiceGrid({
                     aria-label={t('tileA11y', { name: p.name, price: money(price) })}
                     aria-pressed={count > 0}
                     onClick={() => onMoreProduct?.(p)}
-                    disabled={(full && count === 0) || (counted && (p.stock <= 0 || count >= p.stock))}
+                    disabled={(full && count === 0) || (counted && asOf === null && (p.stock <= 0 || count >= p.stock))}
                   >
                     <ProductPhoto className="pf-tile-photo" product={p} />
                     {productsOnly && count > 0 && hasSizes(p) ? (
@@ -404,7 +410,10 @@ export function DeskServiceGrid({
                     <span className="pf-tile-price">
                       {money(price)}
                       {counted ? (
-                        <span className={`pf-tile-mins ${p.stock <= 0 ? 'pf-tile-out' : ''}`}>{p.stock <= 0 ? t('outOfStock') : t('left', { n: leftToSell(p) })}</span>
+                        <span className={`pf-tile-mins ${p.stock <= 0 ? 'pf-tile-out' : ''}`}>
+                          {p.stock <= 0 && asOf === null ? t('outOfStock') : t('left', { n: leftToSell(p) })}
+                          {asOf !== null && p.stock <= 0 ? <span className="pf-tile-asof">{t('asOf', { time: asOf })}</span> : null}
+                        </span>
                       ) : null}
                     </span>
                   </button>
@@ -421,7 +430,7 @@ export function DeskServiceGrid({
                       <span className="pf-qty-n" aria-live="polite">
                         {count}
                       </span>
-                      <button type="button" className="pf-qty-btn" aria-label={t('oneMore', { name: p.name })} onClick={() => onMoreProduct?.(p)} aria-disabled={full || (counted && count >= p.stock) || undefined}>
+                      <button type="button" className="pf-qty-btn" aria-label={t('oneMore', { name: p.name })} onClick={() => onMoreProduct?.(p)} aria-disabled={full || (counted && asOf === null && count >= p.stock) || undefined}>
                         <IconPlus />
                       </button>
                     </span>

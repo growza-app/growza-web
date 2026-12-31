@@ -370,6 +370,18 @@ export interface Product {
    * Absent when none is. The till sells the rest; the owner or a manager may "Sell anyway".
    */
   expired?: ExpiredOnShelf;
+  /**
+   * Jira GRW-804 (FR-3) — the till's copy only (`GET /till-pack`): the dated batches with pieces, of a product with no sizes that keeps
+   * dates. A till with no internet judges "expired" from them by the day of the sale (`expiredOnDay`). A size carries its own.
+   */
+  batches?: TillBatch[];
+}
+
+/** Jira GRW-804 (FR-3) — a dated batch on a till's copy: its day (YYYY-MM-DD), its pieces, and whether the owner holds it. */
+export interface TillBatch {
+  on: string;
+  qty: number;
+  held?: true;
 }
 
 /**
@@ -594,6 +606,8 @@ export interface TillSize {
   stock: number;
   /** Jira GRW-785 — how many of this size's `stock` are past their date. Absent when none is. */
   expired?: ExpiredOnShelf;
+  /** Jira GRW-804 (FR-3) — the till's copy only: this size's dated batches with pieces (`Product.batches`). */
+  batches?: TillBatch[];
 }
 
 /** Jira GRW-595 — one option of a product and its values, in the owner's order. */
@@ -880,8 +894,13 @@ export interface StockMovement {
   transferId?: string | null;
   /** 0123 — ties the `adjusted` lines written by one stock take pass. */
   stockTakeId?: string | null;
-  /** Jira GRW-787 (0236) — why a `damaged` row was written: 'expired', or (fix pass, 0239) 'recalled' / 'damaged' for a held batch. Absent from an older API. */
+  /**
+   * Jira GRW-787 (0236) — why a `damaged` row was written: 'expired', or (fix pass, 0239) 'recalled' / 'damaged' for a held batch. Absent from an older API.
+   * Jira GRW-804 — or why a `sold` row of an offline bill took less: 'offline_short' (short by N), 'offline_counted' (a count after the sale saw it gone).
+   */
   reason?: string | null;
+  /** Jira GRW-804 — when the stock really moved: the sale's time of an offline bill. `createdAt` is when it came. Absent or null: the same. */
+  happenedAt?: string | null;
   createdAt: string;
 }
 
@@ -4230,6 +4249,12 @@ export interface NeedsChecking {
   count: number;
   bills: BillToCheck[];
   more: { bills: string | null; notSaved: string | null; removed?: string | null; checked?: string | null };
+  /** Jira GRW-804 — "Is the piece in your hand?" answered yes at 0 left, per person, in the last 30 days: the owner's alone. */
+  /**
+   * Jira GRW-804 — per person, the last 30 days: pieces sold at 0 left "in my hand"; review S6 — pieces sold past the count on a bill that never
+   * asked, and quick items. The last four are absent from an older API.
+   */
+  byHand?: Array<{ takenBy: string | null; bills: number; pieces: number; unaskedBills?: number; unaskedPieces?: number; quickBills?: number; quickPieces?: number }>;
   /** What was marked, one entry a mark: as `removed`. `saved_differently` has both amounts in its detail. */
   checked?: Array<Omit<FlagToCheck, 'checkedAt'> & { checkedAt: string; saleId: string; token: string | null; branch: string; totalMinor: number; takenBy: string | null }>;
   /** Of the last 90 days, for the owner; in no count. */

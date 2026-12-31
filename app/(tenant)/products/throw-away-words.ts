@@ -73,8 +73,10 @@ export function sendBackHref(deliveryId: string, lineId: string): string {
  * reason 'expired', and reads "Expired — thrown away", never "Damaged"; a held batch thrown away as recalled reads "Recalled — thrown
  * away". Any other row reads its kind.
  */
-export function ledgerKindKey<K extends string>(m: { kind: K; reason?: string | null }): K | 'thrownExpired' | 'thrownRecalled' {
+export function ledgerKindKey<K extends string>(m: { kind: K; reason?: string | null }): K | 'thrownExpired' | 'thrownRecalled' | 'soldCounted' {
   if (m.kind === 'damaged' && m.reason === 'expired') return 'thrownExpired';
   if (m.kind === 'damaged' && m.reason === 'recalled') return 'thrownRecalled';
+  // Jira GRW-804 (BR-2) — an offline bill that came after a count which already saw the piece gone: it took nothing again.
+  if (m.kind === 'sold' && m.reason === 'offline_counted') return 'soldCounted';
   return m.kind;
 }

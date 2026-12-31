@@ -376,3 +376,173 @@ describe('Jira GRW-801 (FR-2) — the money rules in the copy', () => {
     expect(await till.moneyRulesFor('airport')).toBeNull();
   });
 });
+
+describe('Jira GRW-804 (review C3, S5) — the bills on hold, beside the copy', () => {
+  const KEY = 'growza.heldBills.mg.+919800000001';
+  const held = (id: string, heldAt = Date.now(), more: object = {}) => ({ id, heldAt, lines: [{ name: 'SG cricket bat' }], client: { kind: 'none' }, ...more });
+  /** Two tabs of one till: one sign-in, one disk. */
+  const twoTabs = async () => {
+    const a = await page();
+    tillPack.mockResolvedValueOnce(pack([BAT]));
+    await a.renewCopy('mg', login());
+    const b = await page();
+    return { a, b };
+  };
+
+  it('two tabs each hold a bill: both are kept, neither writes over the other', async () => {
+    const { a, b } = await twoTabs();
+    await a.keepHeldBill(KEY, held('a1', Date.now() - 2_000));
+    await b.keepHeldBill(KEY, held('b1', Date.now() - 1_000));
+    const kept = await a.heldKept<{ id: string }>(KEY);
+    expect(kept?.bills.map((x) => x.id)).toEqual(['b1', 'a1']);
+  });
+
+  it('one bill resumed in two tabs: the first takes it, the second is told it is gone, and nobody lists it again', async () => {
+    const { a, b } = await twoTabs();
+    await a.keepHeldBill(KEY, held('x'));
+    expect(await a.claimHeldBill('x')).toBe('claimed');
+    expect(await b.claimHeldBill('x')).toBe('gone');
+    const kept = await b.heldKept<{ id: string }>(KEY);
+    expect(kept?.bills).toEqual([]);
+    expect([...kept!.gone]).toEqual(['x']);
+    // A tab that still had it cannot put it back.
+    await b.keepHeldBill(KEY, held('x'));
+    expect((await a.heldKept<{ id: string }>(KEY))?.bills).toEqual([]);
+  });
+
+  it('a bill discarded in one tab is gone in the other too', async () => {
+    const { a, b } = await twoTabs();
+    await a.keepHeldBill(KEY, held('d'));
+    await b.dropHeldBill(KEY, 'd');
+    expect(await a.claimHeldBill('d')).toBe('gone');
+  });
+
+  it('a bill the copy never got is the tab\'s to decide: "unknown"', async () => {
+    const { a } = await twoTabs();
+    expect(await a.claimHeldBill('never-written')).toBe('unknown');
+  });
+
+  it('S5 — over 24 hours old: dropped when the till opens, and on the next write', async () => {
+    const { a } = await twoTabs();
+    await a.keepHeldBill(KEY, held('old', Date.now() - 25 * 3_600_000));
+    await a.keepHeldBill(KEY, held('new'));
+    expect((await a.heldKept<{ id: string }>(KEY))?.bills.map((x) => x.id)).toEqual(['new']);
+    expect(device.idb.rows<{ id: string }>('heldBills', DB).map((r) => r.id)).toEqual(['new']);
+  });
+
+  it('a list kept by the first version (one row per key) is moved into rows of their own, once', async () => {
+    const { a } = await twoTabs();
+    const signIn = device.storage.getItem('growza.till.copy')!;
+    device.idb.poke('held', { key: KEY, signIn, bills: [held('v2a', Date.now() - 1_000), held('v2b', Date.now() - 26 * 3_600_000)] }, DB);
+    expect((await a.heldKept<{ id: string }>(KEY))?.bills.map((x) => x.id)).toEqual(['v2a']);
+    expect(device.idb.rows('held', DB)).toEqual([]);
+    expect(await a.claimHeldBill('v2a')).toBe('claimed');
+  });
+
+  it('another sign-in\'s rows are never read', async () => {
+    const { a } = await twoTabs();
+    device.idb.poke('heldBills', { id: 'theirs', key: KEY, signIn: 'someone-else', heldAt: Date.now(), bill: held('theirs') }, DB);
+    expect((await a.heldKept<{ id: string }>(KEY))?.bills).toEqual([]);
+    expect(await a.claimHeldBill('theirs')).toBe('unknown');
+  });
+
+  describe('blind QA F1 — a session with no copy here (no sign-in key: off production, a session with no member)', () => {
+    const OPEN_KEY = 'growza.heldBills.mg.anyone';
+    it('keeps its held bills for a new tab of the till, newest first, and resumed once', async () => {
+      const a = await page();
+      expect(a.hasCopy()).toBe(false);
+      await a.keepHeldBill(OPEN_KEY, held('h1', Date.now() - 2_000));
+      await a.keepHeldBill(OPEN_KEY, held('h2', Date.now() - 1_000));
+      const b = await page();
+      expect((await b.heldKept<{ id: string }>(OPEN_KEY))?.bills.map((x) => x.id)).toEqual(['h2', 'h1']);
+      expect(await b.claimHeldBill('h1')).toBe('claimed');
+      expect(await a.claimHeldBill('h1')).toBe('gone');
+      expect((await a.heldKept<{ id: string }>(OPEN_KEY))?.bills.map((x) => x.id)).toEqual(['h2']);
+    });
+
+    it('signing out takes them, and the page writes none after it', async () => {
+      const a = await page();
+      await a.keepHeldBill(OPEN_KEY, held('h1'));
+      await a.endCopy();
+      await a.keepHeldBill(OPEN_KEY, held('h2'));
+      expect(device.idb.rows('heldBills', DB)).toEqual([]);
+      expect(await a.heldKept(OPEN_KEY)).toBeNull();
+    });
+
+    it('another branch or person has another key: never read under this one', async () => {
+      const a = await page();
+      await a.keepHeldBill('growza.heldBills.koramangala.anyone', held('other'));
+      expect((await a.heldKept<{ id: string }>(OPEN_KEY))?.bills).toEqual([]);
+    });
+
+    it('code review 1 — a first copy takes over the bills held before it, and the marks of bills taken off hold', async () => {
+      const a = await page();
+      await a.keepHeldBill(KEY, held('before', Date.now() - 2_000));
+      await a.keepHeldBill(KEY, held('taken', Date.now() - 1_000));
+      expect(await a.claimHeldBill('taken')).toBe('claimed');
+      const { b } = await twoTabs();
+      const kept = await b.heldKept<{ id: string }>(KEY);
+      // A bill only a closed tab had is still there for the new tab.
+      expect(kept?.bills.map((x) => x.id)).toEqual(['before']);
+      // One resumed before the copy stays taken: a tab still showing it cannot resume it, or put it back.
+      expect([...kept!.gone]).toEqual(['taken']);
+      expect(await b.claimHeldBill('taken')).toBe('gone');
+      await b.keepHeldBill(KEY, held('taken'));
+      expect((await b.heldKept<{ id: string }>(KEY))?.bills.map((x) => x.id)).toEqual(['before']);
+      const signIn = device.storage.getItem('growza.till.copy');
+      expect(device.idb.rows<{ signIn: string }>('heldBills', DB).every((r) => r.signIn === signIn)).toBe(true);
+    });
+
+    it('code review 1 — the copy of another person: their held bills go, the marks stay', async () => {
+      const { a } = await twoTabs();
+      await a.keepHeldBill(KEY, held('asha-bill'));
+      await a.keepHeldBill(KEY, held('asha-taken'));
+      await a.dropHeldBill(KEY, 'asha-taken');
+      const c = await page();
+      tillPack.mockResolvedValueOnce(pack([BAT], { of: { user: 'ravi', tenant: 'biz', branch: 'mg' } }));
+      expect(await c.renewCopy('mg', login({ userId: 'ravi', phone: '+919800000002' }))).toBe('kept');
+      const rows = device.idb.rows<{ id: string; bill?: unknown; gone?: number }>('heldBills', DB);
+      expect(rows.map((r) => r.id)).toEqual(['asha-taken']);
+      expect(rows[0]!.bill).toBeUndefined();
+    });
+
+    it('review of 3e9fc926 (1) — the same person with other rights: their own held bills go over to the new sign-in', async () => {
+      const { a } = await twoTabs();
+      await a.keepHeldBill(KEY, held('mine', Date.now() - 1_000));
+      const before = device.storage.getItem('growza.till.copy');
+      const c = await page();
+      tillPack.mockResolvedValueOnce(pack([BAT], { of: { user: 'asha', tenant: 'biz', branch: 'mg', role: 'manager' } }));
+      expect(await c.renewCopy('mg', login({ role: 'manager' }))).toBe('kept');
+      const after = device.storage.getItem('growza.till.copy');
+      expect(after).not.toBe(before);
+      expect((await c.heldKept<{ id: string }>(KEY))?.bills.map((x) => x.id)).toEqual(['mine']);
+      expect(device.idb.rows<{ signIn: string }>('heldBills', DB).map((r) => r.signIn)).toEqual([after]);
+    });
+
+    it('review of 3e9fc926 (2) — only this person\'s bills held with no copy go over; another number\'s are emptied, as at sign-out', async () => {
+      const a = await page();
+      await a.keepHeldBill(KEY, held('asha-open'));
+      await a.keepHeldBill('growza.heldBills.mg.+919800000001.services', held('asha-salon'));
+      await a.keepHeldBill('growza.heldBills.mg.+919811111111', held('ravi-open'));
+      await a.keepHeldBill(OPEN_KEY, held('anyone-open'));
+      await twoTabs();
+      expect(device.idb.rows<{ id: string }>('heldBills', DB).map((r) => r.id).sort()).toEqual(['asha-open', 'asha-salon']);
+    });
+
+    it('code review 2 — a bill kept with no copy is known to the sign-in page, and signing out forgets it', async () => {
+      const a = await page();
+      expect(a.keptOpenHeld()).toBe(false);
+      await a.keepHeldBill(OPEN_KEY, held('h1'));
+      expect(a.keptOpenHeld()).toBe(true);
+      await a.endCopy();
+      expect(a.keptOpenHeld()).toBe(false);
+      expect(device.idb.rows('heldBills', DB)).toEqual([]);
+    });
+
+    it('code review 2 — a bill held under a copy sets no such mark: the copy is what the sign-in page looks for', async () => {
+      const { a } = await twoTabs();
+      await a.keepHeldBill(KEY, held('c1'));
+      expect(a.keptOpenHeld()).toBe(false);
+    });
+  });
+});

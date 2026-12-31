@@ -480,10 +480,13 @@ async function write(id: string, m: Mark): Promise<void> {
   if (m.state === 'sent') {
     changeOld(id, null);
     await run(['bills', 'gone', 'notices'], 'readwrite', async (tx) => {
-      await get(tx, 'bills', id);
+      const had = await get<BillRow>(tx, 'bills', id);
       if (owed.get(id) !== m) return; // kept again meanwhile
       await drop(tx, 'bills', id);
-      await put(tx, 'gone', { id, at: Date.now() });
+      // Jira GRW-804 (FR-9) — what it took off the shelf, until the till's copy is made after it: no number jumps back up. Review C2 — with
+      // when the server saved it, by the server's clock: the copy's counts are of the server's clock too, and a phone's may be wrong.
+      const savedAt = savedAtOf(m.answer);
+      await put(tx, 'gone', { id, at: Date.now(), ...(had ? piecesOf(had) : {}), ...(savedAt !== null ? { savedAt } : {}) });
       if (m.notice) await put(tx, 'notices', m.notice);
     }).catch(async (e: unknown) => {
       // A full phone takes nothing new, and may still let go of the bill: that frees the space. The rest is owed.
@@ -722,6 +725,47 @@ async function moveOldNotices(): Promise<void> {
     for (const n of notices) await put(tx, 'notices', n);
   });
   if (readLocal(OLD_NOTICES) === raw) writeLocal(OLD_NOTICES, null);
+}
+
+/* ---------------------------------------------------------------- the pieces a sent bill took */
+
+/** Which products, sizes and how many: nothing of the customer, the money or the names. */
+type Pieces = Array<{ productId: string; variantId?: string; qty: number }>;
+function piecesOf(row: BillRow): { branch: string; pieces: Pieces } | Record<string, never> {
+  try {
+    // As `lessKept` reads a bill that waits: what was sent, `body.products`.
+    const products = (JSON.parse(row.json) as { body?: { products?: unknown } }).body?.products;
+    if (!Array.isArray(products)) return {};
+    const pieces = products.flatMap((p: { productId?: unknown; variantId?: unknown; qty?: unknown } | null) =>
+      p && typeof p.productId === 'string' && typeof p.qty === 'number' ? [{ productId: p.productId, ...(typeof p.variantId === 'string' ? { variantId: p.variantId } : {}), qty: p.qty }] : [],
+    );
+    return { branch: row.branch, pieces };
+  } catch {
+    return {};
+  }
+}
+
+/** When the server saved a bill, by its clock (ms), from its answer. Null: a server from before it said. */
+function savedAtOf(answer: unknown): number | null {
+  const at = (answer as { savedAt?: unknown } | null)?.savedAt;
+  const ms = typeof at === 'string' ? Date.parse(at) : NaN;
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * Jira GRW-804 (FR-9) — the pieces of this branch's bills sent from here that the server saved after `stockAt` (the server's clock, when the
+ * copy's counts were read): a copy made before then does not know they are gone. Review C2 — both times are the server's, so a phone's clock
+ * that is fast, or an answer that came late, takes nothing off twice. With either time unknown, nothing: a bill the copy may hold already is
+ * never taken off it again (the copy may then show one more than there is, which the server flags as short). Empty when the store cannot be read.
+ */
+export async function sentSince(branch: string, stockAt: number | null): Promise<Pieces> {
+  if (stockAt === null) return [];
+  try {
+    const gone = await run(['gone'], 'readonly', (tx) => all<{ id: string; at: number; savedAt?: number; branch?: string; pieces?: Pieces }>(tx, 'gone'));
+    return gone.flatMap((g) => (g.branch === branch && typeof g.savedAt === 'number' && g.savedAt > stockAt && Array.isArray(g.pieces) ? g.pieces : []));
+  } catch {
+    return [];
+  }
 }
 
 /* ---------------------------------------------------------------- the device */

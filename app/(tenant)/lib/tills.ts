@@ -7,6 +7,8 @@ import type { AddonGroup, Product, ProductCategory } from './api-types';
 export interface TillPack {
   /** Its first 13 digits: the server's time in ms. */
   version: string;
+  /** Jira GRW-804 (FR-1) — when its counts were read, by the server's clock. Absent: a server from before 804. */
+  stockAt?: string;
   /** Whose session asked for it, and of which branch. Absent: a server from before it said so. */
   of?: { user: string | null; tenant: string; branch: string; role?: string | null; /** What they may do now, as `/me` says it (`rights`). */ rights?: string };
   full: boolean;

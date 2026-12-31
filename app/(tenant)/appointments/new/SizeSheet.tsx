@@ -29,7 +29,13 @@ export function SizeSheet({
   onLess,
   onClose,
   counted = true,
+  asOf = null,
 }: {
+  /**
+   * Jira GRW-804 (FR-1, FR-2) — set while a shop's till has no internet: when its counts were read. The sheet says so once, and a size at 0
+   * can still be tapped: the till then asks whether the piece is in the cashier's hand.
+   */
+  asOf?: string | null;
   /** Jira GRW-712 — false where nothing is counted (a kitchen): every size can go on, and no count is shown. */
   counted?: boolean;
   product: Product;
@@ -94,6 +100,7 @@ export function SizeSheet({
           </div>
         ) : null}
 
+        {asOf !== null && counted ? <p className="psz-asof">{ts('asOf', { time: asOf })}</p> : null}
         {full ? (
           <p className="psz-note" role="status">
             {ts('full')}
@@ -107,6 +114,8 @@ export function SizeSheet({
             {sizes.map((size) => {
               const n = onBill(size.id);
               const out = counted && size.stock <= 0;
+              // With no internet a size that shows none can still be asked for (FR-2).
+              const canTap = asOf !== null && counted ? !full : !out && !full && canAddSize(size, n, counted);
               const label = colour === null ? sizeLabel(size) : size.option1;
               return (
                 <button
@@ -115,12 +124,12 @@ export function SizeSheet({
                   className={`psz-cell ${n > 0 ? 'is-on' : ''} ${out ? 'is-out' : ''}`}
                   aria-label={out ? ts('cellOut', { size: sizeLabel(size) }) : n > 0 ? ts('cellOn', { size: sizeLabel(size), count: n }) : counted ? ts('cellLeft', { size: sizeLabel(size), n: leftToSell(product, size) }) : sizeLabel(size)}
                   aria-pressed={n > 0}
-                  disabled={out || full || !canAddSize(size, n, counted)}
+                  disabled={!canTap}
                   onClick={() => tap(size)}
                 >
                   <span className="psz-label">{label}</span>
                   {pricesDiffer ? <span className="psz-cell-price">{formatMoney(sizePriceMinor(product, size))}</span> : null}
-                  {counted ? <span className="psz-left">{out ? t('outOfStock') : t('left', { n: leftToSell(product, size) })}</span> : null}
+                  {counted ? <span className="psz-left">{out && asOf === null ? t('outOfStock') : t('left', { n: leftToSell(product, size) })}</span> : null}
                   {n > 0 ? (
                     <span className="psz-badge" aria-hidden="true">
                       <IconCheck /> {n}
@@ -150,9 +159,9 @@ export function SizeSheet({
                       type="button"
                       className="pf-qty-btn"
                       aria-label={ts('sizeMore', { name: `${product.name} ${sizeLabel(size)}` })}
-                      aria-disabled={full || !canAddSize(size, onBill(size.id), counted) || undefined}
+                      aria-disabled={full || (asOf === null && !canAddSize(size, onBill(size.id), counted)) || undefined}
                       // An explicit +, not a grid tap: two quick taps are two units, so it does not go through the double-tap guard.
-                      onClick={() => (!full && canAddSize(size, onBill(size.id), counted) ? onAdd(size) : undefined)}
+                      onClick={() => (!full && (asOf !== null || canAddSize(size, onBill(size.id), counted)) ? onAdd(size) : undefined)}
                     >
                       <IconPlus />
                     </button>

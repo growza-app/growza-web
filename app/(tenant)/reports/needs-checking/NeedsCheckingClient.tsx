@@ -56,7 +56,7 @@ export function NeedsCheckingClient() {
     try {
       const page = await api.needsChecking(branch, { [list]: after });
       // Read again from the start meanwhile: this page is of the list before.
-      if (mine === seq.current) setData((now) => now && { count: page.count, bills: [...now.bills, ...page.bills], notSaved: [...now.notSaved, ...page.notSaved], removed: [...(now.removed ?? []), ...(page.removed ?? [])], checked: [...(now.checked ?? []), ...(page.checked ?? [])], more: { ...now.more, [list]: page.more[list] } });
+      if (mine === seq.current) setData((now) => now && { count: page.count, bills: [...now.bills, ...page.bills], notSaved: [...now.notSaved, ...page.notSaved], removed: [...(now.removed ?? []), ...(page.removed ?? [])], checked: [...(now.checked ?? []), ...(page.checked ?? [])], more: { ...now.more, [list]: page.more[list] }, ...(now.byHand ? { byHand: now.byHand } : {}) });
     } catch {
       if (mine === seq.current) setNotMarked(t('loadError'));
     } finally {

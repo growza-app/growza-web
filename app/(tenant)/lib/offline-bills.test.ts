@@ -560,3 +560,55 @@ it('no other file opens the store of bills, and none writes bills to localStorag
   expect(files('indexedDB\\.open\\(DB, VERSION\\)').sort()).toEqual(['./(tenant)/lib/till-copy.ts', './(tenant)/lib/till-people.ts']);
   expect(files('growza\\.till\\.offline')).toEqual(['./(tenant)/lib/offline-bills.ts']);
 });
+
+describe('Jira GRW-804 (FR-9) — what a sent bill took off the shelf', () => {
+  const server = Date.parse('2027-01-01T10:00:00.000Z');
+  const savedAt = (ms: number) => ({ savedAt: new Date(ms).toISOString() });
+
+  it('is kept with the sent mark and the server\'s saved-at time, by branch, and read back for a copy read before it', async () => {
+    const store = await tab();
+    await store.keep(aBill('a'));
+    await store.keep(aBill('b', { branch: 'kb', bodyFor: (n) => ({ ...aBill('b').bodyFor(n), location: 'kb', products: [{ productId: 'ball', variantId: 'red', qty: 3, paidMinor: 1_500 }] }) }));
+    await store.markSent('a', savedAt(server));
+    await store.markSent('b', savedAt(server));
+    expect(await store.sentSince('mg', server - 1)).toEqual([{ productId: 'bat', qty: 2 }]);
+    expect(await store.sentSince('kb', server - 1)).toEqual([{ productId: 'ball', variantId: 'red', qty: 3 }]);
+    // A copy whose counts were read after they were saved already counts them.
+    expect(await store.sentSince('mg', server + 1)).toEqual([]);
+    // Nothing of the customer or the money in what is kept.
+    expect(JSON.stringify(device.idb.rows('gone'))).not.toMatch(/Meena|9845|24000|paidMinor/);
+  });
+
+  it('review C2 — a phone 10 minutes fast: a copy read after the bill was saved takes nothing off again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: server + 10 * 60_000 });
+    try {
+      const store = await tab();
+      await store.keep(aBill('a'));
+      // The server saved it at 10:00; the phone thinks it is 10:10. The copy is then read at 10:02 by the server.
+      await store.markSent('a', savedAt(server));
+      expect(await store.sentSince('mg', server + 2 * 60_000)).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('review C2 — an answer that came late: the copy read between the save and the answer counts the bill, and it is not taken off twice', async () => {
+    const store = await tab();
+    await store.keep(aBill('a'));
+    // Saved at 10:00, the copy read at 10:01, the answer here at 10:05 (now, by this phone).
+    await store.markSent('a', savedAt(server));
+    expect(await store.sentSince('mg', server + 60_000)).toEqual([]);
+    // A copy read before the save does not know of it.
+    expect(await store.sentSince('mg', server - 60_000)).toEqual([{ productId: 'bat', qty: 2 }]);
+  });
+
+  it('review C2 — with no saved-at time (an older server), or a copy that does not say when its counts were read, nothing is taken off', async () => {
+    const store = await tab();
+    await store.keep(aBill('a'));
+    await store.markSent('a', {});
+    expect(await store.sentSince('mg', server - 60_000)).toEqual([]);
+    await store.keep(aBill('b'));
+    await store.markSent('b', savedAt(server));
+    expect(await store.sentSince('mg', null)).toEqual([]);
+  });
+});

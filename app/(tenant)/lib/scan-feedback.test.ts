@@ -111,7 +111,7 @@ describe('scan feedback — on the till', () => {
   it('flies the product that went on, to whichever total is on screen (desk or phone)', () => {
     expect(payFlow).toContain("['.pf-wide-total .pf-total-figure', '.pf-total .pf-total-figure']");
     expect(payFlow).toMatch(/if \(landed\) \{\s*flyToBill\(/);
-    expect(payFlow).toContain("setSearchSeed((prev) => seedAfterScans(prev, problem?.kind === 'miss' && !fromCamera ? problem.code : null, landed !== null, seedN));");
+    expect(payFlow).toContain("setSearchSeed((prev) => seedAfterScans(prev, problem?.kind === 'miss' && !fromCamera && quickCode === null ? problem.code : null, landed !== null, seedN));");
   });
 
   it('addProduct says what it did, on every path', () => {

@@ -55,7 +55,7 @@ import { cameraAfterScan, planScans, type ScanProblem } from '../../lib/scan-pla
 import { flyToBill, scanTone, toneFor, wakeScanSound } from '../../lib/scan-feedback';
 
 type ScanAddLike = ReturnType<typeof planScans>['add'][number];
-import { canAddSize, groupProductLines, rungUpLines, slipSums, hasSizes, productLineKey, sizedName, sizePriceMinor } from '../../lib/till-sizes';
+import { canAddSize, groupProductLines, rungUpLines, slipSums, hasSizes, productLineKey, quickBarcode, sizedName, sizePriceMinor, QUICK_PREFIX } from '../../lib/till-sizes';
 import { gstAdjustments, receiptHeadOf, receiptItems } from '../../lib/offline-receipt';
 import type { ReceiptHead } from '../../lib/tills';
 import { expiredRefusal, expiryKey, leftToSell, maySellExpired, noteFor, refusedForExpiry, withSellAnyway, type ExpiredNote } from '../../lib/till-expiry';
@@ -70,7 +70,7 @@ import { ChoiceSheet, type DishChoice } from './ChoiceSheet';
 import { useAddonsOn } from '../../components/SessionProvider';
 import { AppOrderNoSheet } from './AppOrderNoSheet';
 import { queueScan, takeScans } from '../../lib/scan-queue';
-import { draftKeyOf, heldBillsKey, heldStamp, loadHeldBills, saveHeldBills } from '../../lib/held-bills';
+import { countsReadAt, draftKeyOf, freshHeld, HELD_BILLS_MAX, heldBillsKey, heldStamp, loadHeldBills, saveHeldBills } from '../../lib/held-bills';
 import { BUZZ, buzz, remember, remembered, setSoundOn, SOUND_EVENT, SOUND_KEY } from '../../lib/pay-feedback';
 import { nextSeedN, seedAfterScans, type SearchSeed } from './scan-seed';
 import { PaymentDone } from '../../components/PaymentDone';
@@ -95,7 +95,9 @@ import { hasLastWord, lostAfter, neverArrived, noAnswer, type LostSend, tillLett
 import { keep } from '../../lib/offline-bills';
 import { leaveTill, setNoAnswer } from '../../lib/no-internet';
 import { refreshWhenFree, markBillOnTill } from '../../lib/open-bill';
-import { ASK_AGAIN_MS, copyForTill, daysOver, lessSold, lessWaiting, pricesRead, SLOW_MS, tillOpen } from '../../lib/till-copy';
+import { ASK_AGAIN_MS, claimHeldBill, copyForTill, daysOver, dropHeldBill, expiredOnDay, hasCopy, heldKept, keepHeldBill, lessSold, lessWaiting, onCopy, pricesRead, SLOW_MS, tillOpen } from '../../lib/till-copy';
+import { QuickItemSheet, type QuickItemTyped } from './QuickItemSheet';
+import { heldFirst, HeldBillsSheet } from './HeldBillsSheet';
 import { OfflineTillBar, RefusedBillDialog } from '../../components/OfflineTillBar';
 import { useTillPerson } from '../../components/TillPerson';
 import { customerHash, rememberCustomer, signFor } from '../../lib/till-people';
@@ -490,8 +492,13 @@ export function PayFlow({
   const [offers, setOffers] = useState<Offer[]>([]);
   /** Owner, 2026-10-14 — the branch's shelf (migration 0115): the Products tab on the desk, a chip in the phone's sheet. */
   const [menuProducts, setProducts] = useState<Product[]>([]);
+  /** Jira GRW-804 (FR-3) — the shop's day now: a till selling from its copy judges "expired" by it, from the batches' dates (D7). */
+  const [shopDay, setShopDay] = useState(() => new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date()));
+  /** Jira GRW-804 (FR-1, FR-2) — when the counts on screen were read: the server's answer, or the copy's own time. */
+  const [stockAsOf, setStockAsOf] = useState<number | null>(null);
   /** Jira GRW-734 — the menu at the price this order pays: a table's area's own prices, else the menu (takeaway, delivery). */
-  const products = useMemo(() => withAreaPrices(menuProducts, atTable?.pricing), [menuProducts, atTable?.pricing]);
+  const pricedProducts = useMemo(() => withAreaPrices(menuProducts, atTable?.pricing), [menuProducts, atTable?.pricing]);
+  const products = useMemo(() => (pricedProducts.some((p) => p.batches || p.sizes?.some((z) => z.batches)) ? expiredOnDay(pricedProducts, shopDay) : pricedProducts), [pricedProducts, shopDay]);
   const [productsLoaded, setProductsLoaded] = useState(false);
   const [productsFailed, setProductsFailed] = useState(false);
   /** Jira GRW-712 — see `groupsOf`. */
@@ -644,6 +651,27 @@ export function PayFlow({
   /** QA 2026-12-29 — a payment that failed may be somebody else's, or one's own: who is still to pay is read again. */
   const [unpaidRead, setUnpaidRead] = useState(0);
   const online = useOnline();
+  /**
+   * Jira GRW-804 — a shop's till with no internet: from its copy, or with the page open and the line gone. Its counts are its own (FR-1), a
+   * tile at 0 says "as of" and may still be sold after one question (FR-2), and a code it does not know may be a quick item (FR-5).
+   */
+  const offlineNow = productsOnly && counted && (sellsFromCopy || !online);
+  // "9:10 am"; with its day when that was not today ("29 Dec, 9:10 am").
+  const asOfWords =
+    stockAsOf === null
+      ? ''
+      : new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', {
+          timeZone: timezone, hour: 'numeric', minute: '2-digit', hour12: true,
+          ...(new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(stockAsOf)) === shopDay ? {} : { day: 'numeric', month: 'short' }),
+        }).format(new Date(stockAsOf));
+  // FR-3 — the day moves on with no internet: past midnight a batch of yesterday's date is expired (D7). Checked each minute while offline.
+  useEffect(() => {
+    if (!offlineNow) return;
+    const tick = () => setShopDay(new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date()));
+    tick();
+    const id = window.setInterval(tick, 60_000);
+    return () => window.clearInterval(id);
+  }, [offlineNow, timezone]);
   useEffect(() => {
     if (online) setError((was) => (was === notKept ? null : was));
   }, [online, notKept]);
@@ -687,6 +715,7 @@ export function PayFlow({
       const copy = productsOnly && location ? await copyForTill(location) : null;
       if (!copy || gone || arrived) return Boolean(copy);
       setProducts(copy.products);
+      setStockAsOf(copy.at);
       setProductCategories(copy.categories);
       if (addonsOn) setAddonGroups(copy.addons);
       setProductsLoaded(true);
@@ -696,11 +725,14 @@ export function PayFlow({
     const slow = setTimeout(() => void fromCopy(), SLOW_MS);
     void api
       .products(location)
-      .then((rows) => {
+      .then(async (rows) => {
+        // Jira GRW-804 (FR-9) — the server's counts, less the bills that still wait here: a number never jumps up and down.
+        const shelf = location ? await lessWaiting(location, rows) : rows;
         if (!gone) {
           arrived = true;
           if (location) pricesRead(location);
-          setProducts(rows);
+          setProducts(shelf);
+          setStockAsOf(countsReadAt());
           setProductsLoaded(true);
           setSellsFromCopy(false);
         }
@@ -792,6 +824,7 @@ export function PayFlow({
           if (gone) return;
           pricesRead(location);
           setProducts(shelf);
+          setStockAsOf(countsReadAt());
           setProductCategories(categories);
           if (addons) setAddonGroups(addons);
           setSellsFromCopy(false);
@@ -988,7 +1021,8 @@ export function PayFlow({
       // Jira GRW-801 (BR-1) — with what each line was drawn at: the offers are worked out on it, and the bill's discount after them.
       products: grouped.map((p) => ({ productId: p.productId, qty: p.qty, paidMinor: p.paidMinor, ...(p.drawnMinor !== undefined ? { drawnMinor: p.drawnMinor } : {}) })),
       // Jira GRW-801 — each line's own GST rate, for the till's own figure (never sent): the shelf's, as the server reads it.
-      rates: grouped.map((p) => products.find((x) => x.id === p.productId)?.gstRateBp ?? null),
+      // Jira GRW-804 (FR-5) — a quick item's is the rate typed with it.
+      rates: grouped.map((p) => (p.quick ? p.quick.gstRateBp : (products.find((x) => x.id === p.productId)?.gstRateBp ?? null))),
       // Security review of GRW-801 (#4) — each line at its catalogue price, in the same order: an offer frees no more (never sent).
       lists: groupProductLines(lines, lines.map((l) => l.priceMinor)).map((p) => p.paidMinor),
       couponCode: withCoupon ? couponCode : null,
@@ -1129,7 +1163,8 @@ export function PayFlow({
     // A kitchen has no shelf to be out of: every dish in the category is offered, in the order the menu reads.
     // Owner, 2026-11-17 — every dish, not the first eight: a menu of nine left the ninth reachable only by typing its name,
     // and the laptop till already shows them all. A shop that counts its shelf keeps its eight quick tiles and Search.
-    const inStock = counted ? byCat.filter((p) => p.stock > 0 || productCountOf(p.id) > 0) : byCat;
+    // Jira GRW-804 (FR-2) — with no internet a count of 0 may be wrong: the tile stays, and says so.
+    const inStock = counted && !offlineNow ? byCat.filter((p) => p.stock > 0 || productCountOf(p.id) > 0) : byCat;
     const shown = counted ? (inStock.length > 0 ? inStock : byCat).slice(0, TILES) : [...byCat];
     const drawn = new Set(shown.map((p) => p.id));
     const byId = new Map(products.map((p) => [p.id, p]));
@@ -1141,7 +1176,7 @@ export function PayFlow({
       drawn.add(p.id);
     }
     return shown;
-  }, [productsOnly, products, productCategory, lines, counted]);
+  }, [productsOnly, products, productCategory, lines, counted, offlineNow]);
   /** Jira GRW-576 — a walk-in can buy a product alone; settling a booking or token still needs a service. */
   const hasService = (visit || token) ? lines.some((l) => !l.product) : lines.length > 0;
   const full = lines.length >= MAX_LINES;
@@ -1166,7 +1201,16 @@ export function PayFlow({
   };
   /** Owner, 2026-10-14 — a product on the bill: one line per unit, so "tap again for a second one" holds. */
   /** Retail QA, 25 Dec 2026 — says what it did, so a scan can beep for a line that went on and not for one refused. */
-  const addProduct = (p: Product, size?: TillSize, again?: Line, anyway = false): 'added' | 'refused' | 'asked' => {
+  /**
+   * Jira GRW-804 (FR-2) — with no internet a count at 0 may be wrong: "Growza shows none left. Is the piece in your hand?" A yes puts the piece
+   * on, marked counted by hand (the bill is flagged for the owner), and is not asked again for that product on this bill.
+   */
+  const [handAsk, setHandAsk] = useState<{ product: Product; size?: TillSize } | null>(null);
+  const [byHand, setByHand] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    if (lines.length === 0) setByHand((was) => (was.size === 0 ? was : new Set()));
+  }, [lines.length]);
+  const addProduct = (p: Product, size?: TillSize, again?: Line, anyway = false, inHand = false): 'added' | 'refused' | 'asked' => {
     // Jira GRW-712 FR-05 — "+" on a line with choices repeats exactly those choices.
     if (again?.product?.addons && again.product.addons.length > 0) {
       if (full) {
@@ -1195,12 +1239,18 @@ export function PayFlow({
         askExpiry(p.id, size.id);
         return 'refused';
       }
-      if (full || !canAddSize(size, productCountOf(p.id, size.id), counted)) {
+      // Jira GRW-804 (FR-2) — none left by this till's count, with no internet: asked once, then sold as counted by hand.
+      const handSize = !full && offlineNow && !canAddSize(size, productCountOf(p.id, size.id), counted);
+      if (handSize && !inHand && !byHand.has(expiryKey(p.id, size.id))) {
+        setHandAsk({ product: p, size });
+        return 'asked';
+      }
+      if (full || (!handSize && !canAddSize(size, productCountOf(p.id, size.id), counted))) {
         felt(BUZZ.tooMany);
         return 'refused';
       }
       felt(BUZZ.added);
-      setLines((prev) => [...prev, joinRow(prev, { serviceId: '', name: sizedName(p, size), priceMinor: sizePriceMinor(p, size), product: { id: p.id, variantId: size.id } })]);
+      setLines((prev) => [...prev, joinRow(prev, { serviceId: '', name: sizedName(p, size), priceMinor: sizePriceMinor(p, size), product: { id: p.id, variantId: size.id, ...(handSize ? { handCounted: true as const } : {}) } })]);
       setOverride(null);
       return 'added';
     }
@@ -1210,12 +1260,18 @@ export function PayFlow({
       askExpiry(p.id, null);
       return 'refused';
     }
-    if (full || (counted && (p.stock <= 0 || productCountOf(p.id) >= p.stock))) {
+    const noneLeft = counted && (p.stock <= 0 || productCountOf(p.id) >= p.stock);
+    const handPlain = !full && offlineNow && noneLeft;
+    if (handPlain && !inHand && !byHand.has(expiryKey(p.id))) {
+      setHandAsk({ product: p });
+      return 'asked';
+    }
+    if (full || (noneLeft && !handPlain)) {
       felt(BUZZ.tooMany);
       return 'refused';
     }
     felt(BUZZ.added);
-    setLines((prev) => [...prev, joinRow(prev, { serviceId: '', name: p.name, priceMinor: Number(p.priceMinor ?? 0), product: { id: p.id } })]);
+    setLines((prev) => [...prev, joinRow(prev, { serviceId: '', name: p.name, priceMinor: Number(p.priceMinor ?? 0), product: { id: p.id, ...(handPlain ? { handCounted: true as const } : {}) } })]);
     setOverride(null);
     return 'added';
   };
@@ -1246,7 +1302,7 @@ export function PayFlow({
   };
   const noteOnLine = (key: string): ReactNode => {
     const hit = expiryNotes.find((n) => n.note.key === key);
-    return hit ? <ExpiryNote note={hit.note} canSell={canSellExpired} onSellAnyway={sellExpiredAnyway} /> : null;
+    return hit ? <ExpiryNote note={hit.note} canSell={canSellExpired} onSellAnyway={sellExpiredAnyway} offline={offlineNow} /> : null;
   };
   /** The messages for products not on the bill (none in date at all), or all of them where the bill is not on screen (a phone). */
   const expiryBlock = (all: boolean): ReactNode => {
@@ -1256,7 +1312,7 @@ export function PayFlow({
     return shown.length > 0 ? (
       <div className={`exp-till-notes${all ? ' is-pinned' : ''}`}>
         {shown.map((n) => (
-          <ExpiryNote key={n.note.key} note={n.note} name={n.name} canSell={canSellExpired} onSellAnyway={sellExpiredAnyway} />
+          <ExpiryNote key={n.note.key} note={n.note} name={n.name} canSell={canSellExpired} onSellAnyway={sellExpiredAnyway} offline={offlineNow} />
         ))}
       </div>
     ) : null;
@@ -1285,6 +1341,9 @@ export function PayFlow({
    * rather than doing nothing, because a silent miss at the counter reads as "the scanner is broken".
    */
   const [scanNote, setScanNote] = useState<string | null>(null);
+  /** Jira GRW-804 (FR-5) — the code this phone did not know, offered as a quick item; and the sheet that sells it. */
+  const [quickAsk, setQuickAsk] = useState<{ code: string } | null>(null);
+  const [quickFor, setQuickFor] = useState<string | null>(null);
   const [queuedBanner, setQueuedBanner] = useState<{
     tokenNo: number | null;
     amountMinor: number;
@@ -1311,6 +1370,16 @@ export function PayFlow({
   /** Bumped to close the till's camera from outside it: a queued scan that opened a size sheet. */
   const [cameraCloseN, setCameraCloseN] = useState(0);
   const [cameraLast, setCameraLast] = useState<{ productId: string; variantId?: string; name: string } | { note: string } | null>(null);
+  /**
+   * Blind QA (F4) — a code typed in the search (or a scanner typing into it), or a tap, for a product with none left: refused without a
+   * word, the box emptied. Online it now says "None left of …"; with no internet the till asks whether the piece is in the hand (FR-2).
+   */
+  const addSaying = (p: Product, size?: TillSize) => {
+    const did = addProduct(p, size);
+    if (did !== 'refused' || offlineNow || full || !counted) return;
+    const none = size ? !canAddSize(size, productCountOf(p.id, size.id), counted) : p.stock <= 0 || productCountOf(p.id) >= p.stock;
+    if (none) setScanNote(t('desk.noneLeftOf', { name: size ? sizedName(p, size) : p.name }));
+  };
   const scanWords = (p: ScanProblem) => (p.kind === 'miss' ? t('desk.scanMiss', { code: p.code }) : p.kind === 'stock' ? t('desk.scanNoStock', { name: p.name }) : t('desk.scanFull'));
   /** One scan or a queue of them: each that can go on does, and the last that cannot is said out loud. */
   /**
@@ -1318,11 +1387,16 @@ export function PayFlow({
    * answer for a scanner — the code put in the search, the products panel opened — would only wait behind the sheet.
    */
   const onScans = (codes: readonly string[], fromCamera = false): 'close' | undefined => {
-    const { add, problem } = planScans(codes, products, productCountOf, lines.length, MAX_LINES, counted);
+    // Jira GRW-804 (FR-2) — with no internet a code at 0 left still reaches the bill, which asks "Is the piece in your hand?".
+    const { add, problem } = planScans(codes, products, productCountOf, lines.length, MAX_LINES, counted && !offlineNow);
     // addProduct would refuse these quietly; a scan has no tile to show why, so it says.
     if (problem) felt(BUZZ.tooMany);
-    setScanNote(problem ? scanWords(problem) : null);
-    if (problem?.kind === 'miss' && !wide && !fromCamera) setMenuOpen(true);
+    // Jira GRW-804 (FR-5) — a code this phone does not know, with no internet to ask: offered as a quick item, and the camera gives way to it.
+    // Review C4 — as the server keeps a code (`quickBarcode`): one with nothing left of it is not offered.
+    const quickCode = offlineNow && problem?.kind === 'miss' ? quickBarcode(problem.code) : null;
+    setQuickAsk(quickCode !== null ? { code: quickCode } : add.length > 0 ? null : quickAsk);
+    setScanNote(problem && quickCode === null ? scanWords(problem) : null);
+    if (problem?.kind === 'miss' && !wide && !fromCamera && quickCode === null) setMenuOpen(true);
     let landed: ScanAddLike | null = null;
     let refused = Boolean(problem);
     let asked = false;
@@ -1337,11 +1411,11 @@ export function PayFlow({
     }
     // A missed code goes in the box; a good scan after it empties the box again (blind QA: it kept the grid empty).
     const seedN = nextSeedN();
-    setSearchSeed((prev) => seedAfterScans(prev, problem?.kind === 'miss' && !fromCamera ? problem.code : null, landed !== null, seedN));
+    setSearchSeed((prev) => seedAfterScans(prev, problem?.kind === 'miss' && !fromCamera && quickCode === null ? problem.code : null, landed !== null, seedN));
     // Retail QA, 25 Dec 2026 — heard and seen: a beep and the product onto the bill, or the low tone for one that could not go on.
     const tone = toneFor(refused, landed !== null);
     if (sound && tone) scanTone(tone);
-    const camera = cameraAfterScan({ asked, problem: Boolean(problem), landed: landed !== null, refused: refusedName !== null });
+    const camera = quickCode !== null ? 'close' : cameraAfterScan({ asked, problem: Boolean(problem), landed: landed !== null, refused: refusedName !== null });
     if (camera === 'problem' && problem) setCameraLast({ note: scanWords(problem) });
     else if (camera === 'added' && landed)
       setCameraLast({ productId: landed.product.id, variantId: landed.size?.id, name: landed.size ? sizedName(landed.product, landed.size) : landed.product.name });
@@ -1479,13 +1553,57 @@ export function PayFlow({
   const heldKeyOf = (at: string | null) => heldBillsKey(at, productsOnly ? (session?.phone ?? null) : `${session?.phone ?? 'anyone'}.services`);
   const heldKey = heldKeyOf(location);
   const [heldBills, setHeldBillsState] = useState<HeldBill[]>([]);
+  /**
+   * Jira GRW-804 (FR-7) — a shop's held bills are kept beside the till's copy too: the tab's list is gone when the phone restarts, and with
+   * no internet the till is opened again from the icon. 24 hours, at most 20, as the tab's; gone with the copy at sign-out.
+   * Review C3 — bill by bill (`keepHeldBill`, `dropHeldBill`), never the whole list: two tabs of the till each add and take away their own.
+   */
+  const holdKept = (key: string | null, bills: readonly HeldBill[], had: readonly HeldBill[]) => {
+    saveHeldBills(key, bills);
+    if (!productsOnly || !key) return;
+    const [was, now] = [new Set(had.map((h) => h.id)), new Set(bills.map((h) => h.id))];
+    for (const h of bills) if (!was.has(h.id)) void keepHeldBill(key, h);
+    for (const h of had) if (!now.has(h.id)) void dropHeldBill(key, h.id);
+  };
+  /** Review C3 — a held bill another tab resumed first: said once, where the held bills are. */
+  const [heldTaken, setHeldTaken] = useState(false);
   useEffect(() => {
     setHeldBillsState(loadHeldBills<HeldBill>(heldKey));
-  }, [heldKey]);
+    if (!productsOnly || !heldKey) return;
+    let gone = false;
+    // Review C3 — the tab's list and the copy's rows as one: what another tab held comes in, what another tab took off hold goes.
+    const sync = () =>
+      void heldKept<HeldBill>(heldKey).then((kept) => {
+        if (gone || !kept) return;
+        const here = loadHeldBills<HeldBill>(heldKey);
+        const ids = new Set(here.map((h) => h.id));
+        const both = freshHeld<HeldBill>([...here.filter((h) => !kept.gone.has(h.id)), ...kept.bills.filter((b) => !ids.has(b.id))].sort((a, b) => b.heldAt - a.heldAt));
+        saveHeldBills(heldKey, both);
+        setHeldBillsState(both);
+        // One the copy never got (it could not be written then) is written now.
+        for (const h of both) if (!kept.bills.some((b) => b.id === h.id)) void keepHeldBill(heldKey, h);
+      });
+    sync();
+    const shown = () => {
+      if (document.visibilityState === 'visible') sync();
+    };
+    window.addEventListener('focus', sync);
+    document.addEventListener('visibilitychange', shown);
+    // Blind QA (F1) — the copy made after bills were held starts empty: they are written again under it, so a new tab has them.
+    const offCopy = onCopy(() => {
+      if (hasCopy()) sync();
+    });
+    return () => {
+      gone = true;
+      offCopy();
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', shown);
+    };
+  }, [heldKey, productsOnly]);
   const setHeldBills = (next: (prev: HeldBill[]) => HeldBill[]) =>
     setHeldBillsState((prev) => {
       const out = next(prev);
-      saveHeldBills(heldKey, out);
+      holdKept(heldKey, out, prev);
       return out;
     });
   /** This bill may be saved, and leaving puts it on Hold (`parkLost`): the server has not had the last word, and there is a person to hold it for. */
@@ -1503,7 +1621,8 @@ export function PayFlow({
   /** The server has answered this key: the bill is not one to send again, wherever it waits. */
   const answeredKey = useRef<string | null>(null);
   const dropHeld = (key: string) => {
-    saveHeldBills(heldKey, loadHeldBills<HeldBill>(heldKey).filter((h) => h.key !== key));
+    const was = loadHeldBills<HeldBill>(heldKey);
+    holdKept(heldKey, was.filter((h) => h.key !== key), was);
     setHeldBillsState((prev) => prev.filter((h) => h.key !== key));
   };
   /*
@@ -1521,7 +1640,7 @@ export function PayFlow({
       if (addingTo || sale || lines.length === 0 || answeredKey.current === attemptKey || !(willHold || sending)) return;
       const kept = loadHeldBills<HeldBill>(at);
       if (kept.some((h) => h.key === attemptKey)) return;
-      saveHeldBills(at, [{ ...heldNow(true), lost: lostWords ?? (refused ? undefined : visit ? 'noAnswerVisit' : atTable ? 'noAnswerTable' : 'noAnswer') }, ...kept]);
+      holdKept(at, [{ ...heldNow(true), lost: lostWords ?? (refused ? undefined : visit ? 'noAnswerVisit' : atTable ? 'noAnswerTable' : 'noAnswer') }, ...kept], kept);
     };
   });
   useEffect(() => {
@@ -1532,8 +1651,15 @@ export function PayFlow({
       park();
     };
   }, []);
-  const holdBill = () => {
-    if (saving || lines.length === 0) return;
+  /** `full`: refused at 20, said in words, and the bill stays on the till; `no`: nothing to hold now (a send on its way, no lines). */
+  const holdBill = (): 'held' | 'full' | 'no' => {
+    if (saving || lines.length === 0) return 'no';
+    // Blind QA (F2) — 20 at most: a 21st was taken, and the oldest fell off the end of the list without a word.
+    if (heldBills.length >= HELD_BILLS_MAX) {
+      felt(BUZZ.tooMany);
+      setError(t('desk.heldFull', { max: HELD_BILLS_MAX }));
+      return 'full';
+    }
     setHeldBills((prev) => [heldNow(), ...prev]);
     setAttemptKey(newAttemptKey());
     setVisit(undefined);
@@ -1548,11 +1674,40 @@ export function PayFlow({
     clearSplit();
     setMissing(null);
     setError(null);
+    return 'held';
   };
   /** The bill on the till that came from Hold, by its key: answered as saved before, it is not the sale of whoever stands here now. */
   const resumedKey = useRef<string | null>(null);
   /** The bill on the till now, for a page that comes back (FR-7, below). */
   type DraftBill = HeldBill & { discountPct: number | null; firstWay: typeof firstWay; mode: PaymentMode | null; sellAnyway: string[] };
+  /** Review C3 — Resume of a shop's held bill: taken off hold first, in one go, so two tabs cannot both resume it. */
+  const takeHeldBill = (id: string) => {
+    if (saving) return;
+    setHeldTaken(false);
+    if (!productsOnly || !heldKey) return resumeHeldBill(id);
+    const at = heldKey;
+    void claimHeldBill(id).then((got) => {
+      if (got !== 'gone') return resumeHeldBill(id);
+      saveHeldBills(at, loadHeldBills<HeldBill>(at).filter((h) => h.id !== id));
+      setHeldBillsState((prev) => prev.filter((h) => h.id !== id));
+      setHeldTaken(true);
+    });
+  };
+  /** Blind QA (F3) — Resume with a bill on the till did it without a word: asked first, "Hold this bill and open the held one?". */
+  const [swapAsk, setSwapAsk] = useState<string | null>(null);
+  /** Blind QA (Q2) — the held bills to pick from: Resume always took the newest, of up to 20. */
+  const [heldListOpen, setHeldListOpen] = useState(false);
+  const askResume = (id: string) => {
+    if (saving) return;
+    setHeldListOpen(false);
+    if (lines.length > 0) return setSwapAsk(id);
+    takeHeldBill(id);
+  };
+  /** One held bill opens at once; more open the list. */
+  const openHeld = () => {
+    if (heldBills.length > 1) setHeldListOpen(true);
+    else if (heldBills[0]) askResume(heldBills[0].id);
+  };
   const resumeHeldBill = (id: string, draft?: DraftBill) => {
     if (saving) return;
     const found = draft ?? heldBills.find((h) => h.id === id);
@@ -1865,7 +2020,8 @@ export function PayFlow({
       const items = receiptItems(
         productLines.map((p, i) => {
           const key = productLineKey(p.productId, p.variantId, p.addons);
-          const { name, size } = splitSized(lines.find((l) => lineKey(l) === key)?.name ?? '', Boolean(p.variantId));
+          // Jira GRW-804 (FR-5) — a quick item is said by what was typed.
+          const { name, size } = p.quick ? { name: p.quick.name, size: null } : splitSized(lines.find((l) => lineKey(l) === key)?.name ?? '', Boolean(p.variantId));
           return { name, size, hsn: products.find((x) => x.id === p.productId)?.hsn ?? null, qty: p.qty, eachMinor: rung.lines[i]!.eachMinor, amountMinor: rung.lines[i]!.amountMinor };
         }),
         figure,
@@ -2032,7 +2188,7 @@ export function PayFlow({
                 day: new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(takenAt),
                 lines: productLines.map((p, i) => {
                   const key = productLineKey(p.productId, p.variantId, p.addons);
-                  const { name, size } = splitSized(lines.find((l) => lineKey(l) === key)?.name ?? '', Boolean(p.variantId));
+                  const { name, size } = p.quick ? { name: p.quick.name, size: null } : splitSized(lines.find((l) => lineKey(l) === key)?.name ?? '', Boolean(p.variantId));
                   return {
                     productId: p.productId, ...(p.variantId ? { variantId: p.variantId } : {}), ...(p.addons ? { addons: p.addons } : {}), name, ...(size ? { size } : {}),
                     qty: p.qty, listMinor: p.drawnMinor ?? p.paidMinor, paidMinor: p.paidMinor,
@@ -2678,7 +2834,7 @@ export function PayFlow({
         // Nothing to hold while adding to a waiting order: Stop is how to leave it.
         if (addingTo) return;
         if (lines.length > 0) holdBill();
-        else if (heldBills.length > 0) resumeHeldBill(heldBills[0]!.id);
+        else if (heldBills.length > 0) openHeld();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -2708,7 +2864,9 @@ export function PayFlow({
     }
     // Jira GRW-800 (FR-6) — with no internet the other page cannot come: asked first, and then the rest of this.
     if (step === 'what' && asked !== true) return leaveTill(() => leave(true));
-    if (productsOnly && !addingTo && step === 'what' && lines.length > 0) holdBill();
+    // Blind QA (F2) — Hold full: the bill stays, and so does the till, with the words why. Code review — only then: while a send is on its
+    // way Back leaves as before, and the bill is held as the page goes (`parkLost`).
+    if (productsOnly && !addingTo && step === 'what' && lines.length > 0 && holdBill() === 'full') return;
     if (backTo) {
       router.push(backTo);
       return;
@@ -2821,22 +2979,122 @@ export function PayFlow({
   const waitingGone = tokenGone && !lostWords;
   /** The bills on Hold: in the wide till's panel, and on a phone, where a lost bill also waits (QA 2026-12-29). */
   const heldStrip =
-    !addingTo && !visit && !token && heldBills.length > 0 ? (
+    !addingTo && !visit && !token && heldBills.length === 0 && heldTaken ? (
+      <div className="pos-held-strip" role="status">
+        <span className="pos-held-label pos-held-taken">{t('desk.heldTaken')}</span>
+      </div>
+    ) : !addingTo && !visit && !token && heldBills.length > 0 ? (
       <div className="pos-held-strip" role="status">
         <span className="pos-held-label">
           {t('desk.heldBills', { count: heldBills.length })}
           {heldAs(heldBills[0]) ? <span className="pos-held-lost">{t(heldAs(heldBills[0]) === 'noAnswerTable' ? 'desk.heldSent' : 'desk.heldSaved')}</span> : null}
+          {heldTaken ? <span className="pos-held-lost pos-held-taken">{t('desk.heldTaken')}</span> : null}
         </span>
         <div className="pos-held-actions">
-          <button type="button" className="pos-bill-action pos-bill-resume" onClick={() => resumeHeldBill(heldBills[0]!.id)} disabled={saving !== null}>
-            {t('desk.resumeBill')} {productsOnly ? <kbd>F9</kbd> : null}
+          <button type="button" className="pos-bill-action pos-bill-resume" onClick={openHeld} disabled={saving !== null}>
+            {t(heldBills.length > 1 ? 'desk.pickHeld' : 'desk.resumeBill')} {productsOnly ? <kbd>F9</kbd> : null}
           </button>
-          <button type="button" className="pos-bill-action pos-bill-discard" onClick={() => discardHeldBill(heldBills[0]!.id)}>
-            {t('desk.discardHeld')}
-          </button>
+          {heldBills.length > 1 ? null : (
+            <button type="button" className="pos-bill-action pos-bill-discard" onClick={() => discardHeldBill(heldBills[0]!.id)}>
+              {t('desk.discardHeld')}
+            </button>
+          )}
         </div>
       </div>
     ) : null;
+  /** Jira GRW-804 (FR-5) — the sheet's pieces go on as one row of their own, each at the typed price; the code goes with it. */
+  const addQuick = (item: QuickItemTyped) => {
+    const room = Math.max(0, MAX_LINES - lines.length);
+    if (room < item.pieces) {
+      felt(BUZZ.tooMany);
+      setScanNote(t('desk.scanFull'));
+      return;
+    }
+    const id = `${QUICK_PREFIX}${crypto.randomUUID()}`;
+    const line: Line = { serviceId: '', name: item.name, priceMinor: item.priceMinor, product: { id, quick: { name: item.name, gstRateBp: item.gstRateBp, barcode: item.barcode } } };
+    felt(BUZZ.added);
+    setLines((prev) => [...prev, ...Array.from({ length: item.pieces }, () => joinRow(prev, line))]);
+    setOverride(null);
+    setQuickFor(null);
+    setQuickAsk(null);
+  };
+  /** The shop's most used GST rate: what a quick item starts at. 18% when none is set. */
+  const usualRateBp = useMemo(() => {
+    const n = new Map<number, number>();
+    for (const p of products) if (typeof p.gstRateBp === 'number') n.set(p.gstRateBp, (n.get(p.gstRateBp) ?? 0) + 1);
+    return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 1800;
+  }, [products]);
+  const quickStrip =
+    quickAsk && offlineNow ? (
+      <div className="pf-quick-ask" role="status">
+        <span className="pf-quick-ask-words">{t('quickItem.ask', { code: quickAsk.code })}</span>
+        <span className="pf-quick-ask-actions">
+          <button type="button" className="btn btn-primary" onClick={() => setQuickFor(quickAsk.code)} disabled={full}>
+            {t('quickItem.offer')}
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => setQuickAsk(null)}>
+            {t('quickItem.notNow')}
+          </button>
+        </span>
+      </div>
+    ) : null;
+  const shopDialogs = (
+    <>
+      {handAsk ? (
+        <ConfirmDialog
+          title={t('byHand.title')}
+          body={t('byHand.body')}
+          detail={t('byHand.detail', { time: asOfWords })}
+          confirmLabel={t('byHand.yes')}
+          cancelLabel={t('byHand.no')}
+          onConfirm={() => {
+            const { product, size } = handAsk;
+            setByHand((was) => new Set([...was, expiryKey(product.id, size?.id)]));
+            setHandAsk(null);
+            addProduct(product, size, undefined, false, true);
+          }}
+          onCancel={() => setHandAsk(null)}
+        />
+      ) : null}
+      {swapAsk ? (
+        <ConfirmDialog
+          title={t('desk.heldSwapTitle')}
+          body={t('desk.heldSwapBody')}
+          confirmLabel={t('desk.heldSwapYes')}
+          cancelLabel={t('desk.heldSwapNo')}
+          onConfirm={() => {
+            const id = swapAsk;
+            setSwapAsk(null);
+            takeHeldBill(id);
+          }}
+          onCancel={() => setSwapAsk(null)}
+        />
+      ) : null}
+      {heldListOpen && heldBills.length > 0 && !discarding ? (
+        <HeldBillsSheet
+          rows={heldBills.map((h) => {
+            const name = h.client.kind === 'existing' ? (h.client.name ?? (h.client.phone ? displayPhone(h.client.phone) : null)) : h.client.kind === 'named' ? h.client.name || null : null;
+            const first = heldFirst(h.lines);
+            const row = first.qty > 1 ? t('desk.heldOneLine', { name: first.name, qty: first.qty }) : first.name;
+            const warn = heldAs(h);
+            return {
+              id: h.id,
+              who: name ?? (first.more > 0 ? t('desk.heldFirstItem', { name: row, more: first.more }) : row),
+              total: money(h.override ?? h.lines.reduce((sum, l) => sum + lineMinor(l), 0)),
+              heldAt: savedAtWords(new Date(h.heldAt).toISOString()),
+              ...(warn ? { warn: t(warn === 'noAnswerTable' ? 'desk.heldSent' : 'desk.heldSaved') } : {}),
+            };
+          })}
+          onResume={askResume}
+          onDiscard={(id) => discardHeldBill(id)}
+          onClose={() => setHeldListOpen(false)}
+        />
+      ) : null}
+      {quickFor !== null ? (
+        <QuickItemSheet barcode={quickFor} rateBp={usualRateBp} maxPieces={Math.min(999, Math.max(1, MAX_LINES - lines.length))} onDone={addQuick} onClose={() => setQuickFor(null)} />
+      ) : null}
+    </>
+  );
   const discardDialog = discarding ? (
     <ConfirmDialog
       title={t('desk.heldDiscardTitle')}
@@ -3805,6 +4063,7 @@ export function PayFlow({
           </header>
         )}
         {scanNote ? <div role="status" className="pf-error">{scanNote}</div> : null}
+        {quickStrip}
         {/* Jira GRW-785 — a product with nothing in date is not on the bill to say it under: said here. */}
         {expiryBlock(false)}
         {addingBanner}
@@ -3899,7 +4158,7 @@ export function PayFlow({
               onPickPackage={pickPackage}
               products={products}
               productCountOf={productCountOf}
-              onMoreProduct={addProduct}
+              onMoreProduct={addSaying}
               onLessProduct={(id) => oneLess(`p:${id}`)}
               initialTab={initialTab}
               productsOnly={productsOnly}
@@ -3909,6 +4168,7 @@ export function PayFlow({
               cameraStatus={cameraStatus}
               onCameraOpen={() => setCameraLast(null)}
               cameraCloseN={cameraCloseN}
+              asOf={offlineNow ? asOfWords || null : null}
               categoryBar={
                 productsOnly ? (
                   <DeskProductCategories
@@ -3980,6 +4240,7 @@ export function PayFlow({
                 onClearLine={clearLine}
                 onEditPrice={openRowKeypad}
                 noteFor={noteOnLine}
+                offline={offlineNow}
               />
             ) : (
               <BillRows
@@ -4084,6 +4345,7 @@ export function PayFlow({
         {dialog}
         {discardDialog}
         {twinDialog}
+        {shopDialogs}
         {choosing !== null && products.some((p) => p.id === choosing) ? (
           <ChoiceSheet
             product={products.find((p) => p.id === choosing)!}
@@ -4095,6 +4357,7 @@ export function PayFlow({
         {sizing !== null && products.some((p) => p.id === sizing) ? (
           <SizeSheet
             counted={counted}
+            asOf={offlineNow ? asOfWords || null : null}
             product={products.find((p) => p.id === sizing)!}
             onBill={(variantId) => productCountOf(sizing, variantId)}
             full={full}
@@ -4185,6 +4448,7 @@ export function PayFlow({
             </header>
           )}
           {scanNote ? <div role="status" className="pf-error">{scanNote}</div> : null}
+        {quickStrip}
           {/* Jira GRW-785 — on a phone the bill is behind a tap: every expiry message is said here, by the tiles. */}
           {expiryBlock(true)}
           {addingBanner}
@@ -4261,6 +4525,7 @@ export function PayFlow({
       {heldStrip}
       {discardDialog}
       {twinDialog}
+      {shopDialogs}
       {addingTo ? null : typesHere ? (
         <>
           {typeRow}
@@ -4403,7 +4668,13 @@ export function PayFlow({
                     <span className="pf-tile-price">
                       {money(price)}
                       {/* How many are left is a count; a kitchen's tile is the dish and its price, and nothing else. */}
-                      {counted ? <span className={`pf-tile-mins ${p.stock <= 0 ? 'pf-tile-out' : ''}`}>{p.stock <= 0 ? t('outOfStock') : t('left', { n: leftToSell(p, null, (k) => sellAnyway.has(k)) })}</span> : null}
+                      {counted ? (
+                        <span className={`pf-tile-mins ${p.stock <= 0 ? 'pf-tile-out' : ''}`}>
+                          {p.stock <= 0 && !offlineNow ? t('outOfStock') : t('left', { n: leftToSell(p, null, (k) => sellAnyway.has(k)) })}
+                          {/* Jira GRW-804 (FR-2) — "0 left (as of 9:10 am)": the count is the till's own while there is no internet. */}
+                          {offlineNow && p.stock <= 0 && asOfWords ? <span className="pf-tile-asof">{t('asOf', { time: asOfWords })}</span> : null}
+                        </span>
+                      ) : null}
                     </span>
                   </button>
                   {count > 0 && hasSizes(p) ? (
@@ -4520,6 +4791,12 @@ export function PayFlow({
         >
           <strong className="pf-total-figure">{money(dueMinor)}</strong>
         </button>
+        {/* Blind QA (F3) — a phone had no Hold at all (F9 only, which a phone has not got): here, beside Next, as the wide till's is beside Clear all. */}
+        {productsOnly && !addingTo && lines.length > 0 ? (
+          <button type="button" className="pf-tray-hold" onClick={() => void holdBill()} disabled={saving !== null}>
+            {t('desk.holdBill')}
+          </button>
+        ) : null}
         {/*
           Two things stop Next, and each says which (owner, 2026-10-10). `aria-disabled` rather than `disabled`:
           a button that cannot answer teaches nothing, and "nothing happened" is the worst state on this screen.
@@ -4582,6 +4859,7 @@ export function PayFlow({
       {sizing !== null && products.some((p) => p.id === sizing) ? (
         <SizeSheet
           counted={counted}
+          asOf={offlineNow ? asOfWords || null : null}
           product={products.find((p) => p.id === sizing)!}
           onBill={(variantId) => productCountOf(sizing, variantId)}
           full={full}
@@ -4601,7 +4879,7 @@ export function PayFlow({
           products={products}
           productCounts={new Map(products.map((p) => [p.id, productCountOf(p.id)]))}
           onPickProduct={(p, size) => {
-            addProduct(p, size);
+            addSaying(p, size);
             setMenuOpen(false);
             setSearchSeed(null);
           }}

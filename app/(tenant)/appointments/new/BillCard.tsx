@@ -6,7 +6,7 @@ import { formatMoney } from '../../lib/api';
 import { useNewVisitCopy } from '../../lib/use-copy';
 import { useDialog } from '../../../shared/a11y/useDialog';
 import { IconMinus } from '../../components/icons';
-import { productLineKey } from '../../lib/till-sizes';
+import { productLineKey, type QuickItem } from '../../lib/till-sizes';
 import { useScrimDismiss } from '../../../shared/a11y/scrim-dismiss';
 
 /** One line of the bill: one leg of the visit, as `POST /counter-sales` takes them. */
@@ -29,7 +29,11 @@ export interface BillLine {
    */
   /** Jira GRW-599 — `variantId` when the line is one size of a product that has sizes: the count and the bill line are that size's. */
   /** Jira GRW-712 — `addons`: the add-on options chosen; the line's name and price already include them. */
-  product?: { id: string; variantId?: string; addons?: string[] };
+  /**
+   * Jira GRW-804 — `handCounted`: with no internet the till showed none left and the cashier said the piece was in their hand (FR-2).
+   * `quick`: a barcode the till did not know, sold by what was typed (FR-5); its `id` is the row's own (`quick-…`).
+   */
+  product?: { id: string; variantId?: string; addons?: string[]; handCounted?: true; quick?: QuickItem };
 }
 
 /** The bill row's key: a service id, a package id, or `p:` + a product id. */
