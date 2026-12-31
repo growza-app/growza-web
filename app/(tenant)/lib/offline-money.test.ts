@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { couponCodeHash, type TillMoneyRules } from '@growza-app/shared';
+import { couponCodeHash, type TillMoneyRules } from './money';
 import { localiseApiMessage } from './api-messages';
 import { COUPON_NEEDS_INTERNET, localQuote, sameQuote } from './offline-money';
 

@@ -1,5 +1,5 @@
 import { DateTime } from 'luxon';
-import { workOutFromCopy, type OfflineCouponNo, type TillMoneyRules } from '@growza-app/shared';
+import { workOutFromCopy, type OfflineCouponNo, type TillMoneyRules } from './money';
 import type { BillOffersQuote } from './api-types';
 
 /**

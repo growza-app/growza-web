@@ -1,4 +1,4 @@
-import { isFreeBill as sharedIsFreeBill } from '@growza-app/shared';
+import { isFreeBill as sharedIsFreeBill } from '../../lib/money';
 
 /**
  * Owner, 2026-11-15 — a discount on the whole bill, as a percentage or an amount, for every business's till.

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { TillMoneyRules } from '@growza-app/shared';
+import type { TillMoneyRules } from './money';
 import { api, type BillOffersQuote } from './api';
 import { rememberGst } from './gst-on-top';
 import { localQuote, sameQuote, takenOf, type LocalQuote } from './offline-money';

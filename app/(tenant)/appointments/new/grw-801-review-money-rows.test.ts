@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { MONEY_RULES_VERSION, type TillMoneyRules } from '@growza-app/shared';
+import { MONEY_RULES_VERSION, type TillMoneyRules } from '../../lib/money';
 import { taxInsideOfLines } from '../../lib/bill-number';
 import { localQuote, takenOf } from '../../lib/offline-money';
 import { totalForDue } from './paid-amount';

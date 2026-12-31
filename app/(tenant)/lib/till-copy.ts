@@ -1,5 +1,5 @@
 import type { SessionInfo } from '../components/SessionProvider';
-import type { TillMoneyRules } from '@growza-app/shared';
+import type { TillMoneyRules } from './money';
 import { api, ApiError, type TillPack } from './api';
 import type { AddonGroup, Me, Product, ProductCategory } from './api-types';
 import { areasOf } from './areas';
