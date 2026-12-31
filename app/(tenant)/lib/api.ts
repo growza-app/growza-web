@@ -637,6 +637,12 @@ export function countFilters(filters: ReportFilters): number {
 }
 
 const post = <T>(path: string, body: unknown) => send<T>('POST', path, body);
+/** Jira GRW-803 — what a till checks a typed PIN against: the slow hash of it, bound to this person and this device (`till-people.ts`). */
+export interface TillPinCheck {
+  salt: string;
+  iterations: number;
+  check: string;
+}
 /** A sale or a payment: the till stops waiting after `ANSWER_LIMIT_MS`. */
 const postInTime = <T>(path: string, body: unknown, quiet = false) => withinAnswerLimit((signal) => send<T>('POST', path, body, { signal, quiet }));
 const patch = <T>(path: string, body: unknown) => send<T>('PATCH', path, body);
@@ -2201,6 +2207,11 @@ export const api = {
     post<{ removedAt: string; removedBy: string | null; was?: HeldBill }>(`/api/v1/offline/not-saved/${key}/remove`, input),
   /** Jira GRW-716 — this till's letter at its branch, so it can keep billing if the internet drops. */
   registerTill: (location: string, deviceKey: string) => post<{ letter: string }>('/api/v1/till-devices', { location, deviceKey }),
+  /** Jira GRW-803 — this person's key on this device (its public half), answered with their PIN check here and the business's seal key. */
+  tillKey: (deviceKey: string, publicKey: { kty: 'EC'; crv: 'P-256'; x: string; y: string }) =>
+    post<{ name: string | null; pin: TillPinCheck | null; sealKey: string }>('/api/v1/me/till-key', { deviceKey, publicKey }),
+  /** Jira GRW-803 (FR-6) — the person's own till PIN; with `deviceKey`, this device's check of it at once. */
+  setTillPin: (pin: string, deviceKey: string | null) => put<{ set: true; pin?: TillPinCheck }>('/api/v1/me/till-pin', { pin, ...(deviceKey ? { deviceKey } : {}) }),
   /** Jira GRW-799 (FR-1) — what this till still holds. By itself, so signed out takes nobody away. `last`: the page is being closed. */
   /** Jira GRW-800 — what a till keeps to sell with no internet: everything, or what changed after the `version` it has. */
   tillPack: (location: string, since?: string) => getQuietly<TillPack>(`/api/v1/till-pack?locationId=${encodeURIComponent(location)}${since ? `&since=${encodeURIComponent(since)}` : ''}`),

@@ -22,7 +22,9 @@ export interface Sender {
   heldTo: string | null;
 }
 /** Of this business, and not of a branch this member does not work at. */
-export const maySend = (bill: { tenantId?: string | null; branch: string }, who: Sender): boolean => ofBusiness(bill, who) && (who.heldTo === null || bill.branch === who.heldTo);
+// Jira GRW-803 — a bill whose customer is closed after a sign-out waits until it is opened again (`till-people.ts`).
+export const maySend = (bill: { tenantId?: string | null; branch: string; sealed?: true }, who: Sender): boolean =>
+  !bill.sealed && ofBusiness(bill, who) && (who.heldTo === null || bill.branch === who.heldTo);
 
 /** FR-3 — a bill the server fails on waits this long, longer each time. */
 export const RETRY_MS = [10_000, 30_000, 2 * 60_000, 10 * 60_000, 30 * 60_000];

@@ -3,6 +3,7 @@ import { forgetBackground } from './offline-bills';
 import { SIGN_IN_PATH } from './session-policy';
 import { oweSignOut, sendAndLeave } from './sign-out-owed';
 import { endCopy } from './till-copy';
+import { forgetOnSignOut } from './till-people';
 
 /** Review, 2026-12-29 — what a screen still has on its way (To buy's numbers): waited for before the session ends, a few seconds at most. */
 export const beforeSignOut = new Set<() => Promise<unknown>>();
@@ -29,9 +30,11 @@ export async function signOut(): Promise<void> {
   stopHolding(); // before the clear below: the page parks an unanswered bill as it closes
   const copyGone = endCopy(); // Jira GRW-800 — what a till opens from with no internet: at once, also with none now
   const forgotten = forgetBackground(); // first, and whether or not the server hears of it: see there
+  // Jira GRW-803 (FR-5) — after the worker stops: each waiting bill's customer closed, the key to open them gone, today's customers too.
+  const sealed = forgotten.then(forgetOnSignOut);
   // A field still being typed in saves as it is left, and that save needs the session (an iPhone keeps the focus on a tap).
   (document.activeElement as HTMLElement | null)?.blur?.();
-  await Promise.race([Promise.allSettled([copyGone, forgotten, ...[...beforeSignOut].map((done) => done())]), new Promise((late) => setTimeout(late, SAVES_WAIT_MS))]);
+  await Promise.race([Promise.allSettled([copyGone, forgotten, sealed, ...[...beforeSignOut].map((done) => done())]), new Promise((late) => setTimeout(late, SAVES_WAIT_MS))]);
   /**
    * Leave anyway.
    *

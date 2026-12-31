@@ -785,3 +785,39 @@ export async function health(): Promise<{ lowSpace: boolean; mayClear: boolean }
   // Unknown is not low.
   return { lowSpace: free !== null && free < LOW_SPACE_BYTES, mayClear: readLocal(LASTING) === 'no' && !installed() };
 }
+
+/* ---------------------------------------------------------------- Jira GRW-803 */
+
+/**
+ * FR-5 — each bill of this business that waits here, changed by `change` (its customer closed at a sign-out, or opened again at a sign-in).
+ * Read in one transaction, worked on outside it (the crypto is not the store's), and written back only where the row is still as it was
+ * read: a bill sent meanwhile is not brought back. Returns how many were written.
+ */
+export async function rewriteBills(tenantId: string, change: (kept: KeptBill) => Promise<KeptBill | null>): Promise<number> {
+  const rows = await run(['bills'], 'readonly', (tx) => all<BillRow>(tx, 'bills'));
+  const next: Array<{ was: string; row: BillRow }> = [];
+  for (const row of rows) {
+    if (row.tenantId !== tenantId) continue;
+    let kept: KeptBill;
+    try {
+      kept = JSON.parse(row.json) as KeptBill;
+    } catch {
+      continue;
+    }
+    const changed = await change(kept);
+    if (changed) next.push({ was: row.json, row: { ...row, json: JSON.stringify(changed) } });
+  }
+  if (next.length === 0) return 0;
+  const written = await run(['bills'], 'readwrite', async (tx) => {
+    let n = 0;
+    for (const { was, row } of next) {
+      const now = await get<BillRow>(tx, 'bills', row.id);
+      if (now?.json !== was) continue;
+      await put(tx, 'bills', row);
+      n += 1;
+    }
+    return n;
+  });
+  announce();
+  return written;
+}

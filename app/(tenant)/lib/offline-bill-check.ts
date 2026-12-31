@@ -10,7 +10,11 @@ export interface OfflineOrderBody {
   idempotencyKey: string;
   location: string;
   /** `takenBy`: the login that took it; another may send it. */
-  offline: { deviceKey: string; tokenNo: number; takenAt: string; takenBy?: string; bill?: PaperOfBill };
+  offline: {
+    deviceKey: string; tokenNo: number; takenAt: string; takenBy?: string; bill?: PaperOfBill;
+    /** Jira GRW-803 (FR-1, FR-3) — who took the money, and the till's signature of the bill with that person's key on this device. */
+    soldBy?: string; signature?: string;
+  };
 }
 
 /** What one line was given, and by which offer, as the server's quote said it: a return needs to know which line was free. */
@@ -73,6 +77,11 @@ export interface KeptBill {
   customer: { id?: string; name?: string; phone?: string };
   /** What is sent to the server. */
   body: OfflineOrderBody;
+  /**
+   * Jira GRW-803 (FR-5) — the customer's name and number, closed with the business's seal key at a sign-out (`till-people.ts`): AES-GCM, base64.
+   * Not sent while closed; a login of the same business opens it again.
+   */
+  sealed?: { iv: string; data: string };
 }
 
 /** A bill to keep. Its token is given in the store, with the bill; `bodyFor` writes it into what is sent. */
@@ -116,6 +125,8 @@ export type StoredBill = Omit<BillRow, 'json'> & {
   body: OfflineOrderBody;
   /** Kept by a newer app than this one: shown and counted, never sent by this one. */
   newer: boolean;
+  /** Jira GRW-803 — its customer is closed after a sign-out: never sent until a login of this business opens it. */
+  sealed?: true;
 };
 
 /**
@@ -179,7 +190,7 @@ export function readRow(row: unknown): StoredBill | null {
     const kept = JSON.parse(json) as KeptBill | null;
     const newer = (kept?.v ?? 0) > 1;
     if (!newer && (!kept?.body || typeof kept.body !== 'object')) return null;
-    return { ...rest, body: newer ? kept!.body : toSend(kept!), newer };
+    return { ...rest, body: newer ? kept!.body : toSend(kept!), newer, ...(kept?.sealed ? { sealed: true as const } : {}) };
   } catch {
     return null;
   }
