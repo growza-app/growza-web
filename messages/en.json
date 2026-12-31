@@ -9357,7 +9357,10 @@
       "expired_or_held": "{n} pieces were past their date, or from a batch that is on hold.",
       "clock_before_till": "The time on this bill is before this till was set up. We used the time the bill reached us: {received}.",
       "till_lost": "This bill came from a till that is marked as lost.",
-      "month_closed": "Sold in {month}. Its GST bill number {number} was given on {on}, after that month ended. Tell your accountant."
+      "month_closed": "Sold in {month}. Its GST bill number {number} was given on {on}, after that month ended. Tell your accountant.",
+      "month_closed_saved": "Sold in {month}, but it reached us after that month ended. Check the time with whoever took it, and tell your accountant.",
+      "month_closed_year": "Sold in {month}, in a financial year that has ended. Check the time with whoever took it, and tell your accountant.",
+      "clock_before_seen": "The time on this bill is before this till last said it had no bills waiting ({seen}). We used the time the bill reached us: {received}."
     },
     "takenBy": "Taken by {name}",
     "sentBy": "Sent by {name}",

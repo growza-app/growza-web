@@ -2,7 +2,7 @@ import type { FlagToCheck } from '../../lib/api-types';
 
 /** What a flag says, as a message and its figures. Plain, so it is tested without a screen. */
 export interface FlagWords {
-  key: 'item_removed' | 'item_removed_other' | 'item_size_removed' | 'item_no_size' | 'item_off_sale' | 'item_other_branch' | 'item_addon' | 'items_changed' | 'tax_in_price' | 'offer_unknown' | 'offer_moved' | 'price_differs' | 'tax_differs' | 'offer_ended' | 'offer_ended_none' | 'coupon_over_limit' | 'large_amount' | 'large_amount_confirmed' | 'branch_closed' | 'free_bill' | 'late' | 'late_counted' | 'clock_wrong' | 'clock_before_till' | 'customer_missing' | 'short_stock' | 'expired_sold' | 'expired_held' | 'expired_or_held' | 'till_lost' | 'month_closed' | 'unknown';
+  key: 'item_removed' | 'item_removed_other' | 'item_size_removed' | 'item_no_size' | 'item_off_sale' | 'item_other_branch' | 'item_addon' | 'items_changed' | 'tax_in_price' | 'offer_unknown' | 'offer_moved' | 'price_differs' | 'tax_differs' | 'offer_ended' | 'offer_ended_none' | 'coupon_over_limit' | 'large_amount' | 'large_amount_confirmed' | 'branch_closed' | 'free_bill' | 'late' | 'late_counted' | 'clock_wrong' | 'clock_before_till' | 'customer_missing' | 'short_stock' | 'expired_sold' | 'expired_held' | 'expired_or_held' | 'till_lost' | 'month_closed' | 'month_closed_saved' | 'month_closed_year' | 'clock_before_seen' | 'unknown';
   values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
@@ -61,10 +61,16 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
       return { key: code, names: [] };
     case 'month_closed':
       // Jira GRW-802 (BR-4) — numbered after the month it was sold in had ended: the accountant files it with that month.
-      return { key: code, names: [], values: { month: say.month?.(text(d.soldMonth)) ?? text(d.soldMonth), on: say.day?.(text(d.numberedOn)) ?? text(d.numberedOn), number: text(d.number) } };
+    {
+      // Review #4 — raised as the bill was saved (no number yet, or none at all), and a year that had ended is said as such.
+      const values = { month: say.month?.(text(d.soldMonth)) ?? text(d.soldMonth), on: say.day?.(text(d.numberedOn)) ?? text(d.numberedOn), number: text(d.number) };
+      return { key: d.pastYear === true ? 'month_closed_year' : text(d.number) ? code : 'month_closed_saved', names: [], values };
+    }
     case 'free_bill':
       return { key: code, names: [], values: { list: money(d.listMinor) } };
     case 'clock_wrong':
+      // Review #4 — before the till last said it held nothing: a time that cannot be right, whoever set it.
+      if (text(d.heldNoneAt)) return { key: 'clock_before_seen', names: [], values: { received: say.when(text(d.receivedAt)), seen: say.when(text(d.heldNoneAt)) } };
       return { key: Date.parse(text(d.takenAt)) < Date.parse(text(d.receivedAt)) ? 'clock_before_till' : code, names: [], values: { received: say.when(text(d.receivedAt)) } };
     case 'late': {
       const counted = list(d.counted).map((c) => text(c.name)).filter(Boolean);
