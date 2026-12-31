@@ -139,6 +139,7 @@ export function billFromDocument(doc: DocumentTicket, words: BillWords, fmt: Bil
     number: doc.number,
     tokenNo: doc.tokenNo,
     offlineToken: doc.offlineToken ?? null,
+    givenAs: doc.givenAs ?? null,
     items: doc.lines.map((l) => ({
       name: l.description,
       qty: l.qty,

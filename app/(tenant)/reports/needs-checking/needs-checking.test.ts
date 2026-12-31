@@ -56,6 +56,20 @@ const FLAGS: Array<[string, Record<string, unknown>, string, string]> = [
   ['clock_wrong', { takenAt: '2026-12-29T09:30:00.000Z', receivedAt: '2026-12-29T05:30:00.000Z' }, 'The till’s clock was ahead. We used the time the bill reached us: 29 Dec', 'काउंटर की घड़ी आगे थी।'],
   ['clock_wrong', { takenAt: '2026-12-29T01:30:00.000Z', receivedAt: '2026-12-29T05:30:00.000Z' }, 'The time on this bill is before this till was set up. We used the time the bill reached us: 29 Dec', 'इस बिल का समय इस काउंटर के सेट होने से पहले का है।'],
   ['till_lost', { lostAt: '2026-12-28T05:30:00.000Z' }, 'This bill came from a till that is marked as lost.', 'जिसे खोया हुआ बताया गया है।'],
+  // Jira GRW-802 (BR-4) — numbered after its month ended.
+  ['month_closed', { soldMonth: '2026-03', numberedOn: '2026-04-02', number: 'KG/2025-26/0412' }, 'Sold in March 2026. Its GST bill number KG/2025-26/0412 was given on 2 Apr 2026, after that month ended. Tell your accountant.', 'GST बिल नंबर KG/2025-26/0412'],
+  // Review #4 — flagged as it was saved: no number yet; a year that had ended; a time before the till last held nothing.
+  ['month_closed', { soldMonth: '2026-11' }, 'Sold in November 2026, but it reached us after that month ended. Check the time with whoever took it, and tell your accountant.', 'वह महीना खत्म होने के बाद मिला'],
+  // Re-review #3 — a year that had ended, with the number it got.
+  ['month_closed', { soldMonth: '2026-03', pastYear: true, number: 'KG/2025-26/0412', numberedOn: '2026-04-02' }, 'Sold in March 2026, in a financial year that has ended. Its GST bill number KG/2025-26/0412 was given on 2 Apr 2026.', 'इसका GST बिल नंबर KG/2025-26/0412'],
+  // Re-review #1 — and one still waiting for its date.
+  ['month_closed', { soldMonth: '2026-03', pastYear: true, held: true }, 'It has no GST bill number yet. Check the time with whoever took it, then keep its date or date it today.', 'आज की तारीख दें'],
+  // Re-review — once the owner decided, it says what was decided, not that it waits.
+  ['month_closed', { soldMonth: '2026-03', pastYear: true, dated: 'kept' }, 'Sold in March 2026, in a financial year that has ended. You kept its date: it gets its GST bill number in that year’s series.', 'आपने इसकी तारीख रखी'],
+  ['month_closed', { soldMonth: '2026-03', pastYear: true, dated: 'kept', number: 'KG/2025-26/0412', numberedOn: '2027-01-02' }, 'You kept its date. Its GST bill number KG/2025-26/0412 was given on 2 Jan 2027.', 'इसका GST बिल नंबर KG/2025-26/0412'],
+  ['month_closed', { soldMonth: '2026-03', pastYear: true, dated: 'today' }, 'You dated it today: it gets this year’s GST bill number.', 'आपने इसे आज की तारीख दी'],
+  ['month_closed', { soldMonth: '2026-03', pastYear: true, dated: 'today', number: 'KG/2026-27/0007', numberedOn: '2027-01-02' }, 'You dated it today. Its GST bill number KG/2026-27/0007 was given on 2 Jan 2027.', 'आपने इसे आज की तारीख दी'],
+  ['clock_wrong', { takenAt: '2026-12-29T01:30:00.000Z', receivedAt: '2026-12-29T05:30:00.000Z', heldNoneAt: '2026-12-29T04:30:00.000Z' }, 'The time on this bill is before this till last said it had no bills waiting (29 Dec', 'कोई बिल बाकी नहीं है'],
   ['customer_missing', {}, 'The customer could not be saved on this bill.', 'इस बिल पर ग्राहक सेव नहीं हो सका।'],
   ['short_stock', { items: [{ name: 'Bat', qty: 1 }] }, 'Bat. Sold 1 more than the stock had. Count this product.', 'स्टॉक से 1 ज़्यादा बिका। इस प्रोडक्ट की गिनती करें।'],
   ['short_stock', { items: [{ name: 'Bat', qty: 1 }, { name: 'Ball', qty: 2 }] }, 'Bat, Ball. Sold 3 more than the stock had. Count these products.', 'स्टॉक से 3 ज़्यादा बिका। इन प्रोडक्ट की गिनती करें।'],
@@ -66,6 +80,17 @@ const FLAGS: Array<[string, Record<string, unknown>, string, string]> = [
 ];
 
 const unsaved = { id: 'u1', key: 'k', token: 'A07', branch: 'MG Road', takenAt: null, receivedAt: '2026-12-29T05:30:00.000Z', totalMinor: 42_000, takenBy: null, sentBy: 'Sunita', own: false, reason: 'total', lines: [{ name: 'Bat', qty: 2 }] };
+
+describe('Jira GRW-802 (re-review #1) — a bill of an ended year waits for its date', () => {
+  it('two ways on: keep its date, or date it today; none for the one who took it', () => {
+    const held = of([flag('month_closed', { soldMonth: '2026-03', pastYear: true, held: true })]);
+    expect(words(draw(held))).toContain('Keep its date');
+    expect(words(draw(held))).toContain('Date it today');
+    expect(words(draw(held, { lang: 'hi' }))).toContain('आज की तारीख दें');
+    expect(words(draw({ ...held, bills: [{ ...held.bills[0]!, own: true }] }))).not.toContain('Date it today');
+    expect(words(draw(of([flag('month_closed', { soldMonth: '2026-11' })])))).not.toContain('Date it today');
+  });
+});
 
 describe('FR-5 — one card per bill', () => {
   it.each(FLAGS)('%s %j — in plain words, English and Hindi', (code, detail, en, hi) => {

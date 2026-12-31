@@ -18,6 +18,24 @@ export interface TillPack {
   addons?: { groups: AddonGroup[]; products: Record<string, string[]> };
   /** Jira GRW-801 (FR-2) — the money rules a till works a bill out with when there is no internet. Absent: as they were, or a server from before. */
   money?: TillMoneyRules;
+  /** Jira GRW-802 (FR-1) — what heads the receipt printed with no internet. Sent whole each time. Absent: a server from before 802. */
+  paper?: ReceiptHead;
+}
+
+/**
+ * Jira GRW-802 (FR-1, BR-5) — the business as its bills name it: the branch's address, its phone, its GSTIN. `collectsTax` false: a business
+ * that does not collect GST, whose receipt prints no GST lines.
+ */
+export interface ReceiptHead {
+  name: string;
+  legalName: string | null;
+  address: string | null;
+  phone: string | null;
+  gstin: string | null;
+  collectsTax: boolean;
+  fssai: string | null;
+  footer: string | null;
+  returnLine?: unknown;
 }
 
 /** What a till says it still holds. No name, no phone, no item. */

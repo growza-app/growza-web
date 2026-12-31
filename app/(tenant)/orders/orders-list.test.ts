@@ -232,3 +232,14 @@ describe('UX-07 — every word is in both languages, and a state or channel this
     expect(client).toContain('channelWords[c as keyof typeof channelWords] ?? c');
   });
 });
+
+describe('Jira GRW-802 (review #1) — a bill found by the token on the receipt says it, beside its day', () => {
+  it('the token on a bill that goes by its number, and the one the till printed when it was saved under another; in both languages', () => {
+    expect(client).toContain("t('list.receiptGivenAs', { token: r.offlineToken, printed: r.givenAs })");
+    expect(client).toContain("t('list.receiptToken', { token: r.offlineToken })");
+    // On the phone card and the wide table alike, under the day's own heading.
+    expect(client.match(/\{receiptOf\(r\) \? <span className="ord-code">\{receiptOf\(r\)\}<\/span> : null\}/g)).toHaveLength(2);
+    expect(messages('en').orders.list.receiptGivenAs).toBe('Receipt {token}, given as {printed}');
+    expect(messages('hi').orders.list.receiptGivenAs).toContain('{printed}');
+  });
+});

@@ -2,6 +2,7 @@ import type { SessionInfo } from '../components/SessionProvider';
 import type { TillMoneyRules } from './money';
 import { api, ApiError, type TillPack } from './api';
 import type { AddonGroup, Me, Product, ProductCategory } from './api-types';
+import type { ReceiptHead } from './tills';
 import { areasOf } from './areas';
 import type { StoredBill } from './offline-bill-check';
 import { dropBranchNames, list, readLocal, writeLocal } from './offline-bills';
@@ -66,6 +67,8 @@ export interface BranchCopy {
   addons: { groups: AddonGroup[]; products: Record<string, string[]> };
   /** Jira GRW-801 (FR-2) — GST, offers and coupons, for a bill worked out with no internet. Absent: a copy from a server before 801 (FR-9). */
   money?: TillMoneyRules;
+  /** Jira GRW-802 (FR-1) — what heads the receipt printed with no internet. Absent: a copy from a server before 802. */
+  paper?: ReceiptHead;
 }
 interface PhotoRow {
   id: string;
@@ -205,6 +208,7 @@ export function withChanges(had: BranchCopy | null, pack: TillPack, branch: stri
     categories: pack.categories ?? had?.categories ?? [],
     addons: pack.addons ?? had?.addons ?? { groups: [], products: {} },
     ...((pack.money ?? had?.money) ? { money: pack.money ?? had!.money } : {}),
+    ...((pack.paper ?? had?.paper) ? { paper: pack.paper ?? had!.paper } : {}),
   };
   return isWhole(next) ? next : null;
 }

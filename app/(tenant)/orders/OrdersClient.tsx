@@ -227,6 +227,12 @@ export function OrdersClient({
   // Owner, 2026-12-02 — a shop's order goes by its bill's number, the one on the customer's bill (billGoesByNumber).
   const shopBills = billGoesByNumber(areas);
   const numberOf = (r: OrderListRow) => (shopBills && r.billNo ? r.billNo : tokenOf(r));
+  /**
+   * Jira GRW-802 (FR-5, FR-8) — the token on the paper the guest holds, beside a bill that goes by its number, so a bill found by "A05"
+   * says why; and the one the till printed, when the bill was saved under another. The day is the list's own heading: tokens repeat each day.
+   */
+  const receiptOf = (r: OrderListRow): string | null =>
+    r.offlineToken && r.givenAs ? t('list.receiptGivenAs', { token: r.offlineToken, printed: r.givenAs }) : r.offlineToken && shopBills && r.billNo ? t('list.receiptToken', { token: r.offlineToken }) : null;
   const open = (r: OrderListRow) => window.location.assign(`/orders/${r.id}`);
 
   const rows = page?.rows ?? [];
@@ -410,6 +416,7 @@ export function OrdersClient({
                         <div className="ord-card-foot">
                           <span className="ord-card-mid">
                             <span>{timeOf(r.soldAt)}</span>
+                            {receiptOf(r) ? <span className="ord-code">{receiptOf(r)}</span> : null}
                             <span aria-hidden="true">·</span>
                             {/* QA 2026-11-16 — on the phone a kitchen's order says how it is eaten and where ("Dine-in · T5 ·
                                 AC Hall"), as the desktop table does; it said only "Counter", so a table's bill could not be told apart. */}
@@ -486,6 +493,7 @@ export function OrdersClient({
                             ) : null}
                             {tokenOf(r) ? null : <span className="ord-code">{t('list.orderCode', { code: r.code.toUpperCase() })}</span>}
                             {isDeliveryApp(r.channel) && r.externalRef ? <span className="ord-code">{t('list.appOrder', { ref: r.externalRef })}</span> : null}
+                            {receiptOf(r) ? <span className="ord-code">{receiptOf(r)}</span> : null}
                             {offlineChip(r) ? <span className="ord-late">{t(offlineChip(r)!)}</span> : null}
                           </span>
                         </div>

@@ -30,7 +30,8 @@ export function NeedsCheckingList({
   shop: boolean;
   /** Flags, and bills saved differently, being marked now. */
   busy: ReadonlySet<string>;
-  onMark: (flag: FlagToCheck) => void;
+  /** `today`: Jira GRW-802 — a bill of an ended year that waits is dated today, not with its sale's time. */
+  onMark: (flag: FlagToCheck, date?: 'today') => void;
   /** A bill saved differently is looked at. */
   onSeen: (bill: NeedsChecking['notSaved'][number]) => void;
   /** The list whose next page is being read. */
@@ -43,6 +44,10 @@ export function NeedsCheckingList({
   const money = (minor: number) => formatMoney(minor, 'INR', locale);
   const clock = new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: timezone });
   const when = (iso: string | null) => (iso && !Number.isNaN(Date.parse(iso)) ? clock.format(new Date(iso)) : '');
+  // Jira GRW-802 — a month and a day as the flag keeps them, read as dates of the calendar (noon UTC: the same day everywhere).
+  const calendar = (iso: string, o: Intl.DateTimeFormatOptions) => (/^\d{4}-\d{2}(-\d{2})?$/.test(iso) ? new Intl.DateTimeFormat(intlLocale(locale), { ...o, timeZone: 'UTC' }).format(new Date(`${iso.length === 7 ? `${iso}-15` : iso}T12:00:00Z`)) : iso);
+  const month = (ym: string) => calendar(ym, { month: 'long', year: 'numeric' });
+  const day = (d: string) => calendar(d, { day: 'numeric', month: 'short', year: 'numeric' });
   const dayOf = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(iso));
   const about = (parts: Array<string | null | undefined | false>) => parts.filter(Boolean).join(' · ');
   const people = (b: { takenBy: string | null; sentBy: string | null }) => [b.takenBy && t('takenBy', { name: b.takenBy }), b.sentBy && t('sentBy', { name: b.sentBy })];
@@ -100,7 +105,7 @@ export function NeedsCheckingList({
               {b.token ? <p className="nc-token">{b.token}</p> : null}
             </div>
             <p className="nc-what">
-              {b.code === 'saved_differently' ? differsBy(b.totalMinor, typeof b.detail.totalMinor === 'number' ? b.detail.totalMinor : null) : flagSays(flagWords(b, { money, when }))}
+              {b.code === 'saved_differently' ? differsBy(b.totalMinor, typeof b.detail.totalMinor === 'number' ? b.detail.totalMinor : null) : flagSays(flagWords(b, { money, when, month, day }))}
             </p>
             <p className="srp-hint">{about([markedBy(b.checkedBy, b.checkedAt), b.takenBy && t('takenBy', { name: b.takenBy }), several && b.branch])}</p>
           </li>
@@ -190,7 +195,7 @@ export function NeedsCheckingList({
                 </div>
                 <ul className="nc-flags">
                   {b.flags.map((f) => {
-                    const words = flagWords(f, { money, when });
+                    const words = flagWords(f, { money, when, month, day });
                     return (
                       <li key={f.id} className={`nc-flag${f.checkedAt ? ' is-checked' : ''}`}>
                         <p className="nc-what">{flagSays(words)}</p>
@@ -205,9 +210,15 @@ export function NeedsCheckingList({
                             ) : null}
                             {b.own ? null : (
                               <button type="button" className={`btn${words.count ? ' btn-ghost' : ''} nc-btn`} disabled={busy.has(f.id)} onClick={() => onMark(f)}>
-                                {t('looksRight')}
+                                {t(words.key === 'month_closed_held' ? 'keepDate' : 'looksRight')}
                               </button>
                             )}
+                            {/* Jira GRW-802 (re-review #1) — or its GST bill is dated today, in this year's series. */}
+                            {!b.own && words.key === 'month_closed_held' ? (
+                              <button type="button" className="btn btn-ghost nc-btn" disabled={busy.has(f.id)} onClick={() => onMark(f, 'today')}>
+                                {t('dateToday')}
+                              </button>
+                            ) : null}
                           </div>
                         )}
                       </li>

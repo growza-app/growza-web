@@ -3991,7 +3991,7 @@
       "needHelp": "{n, plural, one {# bill needs help} other {# bills need help}}",
       "damaged": "{n, plural, one {# bill} other {# bills}} could not be read. Call Growza support.",
       "receiptTitle": "Receipt",
-      "numberLater": "Bill number is given when you are back online",
+      "numberLater": "Receipt. Your GST bill number follows.",
       "paidBy": "Paid by {ways}",
       "offlineWaiting": "Offline — {n, plural, one {# order} other {# orders}} waiting to send ({total})",
       "offlineReady": "Offline — you can keep billing. Orders are kept on this device.",
@@ -4058,7 +4058,12 @@
       "openTill": "Open the till",
       "cannotOpen": "The till cannot open without internet now",
       "tryAgain": "Try again",
-      "opening": "Opening the till…"
+      "opening": "Opening the till…",
+      "taxable": "Taxable @{rate}%",
+      "taxAt": "{tax} @{rate}%",
+      "taxAtIncluded": "{tax} @{rate}% (incl.)",
+      "numberNotReady": "The bill is saved. Its number is not ready yet.",
+      "numberNeedsDetails": "The bill is saved, with no GST bill number: your GST details are not filled in. Fill them in under Settings, then tap Print bill."
     },
     "choices": {
       "close": "Close",
@@ -6852,7 +6857,9 @@
       "today": "Today",
       "yesterday": "Yesterday",
       "billTitle": "Bill {no}",
-      "checkTime": "Check the time"
+      "checkTime": "Check the time",
+      "receiptToken": "Receipt {token}",
+      "receiptGivenAs": "Receipt {token}, given as {printed}"
     },
     "detail": {
       "paidOn": "Paid on {channel}",
@@ -7887,7 +7894,13 @@
     "stationWhere": "Where {station} slips print",
     "stationHere": "This printer",
     "stationOwn": "Its own printer",
-    "stationOff": "Not from this device"
+    "stationOff": "Not from this device",
+    "givenAs": "Given as {token}",
+    "copyMark": "COPY",
+    "askPrinted": "Did it print?",
+    "yesPrinted": "Yes",
+    "noPrinted": "No",
+    "notPrinted": "Not printed."
   },
   "kitchenStock": {
     "title": "Inventory",
@@ -9360,7 +9373,17 @@
       "till_lost": "This bill came from a till that is marked as lost.",
       "tax_shown_unregistered": "The till’s bill said “GST included”. By your GST settings at that time, this bill has no GST. The saved bill follows your settings.",
       "total_differs_less": "Taken: {took}. By your prices, offers and GST at that time it is {server}. {gap} less was taken.",
-      "total_differs_more": "Taken: {took}. By your prices, offers and GST at that time it is {server}. {gap} more was taken."
+      "total_differs_more": "Taken: {took}. By your prices, offers and GST at that time it is {server}. {gap} more was taken.",
+      "month_closed": "Sold in {month}. Its GST bill number {number} was given on {on}, after that month ended. Tell your accountant.",
+      "month_closed_saved": "Sold in {month}, but it reached us after that month ended. Check the time with whoever took it, and tell your accountant.",
+      "month_closed_year": "Sold in {month}, in a financial year that has ended. Check the time with whoever took it, and tell your accountant.",
+      "clock_before_seen": "The time on this bill is before this till last said it had no bills waiting ({seen}). We used the time the bill reached us: {received}.",
+      "month_closed_year_numbered": "Sold in {month}, in a financial year that has ended. Its GST bill number {number} was given on {on}. Tell your accountant.",
+      "month_closed_held": "Sold in {month}, in a financial year that has ended. It has no GST bill number yet. Check the time with whoever took it, then keep its date or date it today.",
+      "month_closed_kept": "Sold in {month}, in a financial year that has ended. You kept its date: it gets its GST bill number in that year’s series.",
+      "month_closed_kept_numbered": "Sold in {month}, in a financial year that has ended. You kept its date. Its GST bill number {number} was given on {on}. Tell your accountant.",
+      "month_closed_today": "Sold in {month}, in a financial year that has ended. You dated it today: it gets this year’s GST bill number.",
+      "month_closed_today_numbered": "Sold in {month}, in a financial year that has ended. You dated it today. Its GST bill number {number} was given on {on}."
     },
     "takenBy": "Taken by {name}",
     "sentBy": "Sent by {name}",
@@ -9394,7 +9417,9 @@
     "flaggedTitle": "Saved, but check them",
     "checkedTitle": "Checked bills",
     "notSavedIntro": "These bills were taken with no internet, and we could not save them. They are not in your sales. If the customer paid, bill it again.",
-    "savedAsIntro": "These bills are in your sales, but the till had something else. Compare the two."
+    "savedAsIntro": "These bills are in your sales, but the till had something else. Compare the two.",
+    "keepDate": "Keep its date",
+    "dateToday": "Date it today"
   },
   "tills": {
     "till": "Till {letter}",

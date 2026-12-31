@@ -244,6 +244,8 @@ export interface BillData {
   offlineToken?: string | null;
   /** Jira GRW-716 — printed with no internet: no bill number yet; a line says one is given when the till is back online. */
   numberLater?: string | null;
+  /** Jira GRW-802 (FR-8) — "Given as A05": the token the till printed, when the bill was saved under another. */
+  givenAs?: string | null;
   items: BillItem[];
   totalQty: number;
   subTotal: string;
@@ -261,6 +263,8 @@ export interface BillData {
   /** Owner, 2026-12-01 — the shop's return and exchange line, above the owner's note. */
   returnLine?: string | null;
   reprint?: boolean;
+  /** Jira GRW-802 (FR-7) — the word over a bill printed again, in place of REPRINT: a receipt printed offline again says COPY. */
+  reprintWord?: string | null;
   /**
    * Jira GRW-729 — the QR the guest scans to pay, already this roll's dots, and the words under it ("Scan to pay
    * ₹540"). Null or absent: no QR, and the bill is what it was.
@@ -280,6 +284,8 @@ export interface BillCopy {
   cashier: (v: string) => string;
   billNo: (v: string) => string;
   token: (n: number | string) => string;
+  /** Jira GRW-802 (FR-8) — "Given as A05". Absent: the line is not printed. */
+  givenAs?: (token: string) => string;
   colItem: string;
   colQty: string;
   colPrice: string;
@@ -298,7 +304,7 @@ export interface BillCopy {
  */
 export function billTicket(bill: BillData, copy: BillCopy): Ticket {
   const lines: TicketLine[] = [];
-  if (bill.reprint) lines.push({ kind: 'text', text: `** ${copy.reprint} **`, align: 'center', bold: true });
+  if (bill.reprint) lines.push({ kind: 'text', text: `** ${bill.reprintWord || copy.reprint} **`, align: 'center', bold: true });
   // Jira GRW-728 — the logo at the top, above the name, as the owner's Petpooja sample leads with it.
   if (bill.logo) lines.push({ kind: 'image', bitmap: bill.logo });
   lines.push({ kind: 'text', text: bill.businessName, align: 'center', bold: true, size: 2 });
@@ -316,6 +322,7 @@ export function billTicket(bill: BillData, copy: BillCopy): Ticket {
   if (bill.numberLater) lines.push({ kind: 'text', text: bill.numberLater, align: 'center' });
   const billToken = bill.offlineToken ?? bill.tokenNo;
   if (billToken !== null) lines.push({ kind: 'text', text: copy.token(billToken), align: 'center', bold: true, size: 2 });
+  if (bill.givenAs && copy.givenAs) lines.push({ kind: 'text', text: copy.givenAs(bill.givenAs), align: 'center' });
   lines.push({ kind: 'rule' });
   lines.push({ kind: 'item', name: copy.colItem, qty: copy.colQty, price: copy.colPrice, amount: copy.colAmount, header: true });
   lines.push({ kind: 'rule' });

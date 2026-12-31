@@ -29,6 +29,8 @@ import { useBranch } from './BranchProvider';
 import { useNewVisitCopy } from '../lib/use-copy';
 import { IconPrint } from './icons';
 import { MenuKebab } from '../products/MenuKebab';
+import { asPrinted, rememberPrinted, surePrinted } from '../lib/offline-receipt';
+import { afterPrint } from '../lib/print/after-print';
 
 /**
  * Jira GRW-713 — the till's printer: the KOT for the kitchen, the bill for the guest.
@@ -45,7 +47,9 @@ export type PrintStatus =
   /** The job had nothing on it — an order the kitchen was never sent (one from before KOTs existed). Said, not "Printed". */
   | { state: 'nothing'; message: string }
   /** Jira GRW-733 — `again`: the retry is "Print again" for the slips that did not come out ("Bar slip did not print"). */
-  | { state: 'failed'; message: string; retry: () => void; again?: boolean };
+  | { state: 'failed'; message: string; retry: () => void; again?: boolean }
+  /** Blind QA (FR-7) — the print dialog cannot say whether it printed: Yes remembers the receipt as printed, No does not. */
+  | { state: 'ask'; yes: () => void; no: () => void };
 
 /** Thrown by a job with nothing to print, so the line can say why instead of claiming it printed. */
 class NothingToPrint extends Error {}
@@ -59,6 +63,8 @@ interface PrintJob {
   copies: number;
   settings?: PrinterSettings | null;
   station?: string | null;
+  /** Jira GRW-802 (review #2) — called once this job has printed: a receipt is remembered as printed only then. */
+  printed?: () => void;
 }
 
 export interface OrderRef {
@@ -153,6 +159,7 @@ export function useTicketPrinter() {
       cashier: (v: string) => t('cashier', { v }),
       billNo: (v: string) => t('billNo', { v }),
       token: (n: number | string) => t('token', { n }),
+      givenAs: (token: string) => t('givenAs', { token }),
       colItem: t('colItem'),
       colQty: t('colQty'),
       colPrice: t('colPrice'),
@@ -187,23 +194,44 @@ export function useTicketPrinter() {
             return;
           }
           const missed: PrintJob[] = [];
+          const unsure: PrintJob[] = [];
           for (const j of here) {
             try {
-              await printTicket(j.ticket, j.settings ?? current, j.copies);
+              const outcome = await printTicket(j.ticket, j.settings ?? current, j.copies);
+              if (j.printed) {
+                if (surePrinted(outcome)) j.printed();
+                else unsure.push(j);
+              }
             } catch (e) {
               // A slip for no station is the order's only slip: say it as before.
               if (!j.station) throw e;
               missed.push(j);
             }
           }
-          if (missed.length > 0) {
-            const names = [...new Set(missed.map((j) => j.station!))];
+          const next = afterPrint(unsure, missed);
+          const names = [...new Set(missed.map((j) => j.station!))];
+          const slipsFailed = names.length === 1 ? t('stationFailed', { station: names[0]! }) : t('stationsFailed', { stations: names.join(', ') });
+          const sayMissed = () => setStatus({ state: 'failed', message: slipsFailed, retry: () => void attempt(missed), again: true });
+          if (next.ask) {
             setStatus({
-              state: 'failed',
-              message: names.length === 1 ? t('stationFailed', { station: names[0]! }) : t('stationsFailed', { stations: names.join(', ') }),
-              retry: () => void attempt(missed),
-              again: true,
+              state: 'ask',
+              yes: () => {
+                for (const j of unsure) j.printed?.();
+                if (next.afterYes === 'missed') sayMissed();
+                else setStatus({ state: 'done' });
+              },
+              no: () =>
+                setStatus({
+                  state: 'failed',
+                  message: missed.length > 0 ? `${t('notPrinted')} ${slipsFailed}` : t('notPrinted'),
+                  retry: () => void attempt(next.retryOnNo),
+                  again: true,
+                }),
             });
+            return;
+          }
+          if (missed.length > 0) {
+            sayMissed();
             return;
           }
           setStatus({ state: 'done' });
@@ -322,9 +350,18 @@ export function useTicketPrinter() {
    * Jira GRW-716 — a receipt the till built itself, printed with no internet: no bill number yet (the server gives the
    * next one when the order is sent; the owner's decision, 2026-11-16 — one numbering run), and a line that says so.
    */
+  /**
+   * Jira GRW-802 (FR-7) — a receipt printed before on this device says COPY. It is remembered as printed only when the printer took it
+   * (review #2): a print that failed leaves the next one as the guest's receipt, not a copy.
+   */
+  const receiptJob = useCallback(
+    (data: BillData): PrintJob => ({ ticket: billTicket(asPrinted(data, t('copyMark')), billCopy()), copies: readPrinterSettings().billCopies, printed: () => rememberPrinted(data) }),
+    [billCopy, t],
+  );
   const printReceipt = useCallback(
-    (data: BillData) => run(async () => [{ ticket: billTicket(data, billCopy()), copies: readPrinterSettings().billCopies }]),
-    [run, billCopy],
+    // Jira GRW-802 (FR-7) — printed again on this device, it is a copy, and says so.
+    (data: BillData) => run(async () => [receiptJob(data)]),
+    [run, receiptJob],
   );
   /**
    * Owner, 2026-11-23 — "one option to print … both print bill and kitchen slip should be printed along with it". The bill
@@ -335,7 +372,7 @@ export function useTicketPrinter() {
   const printBillAndKots = useCallback(
     (input: { saleId: string; order: OrderRef; kot?: KitchenTicketDto | readonly KitchenTicketDto[]; receipt?: BillData }) =>
       run(async () => {
-        const bill = input.receipt ? [{ ticket: billTicket(input.receipt, billCopy()), copies: readPrinterSettings().billCopies }] : await billJobs(input.saleId);
+        const bill = input.receipt ? [receiptJob(input.receipt)] : await billJobs(input.saleId);
         let kots: PrintJob[];
         if (input.kot) kots = await kotJobs(Array.isArray(input.kot) ? input.kot : [input.kot as KitchenTicketDto], input.order, false);
         else {
@@ -344,7 +381,7 @@ export function useTicketPrinter() {
         }
         return [...bill, ...kots];
       }),
-    [run, billJobs, kotJobs, billCopy],
+    [run, billJobs, kotJobs, receiptJob],
   );
   const autoReceipt = useCallback(
     (data: BillData) => {
@@ -409,6 +446,19 @@ export function PrintStatusLine({ printer }: { printer: TicketPrinter }) {
     return (
       <p className="tp-status" role="status">
         {s.message}
+      </p>
+    );
+  }
+  if (s.state === 'ask') {
+    return (
+      <p className="tp-status" role="status">
+        <span>{t('askPrinted')}</span>
+        <button type="button" className="btn btn-primary tp-retry" onClick={s.yes}>
+          {t('yesPrinted')}
+        </button>
+        <button type="button" className="btn btn-ghost tp-retry" onClick={s.no}>
+          {t('noPrinted')}
+        </button>
       </p>
     );
   }

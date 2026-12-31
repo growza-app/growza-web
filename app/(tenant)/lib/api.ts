@@ -2174,6 +2174,11 @@ export const api = {
       /** Jira GRW-716 — an offline order's token ("A12"; `tokenNo` is then null), and whether it was flagged for the owner. */
       offlineToken?: string;
       sentLate?: boolean;
+      /** Jira GRW-802 — a kept bill's GST bill number, given as it was saved; `billNoLater`: owed, not ready yet; `billNoMissing`: none will
+       * come by waiting (`not_configured`: the GST details are not filled in). Absent from an older API. */
+      billNo?: string;
+      billNoLater?: boolean;
+      billNoMissing?: string;
       /** QA 2026-12-29 — this key had saved the bill before, at `startAt`: nothing was sold now. */
       replayed?: boolean;
       /** Jira GRW-797 — and the number it goes by, when it was corrected since: not a bill to ring up again. */
@@ -2185,7 +2190,9 @@ export const api = {
     return get<NeedsChecking>(`/api/v1/offline/needs-checking${q ? `?${q}` : ''}`);
   },
   /** Who marked it, and when: the first of two who did at once. */
-  checkFlag: (flagId: string) => post<{ checkedAt: string; checkedBy: string | null }>(`/api/v1/offline/needs-checking/${flagId}/checked`, {}),
+  /** Jira GRW-802 — `today`: a bill of an ended year that waits is dated today; `billNo`: the number it got when it waited for this. */
+  checkFlag: (flagId: string, date?: 'today') =>
+    post<{ checkedAt: string; checkedBy: string | null; billNo?: string }>(`/api/v1/offline/needs-checking/${flagId}/checked`, date ? { date } : {}),
   /** Jira GRW-798 (FR-7) — a kept bill that can never be saved, whole: the owner sees it under Needs checking. */
   offlineNotSaved: (input: { key: string } & UnsavedCopy) =>
     post<{ kept: true; removed?: boolean; was?: HeldBill }>('/api/v1/offline/not-saved', input),
