@@ -2251,7 +2251,8 @@ export function PayFlow({
                   bill: billOf(r.rewards, { tokenNo: at, billNo: no }),
                   billWith: (rewards: VisitRewards) => billOf(rewards, { tokenNo: at, billNo: no }),
                   // Jira GRW-802 (FR-3) — a shop's bill gets its number by itself once sent; not there yet, the screen says so, and it comes.
-                  summary: [summaryOf(goesBy, r.rewards?.earnedPoints ?? 0), countedShelf && !no ? t('offline.numberNotReady') : null].filter(Boolean).join(' · '),
+                  // Review #7 — unless none will come by waiting (no GST details): then it says what to do.
+                  summary: [summaryOf(goesBy, r.rewards?.earnedPoints ?? 0), countedShelf && !no ? t(r.billNoMissing === 'not_configured' ? 'offline.numberNeedsDetails' : 'offline.numberNotReady') : null].filter(Boolean).join(' · '),
                   ...(slipsOf(r) ? { kot: slipsOf(r) } : {}),
                   receipt: undefined,
                   savedAs: undefined,

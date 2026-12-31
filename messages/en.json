@@ -4059,7 +4059,8 @@
       "taxable": "Taxable @{rate}%",
       "taxAt": "{tax} @{rate}%",
       "taxAtIncluded": "{tax} @{rate}% (incl.)",
-      "numberNotReady": "The bill is saved. Its number is not ready yet."
+      "numberNotReady": "The bill is saved. Its number is not ready yet.",
+      "numberNeedsDetails": "The bill is saved, with no GST bill number: your GST details are not filled in. Fill them in under Settings, then tap Print bill."
     },
     "choices": {
       "close": "Close",
@@ -6846,7 +6847,9 @@
       "today": "Today",
       "yesterday": "Yesterday",
       "billTitle": "Bill {no}",
-      "checkTime": "Check the time"
+      "checkTime": "Check the time",
+      "receiptToken": "Receipt {token}",
+      "receiptGivenAs": "Receipt {token}, given as {printed}"
     },
     "detail": {
       "paidOn": "Paid on {channel}",

@@ -4059,7 +4059,8 @@
       "taxable": "कर योग्य राशि @{rate}%",
       "taxAt": "{tax} @{rate}%",
       "taxAtIncluded": "{tax} @{rate}% (शामिल)",
-      "numberNotReady": "बिल सेव है। नंबर अभी तैयार नहीं है।"
+      "numberNotReady": "बिल सेव है। नंबर अभी तैयार नहीं है।",
+      "numberNeedsDetails": "बिल सेव है, पर GST बिल नंबर नहीं मिला: आपकी GST जानकारी भरी नहीं है। सेटिंग्स में भरें, फिर बिल प्रिंट करें दबाएँ।"
     },
     "choices": {
       "close": "बंद करें",
@@ -6846,7 +6847,9 @@
       "today": "आज",
       "yesterday": "कल",
       "billTitle": "बिल {no}",
-      "checkTime": "समय जाँच लें"
+      "checkTime": "समय जाँच लें",
+      "receiptToken": "रसीद {token}",
+      "receiptGivenAs": "रसीद {token}, {printed} के नाम से दी"
     },
     "detail": {
       "paidOn": "{channel} पर भुगतान",
