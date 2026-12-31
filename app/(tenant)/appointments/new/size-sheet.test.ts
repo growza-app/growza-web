@@ -47,7 +47,9 @@ describe('a grid, one tap, no dropdown, no sheet inside a sheet', () => {
 
 describe('a size with none left (FR-04)', () => {
   it('is shown, dimmed, labelled out of stock, and cannot go on the bill', () => {
-    expect(sheet).toMatch(/disabled=\{out \|\| full \|\| !canAddSize\(size, n, counted\)\}/);
+    expect(sheet).toMatch(/const canTap = asOf !== null && counted \? !full : !out && !full && canAddSize\(size, n, counted\);/);
+    expect(sheet).toMatch(/disabled=\{!canTap\}/);
+    // Jira GRW-804 (FR-2) — with no internet (asOf set) a size at 0 can still be asked for; online it never can.
     expect(sheet).toContain("t('outOfStock')");
     expect(css).toMatch(/\.psz-cell\.is-out/);
   });

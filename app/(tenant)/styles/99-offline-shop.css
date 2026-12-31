@@ -1,0 +1,96 @@
+/*
+ * Jira GRW-804 — a shop's till with no internet: the "as of" on a count, the strip that offers a quick item for a code this phone does not
+ * know, and the quick-item sheet. Laid out at 344px first; every control is at least 44px tall.
+ */
+
+/* "0 left (as of 9:10 am)": the count the till keeps, said as of when it was read. */
+.pf-tile-asof {
+  display: block;
+  font-size: var(--fs-1);
+  font-weight: 500;
+  color: var(--muted);
+  white-space: normal;
+}
+
+/* FR-5 — "This barcode is not on this phone. Sell it as a quick item?" and the one tap that does it. */
+.pf-quick-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  margin: var(--sp-2) 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--amber);
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+}
+
+.pf-quick-ask-words {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pf-quick-ask-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.pf-quick-ask .btn {
+  min-height: 2.75rem;
+}
+
+/* The sheet: the code it is for, then name, price and pieces, then the GST rate. */
+.pf-quick-code {
+  margin: 0 0 var(--sp-2);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.pf-quick-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--sp-3);
+}
+
+.pf-quick-pair .field input {
+  width: 100%;
+  min-height: 3rem;
+}
+
+.pf-quick-rates {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.pf-quick-rates-label {
+  font-weight: 600;
+}
+
+.pf-quick-rate-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.pf-quick-rate-row .pf-chip {
+  min-height: 2.75rem;
+  min-width: 3.5rem;
+  justify-content: center;
+}
+
+.pf-quick-note {
+  margin: 0;
+  font-size: var(--fs-1);
+  color: var(--muted);
+}
+
+/* The size sheet's one line: the counts as of when they were read, while there is no internet. */
+.psz-asof {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-1);
+  color: var(--muted);
+}

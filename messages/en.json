@@ -4337,7 +4337,8 @@
       "refused": "{name} is sold out or off sale now. Take it off the bill.",
       "changed": "A size changed while you were selling. The sizes shown are the ones on the shelf now.",
       "sizeMore": "One more {name}",
-      "sizeLess": "One less {name}"
+      "sizeLess": "One less {name}",
+      "asOf": "Counts as of {time}, with no internet."
     },
     "allDishes": "All dishes",
     "rewards": {
@@ -4383,7 +4384,8 @@
       "noneHeld": "None can be sold — {held} held by the owner",
       "onlyHeldExpired": "Only {inDate} can be sold — {held} held by the owner, {expired} past their date",
       "noneHeldExpired": "None can be sold — {held} held by the owner, {expired} past their date",
-      "atSaveHeld": "Something on the bill is held by the owner. See the message under it."
+      "atSaveHeld": "Something on the bill is held by the owner. See the message under it.",
+      "askOwner": "This batch expired on {date}. Ask the owner."
     },
     "clientNotAllowed": "Bill sent. Only the owner or a manager can save a number after payment.",
     "guestOnBill": "A {client} is already on this bill. A number typed here only gets the bill.",
@@ -4416,7 +4418,32 @@
       "gone": "Bill {token} is no longer on this phone. Look for it in Orders. If it is not there, bill this sale again."
     },
     "receiptBeforeGst": "Price before GST: {amount}",
-    "receiptGstIncluded": "GST included: {amount}"
+    "receiptGstIncluded": "GST included: {amount}",
+    "asOf": "(as of {time})",
+    "byHand": {
+      "title": "None left",
+      "body": "Growza shows none left. Is the piece in your hand?",
+      "detail": "The count is from {time}, with no internet. Say yes only if you hold it: the owner sees this bill.",
+      "yes": "Yes, it is in my hand",
+      "no": "No"
+    },
+    "quickItem": {
+      "ask": "This barcode is not on this phone. Sell it as a quick item? ({code})",
+      "offer": "Add as a quick item",
+      "notNow": "Not now",
+      "title": "Quick item",
+      "code": "Barcode {code}",
+      "name": "Name",
+      "price": "Price of one piece (₹)",
+      "pieces": "Pieces",
+      "gst": "GST rate",
+      "rate": "{pct}%",
+      "note": "The owner sees every quick item, with its name, price and barcode. No stock changes.",
+      "add": "Add to bill",
+      "nameNeeded": "Type a name of 1 to 80 letters.",
+      "priceNeeded": "Type a price over ₹0.",
+      "piecesNeeded": "Type 1 to {max} pieces."
+    }
   },
   "help": {
     "title": "Help",
@@ -4964,7 +4991,8 @@
         "exchange": "Size swapped",
         "sent_back": "Sent back",
         "thrownExpired": "Expired — thrown away",
-        "thrownRecalled": "Recalled — thrown away"
+        "thrownRecalled": "Recalled — thrown away",
+        "soldCounted": "Sold offline — already counted"
       },
       "howMany": "How many",
       "countIs": "The count is",
@@ -5017,7 +5045,8 @@
         "noCost": "No cost price yet",
         "setCost": "Add the cost price"
       },
-      "soldShort": "Sold offline, short by {n}"
+      "soldShort": "Sold offline, short by {n}",
+      "soldThenCame": "Sold {sold} · came {came}"
     },
     "deskPick": "Pick a product to change it or see its stock, or add a new one.",
     "inStock": "In stock",
@@ -9351,7 +9380,7 @@
       "branch_closed": "This branch was closed after the sale.",
       "free_bill": "This bill was free. The list price is {list}.",
       "late": "This bill was sent late. It reached us on {received}.",
-      "late_counted": "The stock was counted before this bill was sent. Count it again.",
+      "late_counted": "The stock was counted after this sale and before the bill came. The count already had it gone, so it was not taken again.",
       "clock_wrong": "The till’s clock was ahead. We used the time the bill reached us: {received}.",
       "customer_missing": "The customer could not be saved on this bill.",
       "unknown": "Something on this bill does not match. Check it.",
@@ -9393,7 +9422,9 @@
       "seller_other_branch": "The person who took this bill works at another branch.",
       "right_free_bill": "This bill was free, and only the owner may give a free bill.",
       "right_sell_expired": "Expired stock was sold anyway by somebody who may not do that.",
-      "right_both": "This bill was free and sold expired stock anyway. The person who took it, or who sent it, may not do either."
+      "right_both": "This bill was free and sold expired stock anyway. The person who took it, or who sent it, may not do either.",
+      "hand_counted": "{n, plural, one {# piece was sold when Growza showed none left. The cashier said it was in their hand. Count it.} other {# pieces were sold when Growza showed none left. The cashier said they were in their hand. Count them.}}",
+      "unknown_product": "Sold as a quick item, with a barcode the till did not know: {items}. Add the product, or give the barcode to one."
     },
     "takenBy": "Taken by {name}",
     "sentBy": "Sent by {name}",
@@ -9429,7 +9460,11 @@
     "notSavedIntro": "These bills were taken with no internet, and we could not save them. They are not in your sales. If the customer paid, bill it again.",
     "savedAsIntro": "These bills are in your sales, but the till had something else. Compare the two.",
     "keepDate": "Keep its date",
-    "dateToday": "Date it today"
+    "dateToday": "Date it today",
+    "byHandTitle": "Sold at 0 left, “in my hand” (last 30 days)",
+    "byHandRow": "{name}: {pieces, plural, one {# piece} other {# pieces}} on {bills, plural, one {# bill} other {# bills}}",
+    "byHandNobody": "Not known",
+    "byHandHint": "Each time Growza showed none left with no internet, and the cashier said the piece was in their hand."
   },
   "tills": {
     "till": "Till {letter}",

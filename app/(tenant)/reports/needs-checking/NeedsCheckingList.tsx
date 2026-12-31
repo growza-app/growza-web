@@ -115,6 +115,24 @@ export function NeedsCheckingList({
     </details>
   ) : null;
 
+  /*
+   * Jira GRW-804 (loophole) — "Is the piece in your hand?" can always be answered yes: how often each person did, in the last 30 days, so a
+   * cashier who always says yes is seen. The owner's alone; closed until wanted, as the lists above.
+   */
+  const byHand = data.byHand?.length ? (
+    <details className="nc-removed" open>
+      <summary>{t('byHandTitle')}</summary>
+      <ul className="nc-by-hand">
+        {data.byHand.map((h) => (
+          <li key={h.takenBy ?? ''}>
+            {t('byHandRow', { name: h.takenBy ?? t('byHandNobody'), pieces: h.pieces, bills: h.bills })}
+          </li>
+        ))}
+      </ul>
+      <p className="srp-hint">{t('byHandHint')}</p>
+    </details>
+  ) : null;
+
   if (data.bills.length === 0 && data.notSaved.length === 0) {
     return (
       <>
@@ -122,6 +140,7 @@ export function NeedsCheckingList({
           <p className="srp-empty-title">{t('none')}</p>
           <p className="srp-hint">{t('noneHint')}</p>
         </div>
+        {byHand}
         {checked}
         {removed}
       </>
@@ -240,6 +259,7 @@ export function NeedsCheckingList({
           {more('bills')}
         </section>
       ) : null}
+      {byHand}
       {checked}
       {removed}
     </>

@@ -560,3 +560,20 @@ it('no other file opens the store of bills, and none writes bills to localStorag
   expect(files('indexedDB\\.open\\(DB, VERSION\\)').sort()).toEqual(['./(tenant)/lib/till-copy.ts', './(tenant)/lib/till-people.ts']);
   expect(files('growza\\.till\\.offline')).toEqual(['./(tenant)/lib/offline-bills.ts']);
 });
+
+describe('Jira GRW-804 (FR-9) — what a sent bill took off the shelf', () => {
+  it('is kept with the sent mark, by branch, and read back for a copy made before it', async () => {
+    const store = await tab();
+    const before = Date.now() - 1;
+    await store.keep(aBill('a'));
+    await store.keep(aBill('b', { branch: 'kb', bodyFor: (n) => ({ ...aBill('b').bodyFor(n), location: 'kb', products: [{ productId: 'ball', variantId: 'red', qty: 3, paidMinor: 1_500 }] }) }));
+    await store.markSent('a', {});
+    await store.markSent('b', {});
+    expect(await store.sentSince('mg', before)).toEqual([{ productId: 'bat', qty: 2 }]);
+    expect(await store.sentSince('kb', before)).toEqual([{ productId: 'ball', variantId: 'red', qty: 3 }]);
+    // A copy made after they went already counts them.
+    expect(await store.sentSince('mg', Date.now() + 1)).toEqual([]);
+    // Nothing of the customer or the money in what is kept.
+    expect(JSON.stringify(device.idb.rows('gone'))).not.toMatch(/Meena|9845|24000|paidMinor/);
+  });
+});

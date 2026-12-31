@@ -128,3 +128,11 @@
 .nc-removed .srp-list {
   margin-bottom: var(--sp-2);
 }
+
+/* Jira GRW-804 — sold at 0 left, "in the cashier's hand": how often, per person. */
+.nc-by-hand {
+  margin: 0 0 var(--sp-2);
+  padding-left: var(--sp-4);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

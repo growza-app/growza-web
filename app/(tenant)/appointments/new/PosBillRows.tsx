@@ -27,6 +27,7 @@ export function PosBillRows({
   onEditPrice,
   offLabel,
   noteFor,
+  offline = false,
 }: {
   /** Jira GRW-785 — the message under a row whose next unit is past its date ("Only 3 in date — 2 expired on 2 Dec"). */
   noteFor?: (key: string) => ReactNode;
@@ -42,6 +43,8 @@ export function PosBillRows({
   onMore: (p: Product, size?: TillSize, line?: BillLine) => void;
   onClearLine: (key: string) => void;
   onEditPrice?: (key: string) => void;
+  /** Jira GRW-804 (FR-2) — a shop's till with no internet: "+" past the count asks whether the piece is in the cashier's hand. */
+  offline?: boolean;
 }) {
   const t = useTranslations('payFlow');
   const counted = useAreas().stock;
@@ -97,8 +100,8 @@ export function PosBillRows({
           const p = r.product;
           const canAddMore = p
             ? r.size
-              ? !full && canAddSize(r.size, r.count, counted)
-              : !full && (!counted || p.stock > r.count)
+              ? !full && (offline || canAddSize(r.size, r.count, counted))
+              : !full && (offline || !counted || p.stock > r.count)
             : false;
           const metaParts: string[] = [];
           // A piece's price × how many — said only when every piece is that price, so the line always multiplies out to the row.

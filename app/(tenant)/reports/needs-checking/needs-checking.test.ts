@@ -52,7 +52,7 @@ const FLAGS: Array<[string, Record<string, unknown>, string, string]> = [
   ['branch_closed', {}, 'This branch was closed after the sale.', 'बिक्री के बाद यह ब्रांच बंद की गई थी।'],
   ['free_bill', { listMinor: 20_000 }, 'This bill was free. The list price is ₹200.', 'यह बिल मुफ़्त था। लिस्ट की क़ीमत ₹200 है।'],
   ['late', { receivedAt: '2026-12-29T05:30:00.000Z' }, 'This bill was sent late. It reached us on 29 Dec', 'यह बिल देर से भेजा गया।'],
-  ['late', { receivedAt: '2026-12-29T05:30:00.000Z', counted: [{ productId: 'p', name: 'Bat' }] }, 'Bat. The stock was counted before this bill was sent. Count it again.', 'फिर से गिनें।'],
+  ['late', { receivedAt: '2026-12-29T05:30:00.000Z', counted: [{ productId: 'p', name: 'Bat' }] }, 'Bat. The stock was counted after this sale and before the bill came. The count already had it gone, so it was not taken again.', 'दोबारा नहीं घटाया गया।'],
   ['clock_wrong', { takenAt: '2026-12-29T09:30:00.000Z', receivedAt: '2026-12-29T05:30:00.000Z' }, 'The till’s clock was ahead. We used the time the bill reached us: 29 Dec', 'काउंटर की घड़ी आगे थी।'],
   ['clock_wrong', { takenAt: '2026-12-29T01:30:00.000Z', receivedAt: '2026-12-29T05:30:00.000Z' }, 'The time on this bill is before this till was set up. We used the time the bill reached us: 29 Dec', 'इस बिल का समय इस काउंटर के सेट होने से पहले का है।'],
   ['till_lost', { lostAt: '2026-12-28T05:30:00.000Z' }, 'This bill came from a till that is marked as lost.', 'जिसे खोया हुआ बताया गया है।'],

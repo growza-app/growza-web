@@ -70,26 +70,51 @@ export interface SoldProduct {
   paidMinor: number;
   /** Owner, 2026-12-29 — what the line was drawn at (its typed price), before the bill's discount: for the order page, never for money. */
   drawnMinor?: number;
+  /** Jira GRW-804 (FR-2) — with no internet the till showed none left, and the cashier said the piece was in their hand. */
+  handCounted?: true;
+  /** Jira GRW-804 (FR-5) — a quick item: a barcode the till did not know, by what was typed. `productId` is then `QUICK_LINE_ID`. */
+  quick?: QuickItem;
 }
+
+/** Jira GRW-804 (FR-5) — what a quick item says of itself: the name, the GST rate (from the shop's rates) and the code scanned. */
+export interface QuickItem {
+  name: string;
+  gstRateBp: number | null;
+  barcode?: string;
+}
+/** The product id a quick item's line goes to the server with: the API's `QUICK_LINE_ID`. */
+export const QUICK_LINE_ID = '00000000-0000-0000-0000-000000000000';
+/** A quick item's line on the bill has a product id of its own, so two quick items are two rows. */
+export const QUICK_PREFIX = 'quick-';
+export const isQuickLine = (id: string): boolean => id.startsWith(QUICK_PREFIX);
 
 /**
  * The bill's product lines (one per unit) grouped for the route: one entry per product, and per SIZE of a product that
  * has sizes — the size is what the server takes the unit from, so two sizes of one shirt are two entries, never one.
  * `amounts[i]` is what line i came to; `drawn[i]`, when given, what it was drawn at before the bill's discount.
  */
-export function groupProductLines(lines: ReadonlyArray<{ product?: { id: string; variantId?: string; addons?: readonly string[] } }>, amounts: readonly number[], drawn?: readonly number[]): SoldProduct[] {
+export function groupProductLines(
+  lines: ReadonlyArray<{ product?: { id: string; variantId?: string; addons?: readonly string[]; handCounted?: true; quick?: QuickItem } }>,
+  amounts: readonly number[],
+  drawn?: readonly number[],
+): SoldProduct[] {
   const sold = new Map<string, SoldProduct>();
   lines.forEach((l, i) => {
     if (!l.product) return;
     const key = productLineKey(l.product.id, l.product.variantId, l.product.addons);
+    // Jira GRW-804 (FR-5) — a quick item goes as the API's quick line, with what was typed; the bill keeps its own id for it.
+    const quick = l.product.quick;
     const at = sold.get(key) ?? {
-      productId: l.product.id,
-      ...(l.product.variantId ? { variantId: l.product.variantId } : {}),
-      ...(l.product.addons && l.product.addons.length > 0 ? { addons: [...l.product.addons] } : {}),
+      productId: quick ? QUICK_LINE_ID : l.product.id,
+      ...(l.product.variantId && !quick ? { variantId: l.product.variantId } : {}),
+      ...(l.product.addons && l.product.addons.length > 0 && !quick ? { addons: [...l.product.addons] } : {}),
       qty: 0,
       paidMinor: 0,
       ...(drawn ? { drawnMinor: 0 } : {}),
+      ...(quick ? { quick: { name: quick.name, gstRateBp: quick.gstRateBp, ...(quick.barcode ? { barcode: quick.barcode } : {}) } } : {}),
     };
+    // Jira GRW-804 (FR-2) — one piece of the row counted by hand is the row's word.
+    if (l.product.handCounted && !quick) at.handCounted = true;
     at.qty += 1;
     at.paidMinor += amounts[i] ?? 0;
     if (drawn) at.drawnMinor = (at.drawnMinor ?? 0) + (drawn[i] ?? 0);

@@ -79,7 +79,10 @@ export function StockHistoryList({ rows }: { rows: readonly StockMovement[] }) {
             {m.note ? <span className="prd-ledger-note">{m.note}</span> : null}
           </span>
           <span className="prd-ledger-when">
-            {when.format(new Date(m.createdAt))}
+            {/* Jira GRW-804 — a bill kept offline is dated by its sale, with when it came beside it: "Sold 11:00 am · came 1:00 pm". */}
+            {m.happenedAt && Math.abs(Date.parse(m.happenedAt) - Date.parse(m.createdAt)) >= 60_000
+              ? t('soldThenCame', { sold: when.format(new Date(m.happenedAt)), came: when.format(new Date(m.createdAt)) })
+              : when.format(new Date(m.createdAt))}
             {m.byName ? ` · ${m.byName}` : ''}
           </span>
           <span className="prd-ledger-after">{t('afterShort', { n: m.stockAfter })}</span>
