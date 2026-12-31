@@ -67,6 +67,7 @@ export function NeedsCheckingList({
     <>
       {words.names.length > 0 ? <strong>{words.names.join(', ')}. </strong> : null}
       {t(`flag.${words.key}`, words.values)}
+      {(words.also ?? []).map((k) => ` ${t(`flag.${k}`, words.values)}`).join('')}
     </>
   );
   const notSaved = data.notSaved.filter((b) => !b.saved);

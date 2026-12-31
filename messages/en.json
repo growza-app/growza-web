@@ -9427,10 +9427,11 @@
       "hand_counted": "{n, plural, one {# piece was sold when Growza showed none left. The cashier said it was in their hand. Count it.} other {# pieces were sold when Growza showed none left. The cashier said they were in their hand. Count them.}}",
       "unknown_product": "Sold as a quick item, with a barcode the till did not know: {items}. Add the product, or give the barcode to one.",
       "late_counted_none": "The stock was counted after this sale and before the bill came. The count already had it gone, so it was not taken again.",
-      "unknown_product_known": "Sold as a quick item: {items}. This barcode is {product} at {price}. Check what was charged.",
-      "unknown_product_odd": "Sold as a quick item, with a barcode the till did not know: {items}. Its price or GST rate is not one the till allows. Check it.",
+      "unknown_product_known": "Sold as a quick item: {items}. {knownCount, plural, one {This barcode is already on a product here:} other {These barcodes are already on products here:}} {known}. Check what was charged.",
       "expired_on_arrival": "{n, plural, one {# piece was} other {# pieces were}} in date on the day the till says it was sold, and past the date ({on}) on the day the bill came. Check the till's clock.",
-      "time_unproven": "{n, plural, one {# piece was} other {# pieces were}} sold just before the stock was counted ({counted}), so it was not taken off again. Only the till's clock says the sale was first. Count it again."
+      "time_unproven": "{n, plural, one {# piece was} other {# pieces were}} sold just before the stock was counted ({counted}), so it was not taken off again. Only the till's clock says the sale was first. Count it again.",
+      "unknown_product_odd_note": "A price or GST rate on it is not one the till allows. Check it.",
+      "late_count_unclear": "Stock was changed by hand after this sale, before Growza marked counts. Check the count."
     },
     "takenBy": "Taken by {name}",
     "sentBy": "Sent by {name}",

@@ -165,19 +165,32 @@ describe('what the owner reads (Needs checking, ledger)', () => {
 
   it('a quick item says its name, barcode and price', () => {
     const w = flagWords({ code: 'unknown_product', detail: { items: [{ name: 'Cricket ball (red)', qty: 1, unitMinor: 35000, barcode: '8901234567890' }] } }, say);
-    expect(w).toEqual({ key: 'unknown_product', names: [], values: { items: 'Cricket ball (red) (8901234567890, ₹350.00)', n: 1 } });
+    expect(w).toEqual({ key: 'unknown_product', names: [], values: { items: 'Cricket ball (red) (8901234567890, ₹350.00)', n: 1, known: '', knownCount: 0 } });
   });
 
-  it('review S1 — a quick item whose barcode a product here carries says which product, and at what price', () => {
-    const w = flagWords({ code: 'unknown_product', detail: { items: [{ name: 'Sticker', qty: 1, unitMinor: 1000, barcode: '8904028500016', known: { name: 'SG Sunny Tonny bat', listMinor: 120000 } }] } }, say);
-    expect(w).toEqual({ key: 'unknown_product_known', names: [], values: { items: 'Sticker (8904028500016, ₹10.00)', n: 1, product: 'SG Sunny Tonny bat', price: '₹1200.00' } });
+  it('review S1, round 2 (N2) — every product that carries one of the codes is named, with its price', () => {
+    const w = flagWords({ code: 'unknown_product', detail: { items: [
+      { name: 'Sticker', qty: 1, unitMinor: 1000, barcode: '8904028500016', known: { name: 'SG Sunny Tonny bat', listMinor: 120000 } },
+      { name: 'Tape', qty: 1, unitMinor: 500, barcode: 'KB-9', known: { name: 'Kookaburra Kahuna bat', listMinor: 1850000 } },
+    ] } }, say);
+    expect(w).toEqual({ key: 'unknown_product_known', names: [], values: {
+      items: 'Sticker (8904028500016, ₹10.00); Tape (KB-9, ₹5.00)', n: 2, known: 'SG Sunny Tonny bat (₹1200.00); Kookaburra Kahuna bat (₹18500.00)', knownCount: 2,
+    } });
   });
 
-  it('review C4, S3 — a code cut to fit shows it was cut; a price under ₹0.01 or an odd GST rate is said', () => {
+  it('review C4, S3, round 2 (N2) — a code cut to fit shows it was cut; an odd price or rate is said beside the rest, a known product too', () => {
     const cut = flagWords({ code: 'unknown_product', detail: { items: [{ name: 'Shoe bag', qty: 1, unitMinor: 5000, barcode: 'https://x', odd: ['barcode_cut'] }] } }, say);
     expect(cut).toMatchObject({ key: 'unknown_product', values: { items: 'Shoe bag (https://x…, ₹50.00)' } });
-    expect(flagWords({ code: 'unknown_product', detail: { items: [{ name: 'Free sticker', qty: 1, unitMinor: 0, barcode: 'STK-1', odd: ['price'] }] } }, say).key).toBe('unknown_product_odd');
-    expect(flagWords({ code: 'unknown_product', detail: { items: [{ name: 'Grip', qty: 1, unitMinor: 5000, odd: ['rate', 'no_barcode'] }] } }, say)).toMatchObject({ key: 'unknown_product_odd', values: { items: 'Grip (—, ₹50.00)' } });
+    expect(cut).not.toHaveProperty('also');
+    expect(flagWords({ code: 'unknown_product', detail: { items: [{ name: 'Free sticker', qty: 1, unitMinor: 0, barcode: 'STK-1', odd: ['price'] }] } }, say)).toMatchObject({ key: 'unknown_product', also: ['unknown_product_odd_note'] });
+    expect(flagWords({ code: 'unknown_product', detail: { items: [{ name: 'Grip', qty: 1, unitMinor: 5000, odd: ['rate', 'no_barcode'] }] } }, say)).toMatchObject({ key: 'unknown_product', values: { items: 'Grip (—, ₹50.00)' }, also: ['unknown_product_odd_note'] });
+    const both = flagWords({ code: 'unknown_product', detail: { items: [{ name: 'Sticker', qty: 1, unitMinor: 0, barcode: 'B1', odd: ['price'], known: { name: 'SG bat', listMinor: 120000 } }] } }, say);
+    expect(both).toMatchObject({ key: 'unknown_product_known', values: { known: 'SG bat (₹1200.00)' }, also: ['unknown_product_odd_note'] });
+  });
+
+  it('review round 2 — sold before counts were marked, changed by hand since: "count unclear", with the product', () => {
+    expect(flagWords({ code: 'late', detail: { countUnclear: true, unclear: [{ name: 'Nivia shin pads' }] } }, say)).toEqual({ key: 'late_count_unclear', names: ['Nivia shin pads'], count: { name: 'Nivia shin pads' } });
+    expect(flagWords({ code: 'late', detail: { counted: [{ name: 'Ball' }], noneTaken: true, countUnclear: true, unclear: [{ name: 'Pads' }] } }, say)).toMatchObject({ key: 'late_counted_none', names: ['Ball', 'Pads'], also: ['late_count_unclear'] });
   });
 
   it('review C6 — a late bill after a count: the new words only where the server says it took nothing again', () => {
