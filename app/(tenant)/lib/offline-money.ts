@@ -64,6 +64,15 @@ export function localQuote(rules: TillMoneyRules, ask: LocalAsk, at: Date): Loca
   };
 }
 
+/**
+ * Review of GRW-801 (#2) — the money taken on a quote. With GST on top the quote is all the guest pays, after the points; with GST inside
+ * prices it is the bill after its offers, BEFORE the points (as the server's quote says it), so the points still come off — as the till's
+ * own `dueMinor` takes them. Without this a typed total took the points off twice (₹50 of points, 250 typed: ₹200 paid).
+ */
+export function takenOf(quote: Pick<LocalQuote, 'dueMinor' | 'taxOnTop'>, redeemMinor: number): number {
+  return quote.taxOnTop ? quote.dueMinor : Math.max(0, quote.dueMinor - Math.max(0, redeemMinor));
+}
+
 /** Whether the server's answer and the till's say the same: what the guest pays, the GST, and each offer. A difference is logged (FR-3). */
 export function sameQuote(server: BillOffersQuote, local: LocalQuote): boolean {
   const offers = (q: BillOffersQuote) => JSON.stringify([q.bogo, q.coupon?.offMinor ?? 0, q.kept]);

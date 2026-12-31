@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import type { TillMoneyRules } from '@growza-app/shared';
 import { api, type BillOffersQuote } from './api';
 import { rememberGst } from './gst-on-top';
-import { localQuote, sameQuote, type LocalQuote } from './offline-money';
+import { localQuote, sameQuote, takenOf, type LocalQuote } from './offline-money';
 import { moneyRulesFor, onCopy } from './till-copy';
 import { quoteInUse } from './use-reward-quote';
 import { useTooLong } from './use-too-long';
@@ -137,7 +137,10 @@ export function useBillOffers(ask: OffersAsk, again = 0) {
      * Review of GRW-801 (#2) — the money taken for another bill, as the till's copy of the rules works it out (the server's arithmetic):
      * what a typed Total is worked back with. Null with no copy.
      */
-    dueAt: (other: OffersAsk): number | null => localFor(other, rules)?.dueMinor ?? null,
+    dueAt: (other: OffersAsk): number | null => {
+      const own = localFor(other, rules);
+      return own ? takenOf(own, other && 'redeemMinor' in other ? (other.redeemMinor ?? 0) : 0) : null;
+    },
     /** Review of GRW-801 (#1) — the copy says the business is GST-registered: a bill kept offline may say the GST its prices hold. Read loosely: a copy written before says nothing. */
     registered: (rules?.gst as { registered?: boolean } | undefined)?.registered === true,
     rulesVersion: answered === null ? local?.rulesVersion : undefined,

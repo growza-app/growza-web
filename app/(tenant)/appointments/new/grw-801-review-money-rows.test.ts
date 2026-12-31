@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { MONEY_RULES_VERSION, type TillMoneyRules } from '@growza-app/shared';
 import { taxInsideOfLines } from '../../lib/bill-number';
+import { localQuote, takenOf } from '../../lib/offline-money';
 import { totalForDue } from './paid-amount';
 
 /**
@@ -59,6 +61,30 @@ describe('2 — the figure typed on the Total is what the customer pays', () => 
     expect(till).toContain('if (couponCode !== null) dropCoupon();');
     expect(till).not.toContain('keypadTitleBeforeOff');
     expect(words('en').keypadTitle).toBe('Total to take');
+  });
+});
+
+// Review of GRW-801 (#2, HIGH) — with GST inside the prices the till's quote is the bill before the points: worked back without them, a
+// typed total took the points off twice (₹50 of points, 250 typed: ₹200 paid). The money taken takes them off once.
+describe('2b — GST inside and points: the total typed is what is paid, the points off once', () => {
+  const rules: TillMoneyRules = {
+    version: MONEY_RULES_VERSION, timeZone: 'Asia/Kolkata', bogo: [], coupons: [], couponSalt: 'branch',
+    gst: { taxOnTop: false, registered: true, rates: { dine_in: null, takeaway: null, delivery: null } },
+  };
+  const ask = (total: number) => ({ products: [{ productId: 'serum', qty: 1, paidMinor: total, drawnMinor: 31_000 }], rates: [1800], couponCode: null, discountMinor: Math.max(0, 31_000 - total), redeemMinor: 5_000 });
+  const takenAt = (total: number) => takenOf(localQuote(rules, ask(total), new Date()), 5_000);
+  it('₹310, ₹50 of points: 250 typed is a ₹300 bill, and ₹250 is taken', () => {
+    const at = totalForDue(25_000, takenAt, 62_000);
+    expect(takenAt(at)).toBe(25_000);
+    expect(at).toBe(30_000);
+  });
+  it('the quote with GST inside is before the points, so they come off; with GST on top it is already after them', () => {
+    expect(takenOf({ dueMinor: 30_000, taxOnTop: false }, 5_000)).toBe(25_000);
+    expect(takenOf({ dueMinor: 26_250, taxOnTop: true }, 5_000)).toBe(26_250);
+    expect(takenOf({ dueMinor: 3_000, taxOnTop: false }, 5_000)).toBe(0);
+  });
+  it('the till works a typed total back with the money taken', () => {
+    expect(offers).toContain("return own ? takenOf(own, other && 'redeemMinor' in other ? (other.redeemMinor ?? 0) : 0) : null;");
   });
 });
 
