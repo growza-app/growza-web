@@ -68,7 +68,7 @@ describe('3 — a bill that may be saved is never dropped without a word', () =>
   it('the Back arrow goes from the ways of paying to the bill, and from the bill leaves it on Hold: it never clears one', () => {
     const leave = fn('leave');
     expect(leave).toMatch(/if \(step === 'how' \|\| step === 'qr'\) \{\s*setStep\('what'\);\s*return;\s*\}/);
-    expect(leave).toMatch(/if \(productsOnly && !addingTo && step === 'what' && lines\.length > 0\) holdBill\(\);/);
+    expect(leave).toMatch(/if \(productsOnly && !addingTo && step === 'what' && lines\.length > 0 && !holdBill\(\)\) return;/);
     expect(leave.indexOf('holdBill()')).toBeLessThan(leave.indexOf('if (backTo)'));
   });
   it('"Back to Home" does not say a bill will be lost that goes on Hold', () => {

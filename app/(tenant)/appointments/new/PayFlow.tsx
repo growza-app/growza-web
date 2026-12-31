@@ -70,7 +70,7 @@ import { ChoiceSheet, type DishChoice } from './ChoiceSheet';
 import { useAddonsOn } from '../../components/SessionProvider';
 import { AppOrderNoSheet } from './AppOrderNoSheet';
 import { queueScan, takeScans } from '../../lib/scan-queue';
-import { countsReadAt, draftKeyOf, freshHeld, heldBillsKey, heldStamp, loadHeldBills, saveHeldBills } from '../../lib/held-bills';
+import { countsReadAt, draftKeyOf, freshHeld, HELD_BILLS_MAX, heldBillsKey, heldStamp, loadHeldBills, saveHeldBills } from '../../lib/held-bills';
 import { BUZZ, buzz, remember, remembered, setSoundOn, SOUND_EVENT, SOUND_KEY } from '../../lib/pay-feedback';
 import { nextSeedN, seedAfterScans, type SearchSeed } from './scan-seed';
 import { PaymentDone } from '../../components/PaymentDone';
@@ -95,8 +95,9 @@ import { hasLastWord, lostAfter, neverArrived, noAnswer, type LostSend, tillLett
 import { keep } from '../../lib/offline-bills';
 import { leaveTill, setNoAnswer } from '../../lib/no-internet';
 import { refreshWhenFree, markBillOnTill } from '../../lib/open-bill';
-import { ASK_AGAIN_MS, claimHeldBill, copyForTill, daysOver, dropHeldBill, expiredOnDay, heldKept, keepHeldBill, lessSold, lessWaiting, pricesRead, SLOW_MS, tillOpen } from '../../lib/till-copy';
+import { ASK_AGAIN_MS, claimHeldBill, copyForTill, daysOver, dropHeldBill, expiredOnDay, hasCopy, heldKept, keepHeldBill, lessSold, lessWaiting, onCopy, pricesRead, SLOW_MS, tillOpen } from '../../lib/till-copy';
 import { QuickItemSheet, type QuickItemTyped } from './QuickItemSheet';
+import { HeldBillsSheet } from './HeldBillsSheet';
 import { OfflineTillBar, RefusedBillDialog } from '../../components/OfflineTillBar';
 import { useTillPerson } from '../../components/TillPerson';
 import { customerHash, rememberCustomer, signFor } from '../../lib/till-people';
@@ -1369,6 +1370,16 @@ export function PayFlow({
   /** Bumped to close the till's camera from outside it: a queued scan that opened a size sheet. */
   const [cameraCloseN, setCameraCloseN] = useState(0);
   const [cameraLast, setCameraLast] = useState<{ productId: string; variantId?: string; name: string } | { note: string } | null>(null);
+  /**
+   * Blind QA (F4) — a code typed in the search (or a scanner typing into it), or a tap, for a product with none left: refused without a
+   * word, the box emptied. Online it now says "None left of …"; with no internet the till asks whether the piece is in the hand (FR-2).
+   */
+  const addSaying = (p: Product, size?: TillSize) => {
+    const did = addProduct(p, size);
+    if (did !== 'refused' || offlineNow || full || !counted) return;
+    const none = size ? !canAddSize(size, productCountOf(p.id, size.id), counted) : p.stock <= 0 || productCountOf(p.id) >= p.stock;
+    if (none) setScanNote(t('desk.noneLeftOf', { name: size ? sizedName(p, size) : p.name }));
+  };
   const scanWords = (p: ScanProblem) => (p.kind === 'miss' ? t('desk.scanMiss', { code: p.code }) : p.kind === 'stock' ? t('desk.scanNoStock', { name: p.name }) : t('desk.scanFull'));
   /** One scan or a queue of them: each that can go on does, and the last that cannot is said out loud. */
   /**
@@ -1578,8 +1589,13 @@ export function PayFlow({
     };
     window.addEventListener('focus', sync);
     document.addEventListener('visibilitychange', shown);
+    // Blind QA (F1) — the copy made after bills were held starts empty: they are written again under it, so a new tab has them.
+    const offCopy = onCopy(() => {
+      if (hasCopy()) sync();
+    });
     return () => {
       gone = true;
+      offCopy();
       window.removeEventListener('focus', sync);
       document.removeEventListener('visibilitychange', shown);
     };
@@ -1635,8 +1651,15 @@ export function PayFlow({
       park();
     };
   }, []);
-  const holdBill = () => {
-    if (saving || lines.length === 0) return;
+  /** False when nothing was held: the bill stays on the till. */
+  const holdBill = (): boolean => {
+    if (saving || lines.length === 0) return false;
+    // Blind QA (F2) — 20 at most: a 21st was taken, and the oldest fell off the end of the list without a word.
+    if (heldBills.length >= HELD_BILLS_MAX) {
+      felt(BUZZ.tooMany);
+      setError(t('desk.heldFull', { max: HELD_BILLS_MAX }));
+      return false;
+    }
     setHeldBills((prev) => [heldNow(), ...prev]);
     setAttemptKey(newAttemptKey());
     setVisit(undefined);
@@ -1651,6 +1674,7 @@ export function PayFlow({
     clearSplit();
     setMissing(null);
     setError(null);
+    return true;
   };
   /** The bill on the till that came from Hold, by its key: answered as saved before, it is not the sale of whoever stands here now. */
   const resumedKey = useRef<string | null>(null);
@@ -1668,6 +1692,21 @@ export function PayFlow({
       setHeldBillsState((prev) => prev.filter((h) => h.id !== id));
       setHeldTaken(true);
     });
+  };
+  /** Blind QA (F3) — Resume with a bill on the till did it without a word: asked first, "Hold this bill and open the held one?". */
+  const [swapAsk, setSwapAsk] = useState<string | null>(null);
+  /** Blind QA (Q2) — the held bills to pick from: Resume always took the newest, of up to 20. */
+  const [heldListOpen, setHeldListOpen] = useState(false);
+  const askResume = (id: string) => {
+    if (saving) return;
+    setHeldListOpen(false);
+    if (lines.length > 0) return setSwapAsk(id);
+    takeHeldBill(id);
+  };
+  /** One held bill opens at once; more open the list. */
+  const openHeld = () => {
+    if (heldBills.length > 1) setHeldListOpen(true);
+    else if (heldBills[0]) askResume(heldBills[0].id);
   };
   const resumeHeldBill = (id: string, draft?: DraftBill) => {
     if (saving) return;
@@ -2795,7 +2834,7 @@ export function PayFlow({
         // Nothing to hold while adding to a waiting order: Stop is how to leave it.
         if (addingTo) return;
         if (lines.length > 0) holdBill();
-        else if (heldBills.length > 0) takeHeldBill(heldBills[0]!.id);
+        else if (heldBills.length > 0) openHeld();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -2825,7 +2864,8 @@ export function PayFlow({
     }
     // Jira GRW-800 (FR-6) — with no internet the other page cannot come: asked first, and then the rest of this.
     if (step === 'what' && asked !== true) return leaveTill(() => leave(true));
-    if (productsOnly && !addingTo && step === 'what' && lines.length > 0) holdBill();
+    // Blind QA (F2) — Hold full: the bill stays, and so does the till, with the words why.
+    if (productsOnly && !addingTo && step === 'what' && lines.length > 0 && !holdBill()) return;
     if (backTo) {
       router.push(backTo);
       return;
@@ -2950,12 +2990,14 @@ export function PayFlow({
           {heldTaken ? <span className="pos-held-lost pos-held-taken">{t('desk.heldTaken')}</span> : null}
         </span>
         <div className="pos-held-actions">
-          <button type="button" className="pos-bill-action pos-bill-resume" onClick={() => takeHeldBill(heldBills[0]!.id)} disabled={saving !== null}>
-            {t('desk.resumeBill')} {productsOnly ? <kbd>F9</kbd> : null}
+          <button type="button" className="pos-bill-action pos-bill-resume" onClick={openHeld} disabled={saving !== null}>
+            {t(heldBills.length > 1 ? 'desk.pickHeld' : 'desk.resumeBill')} {productsOnly ? <kbd>F9</kbd> : null}
           </button>
-          <button type="button" className="pos-bill-action pos-bill-discard" onClick={() => discardHeldBill(heldBills[0]!.id)}>
-            {t('desk.discardHeld')}
-          </button>
+          {heldBills.length > 1 ? null : (
+            <button type="button" className="pos-bill-action pos-bill-discard" onClick={() => discardHeldBill(heldBills[0]!.id)}>
+              {t('desk.discardHeld')}
+            </button>
+          )}
         </div>
       </div>
     ) : null;
@@ -3011,6 +3053,39 @@ export function PayFlow({
             addProduct(product, size, undefined, false, true);
           }}
           onCancel={() => setHandAsk(null)}
+        />
+      ) : null}
+      {swapAsk ? (
+        <ConfirmDialog
+          title={t('desk.heldSwapTitle')}
+          body={t('desk.heldSwapBody')}
+          confirmLabel={t('desk.heldSwapYes')}
+          cancelLabel={t('desk.heldSwapNo')}
+          onConfirm={() => {
+            const id = swapAsk;
+            setSwapAsk(null);
+            takeHeldBill(id);
+          }}
+          onCancel={() => setSwapAsk(null)}
+        />
+      ) : null}
+      {heldListOpen && heldBills.length > 0 && !discarding ? (
+        <HeldBillsSheet
+          rows={heldBills.map((h) => {
+            const name = h.client.kind === 'existing' ? (h.client.name ?? (h.client.phone ? displayPhone(h.client.phone) : null)) : h.client.kind === 'named' ? h.client.name || null : null;
+            const more = itemsOnBill(h.lines) - 1;
+            const warn = heldAs(h);
+            return {
+              id: h.id,
+              who: name ?? (more > 0 ? t('desk.heldFirstItem', { name: h.lines[0]?.name ?? '', more }) : (h.lines[0]?.name ?? '')),
+              total: money(h.override ?? h.lines.reduce((sum, l) => sum + lineMinor(l), 0)),
+              heldAt: savedAtWords(new Date(h.heldAt).toISOString()),
+              ...(warn ? { warn: t(warn === 'noAnswerTable' ? 'desk.heldSent' : 'desk.heldSaved') } : {}),
+            };
+          })}
+          onResume={askResume}
+          onDiscard={(id) => discardHeldBill(id)}
+          onClose={() => setHeldListOpen(false)}
         />
       ) : null}
       {quickFor !== null ? (
@@ -4081,7 +4156,7 @@ export function PayFlow({
               onPickPackage={pickPackage}
               products={products}
               productCountOf={productCountOf}
-              onMoreProduct={addProduct}
+              onMoreProduct={addSaying}
               onLessProduct={(id) => oneLess(`p:${id}`)}
               initialTab={initialTab}
               productsOnly={productsOnly}
@@ -4714,6 +4789,12 @@ export function PayFlow({
         >
           <strong className="pf-total-figure">{money(dueMinor)}</strong>
         </button>
+        {/* Blind QA (F3) — a phone had no Hold at all (F9 only, which a phone has not got): here, beside Next, as the wide till's is beside Clear all. */}
+        {productsOnly && !addingTo && lines.length > 0 ? (
+          <button type="button" className="pf-tray-hold" onClick={() => void holdBill()} disabled={saving !== null}>
+            {t('desk.holdBill')}
+          </button>
+        ) : null}
         {/*
           Two things stop Next, and each says which (owner, 2026-10-10). `aria-disabled` rather than `disabled`:
           a button that cannot answer teaches nothing, and "nothing happened" is the worst state on this screen.
@@ -4796,7 +4877,7 @@ export function PayFlow({
           products={products}
           productCounts={new Map(products.map((p) => [p.id, productCountOf(p.id)]))}
           onPickProduct={(p, size) => {
-            addProduct(p, size);
+            addSaying(p, size);
             setMenuOpen(false);
             setSearchSeed(null);
           }}

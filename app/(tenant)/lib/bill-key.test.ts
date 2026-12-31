@@ -27,7 +27,7 @@ describe('the key a bill is sent under', () => {
   it('a new bill has a new key: Clear all, the next customer; Back out of the bill puts it on Hold with its own', () => {
     expect(fn('clearBill')).toContain(NEW);
     expect(fn('nextCustomer')).toContain(NEW);
-    expect(fn('leave')).toMatch(/step === 'what' && lines\.length > 0\) holdBill\(\);/);
+    expect(fn('leave')).toMatch(/step === 'what' && lines\.length > 0 && !holdBill\(\)\) return;/);
   });
 
   it('another branch: a new key, once no send is on its way', () => {
@@ -61,7 +61,7 @@ describe('the key a bill is sent under', () => {
   });
 
   it('no Clear all, Hold, Resume or Back out of the bill while a send is on its way; Clear all takes the refusal off the screen', () => {
-    for (const name of ['clearBill', 'holdBill', 'resumeHeldBill']) expect(fn(name), name).toMatch(/if \(saving[^\n]*\) return;/);
+    for (const name of ['clearBill', 'holdBill', 'resumeHeldBill']) expect(fn(name), name).toMatch(/if \(saving[^\n]*\) return( false)?;/);
     expect(fn('leave').indexOf('if (saving && productsOnly && lines.length > 0) return;')).toBeGreaterThan(0);
     expect(fn('leave').indexOf('if (saving && productsOnly && lines.length > 0) return;')).toBeLessThan(fn('leave').indexOf('holdBill()'));
     for (const button of ['pos-bill-hold', 'pos-bill-clear', 'pos-bill-resume']) expect(src, button).toMatch(new RegExp(`${button}" onClick=\\{[^\\n]*\\} disabled=\\{saving !== null\\}>`));

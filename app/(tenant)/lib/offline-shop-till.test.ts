@@ -1,4 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { createTranslator } from 'next-intl';
 import { describe, expect, it } from 'vitest';
+import en from '../../../messages/en.json';
+import hi from '../../../messages/hi.json';
 import type { Product } from './api-types';
 import { expiredOnDay, lessSold } from './till-copy';
 import { groupProductLines, QUICK_LINE_ID, QUICK_PREFIX, quickBarcode } from './till-sizes';
@@ -212,5 +217,58 @@ describe('what the owner reads (Needs checking, ledger)', () => {
   it('a bill counted after its sale says it took nothing again', () => {
     expect(ledgerKindKey({ kind: 'sold', reason: 'offline_counted' })).toBe('soldCounted');
     expect(ledgerKindKey({ kind: 'sold', reason: 'offline_short' })).toBe('sold');
+  });
+});
+
+describe('blind QA 2027-01-01 — GRW-804 round 3', () => {
+  const read = (p: string) => readFileSync(resolve(__dirname, p), 'utf8');
+  const flow = read('../appointments/new/PayFlow.tsx');
+  const fn = (name: string) => {
+    const at = flow.indexOf(`  const ${name} = (`);
+    return flow.slice(at, flow.indexOf('\n  };\n', at));
+  };
+
+  it('F10 — Hindi says "1 बचा" for one piece and "2 बचे" for more, wherever a count is left', () => {
+    const say = createTranslator({ locale: 'hi', messages: hi, namespace: 'payFlow' });
+    expect(say('left', { n: 1 })).toBe('1 बचा');
+    expect(say('left', { n: 2 })).toBe('2 बचे');
+    expect(say('left', { n: 0 })).toBe('0 बचे');
+    expect(say('size.cellLeft', { size: 'M', n: 1 })).toBe('M, 1 बचा');
+    const products = createTranslator({ locale: 'hi', messages: hi, namespace: 'products' });
+    expect(products('stock', { n: 1 })).toBe('1 बचा');
+    expect(products('lowStock', { n: 1 })).toBe('1 बचा — कम');
+  });
+
+  it('F2 — a 21st bill is not held: the till says so in words, and leaving keeps the bill', () => {
+    expect(fn('holdBill')).toMatch(/if \(heldBills\.length >= HELD_BILLS_MAX\) \{\s*felt\(BUZZ\.tooMany\);\s*setError\(t\('desk\.heldFull', \{ max: HELD_BILLS_MAX \}\)\);\s*return false;/);
+    expect(fn('leave')).toContain("lines.length > 0 && !holdBill()) return;");
+    const t = createTranslator({ locale: 'en', messages: en, namespace: 'payFlow.desk' });
+    expect(t('heldFull', { max: 20 })).toBe('You can hold 20 bills at most. Finish or remove one first.');
+    expect(createTranslator({ locale: 'hi', messages: hi, namespace: 'payFlow.desk' })('heldFull', { max: 20 })).toContain('20');
+  });
+
+  it('F3 — Resume with a bill on the till asks first; a phone has a Hold beside Next', () => {
+    expect(fn('askResume')).toMatch(/if \(lines\.length > 0\) return setSwapAsk\(id\);\s*takeHeldBill\(id\);/);
+    expect(flow).toContain('className="pf-tray-hold" onClick={() => void holdBill()} disabled={saving !== null}');
+    const t = createTranslator({ locale: 'en', messages: en, namespace: 'payFlow.desk' });
+    expect(t('heldSwapTitle')).toBe('Hold this bill and open the held one?');
+  });
+
+  it('Q2 — more than one held bill opens the list to pick from; one opens at once', () => {
+    expect(fn('openHeld')).toMatch(/if \(heldBills\.length > 1\) setHeldListOpen\(true\);\s*else if \(heldBills\[0\]\) askResume\(heldBills\[0\]\.id\);/);
+    expect(flow).toContain('onResume={askResume}');
+  });
+
+  it('F4 — a code of a product with none left, online, says "None left of …"', () => {
+    expect(fn('addSaying')).toContain("if (did !== 'refused' || offlineNow || full || !counted) return;");
+    expect(flow).toContain('onMoreProduct={addSaying}');
+    expect(createTranslator({ locale: 'en', messages: en, namespace: 'payFlow.desk' })('noneLeftOf', { name: 'Team Cap' })).toBe('None left of Team Cap.');
+  });
+
+  it('every new word is in English and in Hindi', () => {
+    for (const k of ['heldFull', 'pickHeld', 'heldClose', 'heldAt', 'discardHeldOf', 'heldFirstItem', 'heldSwapTitle', 'heldSwapBody', 'heldSwapYes', 'heldSwapNo', 'noneLeftOf']) {
+      expect((en.payFlow.desk as Record<string, string>)[k], k).toBeTruthy();
+      expect((hi.payFlow.desk as Record<string, string>)[k], k).toBeTruthy();
+    }
   });
 });

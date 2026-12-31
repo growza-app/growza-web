@@ -445,4 +445,41 @@ describe('Jira GRW-804 (review C3, S5) — the bills on hold, beside the copy', 
     expect((await a.heldKept<{ id: string }>(KEY))?.bills).toEqual([]);
     expect(await a.claimHeldBill('theirs')).toBe('unknown');
   });
+
+  describe('blind QA F1 — a session with no copy here (no sign-in key: off production, a session with no member)', () => {
+    const OPEN_KEY = 'growza.heldBills.mg.anyone';
+    it('keeps its held bills for a new tab of the till, newest first, and resumed once', async () => {
+      const a = await page();
+      expect(a.hasCopy()).toBe(false);
+      await a.keepHeldBill(OPEN_KEY, held('h1', Date.now() - 2_000));
+      await a.keepHeldBill(OPEN_KEY, held('h2', Date.now() - 1_000));
+      const b = await page();
+      expect((await b.heldKept<{ id: string }>(OPEN_KEY))?.bills.map((x) => x.id)).toEqual(['h2', 'h1']);
+      expect(await b.claimHeldBill('h1')).toBe('claimed');
+      expect(await a.claimHeldBill('h1')).toBe('gone');
+      expect((await a.heldKept<{ id: string }>(OPEN_KEY))?.bills.map((x) => x.id)).toEqual(['h2']);
+    });
+
+    it('signing out takes them, and the page writes none after it', async () => {
+      const a = await page();
+      await a.keepHeldBill(OPEN_KEY, held('h1'));
+      await a.endCopy();
+      await a.keepHeldBill(OPEN_KEY, held('h2'));
+      expect(device.idb.rows('heldBills', DB)).toEqual([]);
+      expect(await a.heldKept(OPEN_KEY)).toBeNull();
+    });
+
+    it('another branch or person has another key: never read under this one', async () => {
+      const a = await page();
+      await a.keepHeldBill('growza.heldBills.koramangala.anyone', held('other'));
+      expect((await a.heldKept<{ id: string }>(OPEN_KEY))?.bills).toEqual([]);
+    });
+
+    it('rows kept with no copy are not read by a sign-in that has one', async () => {
+      const a = await page();
+      await a.keepHeldBill(KEY, held('before'));
+      const { b } = await twoTabs();
+      expect((await b.heldKept<{ id: string }>(KEY))?.bills).toEqual([]);
+    });
+  });
 });

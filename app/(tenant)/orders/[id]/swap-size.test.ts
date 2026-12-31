@@ -137,7 +137,8 @@ describe('UX — words, tokens, motion', () => {
     const en = messages('en');
     const hi = messages('hi');
     expect(Object.keys(hi).sort()).toEqual(Object.keys(en).sort());
-    const slots = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+    // A plural names its slot in each branch ("1 बचा", "2 बचे"): the same slots, however often.
+    const slots = (s: string) => [...new Set([...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))].sort();
     for (const k of Object.keys(en)) {
       expect(hi[k], k).toBeTruthy();
       expect(slots(hi[k]!), k).toEqual(slots(en[k]!));

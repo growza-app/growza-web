@@ -2046,10 +2046,11 @@
     gap: 0.25rem;
   }
 
+  /* Blind QA (F8) — every target of the phone till is 44px: Back, Sell / Return, the two searches, Add, the camera, the bill and the total. */
   .pos-shell .pos-bar-back {
-    width: 2.25rem;
-    height: 2.25rem;
-    min-height: 2.25rem;
+    width: 2.75rem;
+    height: 2.75rem;
+    min-height: 2.75rem;
     border-radius: 9px;
   }
 
@@ -2059,13 +2060,14 @@
   }
 
   .pos-shell .pos-bar .pos-tabs .page-tab {
-    min-height: 2rem;
+    min-height: 2.75rem;
     font-size: 0.8125rem;
   }
 
   .pos-shell .pf:not(.pf-wide) {
     gap: var(--sp-2);
-    padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+    /* Room for the tray: the bill's row and the total's, each 44px (F8). */
+    padding-bottom: calc(6.75rem + env(safe-area-inset-bottom, 0px));
   }
 
   /* Keep Order from, Guest, and Menu aligned in a compact 2-column grid */
@@ -2110,7 +2112,7 @@
   }
 
   .pos-shell .pf:not(.pf-wide) .pf-who-search {
-    min-height: 2.375rem;
+    min-height: 2.75rem;
     padding: 0 var(--sp-3);
     font-size: 0.875rem;
   }
@@ -2121,9 +2123,9 @@
   }
 
   .pos-shell .pf:not(.pf-wide) .pf-who-add {
-    width: 2.375rem;
-    height: 2.375rem;
-    min-height: 2.375rem;
+    width: 2.75rem;
+    height: 2.75rem;
+    min-height: 2.75rem;
   }
 
   .pos-shell .pf:not(.pf-wide) .pf-who-add svg {
@@ -2184,9 +2186,31 @@
     line-height: 1.2;
   }
 
+  .pos-shell .pf:not(.pf-wide) .pf-total-label-tap {
+    min-height: 2.75rem;
+  }
+
   .pos-shell .pf:not(.pf-wide) .pf-total {
     grid-column: 1;
-    min-height: 2rem;
+    min-height: 2.75rem;
+  }
+
+  /* F3 — Hold between the total and Next; the bill's row spans the two. */
+  .pos-shell .pf:not(.pf-wide) .pf-tray:has(.pf-tray-hold) {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .pos-shell .pf:not(.pf-wide) .pf-tray:has(.pf-tray-hold) .pf-total-label {
+    grid-column: 1 / 3;
+  }
+
+  .pos-shell .pf:not(.pf-wide) .pf-tray:has(.pf-tray-hold) .pf-tray-hold {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .pos-shell .pf:not(.pf-wide) .pf-tray:has(.pf-tray-hold) .pf-go {
+    grid-column: 3;
   }
 
   .pos-shell .pf:not(.pf-wide) .pf-total-figure {

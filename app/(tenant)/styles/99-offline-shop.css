@@ -94,3 +94,119 @@
   font-size: var(--fs-1);
   color: var(--muted);
 }
+
+/* Blind QA (F3) — Hold on a phone's till: beside Next, 44px. */
+.pf-tray:has(.pf-tray-hold) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.pf-tray-hold {
+  min-height: 2.75rem;
+  padding: 0 var(--sp-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pf-tray-hold:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.pf-tray-hold:focus-visible,
+.pos-held-pick:focus-visible,
+.pos-held-drop:focus-visible {
+  outline: 2px solid var(--accent-deep);
+  outline-offset: 2px;
+}
+
+/* Blind QA (Q2) — the held bills to pick from: one row each, the row resumes it, the cross discards it. */
+.pos-held-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pos-held-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--sp-2);
+}
+
+.pos-held-pick {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 2.75rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--page-bg);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pos-held-who {
+  max-width: 100%;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.pos-held-meta {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.pos-held-meta strong {
+  color: var(--text);
+}
+
+.pos-held-warn {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--amber-ink);
+}
+
+.pos-held-drop {
+  flex: none;
+  width: 2.75rem;
+  min-height: 2.75rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  cursor: pointer;
+}
+
+.pos-held-drop svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+/* Blind QA (F9) — "Out of stock" on a wide tile was cut to "Out of s…": the badge goes under the price when the row is too narrow. */
+.pf-wide .pf-wide-tiles .pf-tile-price {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.pf-wide .pf-wide-tiles .pf-tile-price .pf-tile-mins {
+  overflow: visible;
+  text-overflow: clip;
+}

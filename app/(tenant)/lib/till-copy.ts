@@ -448,12 +448,17 @@ export function expiredOnDay(products: readonly Product[], day: string): Product
 
 /**
  * Jira GRW-804 (FR-7) — the bills on hold, kept beside the copy (the tab's own list is gone when the phone restarts): 24 hours, at most 20,
- * as the tab's. Only where this sign-in has a copy, and gone with it at sign-out (`forgetCopy` empties every store). Never throws.
+ * as the tab's. Under this sign-in's copy, and gone with it at sign-out (`forgetCopy` empties every store). Never throws.
  *
  * Review C3 — one row per bill, by its id, so two tabs never write over each other's list: a bill is added, or taken away, by itself. Taken
  * away (resumed or discarded) it leaves a mark of its id (`gone`), so a tab that still shows it neither resumes it (`claimHeldBill`) nor
  * keeps it. Review S5 — rows over 24 hours old are dropped on every write and when the till opens.
+ *
+ * Blind QA (F1) — a session with no copy (no sign-in key here: off production, a session with no member) keeps its held bills here too,
+ * under `OPEN` and the tab's key (branch and person), so a new tab of the till still has them. Sign-out empties them with the rest
+ * (`endCopy`), and nothing is written after it (`over`).
  */
+const OPEN = 'open';
 interface HeldRow {
   id: string;
   key: string;
@@ -467,8 +472,9 @@ const isOld = (r: HeldRow, now: number) => now - (r.gone ?? r.heldAt) > HELD_BIL
 /** This sign-in's, from inside a transaction: null when it is not the copy's any more. */
 async function heldSignIn(store: (name: Store) => IDBObjectStore): Promise<string | null> {
   const signIn = readLocal(SIGN_IN);
+  if (!signIn) return over ? null : OPEN;
   const login = await done<LoginRow | undefined>(store('login').get('now'));
-  return signIn && login?.signIn === signIn && readLocal(SIGN_IN) === signIn ? signIn : null;
+  return login?.signIn === signIn && readLocal(SIGN_IN) === signIn ? signIn : null;
 }
 async function dropOld(store: (name: Store) => IDBObjectStore, now: number): Promise<HeldRow[]> {
   const rows = await done<HeldRow[]>(store('heldBills').getAll());
@@ -478,7 +484,7 @@ async function dropOld(store: (name: Store) => IDBObjectStore, now: number): Pro
 
 /** A bill put on hold, by itself. Not over the mark of one taken off hold already. */
 export async function keepHeldBill(key: string, bill: { id: string; heldAt: number }): Promise<void> {
-  if (!hasCopy() || over) return;
+  if (over) return;
   await run('readwrite', async (store) => {
     const signIn = await heldSignIn(store);
     if (!signIn) return;
@@ -490,7 +496,7 @@ export async function keepHeldBill(key: string, bill: { id: string; heldAt: numb
 }
 /** A bill taken off hold here (discarded, or resumed): its mark stays, so no other tab brings it back. */
 export async function dropHeldBill(key: string, id: string): Promise<void> {
-  if (!hasCopy() || over) return;
+  if (over) return;
   await run('readwrite', async (store) => {
     const signIn = await heldSignIn(store);
     if (!signIn) return;
@@ -504,7 +510,7 @@ export async function dropHeldBill(key: string, id: string): Promise<void> {
  * first; `unknown`, the store does not have it or cannot be read (a write that failed), and the tab's own list decides, as before.
  */
 export async function claimHeldBill(id: string): Promise<'claimed' | 'gone' | 'unknown'> {
-  if (!hasCopy() || over) return 'unknown';
+  if (over) return 'unknown';
   try {
     return await run('readwrite', async (store) => {
       const signIn = await heldSignIn(store);
@@ -525,7 +531,7 @@ export async function claimHeldBill(id: string): Promise<'claimed' | 'gone' | 'u
  * this store (one row per key) is moved into rows of their own. Null when the store cannot be read.
  */
 export async function heldKept<T>(key: string): Promise<{ bills: T[]; gone: Set<string> } | null> {
-  if (!readLocal(SIGN_IN)) return null;
+  if (over) return null;
   try {
     return await run('readwrite', async (store) => {
       const signIn = await heldSignIn(store);
