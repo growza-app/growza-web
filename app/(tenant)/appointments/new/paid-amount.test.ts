@@ -31,7 +31,8 @@ describe('what the paid screen says was paid', () => {
     const rung = rungUpLines([{ productId: 'helmet', qty: 1, paidMinor: 100_000 }]);
     expect(slipSums(rung, [], 112_000)).toEqual({ subTotalMinor: 100_000, taxMinor: 12_000 });
     expect(slipSums(rung, [], 100_000)).toEqual({ subTotalMinor: 100_000, taxMinor: 0 });
-    expect(flow).toMatch(/subTotal: figure\(sums\.subTotalMinor\),\s*adjustments: \[[\s\S]{0,420}sums\.taxMinor > 0 \? \[\{ label: t\('offers\.gst'\)/);
+    // Jira GRW-802 — the GST paid on top, by rate where the lines add up to it, else on one line (gstAdjustments, its own test).
+    expect(flow).toMatch(/subTotal: figure\(sums\.subTotalMinor\),\s*adjustments: \[[\s\S]{0,420}gstAdjustments\(\s*\{ collectsTax: top\.collectsTax, lineGst, onTopMinor: sums\.taxMinor, onTopLabel: t\('offers\.gst'\) \}/);
   });
 
   it('GST inside the price, or no GST: as before', () => {

@@ -2986,6 +2986,8 @@ export interface DocumentTicket {
   tokenNo: number | null;
   /** Jira GRW-716 — an order taken while the till was offline: its till's token ("A12"); `tokenNo` is then null. */
   offlineToken?: string | null;
+  /** Jira GRW-802 (FR-8) — the token the till printed, when the bill was saved under another one. Absent: it was not. */
+  givenAs?: string | null;
   channel: string | null;
   /** Jira GRW-720 · GRW-719 — printed on the bill beside the date. Absent from an older API. */
   orderType?: OrderType | null;

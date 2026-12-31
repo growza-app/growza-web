@@ -56,6 +56,8 @@ import { flyToBill, scanTone, toneFor, wakeScanSound } from '../../lib/scan-feed
 
 type ScanAddLike = ReturnType<typeof planScans>['add'][number];
 import { canAddSize, groupProductLines, rungUpLines, slipSums, hasSizes, productLineKey, sizedName, sizePriceMinor } from '../../lib/till-sizes';
+import { gstAdjustments, receiptHeadOf, receiptItems } from '../../lib/offline-receipt';
+import type { ReceiptHead } from '../../lib/tills';
 import { expiredRefusal, expiryKey, leftToSell, maySellExpired, noteFor, refusedForExpiry, withSellAnyway, type ExpiredNote } from '../../lib/till-expiry';
 import { ExpiryNote } from './ExpiryNote';
 import { hasAreaPrices, withAreaPrices, type AreaPricing } from '../../lib/area-prices';
@@ -1819,19 +1821,29 @@ export function PayFlow({
      */
     // QA, 2026-12-29 — what the bill took off by its offers, for the receipt: each is named there, as the discount is.
     const offersTaken = offersHere && !pending ? [...billOffers.bogo, ...(billOffers.couponKept && billOffers.coupon ? [billOffers.coupon] : [])] : [];
-    const offlineReceipt = (offlineToken: string, paidWords: string, paidTotal: number, atISO: string): BillData => {
+    /*
+     * Jira GRW-802 (FR-1) — complete: the business, the branch's address and phone, the GSTIN, each line with its size under it and
+     * its HSN, the GST by rate. `head` is the till copy's (`paper`); a copy older than 802 has none and the receipt names the business
+     * alone, as before. No bill number: the server gives it when the bill reaches us (D2 way A, not yet confirmed by the accountant).
+     */
+    const offlineReceipt = (offlineToken: string, paidWords: string, paidTotal: number, atISO: string, head: ReceiptHead | null): BillData => {
       const figure = (minor: number) => new Intl.NumberFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(minor / 100);
       // QA, 2026-12-29 — as the receipt on the screen: each line as it was drawn, the bill's discount on a line of its own.
       const rung = rungUpLines(productLines);
       const sums = slipSums(rung, offersTaken, paidTotal);
-      const items = productLines.map((p, i) => ({
-        name: lines.find((l) => l.product?.id === p.productId)?.name ?? '',
-        qty: p.qty,
-        price: figure(rung.lines[i]!.eachMinor),
-        amount: figure(rung.lines[i]!.amountMinor),
-      }));
+      const top = receiptHeadOf(head, session?.businessName ?? '');
+      // AC-1 — each line by its own key, so two sizes of one shirt are two lines, each with its size.
+      const items = receiptItems(
+        productLines.map((p, i) => {
+          const key = productLineKey(p.productId, p.variantId, p.addons);
+          const { name, size } = splitSized(lines.find((l) => lineKey(l) === key)?.name ?? '', Boolean(p.variantId));
+          return { name, size, hsn: products.find((x) => x.id === p.productId)?.hsn ?? null, qty: p.qty, eachMinor: rung.lines[i]!.eachMinor, amountMinor: rung.lines[i]!.amountMinor };
+        }),
+        figure,
+      );
+      const lineGst = ownMoney && !billOffers.quoted ? billOffers.lineGst : undefined;
       return {
-        businessName: session?.businessName ?? '',
+        ...top,
         docTitle: t('offline.receiptTitle'),
         customerName: client.kind === 'none' ? null : guestName(client.name ?? '', client.phone),
         when: new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: timezone })
@@ -1842,6 +1854,7 @@ export function PayFlow({
         number: null,
         tokenNo: null,
         offlineToken,
+        // FR-2 — "Receipt. Your GST bill number follows." Never "Tax invoice".
         numberLater: t('offline.numberLater'),
         items,
         totalQty: productLines.reduce((n, p) => n + p.qty, 0),
@@ -1850,7 +1863,14 @@ export function PayFlow({
           ...(rung.offMinor > 0 ? [{ label: t('billOff'), amount: `-${figure(rung.offMinor)}` }] : []),
           ...(rung.offMinor < 0 ? [{ label: t('billExtra'), amount: `+${figure(-rung.offMinor)}` }] : []),
           ...offersTaken.map((o) => ({ label: o.name, amount: `-${figure(o.offMinor)}` })),
-          ...(sums.taxMinor > 0 ? [{ label: t('offers.gst'), amount: figure(sums.taxMinor) }] : []),
+          ...gstAdjustments(
+            { collectsTax: top.collectsTax, lineGst, onTopMinor: sums.taxMinor, onTopLabel: t('offers.gst') },
+            {
+              tax: (name, rate, included) => t(included ? 'offline.taxAtIncluded' : 'offline.taxAt', { tax: name, rate: String(rate) }),
+              taxable: (rate) => t('offline.taxable', { rate: String(rate) }),
+            },
+            figure,
+          ),
         ],
         roundOff: null,
         grandTotal: money(paidTotal),
@@ -2095,7 +2115,7 @@ export function PayFlow({
       }
       // A delivery app bills its own guest, and issuing has no client of ours to name: only the counter's own bills print.
       // Jira GRW-716 — offline: the receipt the till builds itself, with no bill number yet (owner, 2026-11-16).
-      const receipt = offlineToken ? offlineReceipt(offlineToken, paidBy, paidMinor, result.startAt) : undefined;
+      const receipt = offlineToken ? offlineReceipt(offlineToken, paidBy, paidMinor, result.startAt, (location ? (await copyForTill(location))?.paper : null) ?? null) : undefined;
       // Owner, 2026-12-01 — the bill's own number, asked before the till prints the same bill (see billNumberOf). An
       // offline sale has none yet, and a delivery app's guest is billed by the app.
       const billNo = receipt || channel !== 'counter' ? null : await billNumberWithin(result.appointmentId, { issue: countedShelf }, ANSWER_LIMIT_MS);
@@ -2230,7 +2250,8 @@ export function PayFlow({
                   offlineToken: r.offlineToken ?? undefined,
                   bill: billOf(r.rewards, { tokenNo: at, billNo: no }),
                   billWith: (rewards: VisitRewards) => billOf(rewards, { tokenNo: at, billNo: no }),
-                  summary: summaryOf(goesBy, r.rewards?.earnedPoints ?? 0),
+                  // Jira GRW-802 (FR-3) — a shop's bill gets its number by itself once sent; not there yet, the screen says so, and it comes.
+                  summary: [summaryOf(goesBy, r.rewards?.earnedPoints ?? 0), countedShelf && !no ? t('offline.numberNotReady') : null].filter(Boolean).join(' · '),
                   ...(slipsOf(r) ? { kot: slipsOf(r) } : {}),
                   receipt: undefined,
                   savedAs: undefined,

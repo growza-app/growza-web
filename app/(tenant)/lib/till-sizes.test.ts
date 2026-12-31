@@ -141,9 +141,9 @@ describe('the receipt a till prints with no internet (QA, 2026-12-29)', () => {
     expect(flow).toContain('const rung = rungUpLines(productLines);');
     expect(flow).toContain("...(rung.offMinor > 0 ? [{ label: t('billOff'), amount: `-${figure(rung.offMinor)}` }] : []),");
     expect(flow).toContain('subTotal: figure(sums.subTotalMinor),');
-    // And each offer by its name, then the GST added on top.
+    // And each offer by its name, then the GST added on top: by rate where it adds up, else one line of it (Jira GRW-802, gstAdjustments).
     expect(flow).toContain('...offersTaken.map((o) => ({ label: o.name, amount: `-${figure(o.offMinor)}` })),');
-    expect(flow).toContain("...(sums.taxMinor > 0 ? [{ label: t('offers.gst'), amount: figure(sums.taxMinor) }] : []),");
+    expect(flow).toContain("{ collectsTax: top.collectsTax, lineGst, onTopMinor: sums.taxMinor, onTopLabel: t('offers.gst') },");
   });
   it('its lines, less the discount and the coupon, plus the GST on top, come to what was paid', () => {
     const rung = rungUpLines([{ productId: 'rope', qty: 2, paidMinor: 29900 }]);

@@ -3988,7 +3988,7 @@
       "needHelp": "{n, plural, one {# bill needs help} other {# bills need help}}",
       "damaged": "{n, plural, one {# bill} other {# bills}} could not be read. Call Growza support.",
       "receiptTitle": "Receipt",
-      "numberLater": "Bill number is given when you are back online",
+      "numberLater": "Receipt. Your GST bill number follows.",
       "paidBy": "Paid by {ways}",
       "offlineWaiting": "Offline — {n, plural, one {# order} other {# orders}} waiting to send ({total})",
       "offlineReady": "Offline — you can keep billing. Orders are kept on this device.",
@@ -4055,7 +4055,11 @@
       "openTill": "Open the till",
       "cannotOpen": "The till cannot open without internet now",
       "tryAgain": "Try again",
-      "opening": "Opening the till…"
+      "opening": "Opening the till…",
+      "taxable": "Taxable @{rate}%",
+      "taxAt": "{tax} @{rate}%",
+      "taxAtIncluded": "{tax} @{rate}% (incl.)",
+      "numberNotReady": "The bill is saved. Its number is not ready yet."
     },
     "choices": {
       "close": "Close",
@@ -7877,7 +7881,9 @@
     "stationWhere": "Where {station} slips print",
     "stationHere": "This printer",
     "stationOwn": "Its own printer",
-    "stationOff": "Not from this device"
+    "stationOff": "Not from this device",
+    "givenAs": "Given as {token}",
+    "copyMark": "COPY"
   },
   "kitchenStock": {
     "title": "Inventory",
@@ -9347,7 +9353,8 @@
       "expired_held": "{n, plural, one {# piece was from a batch that is on hold.} other {# pieces were from a batch that is on hold.}}",
       "expired_or_held": "{n} pieces were past their date, or from a batch that is on hold.",
       "clock_before_till": "The time on this bill is before this till was set up. We used the time the bill reached us: {received}.",
-      "till_lost": "This bill came from a till that is marked as lost."
+      "till_lost": "This bill came from a till that is marked as lost.",
+      "month_closed": "Sold in {month}. Its GST bill number {number} was given on {on}, after that month ended. Tell your accountant."
     },
     "takenBy": "Taken by {name}",
     "sentBy": "Sent by {name}",

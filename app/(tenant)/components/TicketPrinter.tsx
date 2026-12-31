@@ -29,6 +29,7 @@ import { useBranch } from './BranchProvider';
 import { useNewVisitCopy } from '../lib/use-copy';
 import { IconPrint } from './icons';
 import { MenuKebab } from '../products/MenuKebab';
+import { asPrinted } from '../lib/offline-receipt';
 
 /**
  * Jira GRW-713 — the till's printer: the KOT for the kitchen, the bill for the guest.
@@ -153,6 +154,7 @@ export function useTicketPrinter() {
       cashier: (v: string) => t('cashier', { v }),
       billNo: (v: string) => t('billNo', { v }),
       token: (n: number | string) => t('token', { n }),
+      givenAs: (token: string) => t('givenAs', { token }),
       colItem: t('colItem'),
       colQty: t('colQty'),
       colPrice: t('colPrice'),
@@ -323,8 +325,9 @@ export function useTicketPrinter() {
    * next one when the order is sent; the owner's decision, 2026-11-16 — one numbering run), and a line that says so.
    */
   const printReceipt = useCallback(
-    (data: BillData) => run(async () => [{ ticket: billTicket(data, billCopy()), copies: readPrinterSettings().billCopies }]),
-    [run, billCopy],
+    // Jira GRW-802 (FR-7) — printed again on this device, it is a copy, and says so.
+    (data: BillData) => run(async () => [{ ticket: billTicket(asPrinted(data, t('copyMark')), billCopy()), copies: readPrinterSettings().billCopies }]),
+    [run, billCopy, t],
   );
   /**
    * Owner, 2026-11-23 — "one option to print … both print bill and kitchen slip should be printed along with it". The bill
@@ -335,7 +338,7 @@ export function useTicketPrinter() {
   const printBillAndKots = useCallback(
     (input: { saleId: string; order: OrderRef; kot?: KitchenTicketDto | readonly KitchenTicketDto[]; receipt?: BillData }) =>
       run(async () => {
-        const bill = input.receipt ? [{ ticket: billTicket(input.receipt, billCopy()), copies: readPrinterSettings().billCopies }] : await billJobs(input.saleId);
+        const bill = input.receipt ? [{ ticket: billTicket(asPrinted(input.receipt, t('copyMark')), billCopy()), copies: readPrinterSettings().billCopies }] : await billJobs(input.saleId);
         let kots: PrintJob[];
         if (input.kot) kots = await kotJobs(Array.isArray(input.kot) ? input.kot : [input.kot as KitchenTicketDto], input.order, false);
         else {
@@ -344,7 +347,7 @@ export function useTicketPrinter() {
         }
         return [...bill, ...kots];
       }),
-    [run, billJobs, kotJobs, billCopy],
+    [run, billJobs, kotJobs, billCopy, t],
   );
   const autoReceipt = useCallback(
     (data: BillData) => {
