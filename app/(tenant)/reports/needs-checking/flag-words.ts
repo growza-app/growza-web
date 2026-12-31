@@ -2,7 +2,7 @@ import type { FlagToCheck } from '../../lib/api-types';
 
 /** What a flag says, as a message and its figures. Plain, so it is tested without a screen. */
 export interface FlagWords {
-  key: 'item_removed' | 'item_removed_other' | 'item_size_removed' | 'item_no_size' | 'item_off_sale' | 'item_other_branch' | 'item_addon' | 'items_changed' | 'tax_in_price' | 'offer_unknown' | 'offer_moved' | 'price_differs' | 'tax_differs' | 'offer_ended' | 'offer_ended_none' | 'coupon_over_limit' | 'large_amount' | 'large_amount_confirmed' | 'branch_closed' | 'free_bill' | 'late' | 'late_counted' | 'clock_wrong' | 'clock_before_till' | 'customer_missing' | 'short_stock' | 'expired_sold' | 'expired_held' | 'expired_or_held' | 'till_lost' | 'month_closed' | 'month_closed_saved' | 'month_closed_year' | 'month_closed_year_numbered' | 'month_closed_held' | 'clock_before_seen' | 'unknown';
+  key: 'item_removed' | 'item_removed_other' | 'item_size_removed' | 'item_no_size' | 'item_off_sale' | 'item_other_branch' | 'item_addon' | 'items_changed' | 'tax_in_price' | 'offer_unknown' | 'offer_moved' | 'price_differs' | 'tax_differs' | 'offer_ended' | 'offer_ended_none' | 'coupon_over_limit' | 'large_amount' | 'large_amount_confirmed' | 'branch_closed' | 'free_bill' | 'late' | 'late_counted' | 'clock_wrong' | 'clock_before_till' | 'customer_missing' | 'short_stock' | 'expired_sold' | 'expired_held' | 'expired_or_held' | 'till_lost' | 'month_closed' | 'month_closed_saved' | 'month_closed_year' | 'month_closed_year_numbered' | 'month_closed_held' | 'month_closed_kept' | 'month_closed_kept_numbered' | 'month_closed_today' | 'month_closed_today_numbered' | 'clock_before_seen' | 'unknown';
   values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
@@ -66,6 +66,11 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
       const values = { month: say.month?.(text(d.soldMonth)) ?? text(d.soldMonth), on: say.day?.(text(d.numberedOn)) ?? text(d.numberedOn), number: text(d.number) };
       // Re-review #3 — with its number when it has one. Re-review #1 — of an ended year and still waiting: the owner chooses its date.
       const numbered = Boolean(text(d.number));
+      // Re-review — the owner decided: say what was decided (and the number once given), not that it waits.
+      if (d.dated === 'kept' || d.dated === 'today') {
+        const decided = d.dated === 'kept' ? 'month_closed_kept' : 'month_closed_today';
+        return { key: numbered ? `${decided}_numbered` : decided, names: [], values };
+      }
       const key = d.pastYear === true ? (numbered ? 'month_closed_year_numbered' : d.held === true ? 'month_closed_held' : 'month_closed_year') : numbered ? code : 'month_closed_saved';
       return { key, names: [], values };
     }

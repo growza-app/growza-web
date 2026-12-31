@@ -9362,7 +9362,11 @@
       "month_closed_year": "Sold in {month}, in a financial year that has ended. Check the time with whoever took it, and tell your accountant.",
       "clock_before_seen": "The time on this bill is before this till last said it had no bills waiting ({seen}). We used the time the bill reached us: {received}.",
       "month_closed_year_numbered": "Sold in {month}, in a financial year that has ended. Its GST bill number {number} was given on {on}. Tell your accountant.",
-      "month_closed_held": "Sold in {month}, in a financial year that has ended. It has no GST bill number yet. Check the time with whoever took it, then keep its date or date it today."
+      "month_closed_held": "Sold in {month}, in a financial year that has ended. It has no GST bill number yet. Check the time with whoever took it, then keep its date or date it today.",
+      "month_closed_kept": "Sold in {month}, in a financial year that has ended. You kept its date: it gets its GST bill number in that year’s series.",
+      "month_closed_kept_numbered": "Sold in {month}, in a financial year that has ended. You kept its date. Its GST bill number {number} was given on {on}. Tell your accountant.",
+      "month_closed_today": "Sold in {month}, in a financial year that has ended. You dated it today: it gets this year’s GST bill number.",
+      "month_closed_today_numbered": "Sold in {month}, in a financial year that has ended. You dated it today. Its GST bill number {number} was given on {on}."
     },
     "takenBy": "Taken by {name}",
     "sentBy": "Sent by {name}",

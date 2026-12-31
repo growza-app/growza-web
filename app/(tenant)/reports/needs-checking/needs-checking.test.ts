@@ -64,6 +64,11 @@ const FLAGS: Array<[string, Record<string, unknown>, string, string]> = [
   ['month_closed', { soldMonth: '2026-03', pastYear: true, number: 'KG/2025-26/0412', numberedOn: '2026-04-02' }, 'Sold in March 2026, in a financial year that has ended. Its GST bill number KG/2025-26/0412 was given on 2 Apr 2026.', 'इसका GST बिल नंबर KG/2025-26/0412'],
   // Re-review #1 — and one still waiting for its date.
   ['month_closed', { soldMonth: '2026-03', pastYear: true, held: true }, 'It has no GST bill number yet. Check the time with whoever took it, then keep its date or date it today.', 'आज की तारीख दें'],
+  // Re-review — once the owner decided, it says what was decided, not that it waits.
+  ['month_closed', { soldMonth: '2026-03', pastYear: true, dated: 'kept' }, 'Sold in March 2026, in a financial year that has ended. You kept its date: it gets its GST bill number in that year’s series.', 'आपने इसकी तारीख रखी'],
+  ['month_closed', { soldMonth: '2026-03', pastYear: true, dated: 'kept', number: 'KG/2025-26/0412', numberedOn: '2027-01-02' }, 'You kept its date. Its GST bill number KG/2025-26/0412 was given on 2 Jan 2027.', 'इसका GST बिल नंबर KG/2025-26/0412'],
+  ['month_closed', { soldMonth: '2026-03', pastYear: true, dated: 'today' }, 'You dated it today: it gets this year’s GST bill number.', 'आपने इसे आज की तारीख दी'],
+  ['month_closed', { soldMonth: '2026-03', pastYear: true, dated: 'today', number: 'KG/2026-27/0007', numberedOn: '2027-01-02' }, 'You dated it today. Its GST bill number KG/2026-27/0007 was given on 2 Jan 2027.', 'आपने इसे आज की तारीख दी'],
   ['clock_wrong', { takenAt: '2026-12-29T01:30:00.000Z', receivedAt: '2026-12-29T05:30:00.000Z', heldNoneAt: '2026-12-29T04:30:00.000Z' }, 'The time on this bill is before this till last said it had no bills waiting (29 Dec', 'कोई बिल बाकी नहीं है'],
   ['customer_missing', {}, 'The customer could not be saved on this bill.', 'इस बिल पर ग्राहक सेव नहीं हो सका।'],
   ['short_stock', { items: [{ name: 'Bat', qty: 1 }] }, 'Bat. Sold 1 more than the stock had. Count this product.', 'स्टॉक से 1 ज़्यादा बिका। इस प्रोडक्ट की गिनती करें।'],
