@@ -522,7 +522,8 @@ export function ProductsList({
     let live = true;
     api.importSizes(branchId).then(
       (sizes) => {
-        if (live) setSizeCodes(sizeCodesByProduct(sizes));
+        // A test double (or an API a deploy behind) may answer something that is not a list: no size codes then.
+        if (live && Array.isArray(sizes)) setSizeCodes(sizeCodesByProduct(sizes));
       },
       () => {
         // The product's own codes and names still search; only a size's code is not found.
