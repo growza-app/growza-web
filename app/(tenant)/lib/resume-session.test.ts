@@ -127,6 +127,7 @@ describe('where the resume is wired', () => {
   });
 
   it('still sends a genuinely signed-out person to the form', () => {
-    expect(read('app/(tenant)/components/SessionResume.tsx')).toMatch(/else window\.location\.replace\(SIGN_IN_PATH\)/);
+    // Jira GRW-803 (review S6) — after what the device keeps of customers is closed.
+    expect(read('app/(tenant)/components/SessionResume.tsx')).toMatch(/else void forgetOnSignOut\(\)\.finally\(\(\) => window\.location\.replace\(SIGN_IN_PATH\)\)/);
   });
 });

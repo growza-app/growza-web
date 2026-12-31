@@ -182,6 +182,7 @@ const ACTION_LABELS: Record<string, string> = {
   'offline.flag_checked': 'Offline bill checked',
   'offline.bill_removed': 'Offline bill removed',
   'till.changed': 'Till named, or marked as lost or found',
+  'till.pin_set': 'Till PIN set or changed',
   // Jira GRW-788 — a batch held off the till and released, and the bills that took one downloaded.
   'stock.batch_held': 'Batch put on hold',
   'stock.batch_released': 'Batch released from hold',

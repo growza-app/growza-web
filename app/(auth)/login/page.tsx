@@ -8,6 +8,7 @@ import { PhoneField } from '../../(tenant)/components/PhoneField';
 import { toStoredPhone } from '../../(tenant)/lib/phone';
 import { rememberLang, type Lang } from '../../(tenant)/lib/lang';
 import { sendOwedSignOut, signedIn } from '../../(tenant)/lib/sign-out-owed';
+import { forgetOnSignOut } from '../../(tenant)/lib/till-people';
 import { localiseApiMessage } from '../../(tenant)/lib/api-messages';
 import { autoFocusField } from '../../shared/a11y/soft-keyboard';
 
@@ -56,6 +57,11 @@ export default function LoginPage() {
   const [confirm, setConfirm] = useState('');
 
   const ready = toStoredPhone(phone) !== null && password.length > 0;
+  /*
+   * Review of GRW-803 (S6) — here, nobody is signed in: what this device keeps of customers is closed, as at a sign-out, however the session
+   * ended (a cookie that ran out, a browser started again). Waited for before a new sign-in.
+   */
+  const [forgotten] = useState(() => (typeof window === 'undefined' ? Promise.resolve() : forgetOnSignOut()));
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -64,6 +70,7 @@ export default function LoginPage() {
     setError(null);
 
     try {
+      await forgotten;
       await sendOwedSignOut();
       const res = await fetch('/api/v1/auth/login', {
         method: 'POST',

@@ -20,7 +20,7 @@ import { oklch } from '../tokens';
  * express the question. `audit-fields.test.ts` now fails if the two diverge.
  */
 /** Actions the API writes that the pinned `@growza-app/shared` does not list yet. `audit-fields.test.ts` says when one should leave. */
-export const AUDIT_ACTIONS_AHEAD = ['offline.flag_checked', 'offline.bill_removed', 'till.changed'] as const;
+export const AUDIT_ACTIONS_AHEAD = ['offline.flag_checked', 'offline.bill_removed', 'till.changed', 'till.pin_set'] as const;
 
 export const KNOWN_ACTIONS = [
   'appointment.create',
@@ -178,6 +178,8 @@ export const KNOWN_ACTIONS = [
   'offline.flag_checked',
   'offline.bill_removed',
   'till.changed',
+  // Review of GRW-803 (S5) — a person set or changed their own till PIN (never the PIN itself).
+  'till.pin_set',
   // Jira GRW-788 — a batch held off the till and released, and the bills that took one downloaded.
   'stock.batch_held',
   'stock.batch_released',

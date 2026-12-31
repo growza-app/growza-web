@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { resumeSession } from '../lib/resume-session';
 import { SIGN_IN_PATH } from '../lib/session-policy';
+import { forgetOnSignOut } from '../lib/till-people';
 
 /**
  * Rendered in place of the shell when `/me` says 401 — the one screen between a lapsed session and the sign-in form.
@@ -27,7 +28,8 @@ export function SessionResume() {
        * this blank screen in the history for Back to return to.
        */
       if (resumed) window.location.replace(window.location.href);
-      else window.location.replace(SIGN_IN_PATH);
+      // Review of GRW-803 (S6) — the session is gone: what this device keeps of customers is closed first, as at a sign-out.
+      else void forgetOnSignOut().finally(() => window.location.replace(SIGN_IN_PATH));
     });
     return () => {
       cancelled = true;

@@ -457,7 +457,15 @@ function fieldOf(body: unknown): string | undefined {
 }
 
 /** One function, so that a till that is refused again and again goes once. */
-const toSignIn = () => window.location.assign('/login');
+/*
+ * Review of GRW-803 (S6) — and before it goes, what this device keeps of customers is closed, as at a sign-out (`forgetOnSignOut`). Waited
+ * for, never raced: it is bounded by its own store limits. Imported when needed: `till-people.ts` imports this file.
+ */
+const toSignIn = () =>
+  void import('./till-people')
+    .then((m) => m.forgetOnSignOut())
+    .catch(() => undefined)
+    .finally(() => window.location.assign('/login'));
 
 async function extractError(
   res: Response,
@@ -642,6 +650,15 @@ export interface TillPinCheck {
   salt: string;
   iterations: number;
   check: string;
+}
+/** Jira GRW-803 — what `POST /api/v1/me/till-key` answers: the person here, and this device's seal keys (review S7: one per device). */
+export interface TillKeyAnswer {
+  name: string | null;
+  pin: TillPinCheck | null;
+  /** Review S1 (c) — closes this person's signing key on this device; null with no PIN. Used at once, never kept. */
+  wrapKey: string | null;
+  seal: { id: string; key: string };
+  openWith: Array<{ id: string; key: string }>;
 }
 /** A sale or a payment: the till stops waiting after `ANSWER_LIMIT_MS`. */
 const postInTime = <T>(path: string, body: unknown, quiet = false) => withinAnswerLimit((signal) => send<T>('POST', path, body, { signal, quiet }));
@@ -2208,10 +2225,13 @@ export const api = {
   /** Jira GRW-716 — this till's letter at its branch, so it can keep billing if the internet drops. */
   registerTill: (location: string, deviceKey: string) => post<{ letter: string }>('/api/v1/till-devices', { location, deviceKey }),
   /** Jira GRW-803 — this person's key on this device (its public half), answered with their PIN check here and the business's seal key. */
-  tillKey: (deviceKey: string, publicKey: { kty: 'EC'; crv: 'P-256'; x: string; y: string }) =>
-    post<{ name: string | null; pin: TillPinCheck | null; sealKey: string }>('/api/v1/me/till-key', { deviceKey, publicKey }),
-  /** Jira GRW-803 (FR-6) — the person's own till PIN; with `deviceKey`, this device's check of it at once. */
-  setTillPin: (pin: string, deviceKey: string | null) => put<{ set: true; pin?: TillPinCheck }>('/api/v1/me/till-pin', { pin, ...(deviceKey ? { deviceKey } : {}) }),
+  tillKey: (deviceKey: string, publicKey: { kty: 'EC'; crv: 'P-256'; x: string; y: string }) => post<TillKeyAnswer>('/api/v1/me/till-key', { deviceKey, publicKey }),
+  /**
+   * Jira GRW-803 (FR-6) — the person's own till PIN; with `deviceKey`, this device's check of it at once. Review (S5): with the PIN they have
+   * now, or with none yet, their account password.
+   */
+  setTillPin: (pin: string, deviceKey: string | null, proof: { currentPin?: string; password?: string }) =>
+    put<{ set: true; pin?: TillPinCheck; wrapKey?: string }>('/api/v1/me/till-pin', { pin, ...(deviceKey ? { deviceKey } : {}), ...proof }),
   /** Jira GRW-799 (FR-1) — what this till still holds. By itself, so signed out takes nobody away. `last`: the page is being closed. */
   /** Jira GRW-800 — what a till keeps to sell with no internet: everything, or what changed after the `version` it has. */
   tillPack: (location: string, since?: string) => getQuietly<TillPack>(`/api/v1/till-pack?locationId=${encodeURIComponent(location)}${since ? `&since=${encodeURIComponent(since)}` : ''}`),

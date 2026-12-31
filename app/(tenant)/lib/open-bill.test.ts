@@ -57,9 +57,10 @@ it('signed out while a bill is open: the sign-in page comes when the bill is don
   for (let i = 0; i < 2; i += 1) await expect(api.products('mg')).rejects.toMatchObject({ status: 401 });
   expect(assign).not.toHaveBeenCalled();
   done();
-  expect(assign.mock.calls).toEqual([['/login']]);
+  // Jira GRW-803 (review S6) — once what the device keeps of customers is closed.
+  await vi.waitFor(() => expect(assign.mock.calls).toEqual([['/login']]));
   await expect(api.products('mg')).rejects.toMatchObject({ status: 401 });
-  expect(assign, 'with no bill, at once').toHaveBeenCalledTimes(2);
+  await vi.waitFor(() => expect(assign, 'with no bill, at once').toHaveBeenCalledTimes(2));
 });
 
 it('the till marks a bill with this function, not with the one of its own that opens the bill sheet', async () => {

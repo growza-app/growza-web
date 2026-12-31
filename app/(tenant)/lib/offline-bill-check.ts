@@ -81,7 +81,8 @@ export interface KeptBill {
    * Jira GRW-803 (FR-5) — the customer's name and number, closed with the business's seal key at a sign-out (`till-people.ts`): AES-GCM, base64.
    * Not sent while closed; a login of the same business opens it again.
    */
-  sealed?: { iv: string; data: string };
+  /** Review S7 — `keyId`: which of this device's seal keys closed it. */
+  sealed?: { iv: string; data: string; keyId?: string };
 }
 
 /** A bill to keep. Its token is given in the store, with the bill; `bodyFor` writes it into what is sent. */

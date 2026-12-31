@@ -7,6 +7,7 @@ import { aBill, offlineDevice } from './test-support/offline-device';
  * readable, a login of the same business opens them again, and a PIN typed wrong five times locks that person here until the internet is back.
  */
 const SEAL = Buffer.alloc(32, 7).toString('base64');
+const answer = (name: string, more: Record<string, unknown> = {}, seal = SEAL, id = 's1') => ({ name, pin: null, wrapKey: null, seal: { id, key: seal }, openWith: [{ id, key: seal }], ...more });
 const tillKey = vi.fn();
 vi.mock('./api', async () => {
   class ApiError extends Error {
@@ -22,7 +23,7 @@ beforeEach(() => {
   vi.resetModules();
   device = offlineDevice();
   tillKey.mockReset();
-  tillKey.mockResolvedValue({ name: 'Asha', pin: null, sealKey: SEAL });
+  tillKey.mockResolvedValue(answer('Asha'));
 });
 const rows = () => device.idb.rows<BillRow>('bills');
 const kept = () => rows().map((r) => JSON.parse(r.json) as KeptBill);
@@ -40,7 +41,7 @@ describe('a sign-out with bills waiting', () => {
     // Read as a bill: never to be sent while closed.
     expect((await bills.list()).bills[0]).toMatchObject({ sealed: true });
     // Vikram of the same business signs in, with the internet on.
-    tillKey.mockResolvedValue({ name: 'Vikram', pin: null, sealKey: SEAL });
+    tillKey.mockResolvedValue(answer('Vikram'));
     expect(await people.enrolHere({ tenantId: 'biz', userId: 'vikram', name: 'Vikram' }, 'dev')).toBe(true);
     expect(rows()[0]!.json).toMatch(/Meena Rao/);
     expect(kept()[0]!.sealed).toBeUndefined();
@@ -52,16 +53,42 @@ describe('a sign-out with bills waiting', () => {
     await bills.keep(aBill('b1', { tenantId: 'biz' }));
     await people.enrolHere({ tenantId: 'biz', userId: 'asha', name: 'Asha' }, 'dev');
     await people.forgetOnSignOut();
-    tillKey.mockResolvedValue({ name: 'Other', pin: null, sealKey: Buffer.alloc(32, 9).toString('base64') });
+    tillKey.mockResolvedValue(answer('Other', {}, Buffer.alloc(32, 9).toString('base64'), 's9'));
     await people.enrolHere({ tenantId: 'other', userId: 'x', name: 'Other' }, 'dev');
     expect(rows()[0]!.json).not.toMatch(/Meena/);
+  });
+
+  it('S7 — a key a removal retired lately still opens what it closed; S8 — a login held to another branch opens nothing', async () => {
+    const bills = await import('./offline-bills');
+    const people = await import('./till-people');
+    await bills.keep(aBill('b1', { tenantId: 'biz' }));
+    await people.enrolHere({ tenantId: 'biz', userId: 'asha', name: 'Asha' }, 'dev');
+    await people.forgetOnSignOut();
+    const branch = kept()[0]!.branch;
+    const NEW = Buffer.alloc(32, 3).toString('base64');
+    tillKey.mockResolvedValue({ ...answer('Ravi', {}, NEW, 's2'), openWith: [{ id: 's2', key: NEW }, { id: 's1', key: SEAL }] });
+    await people.enrolHere({ tenantId: 'biz', userId: 'ravi', name: 'Ravi', heldTo: `not-${branch}` }, 'dev');
+    expect(kept()[0]!.sealed).toBeDefined();
+    await people.enrolHere({ tenantId: 'biz', userId: 'ravi', name: 'Ravi', heldTo: branch }, 'dev');
+    expect(rows()[0]!.json).toMatch(/Meena Rao/);
+  });
+
+  it('S6 — no seal key here: the name and number go, the bill stays; a seal key that could not close them is kept', async () => {
+    const bills = await import('./offline-bills');
+    const people = await import('./till-people');
+    await bills.keep(aBill('b1', { tenantId: 'biz' }));
+    await people.forgetOnSignOut();
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]!.json).not.toMatch(/Meena|9845311101/);
+    expect(kept()[0]!.sealed).toBeUndefined();
+    expect(kept()[0]!.totalMinor).toBeGreaterThan(0);
   });
 
   it("today's customers and the person at the till go too; the people stay", async () => {
     const people = await import('./till-people');
     await people.enrolHere({ tenantId: 'biz', userId: 'asha', name: 'Asha' }, 'dev');
     await people.rememberCustomer('biz', 'mg', '2026-12-31', { name: 'Rahul Mehta', phone: '+919811122233' });
-    await people.setActive('biz', 'asha');
+    await people.checkPin('biz', 'asha', '4827', 'dev'); // no PIN here: nobody is picked
     await people.forgetOnSignOut();
     expect(await people.todayCustomers('biz', 'mg', '2026-12-31')).toEqual([]);
     expect(await people.activePerson('biz')).toBeNull();
@@ -86,23 +113,57 @@ describe("today's customers of a till", () => {
 describe('a change of person with no internet', () => {
   const CHECK = { salt: 'ABEiM0RVZneImaq7zN3u/w==', iterations: 1000, check: 'VOWNtLxQiguFENL9zDzDk5mQxrsVilV8J0U/AE6PkEE=' };
   const AT = { tenantId: '11111111-1111-4111-8111-111111111111', userId: '22222222-2222-4222-8222-222222222222', deviceKey: '33333333-3333-4333-8333-333333333333' };
+  // The API's `tillWrapKey` of the fixed PIN 4827 on this device (`till-people.test.ts`).
+  const WRAP = 'Zpbhs5JcZg2ZIbWBAbA6nUB86TYUp8yNvEkwYKsNvaA=';
 
   it('the right PIN takes the till; five wrong lock that person here until the internet is back', async () => {
-    tillKey.mockResolvedValue({ name: 'Asha', pin: CHECK, sealKey: SEAL });
+    tillKey.mockResolvedValue(answer('Asha', { pin: CHECK, wrapKey: WRAP }));
     const people = await import('./till-people');
     await people.enrolHere({ tenantId: AT.tenantId, userId: AT.userId, name: 'Asha' }, AT.deviceKey);
     expect(await people.checkPin(AT.tenantId, AT.userId, '4827', AT.deviceKey)).toBe('ok');
+    expect(await people.activePerson(AT.tenantId)).toMatchObject({ userId: AT.userId });
     for (let i = 1; i < people.PIN_TRIES; i++) expect(await people.checkPin(AT.tenantId, AT.userId, '1111', AT.deviceKey)).toBe('wrong');
     expect(await people.checkPin(AT.tenantId, AT.userId, '1111', AT.deviceKey)).toBe('locked');
     // Locked: even the right one does nothing now.
     expect(await people.checkPin(AT.tenantId, AT.userId, '4827', AT.deviceKey)).toBe('locked');
     expect((await people.peopleHere(AT.tenantId))[0]).toMatchObject({ locked: true });
-    await people.unlockAll(AT.tenantId);
+    // S3 — another person signing in online here unlocks nobody else; the person themselves, online, is unlocked.
+    tillKey.mockResolvedValue(answer('Vikram'));
+    await people.enrolHere({ tenantId: AT.tenantId, userId: 'vikram', name: 'Vikram' }, AT.deviceKey);
+    expect(await people.checkPin(AT.tenantId, AT.userId, '4827', AT.deviceKey)).toBe('locked');
+    tillKey.mockResolvedValue(answer('Asha', { pin: CHECK, wrapKey: WRAP }));
+    await people.enrolHere({ tenantId: AT.tenantId, userId: AT.userId, name: 'Asha' }, AT.deviceKey);
     expect(await people.checkPin(AT.tenantId, AT.userId, '4827', AT.deviceKey)).toBe('ok');
   });
 
+  it('S1 (c) — a person’s key is kept closed: signed out, it signs only after their PIN; nobody else’s session opens it', async () => {
+    tillKey.mockResolvedValue(answer('Asha', { pin: CHECK, wrapKey: WRAP }));
+    const people = await import('./till-people');
+    await people.enrolHere({ tenantId: AT.tenantId, userId: AT.userId, name: 'Asha' }, AT.deviceKey);
+    const stored = device.idb.rows<{ id: string; wrapped: { data: string } | null; session?: CryptoKey }>('people', 'growza-till-people')[0]!;
+    expect(stored.wrapped?.data).toBeTruthy();
+    // Kept open for her session only, and never exportable.
+    await expect(crypto.subtle.exportKey('pkcs8', stored.session!)).rejects.toThrow();
+    // Vikram signs in on this phone: hers is no longer open.
+    tillKey.mockResolvedValue(answer('Vikram'));
+    await people.enrolHere({ tenantId: AT.tenantId, userId: 'vikram', name: 'Vikram' }, AT.deviceKey);
+    const bill = { tenantId: AT.tenantId, branch: 'mg', deviceKey: AT.deviceKey, key: 'k2', takenAt: '2026-12-31T05:00:00.000Z', totalMinor: 80_000, soldBy: AT.userId, content: {} };
+    expect(await people.signFor(bill)).toEqual({ soldBy: AT.userId });
+    // Her PIN, offline: she takes the till, and her bills are signed again.
+    expect(await people.checkPin(AT.tenantId, AT.userId, '4827', AT.deviceKey)).toBe('ok');
+    expect((await people.signFor(bill)).signature).toMatch(/^[A-Za-z0-9+/=]{80,}$/);
+    // Signed in again online with the same PIN: the same key, not a new one.
+    tillKey.mockResolvedValue(answer('Asha', { pin: CHECK, wrapKey: WRAP }));
+    await people.enrolHere({ tenantId: AT.tenantId, userId: AT.userId, name: 'Asha' }, AT.deviceKey);
+    const keys = tillKey.mock.calls.filter((c) => c[0] === AT.deviceKey).map((c) => (c[1] as { x: string }).x);
+    expect(keys[0]).toBe(keys[keys.length - 1]);
+    // Signed out: no session key left open on this phone.
+    await people.forgetOnSignOut();
+    expect(device.idb.rows<{ session?: CryptoKey }>('people', 'growza-till-people').every((p) => !p.session)).toBe(true);
+  });
+
   it('a PIN check copied to another device checks nothing', async () => {
-    tillKey.mockResolvedValue({ name: 'Asha', pin: CHECK, sealKey: SEAL });
+    tillKey.mockResolvedValue(answer('Asha', { pin: CHECK, wrapKey: WRAP }));
     const people = await import('./till-people');
     await people.enrolHere({ tenantId: AT.tenantId, userId: AT.userId, name: 'Asha' }, 'another-device');
     expect(await people.checkPin(AT.tenantId, AT.userId, '4827', 'another-device')).toBe('wrong');
@@ -118,13 +179,13 @@ describe('a change of person with no internet', () => {
   it("the bill's signature is made with the person's key here, and none for somebody with no key here", async () => {
     const people = await import('./till-people');
     await people.enrolHere({ tenantId: 'biz', userId: 'asha', name: 'Asha' }, 'dev');
-    const at = { tenantId: 'biz', branch: 'mg', deviceKey: 'dev', key: 'k1', takenAt: '2026-12-31T05:00:00.000Z', totalMinor: 80_000 };
+    const at = { tenantId: 'biz', branch: 'mg', deviceKey: 'dev', key: 'k1', takenAt: '2026-12-31T05:00:00.000Z', totalMinor: 80_000, content: { paymentMode: 'cash' } };
     const signed = await people.signFor({ ...at, soldBy: 'asha' });
     expect(signed.signature).toMatch(/^[A-Za-z0-9+/=]{80,}$/);
     expect(await people.signFor({ ...at, soldBy: 'ravi' })).toEqual({ soldBy: 'ravi' });
     const [publicKey] = tillKey.mock.calls[0]!.slice(1) as [{ x: string; y: string }];
     const { createPublicKey, verify } = await import('node:crypto');
     const key = createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: publicKey.x, y: publicKey.y }, format: 'jwk' });
-    expect(verify('sha256', Buffer.from(people.signedText({ ...at, soldBy: 'asha' })), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(signed.signature!, 'base64'))).toBe(true);
+    expect(verify('sha256', Buffer.from(await people.signedText({ ...at, soldBy: 'asha' })), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(signed.signature!, 'base64'))).toBe(true);
   });
 });

@@ -1,9 +1,11 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { formatMoney } from '../lib/api';
+import { nounInSentence, pickNoun } from '../lib/nouns';
+import { useLabels } from './LabelsProvider';
 import { ofBusiness } from '../lib/offline-bill-check';
 import { sendOfflineOrders, useHeldTill, useOnline } from '../lib/offline-till';
 import { signOut } from '../lib/sign-out';
@@ -31,6 +33,11 @@ export function SignOutButton({
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   const t = useTranslations('tillPerson');
+  // Review of GRW-803 (C7) — "this shop", "this salon": the business's own word, as Check-in says it.
+  const locale = useLocale();
+  const tn = useTranslations('nouns');
+  const labels = useLabels();
+  const businessWord = pickNoun(locale, nounInSentence(labels.business ?? 'Business'), tn('business'));
   const session = useSession();
   const online = useOnline();
   const till = useHeldTill();
@@ -63,7 +70,7 @@ export function SignOutButton({
       {asking ? (
         <ConfirmDialog
           title={t('signOutTitle')}
-          body={t('signOutBody', { n: waits.length, total: formatMoney(String(waits.reduce((n, b) => n + b.totalMinor, 0))) })}
+          body={t('signOutBody', { n: waits.length, total: formatMoney(String(waits.reduce((n, b) => n + b.totalMinor, 0))), business: businessWord })}
           confirmLabel={t('signOutAnyway')}
           tone="danger"
           onConfirm={() => void leave()}

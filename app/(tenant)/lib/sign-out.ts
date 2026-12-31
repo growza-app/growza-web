@@ -27,14 +27,17 @@ const SAVES_WAIT_MS = 4000;
  */
 export async function signOut(): Promise<void> {
   oweSignOut(); // until the server has it: with no internet the cookies stay
+  /*
+   * Jira GRW-803 (FR-5), review S6 — first, and waited for, never raced: each waiting bill's customer closed, the key to open them gone once
+   * they are, today's customers and the open signing key too. Bounded by its own store limits; a sealed bill is one the worker does not send.
+   */
+  await forgetOnSignOut().catch(() => undefined);
   stopHolding(); // before the clear below: the page parks an unanswered bill as it closes
   const copyGone = endCopy(); // Jira GRW-800 — what a till opens from with no internet: at once, also with none now
-  const forgotten = forgetBackground(); // first, and whether or not the server hears of it: see there
-  // Jira GRW-803 (FR-5) — after the worker stops: each waiting bill's customer closed, the key to open them gone, today's customers too.
-  const sealed = forgotten.then(forgetOnSignOut);
+  const forgotten = forgetBackground(); // and whether or not the server hears of it: see there
   // A field still being typed in saves as it is left, and that save needs the session (an iPhone keeps the focus on a tap).
   (document.activeElement as HTMLElement | null)?.blur?.();
-  await Promise.race([Promise.allSettled([copyGone, forgotten, sealed, ...[...beforeSignOut].map((done) => done())]), new Promise((late) => setTimeout(late, SAVES_WAIT_MS))]);
+  await Promise.race([Promise.allSettled([copyGone, forgotten, ...[...beforeSignOut].map((done) => done())]), new Promise((late) => setTimeout(late, SAVES_WAIT_MS))]);
   /**
    * Leave anyway.
    *

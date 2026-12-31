@@ -6,7 +6,7 @@ import { useDialog } from '../../shared/a11y/useDialog';
 import { api, ApiError } from '../lib/api';
 import { deviceKey, madeDeviceKey } from '../lib/offline-bills';
 import { useOnline } from '../lib/offline-till';
-import { activePerson, checkPin, enrolOnce, keepPinCheck, onActive, peopleHere, PIN_TRIES, setActive, type PersonShown } from '../lib/till-people';
+import { activePerson, checkPin, clearActive, enrolHere, enrolOnce, keepPinCheck, onActive, peopleHere, PIN_TRIES, type PersonShown } from '../lib/till-people';
 import { useSession } from './SessionProvider';
 
 /**
@@ -19,6 +19,16 @@ let version = 0;
 const watchers = new Set<() => void>();
 function load(tenantId: string | null) {
   if (!tenantId) return;
+  // Review of GRW-803 (C2) — with the internet on, the one signed in has the till: a person picked offline is not brought back by a reload.
+  if (typeof navigator !== 'undefined' && navigator.onLine) {
+    void clearActive(tenantId);
+    if (shown) {
+      shown = null;
+      version += 1;
+      for (const w of watchers) w();
+    }
+    return;
+  }
   void activePerson(tenantId).then((p) => {
     shown = p ? { tenantId, ...p } : null;
     version += 1;
@@ -40,9 +50,9 @@ export function useTillPerson(): { userId: string | null; name: string | null; p
     load(tenantId);
     return onActive(() => load(tenantId));
   }, [tenantId]);
-  // The internet is back: the sign-in takes the till again.
+  // The internet is back: the sign-in takes the till again, whether or not the one picked was read yet (C2).
   useEffect(() => {
-    if (online && tenantId && shown?.tenantId === tenantId) void setActive(tenantId, null);
+    if (online && tenantId) void clearActive(tenantId);
   }, [online, tenantId]);
   const picked = !online && shown !== null && shown.tenantId === tenantId && shown.userId !== session?.userId;
   return picked ? { userId: shown!.userId, name: shown!.name, picked } : { userId: session?.userId ?? null, name: session?.name ?? null, picked: false };
@@ -56,8 +66,8 @@ export function useEnrolHere(till: boolean, sends: boolean): void {
     if (!online || !sends || !session?.tenantId || !session.userId) return;
     const device = till ? deviceKey() : madeDeviceKey();
     if (!device) return;
-    void enrolOnce({ tenantId: session.tenantId, userId: session.userId, name: session.name ?? null }, device);
-  }, [online, sends, till, session?.tenantId, session?.userId, session?.name]);
+    void enrolOnce({ tenantId: session.tenantId, userId: session.userId, name: session.name ?? null, heldTo: session.heldTo ?? null }, device);
+  }, [online, sends, till, session?.tenantId, session?.userId, session?.name, session?.heldTo]);
 }
 
 /** The cashier's name on the till bar with no internet, and the way to hand the till over. */
@@ -105,7 +115,7 @@ export function TillPersonDialog({ onClose }: { onClose: () => void }) {
     setWho(p);
   };
   const back = async () => {
-    if (tenantId) await setActive(tenantId, null);
+    if (tenantId) await clearActive(tenantId);
     onClose();
   };
   const press = async (key: (typeof KEYS)[number]) => {
@@ -119,10 +129,8 @@ export function TillPersonDialog({ onClose }: { onClose: () => void }) {
     const answer = device ? await checkPin(tenantId, who.userId, next, device) : 'unknown';
     setBusy(false);
     setPin('');
-    if (answer === 'ok') {
-      await setActive(tenantId, who.userId);
-      return onClose();
-    }
+    // Right: `checkPin` has given them the till, with their key opened by this PIN.
+    if (answer === 'ok') return onClose();
     if (answer === 'locked') {
       setWho({ ...who, locked: true });
       setPeople((all) => all?.map((p) => (p.userId === who.userId ? { ...p, locked: true } : p)) ?? null);
@@ -197,29 +205,58 @@ export function TillPersonDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** FR-6 — the person's own till PIN, set with the internet on: in the account menu, beside their name. */
+/**
+ * FR-6 — the person's own till PIN, set with the internet on: in the account menu, beside their name. Review of GRW-803 (S5): it is set with
+ * the PIN they have now, or with none yet, their account password; (S4) and it says not to use a bank or card PIN.
+ */
 export function TillPinItem() {
   const t = useTranslations('tillPerson');
   const session = useSession();
   const [open, setOpen] = useState(false);
   const [pin, setPin] = useState('');
+  const [proof, setProof] = useState('');
+  // What the server asks for: the PIN of now when this phone knows of one, else the password; the server's answer corrects it.
+  const [need, setNeed] = useState<'currentPin' | 'password'>('password');
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ ok: boolean; words: string } | null>(null);
+  useEffect(() => {
+    if (!open || !session?.tenantId || !session.userId) return;
+    void peopleHere(session.tenantId, 0).then((all) => setNeed(all.find((p) => p.userId === session.userId)?.pinSet ? 'currentPin' : 'password'));
+  }, [open, session?.tenantId, session?.userId]);
   if (!session?.tenantId || !session.userId || !['owner', 'manager', 'receptionist', null, undefined].includes(session.role)) return null;
   const save = async () => {
     if (busy) return;
     if (!/^\d{4}$/.test(pin)) return setSaid({ ok: false, words: t('pinDigits') });
+    if (!proof) return setSaid({ ok: false, words: need === 'currentPin' ? t('pinCurrentNeeded') : t('pinPasswordNeeded') });
     setBusy(true);
     setSaid(null);
     const device = madeDeviceKey();
     try {
-      const done = await api.setTillPin(pin, device);
+      const done = await api.setTillPin(pin, device, need === 'currentPin' ? { currentPin: proof } : { password: proof });
       if (done.pin) await keepPinCheck(session.tenantId!, session.userId!, done.pin);
+      // S1 (c) — a new key on this phone, closed with the new PIN.
+      if (device) await enrolHere({ tenantId: session.tenantId!, userId: session.userId!, name: session.name ?? null, heldTo: session.heldTo ?? null }, device, true);
       setPin('');
+      setProof('');
+      setNeed('currentPin');
       setSaid({ ok: true, words: t('pinSaved') });
     } catch (e) {
-      const why = e instanceof ApiError ? (e.body as { why?: string } | null)?.why : undefined;
-      setSaid({ ok: false, words: why === 'easy' ? t('pinEasy') : why === 'phone' ? t('pinPhone') : why === 'digits' ? t('pinDigits') : t('pinFailed') });
+      const body = e instanceof ApiError ? (e.body as { why?: string; error?: string; need?: 'currentPin' | 'password' } | null) : null;
+      if (body?.need) {
+        setNeed(body.need);
+        setProof('');
+      }
+      const words =
+        body?.error === 'wrong_current_pin' ? t('pinCurrentWrong')
+        : body?.error === 'invalid_credentials' ? t('pinPasswordWrong')
+        : body?.error === 'too_many_attempts' ? t('pinTooMany')
+        : body?.need === 'currentPin' ? t('pinCurrentNeeded')
+        : body?.need === 'password' ? t('pinPasswordNeeded')
+        : body?.why === 'easy' ? t('pinEasy')
+        : body?.why === 'phone' ? t('pinPhone')
+        : body?.why === 'digits' ? t('pinDigits')
+        : t('pinFailed');
+      setSaid({ ok: false, words });
     } finally {
       setBusy(false);
     }
@@ -232,8 +269,23 @@ export function TillPinItem() {
     );
   return (
     <div className="acct-form">
-      <label htmlFor="acct-till-pin">{t('pinTitle')}</label>
+      <label htmlFor="acct-till-pin-proof">{need === 'currentPin' ? t('pinCurrent') : t('pinPassword')}</label>
+      <input
+        id="acct-till-pin-proof"
+        type="password"
+        inputMode={need === 'currentPin' ? 'numeric' : undefined}
+        autoComplete={need === 'currentPin' ? 'off' : 'current-password'}
+        maxLength={need === 'currentPin' ? 4 : 256}
+        value={proof}
+        disabled={busy}
+        onChange={(e) => {
+          setProof(need === 'currentPin' ? e.target.value.replace(/\D/g, '').slice(0, 4) : e.target.value);
+          setSaid(null);
+        }}
+      />
+      <label htmlFor="acct-till-pin">{t('pinNew')}</label>
       <p className="acct-hint">{t('pinBody')}</p>
+      <p className="acct-hint">{t('pinNotBank')}</p>
       <input
         id="acct-till-pin"
         type="password"
@@ -257,7 +309,7 @@ export function TillPinItem() {
         </div>
       ) : null}
       <div className="acct-form-actions">
-        <button type="button" className="btn" disabled={busy || pin.length !== 4} onClick={() => void save()}>
+        <button type="button" className="btn" disabled={busy || pin.length !== 4 || !proof} onClick={() => void save()}>
           {t('pinSave')}
         </button>
         <button type="button" className="btn-ghost" disabled={busy} onClick={() => setOpen(false)}>
