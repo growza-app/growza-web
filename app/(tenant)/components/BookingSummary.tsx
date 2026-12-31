@@ -9,6 +9,7 @@ import { api, formatMoney, formatTime, type Appointment, type BillEditState, typ
 import { chargeName } from '../lib/built-in-words';
 import { formatDateWithWeekday } from '../lib/format';
 import { billAsRungUp, bookingBill, clientNameLabel, formatDuration, packagesOf, type BookingGroup } from '../lib/appointment-display';
+import { taxInsideOf, type TaxInside } from '../lib/bill-number';
 import { dialable } from './BookingSheet';
 import { CorrectBookingSheet } from './CorrectBookingSheet';
 import { IconCheck, IconClose, IconEdit, IconPackages, IconPhone, IconReturn } from './icons';
@@ -76,6 +77,19 @@ export function BookingSummary({
       live = false;
     };
   }, [mayAsk, billKey]);
+  // Jira GRW-801 (AC-2) — a paid bill whose prices hold the GST says how much, as its receipt does: from what its document would say.
+  const [taxInside, setTaxInside] = useState<TaxInside | null>(null);
+  // A sale of products alone carries its money on the lines, not on the visit.
+  const paidBill = booking.appointments.some((a) => a.paidAmountMinor != null) || (booking.products ?? []).some((p) => p.paidMinor != null);
+  useEffect(() => {
+    setTaxInside(null);
+    if (!billKey || !paidBill) return;
+    let live = true;
+    api.documentPreview(billKey).then((p) => live && setTaxInside(taxInsideOf(p)), () => {});
+    return () => {
+      live = false;
+    };
+  }, [billKey, paidBill]);
   const serviceLegs = booking.appointments.filter((a) => Boolean(a.serviceId || a.serviceName));
   const firstId = serviceLegs[0]?.id;
   // The owner sees what was changed on a finished visit, so a figure that moved is never a mystery. A failed read
@@ -95,9 +109,15 @@ export function BookingSummary({
   // Jira GRW-314 — what the customer actually paid, less anything cancelled at the till, with the
   // combo's discount only where it has not already gone into a paid amount (see `bookingBill`).
   const { totalMinor: servicesPaid, savingsMinor: savings } = bookingBill(booking.appointments);
-  const products = booking.products ?? [];
-  const productsRefunded = products.reduce((sum, p) => sum + Math.max(0, Number(p.returnedMinor || 0)), 0);
-  const productsPaid = products.reduce(
+  /*
+   * Jira GRW-801 (FR-4, UI/UX) — the GST added on top is kept as a line of the bill (`kind: 'tax'`), but it is not a product: View bill says
+   * it as the receipt does, on its own row after the discount and before the Total, and the items are worked out without it.
+   */
+  const allLines = booking.products ?? [];
+  const products = allLines.filter((p) => p.kind !== 'tax');
+  const taxOnTopMinor = allLines.filter((p) => p.kind === 'tax').reduce((sum, p) => sum + Math.max(0, Number(p.paidMinor || 0)), 0);
+  const productsRefunded = allLines.reduce((sum, p) => sum + Math.max(0, Number(p.returnedMinor || 0)), 0);
+  const productsPaid = allLines.reduce(
     (sum, p) => sum + Math.max(0, Number(p.paidMinor || 0) - Number(p.returnedMinor || 0)),
     0,
   );
@@ -106,7 +126,7 @@ export function BookingSummary({
   const paymentMode = booking.appointments.find((a) => a.paymentMode)?.paymentMode ?? null;
   // QA, 2026-12-29 — what the bill took off, as the receipt says it: the lines at their prices, then the discount and the points.
   const rung = billAsRungUp(booking.appointments, products);
-  const subtotal = totalPaid + savings + productsRefunded + (rung ? rung.discountMinor + rung.pointsMinor + rung.offers.reduce((n, o) => n + o.offMinor, 0) - rung.addedMinor : 0);
+  const subtotal = totalPaid + savings + productsRefunded - taxOnTopMinor + (rung ? rung.discountMinor + rung.pointsMinor + rung.offers.reduce((n, o) => n + o.offMinor, 0) - rung.addedMinor : 0);
   const pricesShown =
     booking.appointments.some((a) => a.priceMinor != null || a.paidAmountMinor != null) || products.length > 0;
   const paidOf = (a: Appointment) => a.paidAmountMinor ?? a.priceMinor ?? '0';
@@ -266,7 +286,7 @@ export function BookingSummary({
 
         {pricesShown && (
         <div className="summary-totals">
-          {(savings > 0 || productsRefunded > 0 || rung) && (
+          {(savings > 0 || productsRefunded > 0 || rung || taxOnTopMinor > 0) && (
             <div className="summary-line">
               <span>{t('subtotal')}</span>
               <span>{formatMoney(String(subtotal))}</span>
@@ -302,12 +322,31 @@ export function BookingSummary({
               <span className="summary-discount">− {formatMoney(String(rung.pointsMinor))}</span>
             </div>
           )}
+          {taxOnTopMinor > 0 && (
+            <div className="summary-line">
+              <span>{t('gstOnTop')}</span>
+              <span>+ {formatMoney(String(taxOnTopMinor))}</span>
+            </div>
+          )}
           {productsRefunded > 0 && (
             <div className="summary-line">
               <span>{t('refunded')}</span>
               <span className="summary-refund">− {formatMoney(String(productsRefunded))}</span>
             </div>
           )}
+          {/* Review of GRW-801 (#3) — what the Total holds, from the bill after any return: after Refunded, so the rows add up in order. */}
+          {taxInside ? (
+            <>
+              <div className="summary-line">
+                <span>{t('beforeGst')}</span>
+                <span>{formatMoney(String(taxInside.taxableMinor))}</span>
+              </div>
+              <div className="summary-line">
+                <span>{t('gstIncluded')}</span>
+                <span>{formatMoney(String(taxInside.taxMinor))}</span>
+              </div>
+            </>
+          ) : null}
           <div className="summary-line summary-line-total">
             <span>{t('total')}</span>
             <span className="summary-total-value">{formatMoney(String(totalPaid))}</span>

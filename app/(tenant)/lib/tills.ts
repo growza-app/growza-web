@@ -1,3 +1,4 @@
+import type { TillMoneyRules } from './money';
 import type { AddonGroup, Product, ProductCategory } from './api-types';
 
 /** Jira GRW-799 — the tills, as the API says them. */
@@ -15,6 +16,8 @@ export interface TillPack {
   removed: string[];
   categories?: ProductCategory[];
   addons?: { groups: AddonGroup[]; products: Record<string, string[]> };
+  /** Jira GRW-801 (FR-2) — the money rules a till works a bill out with when there is no internet. Absent: as they were, or a server from before. */
+  money?: TillMoneyRules;
 }
 
 /** What a till says it still holds. No name, no phone, no item. */

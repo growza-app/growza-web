@@ -7,7 +7,7 @@ import { madeDeviceKey, watch } from '../lib/offline-bills';
 import { whenNoBill } from '../lib/open-bill';
 import { PRODUCTS_CHANGED_EVENT } from '../lib/products-changed';
 import { sendOwedSignOut, signOutOwed } from '../lib/sign-out-owed';
-import { askedTills, copyIsDue, endCopy, forgetCopy, hasCopy, isStale, markStale, onTillOpened, renewCopy, type TillLogin } from '../lib/till-copy';
+import { askedTills, copyIsDue, endCopy, forgetCopy, hasCopy, isStale, markStale, onTillOpened, openTills, renewCopy, type TillLogin } from '../lib/till-copy';
 import { tillLetter } from '../lib/till-report';
 import { useMayBill, useSession } from './SessionProvider';
 
@@ -67,7 +67,9 @@ export function KeepTillCopy({ login }: { login?: Omit<TillLogin, 'session'> }) 
     const look = async () => {
       if (gone || looking || stopped || navigator.onLine === false) return;
       const asked = askedTills();
-      const tills = branches.split(' ').filter((b) => b && (tillLetter(b) !== null || asked.has(b)));
+      // Jira GRW-801 (FR-2) — and a till open here now that has no letter, as the desk: its copy is renewed while it is open.
+      const onScreen = openTills();
+      const tills = branches.split(' ').filter((b) => b && (tillLetter(b) !== null || asked.has(b) || onScreen.has(b)));
       if (tills.length === 0) return;
       looking = true;
       try {

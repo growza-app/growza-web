@@ -70,11 +70,11 @@ it('the shell remembers it each time the page brings `/me`', () => {
   const shell = read('../components/KeptBills.tsx');
   expect(shell).toContain('useEffect(() => rememberGstOf(session?.branches), [session?.branches]);');
 });
-it('the till keeps a bill at its own prices only where GST is known to be in them, and else says what to do', () => {
+it('the till keeps a bill at its own prices only where GST is known to be in them or its money rules work it out (Jira GRW-801), and else says what to do', () => {
   const pay = read('../appointments/new/PayFlow.tsx');
   expect(pay).toContain('const gstKnownInside = location ? gstOnTop(location) === false : false;');
-  expect(pay).toContain('const unquoted = offersHere && billOffers.late && gstKnownInside && !couponOn && quotedPoints === 0');
-  expect(pay).toContain("const noQuote = t(offersHere && billOffers.late && !gstKnownInside ? 'noQuoteGst' : 'noQuote');");
+  expect(pay).toContain('const unquoted = offersHere && billOffers.late && (ownMoney || (gstKnownInside && !couponOn)) && quotedPoints === 0');
+  expect(pay).toContain("const noQuote = t(offersHere && billOffers.late && !gstKnownInside && !ownMoney ? 'noQuoteGst' : 'noQuote');");
   expect(pay).toContain(': quoteLate && noQuote), reason]');
   const words = (lang: string) => (JSON.parse(read(`../../../messages/${lang}.json`)) as { payFlow: Record<string, string> }).payFlow.noQuoteGst;
   expect(words('en')).toBe('No answer, so the GST on this bill is not known. Nothing was saved. Check the internet and tap "Try again".');

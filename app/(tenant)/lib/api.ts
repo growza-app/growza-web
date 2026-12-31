@@ -1678,7 +1678,14 @@ export const api = {
 
   /** Jira GRW-582 — what the document for this bill would be. Asked before the button is offered, never after. */
   documentPreview: (visitKey: string) =>
-    get<{ docType: 'tax_invoice' | 'bill_of_supply' | 'receipt'; showsTax: boolean; issued: { id: string; number: string } | null }>(
+    get<{
+      docType: 'tax_invoice' | 'bill_of_supply' | 'receipt';
+      showsTax: boolean;
+      issued: { id: string; number: string } | null;
+      /** Jira GRW-801 (AC-2) — the bill's own GST mode, as it was charged. Absent from an older API. */
+      pricesIncludeTax?: boolean;
+      totals?: { taxableMinor: number; cgstMinor: number; sgstMinor: number; igstMinor: number };
+    }>(
       `/api/v1/bills/${visitKey}/document/preview`,
     ),
   /** Idempotent per bill: a second call answers with the document already issued. */

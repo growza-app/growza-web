@@ -2,7 +2,7 @@ import type { FlagToCheck } from '../../lib/api-types';
 
 /** What a flag says, as a message and its figures. Plain, so it is tested without a screen. */
 export interface FlagWords {
-  key: 'item_removed' | 'item_removed_other' | 'item_size_removed' | 'item_no_size' | 'item_off_sale' | 'item_other_branch' | 'item_addon' | 'items_changed' | 'tax_in_price' | 'offer_unknown' | 'offer_moved' | 'price_differs' | 'tax_differs' | 'offer_ended' | 'offer_ended_none' | 'coupon_over_limit' | 'large_amount' | 'branch_closed' | 'free_bill' | 'late' | 'late_counted' | 'clock_wrong' | 'clock_before_till' | 'customer_missing' | 'short_stock' | 'expired_sold' | 'expired_held' | 'expired_or_held' | 'till_lost' | 'unknown';
+  key: 'item_removed' | 'item_removed_other' | 'item_size_removed' | 'item_no_size' | 'item_off_sale' | 'item_other_branch' | 'item_addon' | 'items_changed' | 'tax_in_price' | 'offer_unknown' | 'offer_moved' | 'price_differs' | 'tax_differs' | 'offer_ended' | 'offer_ended_none' | 'coupon_over_limit' | 'large_amount' | 'large_amount_confirmed' | 'branch_closed' | 'free_bill' | 'late' | 'late_counted' | 'clock_wrong' | 'clock_before_till' | 'customer_missing' | 'short_stock' | 'expired_sold' | 'expired_held' | 'expired_or_held' | 'till_lost' | 'tax_shown_unregistered' | 'total_differs_less' | 'total_differs_more' | 'unknown';
   values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
@@ -33,7 +33,10 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
       return { key: code, names, values: { sold: money(d.soldMinor), list: money(d.listMinor) } };
     case 'tax_differs':
       if (d.inPriceNow === true) return { key: 'tax_in_price', names: [] };
-      return { key: code, names: [], values: { took: money(d.tookMinor), now: money(d.serverMinor) } };
+      // Security review of GRW-801 (#1) — the till's paper said "GST included" from its copy; our settings of then say no GST in the prices.
+      if (d.gstShown === true) return { key: 'tax_shown_unregistered', names: [] };
+      // Security review of Jira GRW-801 (#5b) — the lines whose GST is not ours are named.
+      return { key: code, names: [...list(d.lines), ...list(d.rates)].map((l) => text(l.name)).filter((n, i, all) => n && all.indexOf(n) === i), values: { took: money(d.tookMinor), now: money(d.serverMinor) } };
     case 'offer_ended':
       if (d.unknown === true || d.moved === true) return { key: d.unknown === true ? 'offer_unknown' : 'offer_moved', names: [], values: { off: money(d.offMinor) } };
       return text(d.code) ? { key: code, names: [], values: { code: text(d.code), off: money(d.offMinor) } } : { key: 'offer_ended_none', names: [], values: { off: money(d.offMinor) } };
@@ -46,6 +49,13 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
       return { key: held === 0 ? code : held === n ? 'expired_held' : 'expired_or_held', names, values: { n } };
     }
     case 'large_amount':
+      // (#5a) — the till asked, and the yes came with the bill: still the owner's to check.
+      return { key: d.confirmed === true ? 'large_amount_confirmed' : code, names: [] };
+    case 'total_differs': {
+      // Security review of GRW-801 (#2) — the whole bill by our rules of then: what was taken, ours, and the gap either way.
+      const gap = Number(d.gapMinor) || 0;
+      return { key: gap < 0 ? 'total_differs_less' : 'total_differs_more', names: [], values: { took: money(d.tookMinor), server: money(d.serverMinor), gap: money(Math.abs(gap)) } };
+    }
     case 'branch_closed':
     case 'customer_missing':
     case 'till_lost':

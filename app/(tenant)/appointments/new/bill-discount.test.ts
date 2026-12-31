@@ -38,6 +38,22 @@ describe('when the % is named', () => {
   });
 });
 
+describe('Jira GRW-801 (BR-1) — the offers first, then the % of the bill', () => {
+  it('10% off two drinks of ₹500 with buy 1 get 1 is 10% of the ₹500 left: ₹50, not ₹100', () => {
+    expect(discountFrom('pct', '10', 100_000 - 50_000)).toEqual({ offMinor: 5_000 });
+    // The bill is still drawn at ₹1,000; the ₹50 comes off it, and the % is named while that is so.
+    expect(shownPercent(10, 100_000, 95_000, 50_000)).toBe(10);
+    expect(shownPercent(10, 100_000, 90_000, 50_000)).toBeNull();
+  });
+  it('the till’s sheet is told what the offers take off, and measures the % and the largest amount by what is left', () => {
+    const sheet = readFileSync(new URL('./DiscountSheet.tsx', import.meta.url), 'utf8');
+    const pay = readFileSync(new URL('./PayFlow.tsx', import.meta.url), 'utf8');
+    expect(sheet).toContain('const result = discountFrom(kind, typed, leftMinor);');
+    expect(pay).toContain('offersMinor={offersHere ? billOffers.bogoMinor : 0}');
+    expect(pay).toContain('const offPct = shownPercent(discountPct, listMinor, totalMinor, listMinor - (offersHere ? billOffers.bogoMinor : 0));');
+  });
+});
+
 describe('the WhatsApp receipt says the %', () => {
   const copy = {
     title: 'Bill',
@@ -83,7 +99,8 @@ describe('every till has the button (owner: every business)', () => {
 
   it('under the wide till’s total and on the phone’s payment step', () => {
     expect(payFlow.match(/\{discountRow\}/g)?.length).toBe(2);
-    expect(payFlow).toContain('{dueLine}\n        {discountRow}');
+    // Jira GRW-801 (UI/UX) — after the offer, before the coupon: the order the money is worked out in.
+    expect(payFlow).toContain('{offerLinesRow}\n        {discountRow}\n        {couponRow}');
   });
 
   it('is not tied to a business type', () => {

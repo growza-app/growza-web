@@ -45,6 +45,10 @@ const FLAGS: Array<[string, Record<string, unknown>, string, string]> = [
   ['offer_ended', { code: null, offMinor: 10_000 }, 'The offer on this bill is not valid now. ₹100 was taken off.', 'इस बिल का ऑफ़र अब मान्य नहीं है। ₹100 कम किए गए थे।'],
   ['coupon_over_limit', { code: 'NEW10', offMinor: 10_000 }, 'Coupon NEW10 was used more times than allowed. ₹100 was taken off.', 'कूपन NEW10 तय सीमा से ज़्यादा बार लगा।'],
   ['large_amount', { totalMinor: 8_500_000 }, 'This is a large amount. Check that it is right.', 'यह बड़ी रकम है।'],
+  // Security review of GRW-801 (#5a) — the yes at the till is shown, and the owner still checks.
+  ['large_amount', { totalMinor: 8_500_000, confirmed: true }, 'This is a large amount. The till asked, and the cashier said it is right. Check that it is.', 'काउंटर ने पूछा था और कैशियर ने कहा कि सही है।'],
+  // (#5b) — GST moved between lines: the lines are named.
+  ['tax_differs', { tookMinor: 2_300, serverMinor: 2_300, lines: [{ name: 'Cap', tookMinor: 1_800, serverMinor: 500 }, { name: 'Shirt', tookMinor: 500, serverMinor: 1_800 }] }, 'Cap, Shirt. GST taken: ₹23. By today’s settings it is ₹23.', 'GST ₹23 लिया गया।'],
   ['branch_closed', {}, 'This branch was closed after the sale.', 'बिक्री के बाद यह ब्रांच बंद की गई थी।'],
   ['free_bill', { listMinor: 20_000 }, 'This bill was free. The list price is ₹200.', 'यह बिल मुफ़्त था। लिस्ट की क़ीमत ₹200 है।'],
   ['late', { receivedAt: '2026-12-29T05:30:00.000Z' }, 'This bill was sent late. It reached us on 29 Dec', 'यह बिल देर से भेजा गया।'],
@@ -276,5 +280,26 @@ describe('D4 — why is it removed', () => {
   });
   it('no internet: it says so, and nothing can be removed', () => {
     expect(words(ask('en', { online: false }))).toContain('Needs internet');
+  });
+});
+
+// Security review of Jira GRW-801 — the server's own judgement of a bill a till worked out from its copy of the rules.
+describe('security review of GRW-801 — what the server makes of a till’s paper', () => {
+  it('#1 — "GST included" on the paper of a business with no GST then: said, with the bill, its till and who took it', () => {
+    const data = of([flag('tax_differs', { tookMinor: 0, serverMinor: 0, gstShown: true, registered: false })]);
+    const en = words(draw(data));
+    expect(en).toContain('The till’s bill said “GST included”. By your GST settings at that time, this bill has no GST. The saved bill follows your settings.');
+    for (const said of ['A05', 'Sunita']) expect(en).toContain(said);
+    expect(en).not.toContain('By today’s settings');
+    expect(words(draw(data, { lang: 'hi' }))).toContain('Till के बिल पर “GST शामिल” लिखा था। उस समय की आपकी GST सेटिंग से इस बिल में GST नहीं है।');
+  });
+
+  it('#2 — the total our rules make of it: what was taken, ours, and the gap either way', () => {
+    const less = of([flag('total_differs', { tookMinor: 100_000, serverMinor: 50_000, gapMinor: 50_000 })]);
+    expect(words(draw(less))).toContain('Taken: ₹1,000. By your prices, offers and GST at that time it is ₹500. ₹500 more was taken.');
+    const more = of([flag('total_differs', { tookMinor: 90_000, serverMinor: 100_000, gapMinor: -10_000 })]);
+    expect(words(draw(more))).toContain('Taken: ₹900. By your prices, offers and GST at that time it is ₹1,000. ₹100 less was taken.');
+    expect(words(draw(more, { lang: 'hi' }))).toContain('लिया गया: ₹900। उस समय की आपकी क़ीमतों, ऑफ़र और GST से ₹1,000 बनता है। ₹100 कम लिया गया।');
+    for (const said of ['A05', 'Sunita']) expect(words(draw(more))).toContain(said);
   });
 });

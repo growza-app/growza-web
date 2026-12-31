@@ -1,3 +1,5 @@
+import { taxIncludedIn } from './money';
+
 /**
  * Jira GRW-582 — how much of a price is GST, for the line under the price field.
  *
@@ -15,6 +17,6 @@
 export function gstInPrice(priceMinor: number, rateBp: number | null): { taxMinor: number } | null {
   if (rateBp === null || !Number.isFinite(rateBp) || rateBp <= 0) return null;
   if (!Number.isFinite(priceMinor) || priceMinor <= 0) return null;
-  // Half away from zero, as the invoice does; for a positive amount that is Math.round.
-  return { taxMinor: Math.round((priceMinor * rateBp) / (10_000 + rateBp)) };
+  // Jira GRW-801 — the invoice's own rule (`taxIncludedIn`, @growza-app/shared): the taxable part rounded half up, the GST what is left.
+  return { taxMinor: taxIncludedIn(priceMinor, rateBp) };
 }

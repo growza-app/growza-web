@@ -538,7 +538,8 @@ describe('a coupon on the bill is named, as a typed discount is', () => {
 
   it('a coupon with a typed discount, points and GST: a line each, and they add up', () => {
     const input = { ...ropes, adjustMinor: -2000, offers: [{ name: 'Buy 2: get 5% off', offMinor: 1000 }, { name: 'SAVE10', offMinor: 2690 }], rewards: { redeemedPoints: 10, redeemedMinor: 1000 }, taxMinor: 2786, totalMinor: 29900 - 2000 - 1000 - 2690 - 1000 + 2786 };
-    expect(adds(input).map((a) => a.label)).toEqual(['Discount', 'Buy 2: get 5% off', 'SAVE10', 'Reward points used (10)', 'GST added on top']);
+    // Jira GRW-801 (UI/UX) — in the order the money is worked out: the offers, then the discount, the points and the GST.
+    expect(adds(input).map((a) => a.label)).toEqual(['Buy 2: get 5% off', 'SAVE10', 'Discount', 'Reward points used (10)', 'GST added on top']);
   });
 
   it('the till hands over the offers the bill took, and the GST on top where it has it', () => {

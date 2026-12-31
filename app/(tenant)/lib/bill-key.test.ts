@@ -137,6 +137,7 @@ describe('the key a bill is sent under', () => {
   });
 
   it('the bill’s number, asked after the sale is saved, does not hold the till for ever', () => {
-    expect(fn('completePay')).toContain('await billNumberWithin(result.appointmentId, { issue: countedShelf }, ANSWER_LIMIT_MS)');
+    // Jira GRW-801 (AC-2) — with the GST the prices hold, from the same one question.
+    expect(fn('completePay')).toContain('await billFactsWithin(result.appointmentId, { issue: countedShelf }, ANSWER_LIMIT_MS)');
   });
 });

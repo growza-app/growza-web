@@ -20,6 +20,13 @@ export interface LineOffer {
   offMinor: number;
 }
 
+/** Jira GRW-801 — one line's GST: its rate (null: none set), what it is charged on, and the GST in it or on top of it. */
+export interface LineGst {
+  rateBp: number | null;
+  taxableMinor: number;
+  taxMinor: number;
+}
+
 /** Jira GRW-798 — what the customer's paper says: the server saves this, and puts what it makes of the bill beside it. */
 export interface PaperOfBill {
   totalMinor: number;
@@ -28,7 +35,11 @@ export interface PaperOfBill {
   taxMinor: number;
   taxOnTop: boolean;
   /** As the body's `products`, in their order: a product deleted since is saved by its name. */
-  lines: Array<{ name: string; size?: string; offers?: LineOffer[] }>;
+  lines: Array<{ name: string; size?: string; offers?: LineOffer[]; rateBp?: number | null; taxableMinor?: number; taxMinor?: number }>;
+  /** Jira GRW-801 — the version of the shared money rules the till worked it out with. */
+  rulesVersion?: number;
+  /** Security review of GRW-801 (#1) — the paper said "GST included", from the till's copy: the server judges it by its own registration. */
+  gstShown?: boolean;
 }
 
 /** FR-10 — a kept bill, whole. Stored as JSON text, so an app update never reshapes one that waits (BR-2). */
@@ -43,7 +54,14 @@ export interface KeptBill {
   /** The branch's own day: what the token counts by. */
   day: string;
   takenAt: string;
-  lines: Array<{ productId: string; variantId?: string; addons?: string[]; name: string; size?: string; qty: number; listMinor: number; paidMinor: number; offers?: LineOffer[] }>;
+  lines: Array<{
+    productId: string; variantId?: string; addons?: string[]; name: string; size?: string; qty: number; listMinor: number; paidMinor: number; offers?: LineOffer[];
+    /** Jira GRW-801 (FR-4) — the line's GST as the till worked it out from its copy of the rules. Absent: worked out by the server. */
+    gst?: LineGst;
+  }>;
+  rulesVersion?: number;
+  /** Security review of GRW-801 (#1) — the paper printed "GST included" (`taxInsideOfLines`). */
+  gstShown?: boolean;
   /** Below 0: a total the desk typed up. */
   discountMinor: number;
   offers: { offMinor: number; couponCode?: string };
@@ -143,8 +161,11 @@ export function sameBill(kept: string, bill: NewBill): boolean {
 export function toSend(kept: KeptBill): OfflineOrderBody {
   if (!Array.isArray(kept.lines) || !kept.gst || !kept.offers || !kept.body.offline) return kept.body;
   const { gst, offers, totalMinor } = kept;
-  const lines = kept.lines.map((l) => ({ name: l.name?.trim().slice(0, 300) || 'Item', ...(l.size?.trim() ? { size: l.size.trim().slice(0, 200) } : {}), ...(l.offers ? { offers: l.offers } : {}) }));
-  const bill = { totalMinor, offMinor: offers.offMinor, taxMinor: gst.onTop ? gst.taxMinor : 0, taxOnTop: gst.onTop, lines };
+  const lines = kept.lines.map((l) => ({
+    name: l.name?.trim().slice(0, 300) || 'Item', ...(l.size?.trim() ? { size: l.size.trim().slice(0, 200) } : {}), ...(l.offers ? { offers: l.offers } : {}),
+    ...(l.gst ? { rateBp: l.gst.rateBp, taxableMinor: l.gst.taxableMinor, taxMinor: l.gst.taxMinor } : {}),
+  }));
+  const bill = { totalMinor, offMinor: offers.offMinor, taxMinor: gst.onTop ? gst.taxMinor : 0, taxOnTop: gst.onTop, lines, ...(kept.rulesVersion ? { rulesVersion: kept.rulesVersion } : {}), ...(kept.gstShown ? { gstShown: true } : {}) };
   return { ...kept.body, offline: { ...kept.body.offline, bill } };
 }
 

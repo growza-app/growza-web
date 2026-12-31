@@ -354,3 +354,25 @@ it('photos: another picture of a product is got again, and the oldest go first w
   expect(await till.readPhoto('bat', wanted.get('bat')!)).toBeNull();
   expect(await till.readPhoto('ball', wanted.get('ball')!)).toHaveLength(60);
 });
+
+describe('Jira GRW-801 (FR-2) — the money rules in the copy', () => {
+  const money = { version: 1, timeZone: 'Asia/Kolkata', gst: { taxOnTop: true, rates: { dine_in: null, takeaway: null, delivery: null } }, bogo: [], coupons: [], couponSalt: 'mg' };
+  it('are kept with the products, kept when a renewal does not send them again, and read for the till', async () => {
+    const till = await page();
+    tillPack.mockResolvedValueOnce(pack([BAT], { money }));
+    await till.renewCopy('mg', login());
+    expect(await till.moneyRulesFor('mg')).toEqual(money);
+    const had = await till.readCopy('mg');
+    expect(till.withChanges(had, pack([], { full: false, rows: 1, check: had!.check, products: [] }), 'mg', Date.now())?.money).toEqual(money);
+    const changed = { ...money, gst: { ...money.gst, taxOnTop: false } };
+    expect(till.withChanges(had, pack([], { full: false, rows: 1, check: had!.check, products: [], money: changed }), 'mg', Date.now())?.money).toEqual(changed);
+  });
+
+  it('a copy from a server before them has none: the till cannot work GST out (FR-9)', async () => {
+    const till = await page();
+    tillPack.mockResolvedValueOnce(pack([BAT]));
+    await till.renewCopy('mg', login());
+    expect(await till.moneyRulesFor('mg')).toBeNull();
+    expect(await till.moneyRulesFor('airport')).toBeNull();
+  });
+});

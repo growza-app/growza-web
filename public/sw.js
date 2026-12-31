@@ -421,10 +421,14 @@ const inStore = (db, stores, mode, work) =>
   });
 
 /** Jira GRW-798 — with what the customer's paper says, as `toSend` in `offline-bill-check.ts`: a test holds the two together. */
-function toSend({ body, lines, gst, offers, totalMinor }) {
+function toSend({ body, lines, gst, offers, totalMinor, rulesVersion, gstShown }) {
   if (!Array.isArray(lines) || !gst || !offers || !body.offline) return body;
-  const named = lines.map((l) => ({ name: l.name?.trim().slice(0, 300) || 'Item', ...(l.size?.trim() ? { size: l.size.trim().slice(0, 200) } : {}), ...(l.offers ? { offers: l.offers } : {}) }));
-  return { ...body, offline: { ...body.offline, bill: { totalMinor, offMinor: offers.offMinor, taxMinor: gst.onTop ? gst.taxMinor : 0, taxOnTop: gst.onTop, lines: named } } };
+  // Jira GRW-801 (FR-4) — and each line's GST as the till worked it out, with the rules' version.
+  const named = lines.map((l) => ({
+    name: l.name?.trim().slice(0, 300) || 'Item', ...(l.size?.trim() ? { size: l.size.trim().slice(0, 200) } : {}), ...(l.offers ? { offers: l.offers } : {}),
+    ...(l.gst ? { rateBp: l.gst.rateBp, taxableMinor: l.gst.taxableMinor, taxMinor: l.gst.taxMinor } : {}),
+  }));
+  return { ...body, offline: { ...body.offline, bill: { totalMinor, offMinor: offers.offMinor, taxMinor: gst.onTop ? gst.taxMinor : 0, taxOnTop: gst.onTop, lines: named, ...(rulesVersion ? { rulesVersion } : {}), ...(gstShown ? { gstShown: true } : {}) } } };
 }
 
 /** How many the server failed on: they are tried again. */

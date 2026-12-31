@@ -100,6 +100,27 @@ describe('the browser sends the kept bills with the app closed', () => {
     expect(bodies[1]).toMatchObject({ offline: { bill: { lines: [{ name: 'Cricket Bat', offers: [{ offerId: 'o1', kind: 'bogo', offMinor: 0 }] }] } } });
   });
 
+  it('Jira GRW-801 (FR-4) — with each line’s GST as the till worked it out, and the rules’ version, the same as the page sends it', async () => {
+    const gst = { rateBp: 1200, taxableMinor: 21_429, taxMinor: 2_571 };
+    await store.keep(aBill('c', { takenAt: '2026-12-29T10:05:00.000Z', lines: aBill('c').lines.map((l) => ({ ...l, gst })), rulesVersion: 1 }));
+    await allow();
+    const page = (await store.list()).bills.map((b) => b.body);
+    await sync();
+    expect(bodies).toEqual(page);
+    expect(bodies[2]).toMatchObject({ offline: { bill: { rulesVersion: 1, lines: [{ name: 'Cricket Bat', rateBp: 1200, taxableMinor: 21_429, taxMinor: 2_571 }] } } });
+    expect((bodies[0] as { offline: { bill: object } }).offline.bill).not.toHaveProperty('rulesVersion');
+  });
+
+  it('security review of GRW-801 (#1) — a paper that said "GST included" says so with the bill, the same as the page sends it', async () => {
+    await store.keep(aBill('d', { takenAt: '2026-12-29T10:06:00.000Z', gstShown: true }));
+    await allow();
+    const page = (await store.list()).bills.map((b) => b.body);
+    await sync();
+    expect(bodies).toEqual(page);
+    expect(bodies.at(-1)).toMatchObject({ offline: { bill: { gstShown: true } } });
+    expect((bodies[0] as { offline: { bill: object } }).offline.bill).not.toHaveProperty('gstShown');
+  });
+
   it('the app is behind another one: it sends', async () => {
     windows = [{ visibilityState: 'hidden' }];
     expect(await sync()).toBe('done');

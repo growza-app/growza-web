@@ -2295,7 +2295,10 @@
       "returnedBadge": "{n} returned",
       "returnProducts": "Return {product}",
       "refunded": "Refunded",
-      "freeReason": "Why it was free"
+      "freeReason": "Why it was free",
+      "gstOnTop": "GST added on top",
+      "beforeGst": "Price before GST",
+      "gstIncluded": "GST included"
     },
     "daySchedule": {
       "seeAll": "See all {count} bookings"
@@ -4039,6 +4042,7 @@
       "pricesOnly": "Prices from {time}.",
       "pricesOld": "No internet. Prices are from {time}. They can be old: check the price before you bill.",
       "pricesOver": "Prices on this phone are {n, plural, one {# day} other {# days}} old. Connect to the internet to bill.",
+      "rulesMissing": "Connect to the internet once so this till can work out GST.",
       "noCopy": "Open the till once with the internet on. After that it also works without it.",
       "todayAt": "today {time}",
       "yesterdayAt": "yesterday {time}",
@@ -4405,7 +4409,9 @@
       "refusedYes": "Yes, open that bill",
       "refusedKept": "Not billed again. This sale is bill {token}. It needs help before it can be sent.",
       "gone": "Bill {token} is no longer on this phone. Look for it in Orders. If it is not there, bill this sale again."
-    }
+    },
+    "receiptBeforeGst": "Price before GST: {amount}",
+    "receiptGstIncluded": "GST included: {amount}"
   },
   "help": {
     "title": "Help",
@@ -9328,6 +9334,7 @@
       "offer_ended_none": "The offer on this bill is not valid now. {off} was taken off.",
       "coupon_over_limit": "Coupon {code} was used more times than allowed. {off} was taken off.",
       "large_amount": "This is a large amount. Check that it is right.",
+      "large_amount_confirmed": "This is a large amount. The till asked, and the cashier said it is right. Check that it is.",
       "branch_closed": "This branch was closed after the sale.",
       "free_bill": "This bill was free. The list price is {list}.",
       "late": "This bill was sent late. It reached us on {received}.",
@@ -9350,7 +9357,10 @@
       "expired_held": "{n, plural, one {# piece was from a batch that is on hold.} other {# pieces were from a batch that is on hold.}}",
       "expired_or_held": "{n} pieces were past their date, or from a batch that is on hold.",
       "clock_before_till": "The time on this bill is before this till was set up. We used the time the bill reached us: {received}.",
-      "till_lost": "This bill came from a till that is marked as lost."
+      "till_lost": "This bill came from a till that is marked as lost.",
+      "tax_shown_unregistered": "The till’s bill said “GST included”. By your GST settings at that time, this bill has no GST. The saved bill follows your settings.",
+      "total_differs_less": "Taken: {took}. By your prices, offers and GST at that time it is {server}. {gap} less was taken.",
+      "total_differs_more": "Taken: {took}. By your prices, offers and GST at that time it is {server}. {gap} more was taken."
     },
     "takenBy": "Taken by {name}",
     "sentBy": "Sent by {name}",

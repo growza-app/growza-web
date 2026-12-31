@@ -18,6 +18,7 @@ import { discountFrom, putInWhole, QUICK_PERCENTS, typedOver, type DiscountKind 
 export function DiscountSheet({
   ownerOnlyFree = false,
   listMinor,
+  offersMinor = 0,
   current,
   askFor,
   onApply,
@@ -31,6 +32,11 @@ export function DiscountSheet({
   ownerOnlyFree?: boolean;
   /** What the bill comes to before any discount. */
   listMinor: number;
+  /**
+   * Jira GRW-801 (BR-1) — what the buy-get offers take off it at its row prices. The discount comes after them: a % is a % of what is left,
+   * and no discount is more than that (10% off two drinks of ₹500, buy 1 get 1, is ₹50).
+   */
+  offersMinor?: number;
   /** The discount on the bill now, if there is one: its percentage when it was given as one. */
   current: { pct: number | null; offMinor: number } | null;
   /**
@@ -55,9 +61,10 @@ export function DiscountSheet({
     setFilledIn(forThem);
   };
   const money = (minor: number) => formatMoney(String(minor));
-  const result = discountFrom(kind, typed, listMinor);
+  const leftMinor = Math.max(0, listMinor - offersMinor);
+  const result = discountFrom(kind, typed, leftMinor);
   // Jira GRW-725 — the whole bill off is the owner's.
-  const wholeBillRefused = ownerOnlyFree && 'offMinor' in result && listMinor > 0 && result.offMinor >= listMinor;
+  const wholeBillRefused = ownerOnlyFree && 'offMinor' in result && leftMinor > 0 && result.offMinor >= leftMinor;
   const ok = 'offMinor' in result && !wholeBillRefused;
   const offNow = 'offMinor' in result ? result.offMinor : 0;
   const withGst = useBillOffers(askFor ? askFor(offNow) : null).dueMinor;
@@ -131,14 +138,14 @@ export function DiscountSheet({
           {wholeBillRefused
             ? t('ownerOnly')
             : 'offMinor' in result
-            ? t(askFor && withGst === null ? 'previewPlusGst' : 'preview', { off: money(result.offMinor), total: money(withGst ?? listMinor - result.offMinor) })
+            ? t(askFor && withGst === null ? 'previewPlusGst' : 'preview', { off: money(result.offMinor), total: money(withGst ?? leftMinor - result.offMinor) })
             : result.problem === 'tooBig'
               ? kind === 'pct'
                 ? t('tooBigPct')
-                : t('tooBigAmount', { bill: money(listMinor) })
+                : t('tooBigAmount', { bill: money(leftMinor) })
               : result.problem === 'notWhole'
                 ? t('wholeRupees')
-                : t(askFor && withGst === null ? 'billIsPlusGst' : 'billIs', { bill: money(withGst ?? listMinor) })}
+                : t(askFor && withGst === null ? 'billIsPlusGst' : 'billIs', { bill: money(withGst ?? leftMinor) })}
         </p>
 
         <div className="pf-discount-actions">
