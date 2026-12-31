@@ -280,3 +280,43 @@ describe('round 3 — the key a person keeps on this device', () => {
     expect(tillKey.mock.calls.at(-1)![2]).toBe(takenAt);
   });
 });
+
+describe('round 4 — a pick ends by itself; a till at its day limit of keys keeps its key', () => {
+  const CHECK = { salt: 'ABEiM0RVZneImaq7zN3u/w==', iterations: 1000, check: 'VOWNtLxQiguFENL9zDzDk5mQxrsVilV8J0U/AE6PkEE=' };
+  const AT = { tenantId: '11111111-1111-4111-8111-111111111111', userId: '22222222-2222-4222-8222-222222222222', deviceKey: '33333333-3333-4333-8333-333333333333' };
+  const WRAP = 'Zpbhs5JcZg2ZIbWBAbA6nUB86TYUp8yNvEkwYKsNvaA=';
+  const bill = { tenantId: AT.tenantId, branch: 'mg', deviceKey: AT.deviceKey, key: 'k9', takenAt: '2027-01-04T05:00:00.000Z', totalMinor: 45_000, soldBy: AT.userId, content: {} };
+
+  it('Medium — a pick past 8 hours signs nothing: the PIN is typed again', async () => {
+    tillKey.mockResolvedValue(answer('Asha', { pin: CHECK, wrapKey: WRAP }));
+    const people = await import('./till-people');
+    await people.enrolHere({ tenantId: AT.tenantId, userId: AT.userId, name: 'Asha' }, AT.deviceKey);
+    tillKey.mockResolvedValue(answer('Vikram'));
+    await people.enrolHere({ tenantId: AT.tenantId, userId: 'vikram', name: 'Vikram' }, AT.deviceKey);
+    expect(await people.checkPin(AT.tenantId, AT.userId, '4827', AT.deviceKey)).toBe('ok');
+    expect((await people.signFor(bill)).signature).toBeTruthy();
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 9 * 3_600_000);
+    try {
+      expect(await people.signFor(bill)).toEqual({ soldBy: AT.userId });
+    } finally {
+      later.mockRestore();
+    }
+    // Typed again: signed again.
+    expect(await people.checkPin(AT.tenantId, AT.userId, '4827', AT.deviceKey)).toBe('ok');
+    expect((await people.signFor(bill)).signature).toBeTruthy();
+  });
+
+  it('Q1 — 429 too_many_keys for a new key: the person and the key this till has stay as they were, and still sign', async () => {
+    const people = await import('./till-people');
+    const who = { tenantId: 'biz', userId: 'asha', name: 'Asha' };
+    expect(await people.enrolHere(who, 'dev')).toBe(true);
+    const before = device.idb.rows<{ id: string; publicKey: { x: string }; session?: CryptoKey }>('people', 'growza-till-people')[0]!;
+    const { ApiError } = await import('./api');
+    tillKey.mockRejectedValueOnce(new (ApiError as unknown as new (s: number, m: string, c: string) => Error)(429, 'Too many new keys today.', 'too_many_keys'));
+    expect(await people.enrolHere(who, 'dev', true)).toBe(false);
+    const after = device.idb.rows<{ id: string; publicKey: { x: string }; session?: CryptoKey }>('people', 'growza-till-people')[0]!;
+    expect(after.publicKey.x).toBe(before.publicKey.x);
+    expect(after.session).toBeTruthy();
+    expect((await people.signFor({ ...bill, tenantId: 'biz', deviceKey: 'dev', soldBy: 'asha' })).signature).toBeTruthy();
+  });
+});

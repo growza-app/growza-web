@@ -1,6 +1,7 @@
 import { api, ApiError, type TillKeyAnswer, type TillPinCheck } from './api';
 import { oldestWaiting, rewriteBills, tenantsOfBills } from './offline-bills';
 import type { KeptBill } from './offline-bill-check';
+import { pickHolds } from './at-till';
 
 /*
  * COPY, in part — `signedText`, `contentHash`, `customerHash`, `CUSTOMER_REMOVED`, `pinMatches` and `wrapKeyOf` are the API's
@@ -333,9 +334,10 @@ export const signedText = async (at: SignedBill): Promise<string> =>
  */
 export async function signFor(at: SignedBill): Promise<{ soldBy: string; signature?: string; bareSignature?: string }> {
   try {
-    const picked = await getOne<{ userId: string; key?: CryptoKey }>('active', at.tenantId);
+    const picked = await getOne<{ userId: string; key?: CryptoKey; at?: number }>('active', at.tenantId);
     const p = await getOne<TillPerson>('people', idOf(at.tenantId, at.soldBy));
-    const key = picked?.userId === at.soldBy && picked.key ? picked.key : p?.session;
+    // Round 4 (Medium) — a pick past its time signs nothing: the PIN is typed again (`pickHolds`).
+    const key = picked?.userId === at.soldBy && picked.key && pickHolds(picked.at) ? picked.key : p?.session;
     if (!key) return { soldBy: at.soldBy };
     const signOf = async (bill: SignedBill) => b64(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(await signedText(bill))));
     const signature = await signOf(at);

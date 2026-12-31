@@ -9534,6 +9534,7 @@
     "pinCurrentWrong": "That is not your till PIN now.",
     "pinPasswordWrong": "That is not your password.",
     "pinTooMany": "Too many tries. Wait a minute and try again.",
+    "pinChangesToday": "You changed your till PIN too many times today. Your PIN now still works; try again tomorrow.",
     "pinForgot": "Forgot your PIN? Use your password",
     "pinUseCurrent": "Use my till PIN",
     "pinServiceDown": "Could not reach the sign-in service, so your password was not checked. Try again in a moment.",

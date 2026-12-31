@@ -6,7 +6,7 @@ import { useDialog } from '../../shared/a11y/useDialog';
 import { api, ApiError } from '../lib/api';
 import { deviceKey, madeDeviceKey } from '../lib/offline-bills';
 import { useNoInternet } from '../lib/no-internet';
-import { atTill, type Picked } from '../lib/at-till';
+import { atTill, pickEndsAt, pickHolds, type Picked } from '../lib/at-till';
 import { lastServerAnswer, onServerAnswer } from '../lib/server-answer';
 import { activePerson, checkPin, clearActive, enrolHere, enrolOnBack, enrolOnce, keepPinCheck, onActive, peopleHere, PIN_TRIES, type PersonShown } from '../lib/till-people';
 import { useSession } from './SessionProvider';
@@ -38,9 +38,10 @@ function giveBack(tenantId: string) {
 function load(tenantId: string | null) {
   if (!tenantId) return;
   void activePerson(tenantId).then((p) => {
-    if (p && lastServerAnswer() > p.at) return giveBack(tenantId);
+    // Round 4 (Medium) — or the pick is past its time (8 hours, or the end of its day).
+    if (p && (lastServerAnswer() > p.at || !pickHolds(p.at))) return giveBack(tenantId);
     if (!p && !shown) return;
-    shown = p ? { tenantId, userId: p.userId, name: p.name } : null;
+    shown = p ? { tenantId, userId: p.userId, name: p.name, at: p.at } : null;
     tell();
   });
 }
@@ -66,7 +67,14 @@ export function useTillPerson(): { userId: string | null; name: string | null; p
       else load(tenantId);
     });
   }, [tenantId]);
-  // Round 4 (C3) — the stored pick alone, not the internet: cleared only by a server answer after it.
+  // Round 4 (Medium) — at the pick's end the till goes back to the one signed in, on screen too; `atTill` asks the time on every read.
+  const endsAt = shown && shown.tenantId === tenantId ? pickEndsAt(shown.at) : null;
+  useEffect(() => {
+    if (endsAt === null || !tenantId) return;
+    const timer = setTimeout(() => giveBack(tenantId), Math.max(0, Math.min(endsAt - Date.now(), 2_147_000_000)));
+    return () => clearTimeout(timer);
+  }, [endsAt, tenantId]);
+  // Round 4 (C3) — the stored pick alone, not the internet: cleared by a server answer after it, or by its time.
   return atTill(shown, tenantId, session);
 }
 
@@ -283,6 +291,7 @@ export function TillPinItem() {
         : body?.error === 'password_not_checked' ? t('pinPasswordNotChecked')
         : body?.error === 'provider_unavailable' ? t('pinServiceDown')
         : body?.error === 'too_many_attempts' ? t('pinTooMany')
+        : body?.error === 'too_many_pin_changes' ? t('pinChangesToday')
         : body?.need === 'currentPin' ? t('pinCurrentNeeded')
         : body?.need === 'password' ? t('pinPasswordNeeded')
         : body?.why === 'easy' ? t('pinEasy')

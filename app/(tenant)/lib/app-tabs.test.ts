@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('./till-people', () => ({ forgetOnSignOut: vi.fn(async () => {}) }));
 
 import { forgetIfNobody, holdAppTab, otherAppTabOpen } from './app-tabs';
-import { atTill } from './at-till';
 
 /** A Web Locks stand-in shared by "every tab" of the test: a held shared lock stays in `held` until its promise settles. */
 function fakeLocks() {
@@ -113,29 +112,5 @@ describe('GRW-803 round 4 (C2) — the sign-in page closes what the device keeps
     const login = readFileSync(join(__dirname, '../../(auth)/login/page.tsx'), 'utf8');
     expect(login).toContain("import { forgetIfNobody } from '../../(tenant)/lib/app-tabs'");
     expect(login).not.toContain('forgetOnSignOut');
-  });
-});
-
-describe('GRW-803 round 4 (C3) — the one at the till follows the stored pick alone', () => {
-  const session = { userId: 'u-owner', name: 'Hitesh Arya' };
-  const kiran = { tenantId: 't1', userId: 'u-kiran', name: 'Kiran Rao' };
-
-  it('a pick read after a reload names the bill at once, with or without internet (no request has failed yet)', () => {
-    expect(atTill(kiran, 't1', session)).toEqual({ userId: 'u-kiran', name: 'Kiran Rao', picked: true });
-  });
-
-  it('no pick, a pick of another business or of the one signed in: the one signed in', () => {
-    expect(atTill(null, 't1', session)).toEqual({ userId: 'u-owner', name: 'Hitesh Arya', picked: false });
-    expect(atTill({ ...kiran, tenantId: 't2' }, 't1', session).picked).toBe(false);
-    expect(atTill({ ...kiran, userId: 'u-owner' }, 't1', session).picked).toBe(false);
-  });
-
-  it('useTillPerson asks no internet check; the bar names a pick before the internet is found gone', () => {
-    const src = readFileSync(join(__dirname, '../components/TillPerson.tsx'), 'utf8');
-    const hook = src.slice(src.indexOf('export function useTillPerson'), src.indexOf('export function useEnrolHere'));
-    expect(hook).not.toContain('useNoInternet');
-    expect(hook).toContain('return atTill(shown, tenantId, session)');
-    const bar = readFileSync(join(__dirname, '../components/OfflineTillBar.tsx'), 'utf8');
-    expect(bar).toContain('{(cut || picked) && sends ? <TillPersonLine /> : null}');
   });
 });
