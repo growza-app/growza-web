@@ -163,7 +163,8 @@ describe('6 — the paid screen of a bill kept on this device follows it once it
     expect(store.answeredAs('k1')).toBeUndefined();
   });
   it('the paid screen then shows the bill’s own number, and prints and shares the saved bill, without a second "received"', () => {
-    expect(till).toMatch(/billNumberWithin\(answered\.appointmentId, \{ issue: countedShelf \}\)\.then\(/);
+    // Security review of GRW-801 (#1) — with the number, the GST rows of the bill's own document.
+    expect(till).toMatch(/billFactsWithin\(answered\.appointmentId, \{ issue: countedShelf \}\)\.then\(/);
     const now = till.slice(till.indexOf('savedAs: ('), till.indexOf('clearSplit();\n      setStep(\'done\');'));
     expect(now).toMatch(/appointmentId: r\.appointmentId,/);
     expect(now).toMatch(/receipt: undefined,\s*savedAs: undefined,/);
