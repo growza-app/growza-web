@@ -298,6 +298,9 @@ describe('round 4 — a pick ends by itself; a till at its day limit of keys kee
     const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 9 * 3_600_000);
     try {
       expect(await people.signFor(bill)).toEqual({ soldBy: AT.userId });
+      // L1 — the row and the key it opened are gone at once, not at the next server answer.
+      expect(device.idb.rows('active', 'growza-till-people')).toEqual([]);
+      expect(await people.activePerson(AT.tenantId)).toBeNull();
     } finally {
       later.mockRestore();
     }
@@ -318,5 +321,44 @@ describe('round 4 — a pick ends by itself; a till at its day limit of keys kee
     expect(after.publicKey.x).toBe(before.publicKey.x);
     expect(after.session).toBeTruthy();
     expect((await people.signFor({ ...bill, tenantId: 'biz', deviceKey: 'dev', soldBy: 'asha' })).signature).toBeTruthy();
+  });
+});
+
+describe('round 4 — L1 and the first enrolment of a new till', () => {
+  const CHECK = { salt: 'ABEiM0RVZneImaq7zN3u/w==', iterations: 1000, check: 'VOWNtLxQiguFENL9zDzDk5mQxrsVilV8J0U/AE6PkEE=' };
+  const AT = { tenantId: '11111111-1111-4111-8111-111111111111', userId: '22222222-2222-4222-8222-222222222222', deviceKey: '33333333-3333-4333-8333-333333333333' };
+  const WRAP = 'Zpbhs5JcZg2ZIbWBAbA6nUB86TYUp8yNvEkwYKsNvaA=';
+
+  it('L1 — a pick read past its end is deleted from the store on that read (activePerson)', async () => {
+    tillKey.mockResolvedValue(answer('Asha', { pin: CHECK, wrapKey: WRAP }));
+    const people = await import('./till-people');
+    await people.enrolHere({ tenantId: AT.tenantId, userId: AT.userId, name: 'Asha' }, AT.deviceKey);
+    expect(await people.checkPin(AT.tenantId, AT.userId, '4827', AT.deviceKey)).toBe('ok');
+    expect(device.idb.rows('active', 'growza-till-people')).toHaveLength(1);
+    expect(await people.activePerson(AT.tenantId)).toMatchObject({ userId: AT.userId });
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 8 * 3_600_000 + 1);
+    try {
+      expect(await people.activePerson(AT.tenantId)).toBeNull();
+    } finally {
+      later.mockRestore();
+    }
+    expect(device.idb.rows('active', 'growza-till-people')).toEqual([]);
+  });
+
+  it('spec 76 flake — the key reached the server before the till had its letter (409 not_a_till): it goes again once the letter is in', async () => {
+    const { ApiError } = await import('./api');
+    let fail!: (e: unknown) => void;
+    tillKey.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    const people = await import('./till-people');
+    const who = { tenantId: 'biz', userId: 'asha', name: 'Asha' };
+    const first = people.enrolOnce(who, 'dev');
+    await vi.waitFor(() => expect(tillKey).toHaveBeenCalledTimes(1));
+    // The letter's answer comes back while the key is still on its way.
+    const again = people.enrolAgain();
+    fail(new (ApiError as unknown as new (s: number, m: string, c: string) => Error)(409, 'Not a till yet.', 'not_a_till'));
+    await first;
+    await again;
+    expect(tillKey).toHaveBeenCalledTimes(2);
+    expect(device.idb.rows<{ name: string }>('people', 'growza-till-people').map((p) => p.name)).toEqual(['Asha']);
   });
 });

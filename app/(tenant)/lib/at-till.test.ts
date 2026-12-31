@@ -62,6 +62,7 @@ describe('GRW-803 round 4 (code review, Medium) — a PIN pick ends by itself', 
     expect(src).toContain('lastServerAnswer() > p.at || !pickHolds(p.at)');
     expect(src).toContain('setTimeout(() => giveBack(tenantId)');
     const lib = readFileSync(join(__dirname, 'till-people.ts'), 'utf8');
-    expect(lib).toContain('picked.key && pickHolds(picked.at) ? picked.key : p?.session');
+    expect(lib).toContain('picked.key && holds ? picked.key : p?.session');
+    expect(lib).toContain('if (picked && !holds) await clearActive(at.tenantId)');
   });
 });

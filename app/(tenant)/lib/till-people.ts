@@ -216,6 +216,11 @@ export async function peopleHere(tenantId: string, now = Date.now()): Promise<Pe
 export async function activePerson(tenantId: string): Promise<{ userId: string; name: string | null; at: number } | null> {
   const row = await getOne<{ tenantId: string; userId: string; at?: number }>('active', tenantId).catch(() => undefined);
   if (!row) return null;
+  // Round 4 (L1) — a pick past its time (8 hours, or its day's end) is deleted when read, with the key it opened.
+  if (!pickHolds(row.at)) {
+    await clearActive(tenantId);
+    return null;
+  }
   const p = await getOne<TillPerson>('people', idOf(tenantId, row.userId)).catch(() => undefined);
   return p ? { userId: p.userId, name: p.name, at: row.at ?? 0 } : null;
 }
@@ -336,8 +341,10 @@ export async function signFor(at: SignedBill): Promise<{ soldBy: string; signatu
   try {
     const picked = await getOne<{ userId: string; key?: CryptoKey; at?: number }>('active', at.tenantId);
     const p = await getOne<TillPerson>('people', idOf(at.tenantId, at.soldBy));
-    // Round 4 (Medium) — a pick past its time signs nothing: the PIN is typed again (`pickHolds`).
-    const key = picked?.userId === at.soldBy && picked.key && pickHolds(picked.at) ? picked.key : p?.session;
+    // Round 4 (Medium) — a pick past its time signs nothing: the PIN is typed again (`pickHolds`). L1: and its row, with its open key, goes now.
+    const holds = picked ? pickHolds(picked.at) : false;
+    if (picked && !holds) await clearActive(at.tenantId);
+    const key = picked?.userId === at.soldBy && picked.key && holds ? picked.key : p?.session;
     if (!key) return { soldBy: at.soldBy };
     const signOf = async (bill: SignedBill) => b64(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(await signedText(bill))));
     const signature = await signOf(at);
@@ -481,19 +488,32 @@ export async function forgetOnSignOut(): Promise<void> {
 let enrolled: string | null = null;
 /** The last that could not be given (S10 a: the till had no letter yet), tried again when it has one (`enrolAgain`). */
 let failed: { who: Parameters<typeof enrolHere>[0]; device: string } | null = null;
+/** The one being given now, if any. */
+let giving: Promise<void> | null = null;
 export async function enrolOnce(who: Parameters<typeof enrolHere>[0], device: string): Promise<void> {
   const id = `${idOf(who.tenantId, who.userId)}:${device}`;
   if (enrolled === id) return;
   enrolled = id;
   failed = null;
-  if (!(await enrolHere(who, device))) {
-    enrolled = null;
-    failed = { who, device };
-  }
+  const run = (async () => {
+    if (!(await enrolHere(who, device))) {
+      enrolled = null;
+      failed = { who, device };
+    }
+  })();
+  giving = run;
+  await run;
+  if (giving === run) giving = null;
   for (const l of listeners) l();
 }
-/** The server gives a key only for a till it knows: once this till has its letter, the one that failed goes again. */
+/**
+ * The server gives a key only for a till it knows: once this till has its letter, the one that failed goes again.
+ * Spec 76 flake (round 4) — a till opened for the first time asks for its letter and gives the key at once: the key could reach the server
+ * first (409 `not_a_till`) while the letter's answer came back before it failed, and nothing went again until the next page load. The one
+ * still being given is waited for first.
+ */
 export async function enrolAgain(): Promise<void> {
+  if (giving) await giving;
   if (failed) await enrolOnce(failed.who, failed.device);
 }
 /**

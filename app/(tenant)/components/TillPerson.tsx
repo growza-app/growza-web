@@ -69,6 +69,11 @@ export function useTillPerson(): { userId: string | null; name: string | null; p
   }, [tenantId]);
   // Round 4 (Medium) — at the pick's end the till goes back to the one signed in, on screen too; `atTill` asks the time on every read.
   const endsAt = shown && shown.tenantId === tenantId ? pickEndsAt(shown.at) : null;
+  // Round 4 (L1) — read past its end (a tab asleep through it): the row and its key go at once, not at the next server answer.
+  const over = endsAt !== null && !pickHolds(shown!.at);
+  useEffect(() => {
+    if (over && tenantId) giveBack(tenantId);
+  }, [over, tenantId]);
   useEffect(() => {
     if (endsAt === null || !tenantId) return;
     const timer = setTimeout(() => giveBack(tenantId), Math.max(0, Math.min(endsAt - Date.now(), 2_147_000_000)));
