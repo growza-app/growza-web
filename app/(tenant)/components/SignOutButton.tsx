@@ -1,8 +1,14 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { formatMoney } from '../lib/api';
+import { ofBusiness } from '../lib/offline-bill-check';
+import { sendOfflineOrders, useHeldTill, useOnline } from '../lib/offline-till';
 import { signOut } from '../lib/sign-out';
+import { ConfirmDialog } from './ConfirmDialog';
+import { useSession } from './SessionProvider';
 
 /**
  * Jira GRW-66 · GRW-160 — the sign-out control, styled by whoever renders it.
@@ -23,21 +29,62 @@ export function SignOutButton({
   busyChildren?: ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const t = useTranslations('tillPerson');
+  const session = useSession();
+  const online = useOnline();
+  const till = useHeldTill();
+  const who = { tenantId: session?.tenantId ?? null, userId: session?.userId ?? null, branches: session?.branches?.map((b) => b.id) ?? [], heldTo: session?.heldTo ?? null };
+  // Jira GRW-803 (FR-4) — bills of this business that wait on this phone: said before the sign-out, with what they come to.
+  const waits = till.bills.filter((b) => b.state === 'waiting' && !b.sealed && ofBusiness(b, who));
+  const leave = async () => {
+    if (busy) return;
+    setAsking(false);
+    setBusy(true);
+    // Stays true: the page is about to be replaced, and re-enabling the
+    // button in between would offer a second click that does nothing.
+    await signOut();
+  };
 
   return (
-    <button
-      className={className}
-      type="button"
-      disabled={busy}
-      onClick={async () => {
-        if (busy) return;
-        setBusy(true);
-        // Stays true: the page is about to be replaced, and re-enabling the
-        // button in between would offer a second click that does nothing.
-        await signOut();
-      }}
-    >
-      {busy && busyChildren ? busyChildren : children}
-    </button>
+    <>
+      <button
+        className={className}
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          if (busy) return;
+          if (waits.length > 0) setAsking(true);
+          else void leave();
+        }}
+      >
+        {busy && busyChildren ? busyChildren : children}
+      </button>
+      {asking ? (
+        <ConfirmDialog
+          title={t('signOutTitle')}
+          body={t('signOutBody', { n: waits.length, total: formatMoney(String(waits.reduce((n, b) => n + b.totalMinor, 0))) })}
+          confirmLabel={t('signOutAnyway')}
+          tone="danger"
+          onConfirm={() => void leave()}
+          onCancel={() => setAsking(false)}
+        >
+          <p className="so-wait">
+            <button
+              type="button"
+              className="btn so-send"
+              disabled={!online}
+              onClick={() => {
+                void sendOfflineOrders(who, true);
+                setAsking(false);
+              }}
+            >
+              {t('sendNow')}
+            </button>
+          </p>
+          {!online ? <p className="tp-hint">{t('needsInternet')}</p> : null}
+        </ConfirmDialog>
+      ) : null}
+    </>
   );
 }

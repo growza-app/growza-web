@@ -107,8 +107,9 @@ describe('Boundary — nobody to name', () => {
     expect(kotTicket(kotFromApi(dto('Ravi'), t5, () => 'now', false, words), bare).lines).toContainEqual({ kind: 'text', text: 'Ravi' });
   });
 
+  // Jira GRW-803 — the one at the till: the person picked with a till PIN with no internet, else the one signed in (`useTillPerson`).
   it('a slip printed offline names whoever is at the till', () => {
-    expect(payFlow).toContain("takenBy: session?.name?.trim() || null");
+    expect(payFlow).toContain("takenBy: tillPerson.name?.trim() || null");
   });
 });
 
