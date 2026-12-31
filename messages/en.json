@@ -9537,6 +9537,7 @@
     "pinForgot": "Forgot your PIN? Use your password",
     "pinUseCurrent": "Use my till PIN",
     "pinServiceDown": "Could not reach the sign-in service, so your password was not checked. Try again in a moment.",
-    "pinPasswordNotChecked": "Your password could not be checked here. Use your till PIN, or try again later."
+    "pinPasswordNotChecked": "Your password could not be checked here. Use your till PIN, or try again later.",
+    "pinLocked": "Too many wrong PINs. Use your account password to set a new one."
   }
 }

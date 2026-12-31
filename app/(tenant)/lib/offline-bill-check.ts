@@ -14,8 +14,12 @@ export interface OfflineOrderBody {
     deviceKey: string; tokenNo: number; takenAt: string; takenBy?: string; bill?: PaperOfBill;
     /** Jira GRW-803 (FR-1, FR-3) — who took the money, and the till's signature of the bill with that person's key on this device. */
     soldBy?: string; signature?: string;
-    /** Review of GRW-803 round 2 (R5) — the customer's name and phone as signed (`customerHash`), once the body no longer carries them. */
-    customerHash?: string;
+    /**
+     * Review of GRW-803 round 3 (M2) — the sale's second signature, with the customer removed: it takes the place of `signature` once their
+     * name and phone are let go of, and the bill then says `customerRemoved`.
+     */
+    bareSignature?: string;
+    customerRemoved?: true;
   };
 }
 

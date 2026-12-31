@@ -19,8 +19,6 @@ const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => void listeners.delete(l);
 };
-/** Review of GRW-803 round 2 (C3) — the same, read once, outside React. */
-export const noInternetNow = (): boolean => cut || (typeof navigator !== 'undefined' && !navigator.onLine);
 export function useNoInternet(): boolean {
   const online = useOnline();
   return useSyncExternalStore(subscribe, () => cut, () => false) || !online;

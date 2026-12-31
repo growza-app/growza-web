@@ -4,6 +4,7 @@
 // it to the API. One origin means the app works identically over localhost, a
 // LAN IP, or an HTTPS tunnel, with no port juggling or mixed-content blocking
 // (the latter is what a PWA install over HTTPS requires).
+import { serverAnswered } from './server-answer';
 import { withinAnswerLimit } from './answer-limit';
 import type { ReturnLine } from './return-line';
 import type { AlertKind, DeviceSubscription } from './push-alerts';
@@ -408,7 +409,12 @@ function customerListQuery(args: CustomerListArgs): string {
  * not do). On the server (`window` undefined), on the sign-in page and for the /auth/ routes it is plain `fetch`.
  */
 const apiFetch = withSessionRenewal(
-  (input, init) => fetch(input, init),
+  // Jira GRW-803 round 3 (#5) — an answer that came back is the one sign that the internet works (`server-answer.ts`).
+  (input, init) =>
+    fetch(input, init).then((res) => {
+      if (res.ok) serverAnswered();
+      return res;
+    }),
   () => renewForRequest(),
   (input) => typeof window !== 'undefined' && window.location.pathname !== '/login' && !input.includes('/api/v1/auth/'),
 );
@@ -2226,7 +2232,9 @@ export const api = {
   /** Jira GRW-716 — this till's letter at its branch, so it can keep billing if the internet drops. */
   registerTill: (location: string, deviceKey: string) => post<{ letter: string }>('/api/v1/till-devices', { location, deviceKey }),
   /** Jira GRW-803 — this person's key on this device (its public half), answered with their PIN check here and the business's seal key. */
-  tillKey: (deviceKey: string, publicKey: { kty: 'EC'; crv: 'P-256'; x: string; y: string }) => post<TillKeyAnswer>('/api/v1/me/till-key', { deviceKey, publicKey }),
+  /** Review round 3 (#6) — `waitingSince`: the oldest bill still waiting here, so the server keeps the keys that may prove it. */
+  tillKey: (deviceKey: string, publicKey: { kty: 'EC'; crv: 'P-256'; x: string; y: string }, waitingSince?: string | null) =>
+    post<TillKeyAnswer>('/api/v1/me/till-key', { deviceKey, publicKey, ...(waitingSince ? { waitingSince } : {}) }),
   /**
    * Jira GRW-803 (FR-6) — the person's own till PIN; with `deviceKey`, this device's check of it at once. Review (S5): with the PIN they have
    * now, or with none yet, their account password.

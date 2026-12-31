@@ -789,6 +789,13 @@ export async function health(): Promise<{ lowSpace: boolean; mayClear: boolean }
 /* ---------------------------------------------------------------- Jira GRW-803 */
 
 /** Review of GRW-803 (S6) — the businesses whose bills are kept here (null: a bill kept with no business named). */
+/** Jira GRW-803 round 3 (#6) — when the oldest bill of this business still waiting here was taken; null with none. Reads, never writes. */
+export async function oldestWaiting(tenantId: string): Promise<string | null> {
+  const rows = await run(['bills'], 'readonly', (tx) => all<BillRow>(tx, 'bills'));
+  const times = rows.filter((r) => r.state === 'waiting' && r.tenantId === tenantId && typeof r.takenAt === 'string').map((r) => r.takenAt).sort();
+  return times[0] ?? null;
+}
+
 export async function tenantsOfBills(): Promise<Array<string | null>> {
   const rows = await run(['bills'], 'readonly', (tx) => all<BillRow>(tx, 'bills'));
   return [...new Set(rows.map((r) => r.tenantId ?? null))];

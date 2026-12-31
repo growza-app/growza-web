@@ -1,6 +1,6 @@
 import { createPublicKey, verify } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { contentHash, customerHash, openOne, pinMatches, sealOne, signedText, stripOne, wrapKeyOf } from './till-people';
+import { contentHash, CUSTOMER_REMOVED, customerHash, openOne, pinMatches, sealOne, signedText, stripOne, wrapKeyOf } from './till-people';
 import type { KeptBill } from './offline-bill-check';
 
 /*
@@ -46,6 +46,9 @@ describe('Jira GRW-803 — what a till signs, and how a PIN is checked, as the A
     expect(await customerHash('aaaaaaaa-0000-4000-8000-000000000001', ' ', '')).toBeNull();
     expect(await contentHash({ ...CONTENT, customerId: null, customer: walkIn })).toBe('48816fe0ae224199d9e900b7cb4876e000dce392676056524177c18bc7d7af97');
     expect(await contentHash({ ...CONTENT, customer: null })).toBe(await contentHash(CONTENT));
+    // Round 3 (M2) — the second signature of a walk-in's bill.
+    expect(CUSTOMER_REMOVED).toBe('removed');
+    expect(await contentHash({ ...CONTENT, customerId: null, customer: CUSTOMER_REMOVED })).toBe('ad10583fe158bd8c877072a276eda25ff88c67e3f2f00d6b6423f8d7888e6d8a');
   });
 
   it('a Web Crypto signature is the 64 bytes the API checks, and its private key cannot be exported', async () => {
@@ -71,8 +74,10 @@ describe('Jira GRW-803 — what a till signs, and how a PIN is checked, as the A
 
 describe('FR-5 — a waiting bill after a sign-out keeps no customer name or number readable', () => {
   const KEY = 'aaaaaaaa-0000-4000-8000-000000000001';
-  // R5 — what the signature says of the customer stays with the bill once they are gone from it.
-  const signedOffline = async () => ({ ...bill().body.offline, customerHash: await customerHash(KEY, 'Rahul Mehta', '+919811122233') });
+  // Round 3 (M2) — a bill signed twice at the sale: with its customer, and with the customer removed.
+  const signedBill = (): KeptBill =>
+    ({ ...bill(), body: { ...bill().body, offline: { ...bill().body.offline, signature: 'FULL', bareSignature: 'BARE' } } }) as unknown as KeptBill;
+  const without = () => ({ ...bill().body.offline, signature: 'BARE', customerRemoved: true });
   const bill = (): KeptBill =>
     ({
       v: 1, app: 'dev', id: 'b1', tenantId: TENANT, branch: 'main', letter: 'A', takenAt: '2026-12-31T05:00:00.000Z', day: '2026-12-31', tokenNo: 7,
@@ -86,8 +91,22 @@ describe('FR-5 — a waiting bill after a sign-out keeps no customer name or num
     const sealed = (await sealOne(bill(), key))!;
     expect(JSON.stringify(sealed)).not.toMatch(/Rahul|9811122233/);
     expect(await sealOne(sealed, key)).toBeNull(); // once
-    expect(sealed.body.offline).toEqual(await signedOffline());
-    expect(await openOne(sealed, key)).toEqual({ ...bill(), body: { ...bill().body, offline: await signedOffline() } });
+    expect(sealed.body.offline).toEqual(bill().body.offline);
+    expect(await openOne(sealed, key)).toEqual(bill());
+  });
+
+  it('round 3 (M2) — sealed or let go: the second signature goes with the bill, the first is closed with the customer, no hash of them is kept', async () => {
+    const key = await crypto.subtle.importKey('raw', new Uint8Array(32).fill(7), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+    const sealed = (await sealOne(signedBill(), key))!;
+    expect(sealed.body.offline).toEqual(without());
+    const text = JSON.stringify(sealed);
+    expect(text).not.toMatch(/FULL|Rahul|9811122233/);
+    expect(text).not.toContain((await customerHash(KEY, 'Rahul Mehta', '+919811122233'))!);
+    expect(text).not.toMatch(/customerHash|[0-9a-f]{64}/);
+    expect(await openOne(sealed, key)).toEqual(signedBill());
+    const stripped = (await stripOne(signedBill()))!;
+    expect(stripped.body.offline).toEqual(without());
+    expect(JSON.stringify(stripped)).not.toMatch(/FULL|Rahul|9811122233|[0-9a-f]{64}/);
   });
 
   it("another business's key opens nothing", async () => {
@@ -105,7 +124,7 @@ describe('FR-5 — a waiting bill after a sign-out keeps no customer name or num
   it('S6 — with no seal key, the name and number go and the bill and its money stay', async () => {
     const stripped = (await stripOne(bill()))!;
     expect(JSON.stringify(stripped)).not.toMatch(/Rahul|9811122233/);
-    expect(stripped).toMatchObject({ id: 'b1', totalMinor: 80_000, customer: {}, body: { offline: await signedOffline() } });
+    expect(stripped).toMatchObject({ id: 'b1', totalMinor: 80_000, customer: {}, body: { offline: bill().body.offline } });
     expect(await stripOne(stripped)).toBeNull();
   });
 });

@@ -1,11 +1,11 @@
-import { api, type TillKeyAnswer, type TillPinCheck } from './api';
-import { rewriteBills, tenantsOfBills } from './offline-bills';
+import { api, ApiError, type TillKeyAnswer, type TillPinCheck } from './api';
+import { oldestWaiting, rewriteBills, tenantsOfBills } from './offline-bills';
 import type { KeptBill } from './offline-bill-check';
 
 /*
- * COPY, in part — `signedText`, `contentHash`, `customerHash`, `pinMatches` and `wrapKeyOf` are the API's `signedText` / `contentHash` /
- * `customerHash` (growza src/modules/booking/offline-seller.ts), `tillPinCheck` / `tillWrapKey` (src/modules/identity/till-person.ts) at
- * commit d01586d6.
+ * COPY, in part — `signedText`, `contentHash`, `customerHash`, `CUSTOMER_REMOVED`, `pinMatches` and `wrapKeyOf` are the API's
+ * `signedText` / `contentHash` / `customerHash` / `CUSTOMER_REMOVED` (growza src/modules/booking/offline-seller.ts), `tillPinCheck` /
+ * `tillWrapKey` (src/modules/identity/till-person.ts) at commit 5f3377cf.
  * `till-people.test.ts` runs the API's fixed cases (test/unit/till-person-fixed-cases.test.ts): if they part, it fails.
  */
 /**
@@ -143,6 +143,10 @@ async function sessionCopy(key: CryptoKey): Promise<CryptoKey> {
  * session; nobody else's does. The server answers with their PIN check here and this device's seal keys; then the customers of bills this
  * business left here are opened again, of this login's branch only (S8). `fresh`: a new key (their PIN changed just now).
  * Never throws: a till that cannot set up still bills, as before, under the one signed in.
+ *
+ * Review round 3 (#1) — a key the server ended (a changed PIN, a lost till, a removal) is refused (`key_revoked`): a new one is made.
+ * (#6) — the key kept is the one that signed the bills still waiting: with a PIN, the one their PIN opens; with none, the one open for this
+ * session. A new key is made only when neither is here. And the server is told of the oldest waiting bill, so it prunes no key it needs.
  */
 export async function enrolHere(who: { tenantId: string; userId: string; name: string | null; heldTo?: string | null }, deviceKey: string, fresh = false): Promise<boolean> {
   try {
@@ -152,15 +156,18 @@ export async function enrolHere(who: { tenantId: string; userId: string; name: s
     let session: CryptoKey | null = null;
     let publicKey = had?.publicKey;
     let wrapped = had?.wrapped ?? null;
-    if (!fresh && had?.publicKey && had.wrapped) {
-      answer = await api.tillKey(deviceKey, had.publicKey);
-      session = answer.wrapKey ? await unwrapWith(answer.wrapKey, had.wrapped).catch(() => null) : null;
+    const since = await waitingSince(who.tenantId);
+    if (!fresh && had?.publicKey && (had.wrapped || had.session)) {
+      answer = await api.tillKey(deviceKey, had.publicKey, since).catch((e: unknown) => (e instanceof ApiError && e.code === 'key_revoked' ? null : Promise.reject(e)));
+      if (answer && had.wrapped) session = answer.wrapKey ? await unwrapWith(answer.wrapKey, had.wrapped).catch(() => null) : null;
+      // No PIN, then or now: the key open for this session is still theirs.
+      else if (answer && !answer.wrapKey && had.session) session = had.session;
     }
     if (!answer || !session) {
       const pair = await crypto.subtle.generateKey(ECDSA, true, ['sign', 'verify']);
       const jwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
       publicKey = { kty: 'EC', crv: 'P-256', x: jwk.x!, y: jwk.y! };
-      answer = await api.tillKey(deviceKey, publicKey);
+      answer = await api.tillKey(deviceKey, publicKey, since);
       wrapped = answer.wrapKey ? await wrapWith(answer.wrapKey, pair.privateKey) : null;
       session = wrapped && answer.wrapKey ? await unwrapWith(answer.wrapKey, wrapped) : await sessionCopy(pair.privateKey);
     }
@@ -182,6 +189,10 @@ export async function enrolHere(who: { tenantId: string; userId: string; name: s
   }
 }
 
+/** #6 — when the oldest bill of this business still waiting on this device was taken; null with none, or a store that does not answer in time. */
+const waitingSince = (tenantId: string): Promise<string | null> =>
+  Promise.race([oldestWaiting(tenantId).catch(() => null), new Promise<null>((resolve) => setTimeout(() => resolve(null), LIMIT_MS))]);
+
 /** The PIN set just now, online: this device can check it from now on. */
 export async function keepPinCheck(tenantId: string, userId: string, pin: TillPinCheck): Promise<void> {
   const had = await getOne<TillPerson>('people', idOf(tenantId, userId)).catch(() => undefined);
@@ -200,11 +211,12 @@ export async function peopleHere(tenantId: string, now = Date.now()): Promise<Pe
 }
 
 /** Who takes the money at this till now: the one picked with a PIN, else null (the one signed in). */
-export async function activePerson(tenantId: string): Promise<{ userId: string; name: string | null } | null> {
-  const row = await getOne<{ tenantId: string; userId: string }>('active', tenantId).catch(() => undefined);
+/** `at`: when they were picked (round 3, #5: an answer of the server after it gives the till back). */
+export async function activePerson(tenantId: string): Promise<{ userId: string; name: string | null; at: number } | null> {
+  const row = await getOne<{ tenantId: string; userId: string; at?: number }>('active', tenantId).catch(() => undefined);
   if (!row) return null;
   const p = await getOne<TillPerson>('people', idOf(tenantId, row.userId)).catch(() => undefined);
-  return p ? { userId: p.userId, name: p.name } : null;
+  return p ? { userId: p.userId, name: p.name, at: row.at ?? 0 } : null;
 }
 /** The till back to the one signed in. A person is picked only by `checkPin`: their key opens with their PIN. */
 export async function clearActive(tenantId: string): Promise<void> {
@@ -235,7 +247,7 @@ export async function checkPin(tenantId: string, userId: string, pin: string, de
   if (hash && (await macOf(hash, PIN_LABEL, at)) === p.pin.check) {
     await putOne('people', { ...p, wrong: 0 });
     const key = p.wrapped ? await unwrapWith(await macOf(hash, WRAP_LABEL, at), p.wrapped).catch(() => null) : null;
-    await putOne('active', { tenantId, userId, ...(key ? { key } : {}) });
+    await putOne('active', { tenantId, userId, at: Date.now(), ...(key ? { key } : {}) });
     for (const l of listeners) l();
     return 'ok';
   }
@@ -290,8 +302,10 @@ const sha256Hex = async (text: string): Promise<string> =>
   [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 /**
  * Round 2 (R5) — the walk-in's name and phone as the body sends them (trimmed; empty is none), with the bill's key: SHA-256 hex, or null with
- * neither. Signed inside the content; sent as `offline.customerHash` once the body no longer carries them (sealed or let go at a sign-out).
+ * neither. Signed inside the content, and never kept apart from them: a phone number's hash is soon guessed (round 3, M2).
  */
+/** Round 3 (M2) — the API's `CUSTOMER_REMOVED`: the customer, in the second signature of a walk-in's bill, for once they are let go of. */
+export const CUSTOMER_REMOVED = 'removed';
 export async function customerHash(key: string, name: unknown, phone: unknown): Promise<string | null> {
   const n = typeof name === 'string' && name.trim() ? name.trim() : null;
   const p = typeof phone === 'string' && phone.trim() ? phone.trim() : null;
@@ -317,14 +331,17 @@ export const signedText = async (at: SignedBill): Promise<string> =>
  * FR-1, FR-3 — the bill's seller and their signature with their key on this device: of the one picked with their PIN, or of the one signed
  * in. No signature when no key of theirs is open here.
  */
-export async function signFor(at: SignedBill): Promise<{ soldBy: string; signature?: string }> {
+export async function signFor(at: SignedBill): Promise<{ soldBy: string; signature?: string; bareSignature?: string }> {
   try {
     const picked = await getOne<{ userId: string; key?: CryptoKey }>('active', at.tenantId);
     const p = await getOne<TillPerson>('people', idOf(at.tenantId, at.soldBy));
     const key = picked?.userId === at.soldBy && picked.key ? picked.key : p?.session;
     if (!key) return { soldBy: at.soldBy };
-    const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(await signedText(at)));
-    return { soldBy: at.soldBy, signature: b64(sig) };
+    const signOf = async (bill: SignedBill) => b64(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(await signedText(bill))));
+    const signature = await signOf(at);
+    // Round 3 (M2) — a walk-in's bill is signed a second time with the customer removed, for once their name and phone are let go of.
+    if (!at.content.customer) return { soldBy: at.soldBy, signature };
+    return { soldBy: at.soldBy, signature, bareSignature: await signOf({ ...at, content: { ...at.content, customer: CUSTOMER_REMOVED } }) };
   } catch {
     return { soldBy: at.soldBy };
   }
@@ -352,19 +369,30 @@ interface Pii {
   customer: KeptBill['customer'];
   customerName?: unknown;
   customerPhone?: unknown;
+  /** Round 3 (M2) — the signature that names the customer, closed with them: back on the bill when they are. */
+  signature?: string;
 }
-const piiOf = async (kept: KeptBill) => {
+/**
+ * Round 3 (M2) — the bill as it goes without its customer: no name, no phone and nothing made from them. Its signature is the sale's second
+ * one (customer removed), said so (`customerRemoved`), and it still proves who took the money. A bill signed before that second signature
+ * existed keeps the one it has, which then proves nothing: the money is never refused for it.
+ */
+const piiOf = (kept: KeptBill) => {
   const { customerName, customerPhone, ...rest } = kept.body as KeptBill['body'] & { customerName?: unknown; customerPhone?: unknown };
   const none = !kept.customer?.name && !kept.customer?.phone && customerName === undefined && customerPhone === undefined;
-  // R5 — what the signature says of them stays with the bill, so it still proves who took the money once they are gone from it.
-  const signed = rest.offline ? await customerHash(String(rest.idempotencyKey ?? ''), customerName, customerPhone) : null;
-  const body = (signed ? { ...rest, offline: { ...rest.offline, customerHash: signed } } : rest) as KeptBill['body'];
-  return { none, body, pii: { customer: kept.customer, ...(customerName !== undefined ? { customerName } : {}), ...(customerPhone !== undefined ? { customerPhone } : {}) } as Pii };
+  const { bareSignature, signature, ...offline } = (rest.offline ?? {}) as KeptBill['body']['offline'] & { bareSignature?: string };
+  const swap = Boolean(rest.offline && bareSignature && (customerName !== undefined || customerPhone !== undefined));
+  const body = (rest.offline ? { ...rest, offline: swap ? { ...offline, signature: bareSignature, customerRemoved: true } : { ...offline, ...(signature ? { signature } : {}) } } : rest) as KeptBill['body'];
+  return {
+    none,
+    body,
+    pii: { customer: kept.customer, ...(customerName !== undefined ? { customerName } : {}), ...(customerPhone !== undefined ? { customerPhone } : {}), ...(swap && signature ? { signature } : {}) } as Pii,
+  };
 };
 
 /** The customer of one bill, closed with the seal key: what is left says nothing of who they are. Null: nothing to close. */
 export async function sealOne(kept: KeptBill, key: CryptoKey, keyId?: string): Promise<KeptBill | null> {
-  const { none, body, pii } = await piiOf(kept);
+  const { none, body, pii } = piiOf(kept);
   if (kept.sealed || none) return null;
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(pii)));
@@ -372,7 +400,7 @@ export async function sealOne(kept: KeptBill, key: CryptoKey, keyId?: string): P
 }
 /** S6 — no seal key here: the customer's name and number go, the bill and its money stay (a customer on file keeps their id). */
 export async function stripOne(kept: KeptBill): Promise<KeptBill | null> {
-  const { none, body } = await piiOf(kept);
+  const { none, body } = piiOf(kept);
   if (kept.sealed || none) return null;
   return { ...kept, customer: kept.customer?.id ? { id: kept.customer.id } : {}, body };
 }
@@ -390,7 +418,10 @@ export async function openOne(kept: KeptBill, key: CryptoKey): Promise<KeptBill 
     const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(kept.sealed.iv) }, key, unb64(kept.sealed.data));
     const pii = JSON.parse(new TextDecoder().decode(plain)) as Pii;
     const { sealed: _sealed, ...rest } = kept;
-    const body = { ...rest.body, ...(pii.customerName !== undefined ? { customerName: pii.customerName } : {}), ...(pii.customerPhone !== undefined ? { customerPhone: pii.customerPhone } : {}) };
+    // M2 — with the customer back, the signature that names them; the second one is kept for a next sign-out.
+    const { customerRemoved: _removed, ...offline } = (rest.body.offline ?? {}) as KeptBill['body']['offline'] & { customerRemoved?: true };
+    const signed = pii.signature && rest.body.offline ? { offline: { ...offline, bareSignature: rest.body.offline.signature, signature: pii.signature } } : {};
+    const body = { ...rest.body, ...signed, ...(pii.customerName !== undefined ? { customerName: pii.customerName } : {}), ...(pii.customerPhone !== undefined ? { customerPhone: pii.customerPhone } : {}) };
     return { ...rest, customer: pii.customer, body };
   } catch {
     return null; // another business's key, or a record changed by hand: it stays closed

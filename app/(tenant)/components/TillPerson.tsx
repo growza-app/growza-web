@@ -5,7 +5,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useDialog } from '../../shared/a11y/useDialog';
 import { api, ApiError } from '../lib/api';
 import { deviceKey, madeDeviceKey } from '../lib/offline-bills';
-import { noInternetNow, useNoInternet } from '../lib/no-internet';
+import { useNoInternet } from '../lib/no-internet';
+import { lastServerAnswer, onServerAnswer } from '../lib/server-answer';
 import { activePerson, checkPin, clearActive, enrolHere, enrolOnBack, enrolOnce, keepPinCheck, onActive, peopleHere, PIN_TRIES, type PersonShown } from '../lib/till-people';
 import { useSession } from './SessionProvider';
 
@@ -17,23 +18,29 @@ import { useSession } from './SessionProvider';
 let shown: { tenantId: string; userId: string; name: string | null } | null = null;
 let version = 0;
 const watchers = new Set<() => void>();
+function tell() {
+  version += 1;
+  for (const w of watchers) w();
+}
+/**
+ * Review of GRW-803 (C2) — with the internet back, the one signed in has the till: a person picked offline is not brought back by a reload.
+ * Round 3 (#5) — "back" is an answer of the server that came after the pick (`server-answer.ts`), never `navigator.onLine` or a page load:
+ * reloaded on Wi-Fi with no internet, the till stays with the person picked.
+ */
+function giveBack(tenantId: string) {
+  void clearActive(tenantId);
+  if (shown) {
+    shown = null;
+    tell();
+  }
+}
 function load(tenantId: string | null) {
   if (!tenantId) return;
-  // Review of GRW-803 (C2) — with the internet on, the one signed in has the till: a person picked offline is not brought back by a reload.
-  // Round 2 (C3) — "on" as the till knows it: Wi-Fi with no internet is no internet.
-  if (!noInternetNow()) {
-    void clearActive(tenantId);
-    if (shown) {
-      shown = null;
-      version += 1;
-      for (const w of watchers) w();
-    }
-    return;
-  }
   void activePerson(tenantId).then((p) => {
-    shown = p ? { tenantId, ...p } : null;
-    version += 1;
-    for (const w of watchers) w();
+    if (p && lastServerAnswer() > p.at) return giveBack(tenantId);
+    if (!p && !shown) return;
+    shown = p ? { tenantId, userId: p.userId, name: p.name } : null;
+    tell();
   });
 }
 const subscribe = (w: () => void) => {
@@ -52,10 +59,14 @@ export function useTillPerson(): { userId: string | null; name: string | null; p
     load(tenantId);
     return onActive(() => load(tenantId));
   }, [tenantId]);
-  // The internet is back: the sign-in takes the till again, whether or not the one picked was read yet (C2).
+  // The server answered: the sign-in takes the till again, whether or not the one picked was read yet (C2, round 3 #5).
   useEffect(() => {
-    if (online && tenantId) void clearActive(tenantId);
-  }, [online, tenantId]);
+    if (!tenantId) return;
+    return onServerAnswer(() => {
+      if (shown?.tenantId === tenantId) giveBack(tenantId);
+      else load(tenantId);
+    });
+  }, [tenantId]);
   const picked = !online && shown !== null && shown.tenantId === tenantId && shown.userId !== session?.userId;
   return picked ? { userId: shown!.userId, name: shown!.name, picked } : { userId: session?.userId ?? null, name: session?.name ?? null, picked: false };
 }
@@ -269,6 +280,7 @@ export function TillPinItem() {
       const words =
         body?.error === 'wrong_current_pin' ? t('pinCurrentWrong')
         : body?.error === 'invalid_credentials' ? t('pinPasswordWrong')
+        : body?.error === 'pin_locked' ? t('pinLocked')
         : body?.error === 'password_not_checked' ? t('pinPasswordNotChecked')
         : body?.error === 'provider_unavailable' ? t('pinServiceDown')
         : body?.error === 'too_many_attempts' ? t('pinTooMany')

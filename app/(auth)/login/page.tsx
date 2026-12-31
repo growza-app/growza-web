@@ -25,14 +25,15 @@ import { autoFocusField } from '../../shared/a11y/soft-keyboard';
  * browser attaches by itself (BR-02) — unlike the admin plane, which keeps its
  * token in `sessionStorage` because every admin page is a client component.
  */
-/** C2 — the customers this device keeps are closed only when the server says nobody is signed in here (`/api/v1/me` answers 401). */
+/**
+ * C2 — the customers this device keeps are closed unless the server says somebody is signed in here: `/api/v1/me` answers 401, or it cannot
+ * be asked (no internet, a 5xx; round 3, L3).
+ */
 async function forgetIfNobody(): Promise<'nobody' | 'someone' | 'unknown'> {
   const status = await fetch('/api/v1/me', { credentials: 'same-origin', cache: 'no-store' }).then((r) => r.status, () => 0);
-  if (status === 401) {
-    await forgetOnSignOut();
-    return 'nobody';
-  }
-  return status === 0 || status >= 500 ? 'unknown' : 'someone';
+  if (status !== 401 && status !== 0 && status < 500) return 'someone';
+  await forgetOnSignOut();
+  return status === 401 ? 'nobody' : 'unknown';
 }
 
 export default function LoginPage() {
@@ -70,8 +71,8 @@ export default function LoginPage() {
   /*
    * Review of GRW-803 (S6) — nobody is signed in: what this device keeps of customers is closed, as at a sign-out, however the session ended
    * (a cookie that ran out, a browser started again). Waited for before a new sign-in.
-   * Round 2 (C2) — only when the server says nobody is: this page opened in a second tab beside a signed-in one changes nothing of it. When
-   * it cannot say (no internet), it is done at the sign-in instead.
+   * Round 2 (C2) — not when the server says somebody is: this page opened in a second tab beside a signed-in one changes nothing of it.
+   * Round 3 (L3) — when it cannot say (no internet), at once too: a phone left on this page offline keeps nothing readable.
    */
   const [forgotten] = useState(() => (typeof window === 'undefined' ? Promise.resolve('someone' as const) : forgetIfNobody()));
 
@@ -82,7 +83,7 @@ export default function LoginPage() {
     setError(null);
 
     try {
-      if ((await forgotten) === 'unknown') await forgetOnSignOut();
+      await forgotten;
       await sendOwedSignOut();
       const res = await fetch('/api/v1/auth/login', {
         method: 'POST',

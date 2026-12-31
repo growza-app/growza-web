@@ -97,8 +97,8 @@ describe('a sign-out with bills waiting', () => {
     await people.enrolHere({ tenantId: 'biz', userId: 'vikram', name: 'Vikram' }, 'dev');
     expect(kept()[0]!.sealed).toBeUndefined();
     expect(rows()[0]!.json).not.toMatch(/Meena|9845311101/);
-    // R5 — what the signature says of the customer goes with it.
-    expect(kept()[0]!.body.offline.customerHash).toBe(await people.customerHash('b1', 'Meena Rao', undefined));
+    // Round 3 (M2) — and nothing made from them.
+    expect(rows()[0]!.json).not.toMatch(/customerHash|[0-9a-f]{64}/);
     expect((await bills.list()).bills[0]).not.toHaveProperty('sealed');
     expect(kept()[0]!.totalMinor).toBeGreaterThan(0);
   });
@@ -166,7 +166,10 @@ describe('a change of person with no internet', () => {
     const people = await import('./till-people');
     await people.enrolHere({ tenantId: AT.tenantId, userId: AT.userId, name: 'Asha' }, AT.deviceKey);
     expect(await people.checkPin(AT.tenantId, AT.userId, '4827', AT.deviceKey)).toBe('ok');
-    expect(await people.activePerson(AT.tenantId)).toMatchObject({ userId: AT.userId });
+    // Round 3 (#5) — with when: only a server answer after it gives the till back.
+    const picked = await people.activePerson(AT.tenantId);
+    expect(picked).toMatchObject({ userId: AT.userId });
+    expect(picked!.at).toBeGreaterThan(Date.now() - 60_000);
     for (let i = 1; i < people.PIN_TRIES; i++) expect(await people.checkPin(AT.tenantId, AT.userId, '1111', AT.deviceKey)).toBe('wrong');
     expect(await people.checkPin(AT.tenantId, AT.userId, '1111', AT.deviceKey)).toBe('locked');
     // Locked: even the right one does nothing now.
@@ -232,5 +235,48 @@ describe('a change of person with no internet', () => {
     const { createPublicKey, verify } = await import('node:crypto');
     const key = createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: publicKey.x, y: publicKey.y }, format: 'jwk' });
     expect(verify('sha256', Buffer.from(await people.signedText({ ...at, soldBy: 'asha' })), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(signed.signature!, 'base64'))).toBe(true);
+    expect(signed.bareSignature).toBeUndefined();
+    // Round 3 (M2) — a walk-in's bill is signed twice: with the customer, and with the customer removed.
+    const walkIn = { ...at, soldBy: 'asha', content: { paymentMode: 'cash', customer: (await people.customerHash('k1', 'Meena Rao', null))! } };
+    const two = await people.signFor(walkIn);
+    const checks = async (bill: typeof walkIn, sig: string) => verify('sha256', Buffer.from(await people.signedText(bill)), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(sig, 'base64'));
+    expect(await checks(walkIn, two.signature!)).toBe(true);
+    expect(await checks({ ...walkIn, content: { ...walkIn.content, customer: people.CUSTOMER_REMOVED } }, two.bareSignature!)).toBe(true);
+  });
+});
+
+describe('round 3 — the key a person keeps on this device', () => {
+  const revoked = async () => {
+    const { ApiError } = await import('./api');
+    return new (ApiError as unknown as new (s: number, m: string, c: string) => Error)(409, 'This key was ended.', 'key_revoked');
+  };
+
+  it('#1 — a key the server ended is refused: a new one is made and given, never the old one again', async () => {
+    const people = await import('./till-people');
+    const who = { tenantId: 'biz', userId: 'asha', name: 'Asha' };
+    await people.enrolHere(who, 'dev');
+    const first = (tillKey.mock.calls[0]![1] as { x: string }).x;
+    // No PIN here: the open key is given again.
+    await people.enrolHere(who, 'dev');
+    expect((tillKey.mock.calls[1]![1] as { x: string }).x).toBe(first);
+    tillKey.mockRejectedValueOnce(await revoked());
+    expect(await people.enrolHere(who, 'dev')).toBe(true);
+    expect(tillKey).toHaveBeenCalledTimes(4);
+    expect((tillKey.mock.calls[2]![1] as { x: string }).x).toBe(first);
+    expect((tillKey.mock.calls[3]![1] as { x: string }).x).not.toBe(first);
+  });
+
+  it('#6 — with no PIN, the key open for this session is kept; the server is told of the oldest bill still waiting', async () => {
+    const bills = await import('./offline-bills');
+    const people = await import('./till-people');
+    const who = { tenantId: 'biz', userId: 'asha', name: 'Asha' };
+    await people.enrolHere(who, 'dev');
+    expect(tillKey.mock.calls[0]![2]).toBeNull();
+    await bills.keep(aBill('b1', { tenantId: 'biz' }));
+    const takenAt = kept()[0]!.takenAt;
+    for (let i = 0; i < 3; i += 1) await people.enrolHere(who, 'dev');
+    const xs = new Set(tillKey.mock.calls.map((c) => (c[1] as { x: string }).x));
+    expect(xs.size).toBe(1);
+    expect(tillKey.mock.calls.at(-1)![2]).toBe(takenAt);
   });
 });
