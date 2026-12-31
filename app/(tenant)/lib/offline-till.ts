@@ -5,6 +5,7 @@ import { AnswerTooLateError } from './answer-limit';
 import { api, ApiError } from './api';
 import type { StoredBill } from './offline-bill-check';
 import { allowBackground, askToLast, branchName, catchUp, deviceKey, dismissNotice, dropBranchNames, health, keepBranchName, list, markRefused, markWaiting, removeRefused, tidy, watch, type BillList } from './offline-bills';
+import { enrolAgain } from './till-people';
 import { billWhole, givenOver, isHeld, maySend, nextLook, onSending, RESEND_MS, sendingNow, sendKept, type Sender, type Sending } from './offline-sender';
 import { KEPT_SENT_EVENT } from './orders-changed';
 import { keepLetter, tillLeft, tillLetter, tillUp, useTillReports } from './till-report';
@@ -254,6 +255,7 @@ export function useOfflineTill(branch: string | null, name: string | null): void
         if (gone) return;
         keepLetter(branch, r.letter);
         tillUp(branch); // it can say what it holds only now
+        void enrolAgain(); // Jira GRW-803 (S10 a) — a person's key is given only for a till the server knows: it knows this one now
         void askToLast().then(refresh);
       })
       .catch(() => undefined);

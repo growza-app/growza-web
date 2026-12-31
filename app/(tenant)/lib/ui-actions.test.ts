@@ -216,6 +216,8 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
   '/pos': ['POST /api/v1/bill-offers/quote', 'POST /api/v1/counter-sales/:id/cancel-items', 'POST /api/v1/tables/:id/move', 'POST /api/v1/tables/:id/join', 'POST /api/v1/counter-sales/:id/service-charge',
     // Jira GRW-716 — the till asks for its letter so it can keep billing offline.
     'POST /api/v1/till-devices',
+    // Jira GRW-803 — the person's own key on this till (`till-people.ts`), and their own till PIN from the account menu: their own, every role that bills.
+    'POST /api/v1/me/till-key', 'PUT /api/v1/me/till-pin',
     // Jira GRW-799 — and says what it holds (`api.tillReport`), by itself: no control, and the scan below does not see `send`.
     // Jira GRW-798 — and gives the server a kept bill that can never be saved.
     'POST /api/v1/offline/not-saved',

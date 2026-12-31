@@ -97,6 +97,8 @@ import { leaveTill, setNoAnswer } from '../../lib/no-internet';
 import { refreshWhenFree, markBillOnTill } from '../../lib/open-bill';
 import { ASK_AGAIN_MS, copyForTill, daysOver, lessSold, lessWaiting, pricesRead, SLOW_MS, tillOpen } from '../../lib/till-copy';
 import { OfflineTillBar, RefusedBillDialog } from '../../components/OfflineTillBar';
+import { useTillPerson } from '../../components/TillPerson';
+import { customerHash, rememberCustomer, signFor } from '../../lib/till-people';
 import { DiscountSheet } from './DiscountSheet';
 import { freeBillBlock, isFreeBill, shownPercent } from './bill-discount';
 import { FreeBillReason } from './FreeBillReason';
@@ -318,6 +320,8 @@ export function PayFlow({
   const tNouns = useTranslations('nouns');
   const router = useRouter();
   const session = useSession();
+  // Jira GRW-803 — who takes the money now: the one picked with a till PIN with no internet, else the one signed in.
+  const tillPerson = useTillPerson();
   /*
    * Review 2026-12-29 — the booking this bill pays, kept for the life of the bill. The page is read again when the desk comes back
    * to it, and a booking whose payment was saved with its answer lost is not open any more: the prop went, and the next tap sold
@@ -1875,7 +1879,7 @@ export function PayFlow({
           .format(new Date(atISO))
           .replace(',', ''),
         orderLabel: null,
-        cashier: session?.name ?? null,
+        cashier: tillPerson.name ?? null,
         number: null,
         tokenNo: null,
         offlineToken,
@@ -2014,6 +2018,15 @@ export function PayFlow({
               if (!largeConfirmed && paidHere > largeAmountCeiling(worth)) throw new ApiError(409, 'That amount is far more than this visit usually costs.', 'amount_unusually_large');
               const takenAt = new Date();
               const lineGst = ownMoney && !billOffers.quoted ? billOffers.lineGst : undefined;
+              // Jira GRW-803 (FR-1, FR-3) — the one at the till takes the money: named on the bill, and signed with their key on this device.
+              // Review S9 — the signature covers how it was paid, what was sold and to whom, as this body sends them.
+              // Round 2 (R5) — and a walk-in's name and phone, as the body sends them.
+              const content = {
+                customerId: 'customerId' in who ? who.customerId : null,
+                customer: await customerHash(attemptKey, 'customerName' in who ? who.customerName : null, 'customerPhone' in who ? who.customerPhone : null),
+                paymentMode: howPaid.paymentMode, payments: 'payments' in howPaid ? howPaid.payments : null, products: productLines,
+              };
+              const seller = session?.tenantId && tillPerson.userId ? await signFor({ tenantId: session.tenantId, branch: tillAt, deviceKey: device, key: attemptKey, takenAt: takenAt.toISOString(), soldBy: tillPerson.userId, totalMinor: dueMinor, content }) : null;
               const kept = await keep({
                 id: attemptKey, tenantId: session?.tenantId ?? null, branch: tillAt, letter, takenAt: takenAt.toISOString(),
                 day: new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(takenAt),
@@ -2038,20 +2051,29 @@ export function PayFlow({
                 payments: ways,
                 // Security 2026-12-29 — a customer on file is their id: no name or phone is left on the device.
                 customer: client.kind === 'none' ? {} : client.kind === 'existing' ? { id: client.id } : { ...(client.name ? { name: client.name } : {}), ...(client.phone ? { phone: client.phone } : {}) },
-                bodyFor: (tokenNo) => ({ ...common, noStylist: true, location: tillAt, idempotencyKey: attemptKey, ...(largeConfirmed ? { confirmLargeAmount: true } : {}), offline: { deviceKey: device, tokenNo, takenAt: takenAt.toISOString(), ...(session?.userId ? { takenBy: session.userId } : {}) } }),
+                bodyFor: (tokenNo) => ({ ...common, noStylist: true, location: tillAt, idempotencyKey: attemptKey, ...(largeConfirmed ? { confirmLargeAmount: true } : {}), offline: { deviceKey: device, tokenNo, takenAt: takenAt.toISOString(), ...(session?.userId ? { takenBy: session.userId } : {}), ...(seller ?? {}) } }),
               });
               // Kept before as another bill (on Hold, opened in two tabs): refused, as the server would, in words of its own. It is not in
               // the menu yet, and rung up again it is sold twice. The way on, a new bill, is beside it.
               if (!kept.ok && kept.why === 'changed') throw new ApiError(409, t('offline.keptAlready', { token: kept.token }), 'idempotency_key_in_use');
               if (!kept.ok) throw new BillNotKept(kept.why === 'write_failed' ? 'writeFailed' : 'keepFailed');
               setProducts((shelf) => lessSold(shelf, productLines));
+              rememberHere(takenAt);
               const offlineToken = kept.token;
               // Jira GRW-730 — the slip printed offline names whoever is at this till, as the server's would.
               // QA 2026-12-29 — a shop has no kitchen: no slip, and its paid screen says "Print bill", as online.
               const kot: KitchenTicketDto | undefined = hasOrderQueue(areas)
-                ? { id: attemptKey, number: 0, kind: 'new', createdAt: takenAt.toISOString(), items: productLines.map((p) => ({ name: lines.find((l) => l.product?.id === p.productId)?.name ?? '', qty: p.qty })), takenBy: session?.name?.trim() || null }
+                ? { id: attemptKey, number: 0, kind: 'new', createdAt: takenAt.toISOString(), items: productLines.map((p) => ({ name: lines.find((l) => l.product?.id === p.productId)?.name ?? '', qty: p.qty })), takenBy: tillPerson.name?.trim() || null }
                 : undefined;
               return { appointmentId: attemptKey, tokenNo: null, offlineToken, legs: [], schedulableId: null, startAt: takenAt.toISOString(), rewards: undefined, kot };
+            };
+            /*
+             * FR-8 — offered again today at this till with no internet; the list goes at sign-out. Review of GRW-803 (C6): "today's customers of
+             * this till" are those of every bill it took today, online too, so the list is there when the internet goes.
+             */
+            const rememberHere = (at: Date) => {
+              if (!tillAt || !session?.tenantId || client.kind === 'none') return;
+              void rememberCustomer(session.tenantId, tillAt, new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(at), client.kind === 'existing' ? { id: client.id, name: client.name ?? null, phone: client.phone ?? null } : { name: client.name ?? null, phone: client.phone ?? null });
             };
             const kept = tillAt && letter && (knownOffline || unquoted) ? await guard((confirmed) => keepOffline(confirmed)) : null;
             const r =
@@ -2067,6 +2089,7 @@ export function PayFlow({
                 if (held) return held;
                 throw e;
               }));
+            if (!('offlineToken' in r && r.offlineToken)) rememberHere(new Date());
             return {
               appointmentId: r.appointmentId,
               /*

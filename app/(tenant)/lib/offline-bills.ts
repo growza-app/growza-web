@@ -785,3 +785,52 @@ export async function health(): Promise<{ lowSpace: boolean; mayClear: boolean }
   // Unknown is not low.
   return { lowSpace: free !== null && free < LOW_SPACE_BYTES, mayClear: readLocal(LASTING) === 'no' && !installed() };
 }
+
+/* ---------------------------------------------------------------- Jira GRW-803 */
+
+/** Review of GRW-803 (S6) — the businesses whose bills are kept here (null: a bill kept with no business named). */
+/** Jira GRW-803 round 3 (#6) — when the oldest bill of this business still waiting here was taken; null with none. Reads, never writes. */
+export async function oldestWaiting(tenantId: string): Promise<string | null> {
+  const rows = await run(['bills'], 'readonly', (tx) => all<BillRow>(tx, 'bills'));
+  const times = rows.filter((r) => r.state === 'waiting' && r.tenantId === tenantId && typeof r.takenAt === 'string').map((r) => r.takenAt).sort();
+  return times[0] ?? null;
+}
+
+export async function tenantsOfBills(): Promise<Array<string | null>> {
+  const rows = await run(['bills'], 'readonly', (tx) => all<BillRow>(tx, 'bills'));
+  return [...new Set(rows.map((r) => r.tenantId ?? null))];
+}
+
+/**
+ * FR-5 — each bill of this business that waits here, changed by `change` (its customer closed at a sign-out, or opened again at a sign-in).
+ * Read in one transaction, worked on outside it (the crypto is not the store's), and written back only where the row is still as it was
+ * read: a bill sent meanwhile is not brought back. Returns how many were written.
+ */
+export async function rewriteBills(tenantId: string | null, change: (kept: KeptBill) => Promise<KeptBill | null>): Promise<number> {
+  const rows = await run(['bills'], 'readonly', (tx) => all<BillRow>(tx, 'bills'));
+  const next: Array<{ was: string; row: BillRow }> = [];
+  for (const row of rows) {
+    if ((row.tenantId ?? null) !== tenantId) continue;
+    let kept: KeptBill;
+    try {
+      kept = JSON.parse(row.json) as KeptBill;
+    } catch {
+      continue;
+    }
+    const changed = await change(kept);
+    if (changed) next.push({ was: row.json, row: { ...row, json: JSON.stringify(changed) } });
+  }
+  if (next.length === 0) return 0;
+  const written = await run(['bills'], 'readwrite', async (tx) => {
+    let n = 0;
+    for (const { was, row } of next) {
+      const now = await get<BillRow>(tx, 'bills', row.id);
+      if (now?.json !== was) continue;
+      await put(tx, 'bills', row);
+      n += 1;
+    }
+    return n;
+  });
+  announce();
+  return written;
+}

@@ -26,6 +26,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { IconAlert, IconUpload } from './icons';
 import { RemoveBillDialog } from './RemoveBillDialog';
 import { useMayOpen, useSession } from './SessionProvider';
+import { TillPersonLine, useEnrolHere, useTillPerson } from './TillPerson';
 import { SIGN_IN_PATH } from '../lib/session-policy';
 
 /** Review 2026-12-29 — sent before, its answer lost, then changed and kept: that sale is saved. Billed again, it would be sold twice. */
@@ -166,6 +167,7 @@ export function OfflineTillBar({
   sends?: boolean;
 }) {
   const t = useTranslations('payFlow.offline');
+  const t2 = useTranslations('tillPerson');
   const { customer } = useNouns();
   const why = useWhyRefused();
   const salesMenu = useSalesMenu();
@@ -190,7 +192,14 @@ export function OfflineTillBar({
   const cut = useNoInternet() && !shell;
   const prices = usePrices(shell ? null : branch, cut);
   const { till, who } = useSender(branches);
-  const ours = till.bills.filter((i) => ofBusiness(i, who));
+  useEnrolHere(!shell, sends);
+  // Round 4 (C3) — a person picked is named on the bar before any request has failed too.
+  const picked = useTillPerson().picked && !shell;
+  const ours = till.bills.filter((i) => ofBusiness(i, who) && !i.sealed);
+  // Jira GRW-803 (FR-5) — closed at a sign-out: how many and what they come to, until a login of this business opens them.
+  const sealed = till.bills.filter((i) => i.sealed && i.state === 'waiting' && ofBusiness(i, who));
+  // BR-5 — another business's bills on this phone: that there are some, nothing more.
+  const otherBusiness = till.bills.some((i) => i.tenantId && who.tenantId && i.tenantId !== who.tenantId);
   const held = sends ? ours.filter((i) => maySend(i, who)) : [];
   const notMine = ours.filter((i) => !held.includes(i));
   const elsewhere = notMine.length;
@@ -228,6 +237,8 @@ export function OfflineTillBar({
     till.lowSpace ? t('lowSpace') : null,
     waiting > 0 && till.mayClear ? t('mayClear') : null,
     ...reasons,
+    sealed.length > 0 ? t2('sealed', { n: sealed.length, total: formatMoney(String(sealed.reduce((n, i) => n + i.totalMinor, 0))) }) : null,
+    otherBusiness && !shell ? t2('otherBusiness') : null,
   ].filter((w): w is string => w !== null);
   const open = removing !== null || savedAs !== null;
   if (!open && online && prices === null && waiting === 0 && needHelp === 0 && renamed.length === 0 && warnings.length === 0 && elsewhere === 0) return null;
@@ -261,6 +272,10 @@ export function OfflineTillBar({
   const mayAsk = online && waiting > 0 && !round && till.until === null;
   return (
     <div className={`otb${shell ? ' is-shell' : ''}`}>
+      {/* Jira GRW-803 — with no internet, whose name goes on each bill, always in sight. Outside the live region: it opens a dialog. */}
+      {/* Review of GRW-803 round 2 (C3) — with Wi-Fi and no internet too. */}
+      {/* Round 4 (C3) — or while a person picked holds the till. */}
+      {(cut || picked) && sends ? <TillPersonLine /> : null}
       <div className="otb-live" role="status" aria-live="polite">
         {line ? (
           <p className={`otb-line${old ? ' is-help' : online && !cut ? ' is-sending' : ''}`}>

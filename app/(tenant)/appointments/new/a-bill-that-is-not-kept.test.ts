@@ -83,7 +83,9 @@ describe('the till and the device’s answer', () => {
 
   it('Jira GRW-798 — it keeps what each line was given and by which offer, and who took the money', () => {
     expect(save).toContain('...(billOffers.lineOffers ? { offers: (billOffers.lineOffers[i] ?? []).map(({ offerId, kind, offMinor }) => ({ offerId, kind, offMinor })) } : {}),');
-    expect(save).toContain('takenAt: takenAt.toISOString(), ...(session?.userId ? { takenBy: session.userId } : {}) }');
+    // Jira GRW-803 — and who took the money at the till, with its signature (`signFor`), beside the login that sends it.
+    expect(save).toContain('takenAt: takenAt.toISOString(), ...(session?.userId ? { takenBy: session.userId } : {}), ...(seller ?? {}) }');
+    expect(save).toContain('soldBy: tillPerson.userId');
   });
 
   it('security — a customer on file is kept as their id, with no name or phone; one typed now, as typed', () => {

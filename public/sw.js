@@ -458,6 +458,8 @@ async function sendAllowed() {
         // The page sets it aside.
       }
       if (kept?.v !== 1) continue;
+      // Jira GRW-803 — its customer is closed after a sign-out: the page opens it for a login of this business, then it is sent.
+      if (kept.sealed) continue;
       // Before each: they may have signed out (the page takes the record away, internet or not), or somebody else in.
       const still = await said('background');
       if (still?.userId !== who.userId || still.tenantId !== who.tenantId) return 0;

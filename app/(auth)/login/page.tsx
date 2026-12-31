@@ -8,6 +8,7 @@ import { PhoneField } from '../../(tenant)/components/PhoneField';
 import { toStoredPhone } from '../../(tenant)/lib/phone';
 import { rememberLang, type Lang } from '../../(tenant)/lib/lang';
 import { sendOwedSignOut, signedIn } from '../../(tenant)/lib/sign-out-owed';
+import { forgetIfNobody } from '../../(tenant)/lib/app-tabs';
 import { localiseApiMessage } from '../../(tenant)/lib/api-messages';
 import { autoFocusField } from '../../shared/a11y/soft-keyboard';
 
@@ -56,6 +57,14 @@ export default function LoginPage() {
   const [confirm, setConfirm] = useState('');
 
   const ready = toStoredPhone(phone) !== null && password.length > 0;
+  /*
+   * Review of GRW-803 (S6) — nobody is signed in: what this device keeps of customers is closed, as at a sign-out, however the session ended
+   * (a cookie that ran out, a browser started again). Waited for before a new sign-in.
+   * Round 2 (C2) — not when the server says somebody is: this page opened in a second tab beside a signed-in one changes nothing of it.
+   * Round 3 (L3) — when it cannot say (no internet), at once too: a phone left on this page offline keeps nothing readable.
+   * Round 4 (C2) — not then while another tab of the app is open: a till billing there keeps its keys (`app-tabs.ts`).
+   */
+  const [forgotten] = useState(() => (typeof window === 'undefined' ? Promise.resolve('someone' as const) : forgetIfNobody()));
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -64,6 +73,7 @@ export default function LoginPage() {
     setError(null);
 
     try {
+      await forgotten;
       await sendOwedSignOut();
       const res = await fetch('/api/v1/auth/login', {
         method: 'POST',

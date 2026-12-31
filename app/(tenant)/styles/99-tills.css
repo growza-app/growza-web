@@ -39,3 +39,102 @@
   font-size: var(--fs-1);
   overflow-wrap: anywhere;
 }
+
+/* Jira GRW-803 — who is at the till with no internet, and handing it over with a till PIN (344px first; every key 44px or more). */
+.tp-line {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  background: var(--slate-soft);
+  color: inherit;
+}
+.tp-who {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tp-change {
+  min-height: 44px;
+}
+.tp-people {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tp-person {
+  width: 100%;
+  min-height: 44px;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.tp-note,
+.tp-hint {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.tp-hint,
+.tp-said {
+  margin: var(--sp-3) 0 0;
+}
+.tp-said {
+  color: var(--danger-deep);
+  font-size: 0.875rem;
+}
+.tp-dots {
+  display: flex;
+  justify-content: center;
+  gap: var(--sp-3);
+  margin: 0;
+}
+.tp-dot {
+  width: 0.875rem;
+  height: 0.875rem;
+  border: 2px solid var(--muted);
+  border-radius: 50%;
+}
+.tp-dot.is-on {
+  background: currentColor;
+  border-color: currentColor;
+}
+.tp-keys {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(44px, 1fr));
+  gap: var(--sp-2);
+  margin: var(--sp-3) 0 0;
+}
+.tp-key {
+  display: grid;
+  place-items: center;
+  min-height: 52px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+.tp-key:disabled {
+  opacity: 0.5;
+}
+.so-wait {
+  margin: var(--sp-3) 0 0;
+}
+.so-send {
+  width: 100%;
+  min-height: 44px;
+}
+/* Review of GRW-803 round 2 (R3) — "Forgot your PIN?": the password instead, a whole 44px row to tap. */
+.tp-proof-switch {
+  align-self: flex-start;
+  min-height: 44px;
+  margin-top: var(--sp-1);
+  padding: 0 var(--sp-2);
+  font-size: 0.8125rem;
+}

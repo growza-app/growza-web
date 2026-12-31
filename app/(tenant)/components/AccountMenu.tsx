@@ -11,6 +11,7 @@ import { putAvatar, putName, saveLang, type Lang } from '../lib/lang';
 import { useLabels } from './LabelsProvider';
 import { useSession } from './SessionProvider';
 import { SignOutButton } from './SignOutButton';
+import { TillPinItem } from './TillPerson';
 import { useQuickExpense } from './QuickExpense';
 import { AVATAR_KEYS, ClientCartoon } from './ClientCartoon';
 import { IconClose, IconHelp, IconLogout } from './icons';
@@ -325,6 +326,8 @@ export function AccountMenu() {
                     {name ? t('editName') : t('addName')}
                   </button>
                 )}
+                {/* Jira GRW-803 (FR-6) — the PIN another person of this shop types to bill under this name on a till with no internet. */}
+                <TillPinItem />
                 <button type="button" className="acct-item" onClick={() => setChanging(true)}>
                   {t('changePassword')}
                 </button>

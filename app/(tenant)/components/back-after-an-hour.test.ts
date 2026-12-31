@@ -185,5 +185,6 @@ it('signed out for good, the bell still goes to /login', async () => {
   await pass(500);
   answer.ok(401, { error: 'refresh_failed' });
   await bell;
-  expect(went).toEqual(['/login']);
+  // Jira GRW-803 (review S6) — once what the device keeps of customers is closed.
+  await vi.waitFor(() => expect(went).toEqual(['/login']));
 });

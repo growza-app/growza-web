@@ -11,7 +11,9 @@ import { displayPhone, toNationalDigits, toStoredPhone } from '../../lib/phone';
 import { isNoNameWord, nameOrNumber, realName, whoIsAdded } from '../../lib/name-or-number';
 import { useNewVisitCopy } from '../../lib/use-copy';
 import { useLabel } from '../../components/LabelsProvider';
-import { useAreas } from '../../components/SessionProvider';
+import { useAreas, useSession } from '../../components/SessionProvider';
+import { useNoInternet } from '../../lib/no-internet';
+import { todayCustomers, type TodayCustomer } from '../../lib/till-people';
 import { nounInSentence, pickNoun } from '../../lib/nouns';
 import { usePhoneProblem } from '../../lib/use-phone-problem';
 import { opensSoftKeyboard } from '../../../shared/a11y/soft-keyboard';
@@ -108,6 +110,23 @@ export function ClientSheet({
 
   const [term, setTerm] = useState('');
   const [matches, setMatches] = useState<Customer[] | null>(null);
+  // Jira GRW-803 (FR-8) — no internet: nobody is looked up. Only today's customers of this till are offered, at most 20.
+  const cut = useNoInternet();
+  const session = useSession();
+  const tenantId = session?.tenantId ?? null;
+  const zone = session?.timezone ?? 'Asia/Kolkata';
+  const t2 = useTranslations('tillPerson');
+  const [today, setToday] = useState<TodayCustomer[]>([]);
+  useEffect(() => {
+    if (!cut || !tenantId || !location) return setToday([]);
+    let gone = false;
+    void todayCustomers(tenantId, location, new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date())).then((list) => {
+      if (!gone) setToday(list);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [cut, tenantId, location, zone]);
   const [adding, setAdding] = useState(startAdding || Boolean(prefill));
   const [newName, setNewName] = useState(prefill?.name ?? '');
   const [newPhone, setNewPhone] = useState(prefill?.digits ?? '');
@@ -185,7 +204,7 @@ export function ClientSheet({
 
   // Matches as the name or number goes in; a short term shows nothing rather than everybody.
   useEffect(() => {
-    if (!enough) {
+    if (!enough || cut) {
       setMatches(null);
       return;
     }
@@ -204,9 +223,12 @@ export function ClientSheet({
       gone = true;
       clearTimeout(id);
     };
-  }, [typed, enough, location]);
+  }, [typed, enough, location, cut]);
+  const digits = typed.replace(/\D/g, '');
+  const lower = typed.toLowerCase();
+  const todayShown = !cut ? [] : today.filter((c) => !typed || (c.name ?? '').toLowerCase().includes(lower) || (digits.length > 0 && (c.phone ?? '').includes(digits)));
 
-  const nobody = enough && matches !== null && matches.length === 0;
+  const nobody = enough && (cut ? todayShown.length === 0 : matches !== null && matches.length === 0);
 
   /*
    * What was typed to look for somebody becomes what is typed to add them (owner, 2026-10-10).
@@ -286,6 +308,8 @@ export function ClientSheet({
      * client as part of the sale. Returning it unsaved also means an abandoned sale leaves no stray client.
      */
     if (!stored) return onPick({ id: null, name: realName(newName), waPhone: null });
+    // FR-8 — no internet: the name and number go on the bill as typed, and the server matches them when it is sent (BR-3, BR-4).
+    if (cut) return onPick({ id: null, name: realName(newName), waPhone: stored });
     setSaving(true);
     setError(null);
     try {
@@ -349,7 +373,23 @@ export function ClientSheet({
           </ul>
         ) : null}
 
-        {enough && matches === null ? <p className="pf-client-note">{t('looking')}</p> : null}
+        {cut ? <p className="pf-client-note">{t2('noInternetCustomer')}</p> : null}
+        {todayShown.length > 0 ? (
+          <ul className="pf-client-matches" aria-label={t2('todayCustomers')}>
+            {todayShown.map((c, i) => (
+              <li key={c.id ?? c.phone ?? `${c.name}-${i}`}>
+                <button type="button" className="pf-client-match" onClick={() => onPick({ id: c.id ?? null, name: c.name, waPhone: c.phone })}>
+                  <span className="pf-face" aria-hidden="true">
+                    {(c.name ?? '').trim().charAt(0).toUpperCase() || '?'}
+                  </span>
+                  <span className="pf-client-match-name">{nameOrNumber(c.name, c.phone, nv.noName)}</span>
+                  <span className="pf-client-match-sub">{c.phone && c.name?.trim() ? displayPhone(c.phone) : t2('todayCustomers')}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {enough && matches === null && !cut ? <p className="pf-client-note">{t('looking')}</p> : null}
         {nobody && !adding ? <p className="pf-client-note">{t('noMatch', { client: clientNoun })}</p> : null}
 
         {adding ? (

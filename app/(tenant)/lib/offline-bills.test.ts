@@ -555,7 +555,8 @@ it('no other file opens the store of bills, and none writes bills to localStorag
   const app = path.resolve(__dirname, '../..');
   const files = (text: string) => execSync(`grep -rlE "${text}" . --include=*.ts --include=*.tsx --exclude=*.test.ts --exclude-dir=test-support || true`, { cwd: app, encoding: 'utf8' }).trim().split('\n');
   // Jira GRW-800 — and the till's copy of products, in a database of its own, with no bill in it.
-  expect(files('indexedDB').sort()).toEqual(['./(tenant)/lib/offline-bills.ts', './(tenant)/lib/till-copy.ts']);
-  expect(files('indexedDB\\.open\\(DB, VERSION\\)')).toEqual(['./(tenant)/lib/till-copy.ts']);
+  // Jira GRW-803 — and the till's people (keys, PIN checks, the seal key), in one more of its own: it changes bills only through `rewriteBills`.
+  expect(files('indexedDB').sort()).toEqual(['./(tenant)/lib/offline-bills.ts', './(tenant)/lib/till-copy.ts', './(tenant)/lib/till-people.ts']);
+  expect(files('indexedDB\\.open\\(DB, VERSION\\)').sort()).toEqual(['./(tenant)/lib/till-copy.ts', './(tenant)/lib/till-people.ts']);
   expect(files('growza\\.till\\.offline')).toEqual(['./(tenant)/lib/offline-bills.ts']);
 });

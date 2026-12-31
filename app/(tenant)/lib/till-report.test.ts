@@ -12,6 +12,11 @@ vi.mock('./api', async () => {
   }
   return { ApiError, api: { tillReport: (...a: unknown[]) => tillReport(...a) } };
 });
+/*
+ * Jira GRW-803 (review S6) — a sign-out closes the customers of waiting bills first, and waits for it: that is `till-people-sign-out.test.ts`'s.
+ * Here it is instant, so the clock below times the report alone (the fake store answers on the real event loop, not the fake clock).
+ */
+vi.mock('./till-people', async (actual) => ({ ...(await actual<typeof import('./till-people')>()), forgetOnSignOut: async () => undefined }));
 const NOW = Date.parse('2026-12-29T10:40:00.000Z');
 const WHO = { tenantId: 'biz', userId: 'asha', branches: ['mg'], heldTo: null as string | null };
 let device: ReturnType<typeof offlineDevice>;
