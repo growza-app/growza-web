@@ -8,7 +8,7 @@ import { PhoneField } from '../../(tenant)/components/PhoneField';
 import { toStoredPhone } from '../../(tenant)/lib/phone';
 import { rememberLang, type Lang } from '../../(tenant)/lib/lang';
 import { sendOwedSignOut, signedIn } from '../../(tenant)/lib/sign-out-owed';
-import { forgetOnSignOut } from '../../(tenant)/lib/till-people';
+import { forgetIfNobody } from '../../(tenant)/lib/app-tabs';
 import { localiseApiMessage } from '../../(tenant)/lib/api-messages';
 import { autoFocusField } from '../../shared/a11y/soft-keyboard';
 
@@ -25,17 +25,6 @@ import { autoFocusField } from '../../shared/a11y/soft-keyboard';
  * browser attaches by itself (BR-02) — unlike the admin plane, which keeps its
  * token in `sessionStorage` because every admin page is a client component.
  */
-/**
- * C2 — the customers this device keeps are closed unless the server says somebody is signed in here: `/api/v1/me` answers 401, or it cannot
- * be asked (no internet, a 5xx; round 3, L3).
- */
-async function forgetIfNobody(): Promise<'nobody' | 'someone' | 'unknown'> {
-  const status = await fetch('/api/v1/me', { credentials: 'same-origin', cache: 'no-store' }).then((r) => r.status, () => 0);
-  if (status !== 401 && status !== 0 && status < 500) return 'someone';
-  await forgetOnSignOut();
-  return status === 401 ? 'nobody' : 'unknown';
-}
-
 export default function LoginPage() {
   const t = useTranslations('auth.login');
   const ta = useTranslations('auth');
@@ -73,6 +62,7 @@ export default function LoginPage() {
    * (a cookie that ran out, a browser started again). Waited for before a new sign-in.
    * Round 2 (C2) — not when the server says somebody is: this page opened in a second tab beside a signed-in one changes nothing of it.
    * Round 3 (L3) — when it cannot say (no internet), at once too: a phone left on this page offline keeps nothing readable.
+   * Round 4 (C2) — not then while another tab of the app is open: a till billing there keeps its keys (`app-tabs.ts`).
    */
   const [forgotten] = useState(() => (typeof window === 'undefined' ? Promise.resolve('someone' as const) : forgetIfNobody()));
 

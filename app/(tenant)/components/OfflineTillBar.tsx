@@ -26,7 +26,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { IconAlert, IconUpload } from './icons';
 import { RemoveBillDialog } from './RemoveBillDialog';
 import { useMayOpen, useSession } from './SessionProvider';
-import { TillPersonLine, useEnrolHere } from './TillPerson';
+import { TillPersonLine, useEnrolHere, useTillPerson } from './TillPerson';
 import { SIGN_IN_PATH } from '../lib/session-policy';
 
 /** Review 2026-12-29 — sent before, its answer lost, then changed and kept: that sale is saved. Billed again, it would be sold twice. */
@@ -193,6 +193,8 @@ export function OfflineTillBar({
   const prices = usePrices(shell ? null : branch, cut);
   const { till, who } = useSender(branches);
   useEnrolHere(!shell, sends);
+  // Round 4 (C3) — a person picked is named on the bar before any request has failed too.
+  const picked = useTillPerson().picked && !shell;
   const ours = till.bills.filter((i) => ofBusiness(i, who) && !i.sealed);
   // Jira GRW-803 (FR-5) — closed at a sign-out: how many and what they come to, until a login of this business opens them.
   const sealed = till.bills.filter((i) => i.sealed && i.state === 'waiting' && ofBusiness(i, who));
@@ -272,7 +274,8 @@ export function OfflineTillBar({
     <div className={`otb${shell ? ' is-shell' : ''}`}>
       {/* Jira GRW-803 — with no internet, whose name goes on each bill, always in sight. Outside the live region: it opens a dialog. */}
       {/* Review of GRW-803 round 2 (C3) — with Wi-Fi and no internet too. */}
-      {cut && sends ? <TillPersonLine /> : null}
+      {/* Round 4 (C3) — or while a person picked holds the till. */}
+      {(cut || picked) && sends ? <TillPersonLine /> : null}
       <div className="otb-live" role="status" aria-live="polite">
         {line ? (
           <p className={`otb-line${old ? ' is-help' : online && !cut ? ' is-sending' : ''}`}>

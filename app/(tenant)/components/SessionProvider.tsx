@@ -1,11 +1,12 @@
 'use client';
 
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import type { Lang } from '../lib/lang';
 import { canSee, gridCanChange, gridMayUse, mayExportCustomers, mayUse, seesCost, type MemberRole, type UiAction } from '../lib/nav-policy';
 import { cooksOnly, DIARY_AREAS, servesTablesOnly, type Areas } from '../lib/areas';
 import type { MeBranch } from '../lib/api-types';
+import { holdAppTab } from '../lib/app-tabs';
 
 /**
  * Jira GRW-63 · GRW-203 — who is signed in, for any client component.
@@ -105,6 +106,8 @@ export interface SessionInfo {
 const SessionContext = createContext<SessionInfo | null>(null);
 
 export function SessionProvider({ session, children }: { session: SessionInfo; children: ReactNode }) {
+  // Review of GRW-803 round 4 (C2) — a signed-in page is open in this tab: the sign-in page in another tab, with no internet, closes nothing.
+  useEffect(() => holdAppTab(), []);
   return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;
 }
 
