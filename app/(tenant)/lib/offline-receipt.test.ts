@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { asPrinted, rememberPrinted, gstAdjustments, gstByRate, receiptHeadOf, receiptItems } from './offline-receipt';
+import { asPrinted, rememberPrinted, gstAdjustments, gstByRate, receiptHeadOf, receiptItems, surePrinted } from './offline-receipt';
 import { billTicket, type BillCopy, type BillData } from './print/ticket';
 import { withChanges } from './till-copy';
 import type { TillPack } from './tills';
@@ -123,8 +123,24 @@ describe('FR-2 · FR-8 — the paper', () => {
     });
     it('the printer is told when the paper came out, never before', () => {
       const printer = readFileSync(new URL('../components/TicketPrinter.tsx', import.meta.url), 'utf8');
-      expect(printer).toMatch(/await printTicket\(j\.ticket, j\.settings \?\? current, j\.copies\);\s*j\.printed\?\.\(\);/);
       expect(printer).toContain('printed: () => rememberPrinted(data)');
+    });
+    it('blind QA — only a printer that says it printed is believed; the print dialog cannot say, so the till asks "Did it print?"', () => {
+      // window.print() hands back the same whether it printed, was cancelled or was blocked; afterprint fires for all three.
+      expect(surePrinted('printed')).toBe(true);
+      expect(surePrinted('dialog')).toBe(false);
+      const printer = readFileSync(new URL('../components/TicketPrinter.tsx', import.meta.url), 'utf8');
+      expect(printer).toMatch(/const outcome = await printTicket\(j\.ticket, j\.settings \?\? current, j\.copies\);\s*if \(j\.printed\) \{\s*if \(surePrinted\(outcome\)\) j\.printed\(\);\s*else unsure\.push\(j\);/);
+      // Yes remembers it (the next print says COPY); No leaves it the guest's receipt, with Print again.
+      expect(printer).toContain('yes: () => {\n                for (const j of unsure) j.printed?.();');
+      expect(printer).toMatch(/s\.state === 'ask'[\s\S]*t\('askPrinted'\)[\s\S]*onClick=\{s\.yes\}[\s\S]*onClick=\{s\.no\}/);
+      const en = JSON.parse(readFileSync(new URL('../../../messages/en.json', import.meta.url), 'utf8')).print;
+      const hi = JSON.parse(readFileSync(new URL('../../../messages/hi.json', import.meta.url), 'utf8')).print;
+      expect([en.askPrinted, en.yesPrinted, en.noPrinted, en.notPrinted]).toEqual(['Did it print?', 'Yes', 'No', 'Not printed.']);
+      expect([hi.askPrinted, hi.yesPrinted, hi.noPrinted, hi.notPrinted]).toEqual(['क्या यह छपा?', 'हाँ', 'नहीं', 'नहीं छपा।']);
+      // 44px, as every button of the till.
+      const css = readFileSync(new URL('../styles/99-thermal-print.css', import.meta.url), 'utf8');
+      expect(css).toMatch(/\.tp-retry \{\s*min-height: 2\.75rem;/);
     });
     it('another bill is its own first print; nothing of the guest is kept', () => {
       rememberPrinted(bill);

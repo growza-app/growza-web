@@ -7896,7 +7896,11 @@
     "stationOwn": "Its own printer",
     "stationOff": "Not from this device",
     "givenAs": "Given as {token}",
-    "copyMark": "COPY"
+    "copyMark": "COPY",
+    "askPrinted": "Did it print?",
+    "yesPrinted": "Yes",
+    "noPrinted": "No",
+    "notPrinted": "Not printed."
   },
   "kitchenStock": {
     "title": "Inventory",

@@ -29,7 +29,7 @@ import { useBranch } from './BranchProvider';
 import { useNewVisitCopy } from '../lib/use-copy';
 import { IconPrint } from './icons';
 import { MenuKebab } from '../products/MenuKebab';
-import { asPrinted, rememberPrinted } from '../lib/offline-receipt';
+import { asPrinted, rememberPrinted, surePrinted } from '../lib/offline-receipt';
 
 /**
  * Jira GRW-713 — the till's printer: the KOT for the kitchen, the bill for the guest.
@@ -46,7 +46,9 @@ export type PrintStatus =
   /** The job had nothing on it — an order the kitchen was never sent (one from before KOTs existed). Said, not "Printed". */
   | { state: 'nothing'; message: string }
   /** Jira GRW-733 — `again`: the retry is "Print again" for the slips that did not come out ("Bar slip did not print"). */
-  | { state: 'failed'; message: string; retry: () => void; again?: boolean };
+  | { state: 'failed'; message: string; retry: () => void; again?: boolean }
+  /** Blind QA (FR-7) — the print dialog cannot say whether it printed: Yes remembers the receipt as printed, No does not. */
+  | { state: 'ask'; yes: () => void; no: () => void };
 
 /** Thrown by a job with nothing to print, so the line can say why instead of claiming it printed. */
 class NothingToPrint extends Error {}
@@ -191,10 +193,14 @@ export function useTicketPrinter() {
             return;
           }
           const missed: PrintJob[] = [];
+          const unsure: PrintJob[] = [];
           for (const j of here) {
             try {
-              await printTicket(j.ticket, j.settings ?? current, j.copies);
-              j.printed?.();
+              const outcome = await printTicket(j.ticket, j.settings ?? current, j.copies);
+              if (j.printed) {
+                if (surePrinted(outcome)) j.printed();
+                else unsure.push(j);
+              }
             } catch (e) {
               // A slip for no station is the order's only slip: say it as before.
               if (!j.station) throw e;
@@ -208,6 +214,17 @@ export function useTicketPrinter() {
               message: names.length === 1 ? t('stationFailed', { station: names[0]! }) : t('stationsFailed', { stations: names.join(', ') }),
               retry: () => void attempt(missed),
               again: true,
+            });
+            return;
+          }
+          if (unsure.length > 0) {
+            setStatus({
+              state: 'ask',
+              yes: () => {
+                for (const j of unsure) j.printed?.();
+                setStatus({ state: 'done' });
+              },
+              no: () => setStatus({ state: 'failed', message: t('notPrinted'), retry: () => void attempt(only), again: true }),
             });
             return;
           }
@@ -423,6 +440,19 @@ export function PrintStatusLine({ printer }: { printer: TicketPrinter }) {
     return (
       <p className="tp-status" role="status">
         {s.message}
+      </p>
+    );
+  }
+  if (s.state === 'ask') {
+    return (
+      <p className="tp-status" role="status">
+        <span>{t('askPrinted')}</span>
+        <button type="button" className="btn btn-primary tp-retry" onClick={s.yes}>
+          {t('yesPrinted')}
+        </button>
+        <button type="button" className="btn btn-ghost tp-retry" onClick={s.no}>
+          {t('noPrinted')}
+        </button>
       </p>
     );
   }

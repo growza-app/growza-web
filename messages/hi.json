@@ -7896,7 +7896,11 @@
     "stationOwn": "उसका अपना प्रिंटर",
     "stationOff": "इस डिवाइस से नहीं",
     "givenAs": "{token} के नाम से दिया",
-    "copyMark": "कॉपी"
+    "copyMark": "कॉपी",
+    "askPrinted": "क्या यह छपा?",
+    "yesPrinted": "हाँ",
+    "noPrinted": "नहीं",
+    "notPrinted": "नहीं छपा।"
   },
   "kitchenStock": {
     "title": "इन्वेंटरी",

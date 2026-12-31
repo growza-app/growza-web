@@ -151,3 +151,12 @@ export function rememberPrinted(bill: Pick<BillData, 'offlineToken' | 'when'>): 
     // A full or blocked store: the next print is not known to be a copy. Printing never stops for it.
   }
 }
+
+/**
+ * Blind QA (FR-7) — a receipt is remembered as printed (the next print says COPY) only when the printer said so: a Bluetooth printer
+ * that took the paper. The print dialog cannot say: `window.print()` hands back the same whether it printed, was cancelled or was
+ * blocked, and `afterprint` fires for all three. The till asks "Did it print?" then.
+ */
+export function surePrinted(outcome: 'printed' | 'dialog'): boolean {
+  return outcome === 'printed';
+}
