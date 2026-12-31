@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { filterShelf, SHELF_FILTERS, sortShelf } from './ProductsList';
-import { NO_CATEGORY } from './DeskProductCategories';
-import type { Product } from '../lib/api-types';
+import { filterShelf, SHELF_FILTERS, sizeCodesByProduct, sortShelf } from './ProductsList';
+import { ALL_CATEGORIES, NO_CATEGORY } from './DeskProductCategories';
+import type { Product, ShelfSize } from '../lib/api-types';
 
 const p = (
   name: string,
@@ -149,3 +149,22 @@ describe('Products status filter, column sorting, and save confirmation', () => 
   });
 });
 
+
+describe('owner, 2026-12-31 — a size’s barcode scanned on Stock finds its product', () => {
+  const suit = { id: 'p-suit', name: 'Cotton Suit', active: true, stock: 6, lowStockAt: 0, barcode: null, sku: null, categoryName: null, priceMinor: '249900', variantCount: 3 } as unknown as Product;
+  const bat = { id: 'p-bat', name: 'Kashmir Willow Bat', active: true, stock: 2, lowStockAt: 0, barcode: null, sku: null, categoryName: null, priceMinor: '149900' } as unknown as Product;
+  const sizes: ShelfSize[] = [
+    { id: 'v-m', productId: 'p-suit', option1: 'M', option2: null, active: true, sku: null, barcode: '2900000000056' },
+    { id: 'v-l', productId: 'p-suit', option1: 'L', option2: null, active: true, sku: 'SUIT-L', barcode: '2900000000049' },
+    { id: 'v-x', productId: 'p-suit', option1: 'XXL', option2: null, active: false, sku: null, barcode: '2900000000070' },
+  ];
+  it('finds the product by a size’s barcode or SKU, and not by a retired size’s code', () => {
+    const codes = sizeCodesByProduct(sizes);
+    expect(filterShelf([suit, bat], 'all', '2900000000056', ALL_CATEGORIES, codes).map((x) => x.name)).toEqual(['Cotton Suit']);
+    expect(filterShelf([suit, bat], 'all', 'suit-l', ALL_CATEGORIES, codes).map((x) => x.name)).toEqual(['Cotton Suit']);
+    expect(filterShelf([suit, bat], 'all', '2900000000070', ALL_CATEGORIES, codes)).toEqual([]);
+  });
+  it('without the size list, a size’s code finds nothing (what Stock did before)', () => {
+    expect(filterShelf([suit, bat], 'all', '2900000000056')).toEqual([]);
+  });
+});
