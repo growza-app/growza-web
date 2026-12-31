@@ -4,7 +4,7 @@ import { api, ApiError, type TillPack } from './api';
 import type { AddonGroup, Me, Product, ProductCategory } from './api-types';
 import { areasOf } from './areas';
 import type { StoredBill } from './offline-bill-check';
-import { BRANCH_NAME, list, readLocal, writeLocal } from './offline-bills';
+import { dropBranchNames, list, readLocal, writeLocal } from './offline-bills';
 import { isWritable } from './read-only';
 import { signOutOwed } from './sign-out-owed';
 
@@ -184,14 +184,7 @@ export async function forgetCopy(): Promise<void> {
 /** The same, by a page whose session is over: a renewal still on its way must not put it back. */
 export async function endCopy(): Promise<void> {
   over = true;
-  await Promise.all([forgetCopy(), forgetBranchNames().catch(() => undefined)]);
-}
-/** QA, 30 Dec 2026 — the names of its branches stayed on the phone. Not of one whose bills still wait here: they are listed under it. */
-async function forgetBranchNames(): Promise<void> {
-  const waiting = new Set((await list()).bills.map((b) => BRANCH_NAME + b.branch));
-  const { localStorage: kept } = window;
-  const keys = Array.from({ length: kept.length }, (_, i) => kept.key(i)!);
-  for (const key of keys) if (key.startsWith(BRANCH_NAME) && !waiting.has(key)) writeLocal(key, null);
+  await Promise.all([forgetCopy(), list().then(dropBranchNames)]);
 }
 
 /* ---------------------------------------------------------------- the products */

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TillPack } from './api';
 import type { StoredBill } from './offline-bill-check';
-import { offlineDevice } from './test-support/offline-device';
+import { aBill, offlineDevice } from './test-support/offline-device';
 import type { BranchCopy, TillLogin } from './till-copy';
 
 /** Jira GRW-800 — what a till keeps to open with no internet: whole or not at all, for one sign-in, and gone with it. */
@@ -130,13 +130,12 @@ describe('whose it is (BR-1, AC-3, AC-4)', () => {
   // QA, 30 Dec 2026 — "Main Road" stayed on the phone after signing out.
   it('takes the names of the branches with it, but for one whose bill still waits here', async () => {
     const till = await kept();
-    const { keepLetter, tillBranchName } = await import('./till-report');
-    const bills = await import('./offline-bills');
-    keepLetter('mg', 'A', 'Main Road');
-    keepLetter('air', 'B', 'Airport');
-    vi.spyOn(bills, 'list').mockResolvedValue({ bills: [{ branch: 'air' }] } as never);
+        const bills = await import('./offline-bills');
+    bills.keepBranchName('mg', 'Main Road');
+    bills.keepBranchName('air', 'Airport');
+    expect(await bills.keep(aBill('c1', { branch: 'air' }))).toMatchObject({ ok: true });
     await till.endCopy();
-    expect([tillBranchName('mg'), tillBranchName('air')]).toEqual([null, 'Airport']);
+    expect([bills.branchName('mg'), bills.branchName('air')]).toEqual([null, 'Airport']);
   });
 
   it('is no copy from the moment of signing out, also when the store could not be emptied', async () => {

@@ -4,10 +4,10 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { AnswerTooLateError } from './answer-limit';
 import { api, ApiError } from './api';
 import type { StoredBill } from './offline-bill-check';
-import { allowBackground, askToLast, catchUp, deviceKey, dismissNotice, health, list, markRefused, markWaiting, removeRefused, tidy, watch, type BillList } from './offline-bills';
+import { allowBackground, askToLast, branchName, catchUp, deviceKey, dismissNotice, dropBranchNames, health, keepBranchName, list, markRefused, markWaiting, removeRefused, tidy, watch, type BillList } from './offline-bills';
 import { billWhole, givenOver, isHeld, maySend, nextLook, onSending, RESEND_MS, sendingNow, sendKept, type Sender, type Sending } from './offline-sender';
 import { KEPT_SENT_EVENT } from './orders-changed';
-import { keepLetter, tillBranchName, tillLeft, tillLetter, tillUp, useTillReports } from './till-report';
+import { keepLetter, tillLeft, tillLetter, tillUp, useTillReports } from './till-report';
 
 /**
  * Jira GRW-716 — the till keeps billing when the internet drops.
@@ -26,7 +26,7 @@ import { keepLetter, tillBranchName, tillLeft, tillLetter, tillUp, useTillReport
  * offline, never that it breaks.
  */
 
-export { deviceKey, tillBranchName, tillLetter };
+export { branchName as tillBranchName, deviceKey, tillLetter };
 
 /**
  * Did this request never reach the API? A fetch that could not connect throws a TypeError; a proxy in front of the API
@@ -95,6 +95,7 @@ async function refresh(): Promise<void> {
   const [now, device] = await Promise.all([list(), health()]);
   if (read < shown) return; // a later read was quicker
   shown = read;
+  dropBranchNames(now); // after each send and each removal, and as somebody signs in
   show({ ...now, ...device });
   if (!now.again || readAgain) return;
   readAgain = setTimeout(() => {
@@ -236,7 +237,12 @@ const SYNC_TAG = 'growza-till-send';
  */
 export function useOfflineTill(branch: string | null, name: string | null): void {
   const online = useOnline();
-  const waiting = useOfflineOrders().some((i) => i.state === 'waiting');
+  const orders = useOfflineOrders();
+  const waiting = orders.some((i) => i.state === 'waiting');
+  const holds = orders.some((i) => i.branch === branch);
+  useEffect(() => {
+    if (holds && branch && name) keepBranchName(branch, name);
+  }, [holds, branch, name]);
   useEffect(() => {
     if (!online || !branch) return;
     const device = deviceKey();
@@ -246,7 +252,7 @@ export function useOfflineTill(branch: string | null, name: string | null): void
       .registerTill(branch, device)
       .then((r) => {
         if (gone) return;
-        keepLetter(branch, r.letter, name);
+        keepLetter(branch, r.letter);
         tillUp(branch); // it can say what it holds only now
         void askToLast().then(refresh);
       })
@@ -254,7 +260,7 @@ export function useOfflineTill(branch: string | null, name: string | null): void
     return () => {
       gone = true;
     };
-  }, [online, branch, name]);
+  }, [online, branch]);
   useEffect(() => {
     if (!branch) return;
     tillUp(branch);
