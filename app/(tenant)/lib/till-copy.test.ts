@@ -506,6 +506,29 @@ describe('Jira GRW-804 (review C3, S5) — the bills on hold, beside the copy', 
       expect(rows[0]!.bill).toBeUndefined();
     });
 
+    it('review of 3e9fc926 (1) — the same person with other rights: their own held bills go over to the new sign-in', async () => {
+      const { a } = await twoTabs();
+      await a.keepHeldBill(KEY, held('mine', Date.now() - 1_000));
+      const before = device.storage.getItem('growza.till.copy');
+      const c = await page();
+      tillPack.mockResolvedValueOnce(pack([BAT], { of: { user: 'asha', tenant: 'biz', branch: 'mg', role: 'manager' } }));
+      expect(await c.renewCopy('mg', login({ role: 'manager' }))).toBe('kept');
+      const after = device.storage.getItem('growza.till.copy');
+      expect(after).not.toBe(before);
+      expect((await c.heldKept<{ id: string }>(KEY))?.bills.map((x) => x.id)).toEqual(['mine']);
+      expect(device.idb.rows<{ signIn: string }>('heldBills', DB).map((r) => r.signIn)).toEqual([after]);
+    });
+
+    it('review of 3e9fc926 (2) — only this person\'s bills held with no copy go over; another number\'s are emptied, as at sign-out', async () => {
+      const a = await page();
+      await a.keepHeldBill(KEY, held('asha-open'));
+      await a.keepHeldBill('growza.heldBills.mg.+919800000001.services', held('asha-salon'));
+      await a.keepHeldBill('growza.heldBills.mg.+919811111111', held('ravi-open'));
+      await a.keepHeldBill(OPEN_KEY, held('anyone-open'));
+      await twoTabs();
+      expect(device.idb.rows<{ id: string }>('heldBills', DB).map((r) => r.id).sort()).toEqual(['asha-open', 'asha-salon']);
+    });
+
     it('code review 2 — a bill kept with no copy is known to the sign-in page, and signing out forgets it', async () => {
       const a = await page();
       expect(a.keptOpenHeld()).toBe(false);

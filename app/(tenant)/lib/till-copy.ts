@@ -249,9 +249,13 @@ async function write(login: TillLogin, copy: BranchCopy | null, before: string |
     const same = had !== undefined && had.signIn === before && whose(had) === whose(login);
     const id = same ? had.signIn : crypto.randomUUID();
     if (!same) {
-      // Code review — the held bills kept with no copy (`OPEN`), and every mark of a bill taken off hold, go over to the new sign-in:
-      // emptied, a bill only a closed tab had was lost, and a tab still showing one resumed elsewhere could put it back.
-      const moved = (await done<HeldRow[]>(store('heldBills').getAll())).filter((r) => r.signIn === OPEN || r.gone !== undefined);
+      // Code review — what goes over to the new sign-in instead of being emptied: every mark of a bill taken off hold (no names in it; a tab
+      // still showing a resumed bill cannot put it back), this person's bills held with no copy (`OPEN`, under a key of their number), and,
+      // for the same person with other rights or role, their own held bills. Anybody else's held bills are emptied, as at sign-out.
+      const samePerson = had !== undefined && login.session.userId != null && had.session.tenantId === login.session.tenantId && had.session.userId === login.session.userId;
+      const moved = (await done<HeldRow[]>(store('heldBills').getAll())).filter(
+        (r) => r.gone !== undefined || (r.signIn === OPEN && isKeyOf(r.key, login.session.phone)) || (samePerson && r.signIn === had.signIn),
+      );
       await empty(store);
       for (const r of moved) await done(store('heldBills').put({ ...r, signIn: id } satisfies HeldRow));
     }
@@ -467,6 +471,8 @@ export function expiredOnDay(products: readonly Product[], day: string): Product
  * (`endCopy`), and nothing is written after it (`over`).
  */
 const OPEN = 'open';
+/** A held-bills key of this person: `growza.heldBills.<branch>.<number>` (a shop's) or `….<number>.services` (a salon's form). */
+const isKeyOf = (key: string, phone: string | null | undefined): boolean => !!phone && key.startsWith('growza.heldBills.') && (key.endsWith(`.${phone}`) || key.endsWith(`.${phone}.services`));
 /** Code review — a bill was kept under `OPEN` on this device: a page of a session that ended (`ForgetTillCopy`) empties the store for it. */
 const OPEN_KEPT = 'growza.till.held.open';
 export const keptOpenHeld = (): boolean => readLocal(OPEN_KEPT) !== null;
