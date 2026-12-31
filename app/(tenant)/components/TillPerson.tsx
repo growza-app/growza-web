@@ -5,8 +5,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useDialog } from '../../shared/a11y/useDialog';
 import { api, ApiError } from '../lib/api';
 import { deviceKey, madeDeviceKey } from '../lib/offline-bills';
-import { useOnline } from '../lib/offline-till';
-import { activePerson, checkPin, clearActive, enrolHere, enrolOnce, keepPinCheck, onActive, peopleHere, PIN_TRIES, type PersonShown } from '../lib/till-people';
+import { noInternetNow, useNoInternet } from '../lib/no-internet';
+import { activePerson, checkPin, clearActive, enrolHere, enrolOnBack, enrolOnce, keepPinCheck, onActive, peopleHere, PIN_TRIES, type PersonShown } from '../lib/till-people';
 import { useSession } from './SessionProvider';
 
 /**
@@ -20,7 +20,8 @@ const watchers = new Set<() => void>();
 function load(tenantId: string | null) {
   if (!tenantId) return;
   // Review of GRW-803 (C2) — with the internet on, the one signed in has the till: a person picked offline is not brought back by a reload.
-  if (typeof navigator !== 'undefined' && navigator.onLine) {
+  // Round 2 (C3) — "on" as the till knows it: Wi-Fi with no internet is no internet.
+  if (!noInternetNow()) {
     void clearActive(tenantId);
     if (shown) {
       shown = null;
@@ -43,7 +44,8 @@ const subscribe = (w: () => void) => {
 /** The one at the till now: picked with a PIN, else the one signed in. Offline only; online the server knows who is signed in. */
 export function useTillPerson(): { userId: string | null; name: string | null; picked: boolean } {
   const session = useSession();
-  const online = useOnline();
+  // C3 — the till's own word: Wi-Fi up and no server is offline here too.
+  const online = !useNoInternet();
   const tenantId = session?.tenantId ?? null;
   useSyncExternalStore(subscribe, () => version, () => 0);
   useEffect(() => {
@@ -61,9 +63,19 @@ export function useTillPerson(): { userId: string | null; name: string | null; p
 /** FR-3 — while online, this person's own key on this browser, once a page load. `till`: this page is a till, and may make the browser one. */
 export function useEnrolHere(till: boolean, sends: boolean): void {
   const session = useSession();
-  const online = useOnline();
+  const online = !useNoInternet();
+  // Round 2 (R4 a) — the internet came back: asked again, so this till has the keys of now before anybody signs out.
+  const away = useRef(false);
   useEffect(() => {
-    if (!online || !sends || !session?.tenantId || !session.userId) return;
+    if (!online) {
+      away.current = true;
+      return;
+    }
+    if (away.current) {
+      away.current = false;
+      enrolOnBack();
+    }
+    if (!sends || !session?.tenantId || !session.userId) return;
     const device = till ? deviceKey() : madeDeviceKey();
     if (!device) return;
     void enrolOnce({ tenantId: session.tenantId, userId: session.userId, name: session.name ?? null, heldTo: session.heldTo ?? null }, device);
@@ -217,11 +229,17 @@ export function TillPinItem() {
   const [proof, setProof] = useState('');
   // What the server asks for: the PIN of now when this phone knows of one, else the password; the server's answer corrects it.
   const [need, setNeed] = useState<'currentPin' | 'password'>('password');
+  // Round 2 (R3) — they have one: the password stands in for a PIN they forgot.
+  const [hasPin, setHasPin] = useState(false);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ ok: boolean; words: string } | null>(null);
   useEffect(() => {
     if (!open || !session?.tenantId || !session.userId) return;
-    void peopleHere(session.tenantId, 0).then((all) => setNeed(all.find((p) => p.userId === session.userId)?.pinSet ? 'currentPin' : 'password'));
+    void peopleHere(session.tenantId, 0).then((all) => {
+      const set = all.find((p) => p.userId === session.userId)?.pinSet === true;
+      setHasPin(set);
+      setNeed(set ? 'currentPin' : 'password');
+    });
   }, [open, session?.tenantId, session?.userId]);
   if (!session?.tenantId || !session.userId || !['owner', 'manager', 'receptionist', null, undefined].includes(session.role)) return null;
   const save = async () => {
@@ -239,16 +257,20 @@ export function TillPinItem() {
       setPin('');
       setProof('');
       setNeed('currentPin');
+      setHasPin(true);
       setSaid({ ok: true, words: t('pinSaved') });
     } catch (e) {
       const body = e instanceof ApiError ? (e.body as { why?: string; error?: string; need?: 'currentPin' | 'password' } | null) : null;
       if (body?.need) {
         setNeed(body.need);
+        if (body.need === 'currentPin') setHasPin(true);
         setProof('');
       }
       const words =
         body?.error === 'wrong_current_pin' ? t('pinCurrentWrong')
         : body?.error === 'invalid_credentials' ? t('pinPasswordWrong')
+        : body?.error === 'password_not_checked' ? t('pinPasswordNotChecked')
+        : body?.error === 'provider_unavailable' ? t('pinServiceDown')
         : body?.error === 'too_many_attempts' ? t('pinTooMany')
         : body?.need === 'currentPin' ? t('pinCurrentNeeded')
         : body?.need === 'password' ? t('pinPasswordNeeded')
@@ -283,6 +305,20 @@ export function TillPinItem() {
           setSaid(null);
         }}
       />
+      {hasPin ? (
+        <button
+          type="button"
+          className="btn-ghost tp-proof-switch"
+          disabled={busy}
+          onClick={() => {
+            setNeed(need === 'currentPin' ? 'password' : 'currentPin');
+            setProof('');
+            setSaid(null);
+          }}
+        >
+          {need === 'currentPin' ? t('pinForgot') : t('pinUseCurrent')}
+        </button>
+      ) : null}
       <label htmlFor="acct-till-pin">{t('pinNew')}</label>
       <p className="acct-hint">{t('pinBody')}</p>
       <p className="acct-hint">{t('pinNotBank')}</p>

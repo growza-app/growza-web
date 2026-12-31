@@ -98,7 +98,7 @@ import { refreshWhenFree, markBillOnTill } from '../../lib/open-bill';
 import { ASK_AGAIN_MS, copyForTill, daysOver, lessSold, lessWaiting, pricesRead, SLOW_MS, tillOpen } from '../../lib/till-copy';
 import { OfflineTillBar, RefusedBillDialog } from '../../components/OfflineTillBar';
 import { useTillPerson } from '../../components/TillPerson';
-import { rememberCustomer, signFor } from '../../lib/till-people';
+import { customerHash, rememberCustomer, signFor } from '../../lib/till-people';
 import { DiscountSheet } from './DiscountSheet';
 import { freeBillBlock, isFreeBill, shownPercent } from './bill-discount';
 import { FreeBillReason } from './FreeBillReason';
@@ -2020,7 +2020,12 @@ export function PayFlow({
               const lineGst = ownMoney && !billOffers.quoted ? billOffers.lineGst : undefined;
               // Jira GRW-803 (FR-1, FR-3) — the one at the till takes the money: named on the bill, and signed with their key on this device.
               // Review S9 — the signature covers how it was paid, what was sold and to whom, as this body sends them.
-              const content = { customerId: 'customerId' in who ? who.customerId : null, paymentMode: howPaid.paymentMode, payments: 'payments' in howPaid ? howPaid.payments : null, products: productLines };
+              // Round 2 (R5) — and a walk-in's name and phone, as the body sends them.
+              const content = {
+                customerId: 'customerId' in who ? who.customerId : null,
+                customer: await customerHash(attemptKey, 'customerName' in who ? who.customerName : null, 'customerPhone' in who ? who.customerPhone : null),
+                paymentMode: howPaid.paymentMode, payments: 'payments' in howPaid ? howPaid.payments : null, products: productLines,
+              };
               const seller = session?.tenantId && tillPerson.userId ? await signFor({ tenantId: session.tenantId, branch: tillAt, deviceKey: device, key: attemptKey, takenAt: takenAt.toISOString(), soldBy: tillPerson.userId, totalMinor: dueMinor, content }) : null;
               const kept = await keep({
                 id: attemptKey, tenantId: session?.tenantId ?? null, branch: tillAt, letter, takenAt: takenAt.toISOString(),

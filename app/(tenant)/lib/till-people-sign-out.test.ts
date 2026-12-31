@@ -84,6 +84,51 @@ describe('a sign-out with bills waiting', () => {
     expect(kept()[0]!.totalMinor).toBeGreaterThan(0);
   });
 
+  it('round 2 (C1) — a sealed bill no key of the server opens any more is sent without its customer: its money is never lost', async () => {
+    const bills = await import('./offline-bills');
+    const people = await import('./till-people');
+    await bills.keep(aBill('b1', { tenantId: 'biz' }));
+    await people.enrolHere({ tenantId: 'biz', userId: 'asha', name: 'Asha' }, 'dev');
+    await people.forgetOnSignOut();
+    expect(kept()[0]!.sealed).toBeDefined();
+    // More than 30 days on: the key that closed it is no longer given.
+    const NEW = Buffer.alloc(32, 3).toString('base64');
+    tillKey.mockResolvedValue(answer('Vikram', {}, NEW, 's2'));
+    await people.enrolHere({ tenantId: 'biz', userId: 'vikram', name: 'Vikram' }, 'dev');
+    expect(kept()[0]!.sealed).toBeUndefined();
+    expect(rows()[0]!.json).not.toMatch(/Meena|9845311101/);
+    // R5 — what the signature says of the customer goes with it.
+    expect(kept()[0]!.body.offline.customerHash).toBe(await people.customerHash('b1', 'Meena Rao', undefined));
+    expect((await bills.list()).bills[0]).not.toHaveProperty('sealed');
+    expect(kept()[0]!.totalMinor).toBeGreaterThan(0);
+  });
+
+  it('round 2 (R4 b, C7) — no seal key for this person here: set up all the same, and at sign-out the name goes and the bill stays', async () => {
+    const bills = await import('./offline-bills');
+    const people = await import('./till-people');
+    await bills.keep(aBill('b1', { tenantId: 'biz' }));
+    tillKey.mockResolvedValue({ ...answer('Ravi'), seal: null, openWith: [] });
+    expect(await people.enrolHere({ tenantId: 'biz', userId: 'ravi', name: 'Ravi', heldTo: 'airport' }, 'dev')).toBe(true);
+    expect(device.idb.rows('seal', 'growza-till-people')).toEqual([]);
+    // Of another branch than his: not let go while he is signed in.
+    expect(rows()[0]!.json).toMatch(/Meena Rao/);
+    await people.forgetOnSignOut();
+    expect(rows()[0]!.json).not.toMatch(/Meena|9845311101/);
+    expect(kept()[0]!.sealed).toBeUndefined();
+  });
+
+  it('round 2 (R4 a) — the internet back: the server is asked again, once', async () => {
+    const people = await import('./till-people');
+    const who = { tenantId: 'biz', userId: 'asha', name: 'Asha' };
+    await people.enrolOnce(who, 'dev');
+    await people.enrolOnce(who, 'dev');
+    expect(tillKey).toHaveBeenCalledTimes(1);
+    people.enrolOnBack();
+    await people.enrolOnce(who, 'dev');
+    await people.enrolOnce(who, 'dev');
+    expect(tillKey).toHaveBeenCalledTimes(2);
+  });
+
   it("today's customers and the person at the till go too; the people stay", async () => {
     const people = await import('./till-people');
     await people.enrolHere({ tenantId: 'biz', userId: 'asha', name: 'Asha' }, 'dev');

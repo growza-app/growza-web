@@ -1,6 +1,6 @@
 import { createPublicKey, verify } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { contentHash, openOne, pinMatches, sealOne, signedText, stripOne, wrapKeyOf } from './till-people';
+import { contentHash, customerHash, openOne, pinMatches, sealOne, signedText, stripOne, wrapKeyOf } from './till-people';
 import type { KeptBill } from './offline-bill-check';
 
 /*
@@ -25,16 +25,27 @@ const PIN = { salt: 'ABEiM0RVZneImaq7zN3u/w==', iterations: 1000, check: 'VOWNtL
 describe('Jira GRW-803 — what a till signs, and how a PIN is checked, as the API does', () => {
   it('the signed text, line by line (v2: the last line is the hash of how it was paid, what was sold and to whom)', async () => {
     expect(await signedText({ tenantId: TENANT, branch: '44444444-4444-4444-8444-444444444444', deviceKey: DEVICE.toUpperCase(), key: 'AAAAAAAA-0000-4000-8000-000000000001', takenAt: '2026-12-31T10:15:00+05:30', soldBy: USER, totalMinor: 240_000, content: CONTENT })).toBe(
-      'growza.bill.v2\n11111111-1111-4111-8111-111111111111\n44444444-4444-4444-8444-444444444444\n33333333-3333-4333-8333-333333333333\naaaaaaaa-0000-4000-8000-000000000001\n2026-12-31T04:45:00.000Z\n22222222-2222-4222-8222-222222222222\n240000\nfc6b960c03a4587a81b948fa1b2ab6c1a452f54cfaddc797b373f8b85f56dd73',
+      'growza.bill.v2\n11111111-1111-4111-8111-111111111111\n44444444-4444-4444-8444-444444444444\n33333333-3333-4333-8333-333333333333\naaaaaaaa-0000-4000-8000-000000000001\n2026-12-31T04:45:00.000Z\n22222222-2222-4222-8222-222222222222\n240000\n537f9f0d8e36e3b2475adb2016650b17a9d3795b8e2f8cb529142fe043a15fa3',
     );
   });
 
   it('the content hash: fixed cases, and any change of a payment, a line or the customer changes it', async () => {
-    expect(await contentHash(CONTENT)).toBe('fc6b960c03a4587a81b948fa1b2ab6c1a452f54cfaddc797b373f8b85f56dd73');
-    expect(await contentHash({})).toBe('f7a4b1d06dce57aff15b62f6993f513e7d808123699a34e49858a8f220fea3dc');
+    expect(await contentHash(CONTENT)).toBe('537f9f0d8e36e3b2475adb2016650b17a9d3795b8e2f8cb529142fe043a15fa3');
+    expect(await contentHash({})).toBe('57a48709764f5342995b956d875509a3e37247d1d06e5496df67775b27a788c8');
     expect(await contentHash({ customerId: null, paymentMode: null, payments: null, products: null })).toBe(await contentHash({}));
     expect(await contentHash({ ...CONTENT, payments: [{ mode: 'cash', amountMinor: 240_000 }] })).not.toBe(await contentHash(CONTENT));
     expect(await contentHash({ ...CONTENT, customerId: null })).not.toBe(await contentHash(CONTENT));
+  });
+
+  it("round 2 (R5) — a walk-in's name and phone: the API's fixed cases, trimmed, bound to the bill, and part of the content hash", async () => {
+    const walkIn = await customerHash('AAAAAAAA-0000-4000-8000-000000000001', '  Meena Rao ', ' 98450 12345 ');
+    expect(walkIn).toBe('b1cb30f066e8a063348d04543450edebc9e26a64414a624f9e2218a164e7ab8e');
+    expect(await customerHash('aaaaaaaa-0000-4000-8000-000000000001', 'Meena Rao', '98450 12345')).toBe(walkIn);
+    expect(await customerHash('aaaaaaaa-0000-4000-8000-000000000002', 'Meena Rao', '98450 12345')).not.toBe(walkIn);
+    expect(await customerHash('aaaaaaaa-0000-4000-8000-000000000001', 'Meena Rao', null)).not.toBe(walkIn);
+    expect(await customerHash('aaaaaaaa-0000-4000-8000-000000000001', ' ', '')).toBeNull();
+    expect(await contentHash({ ...CONTENT, customerId: null, customer: walkIn })).toBe('48816fe0ae224199d9e900b7cb4876e000dce392676056524177c18bc7d7af97');
+    expect(await contentHash({ ...CONTENT, customer: null })).toBe(await contentHash(CONTENT));
   });
 
   it('a Web Crypto signature is the 64 bytes the API checks, and its private key cannot be exported', async () => {
@@ -59,12 +70,15 @@ describe('Jira GRW-803 — what a till signs, and how a PIN is checked, as the A
 });
 
 describe('FR-5 — a waiting bill after a sign-out keeps no customer name or number readable', () => {
+  const KEY = 'aaaaaaaa-0000-4000-8000-000000000001';
+  // R5 — what the signature says of the customer stays with the bill once they are gone from it.
+  const signedOffline = async () => ({ ...bill().body.offline, customerHash: await customerHash(KEY, 'Rahul Mehta', '+919811122233') });
   const bill = (): KeptBill =>
     ({
       v: 1, app: 'dev', id: 'b1', tenantId: TENANT, branch: 'main', letter: 'A', takenAt: '2026-12-31T05:00:00.000Z', day: '2026-12-31', tokenNo: 7,
       lines: [], discountMinor: 0, offers: { offMinor: 0 }, gst: { onTop: false, taxMinor: 0, quoted: false }, totalMinor: 80_000, payments: [],
       customer: { name: 'Rahul Mehta', phone: '+919811122233' },
-      body: { customerName: 'Rahul Mehta', customerPhone: '+919811122233', offline: { deviceKey: DEVICE, tokenNo: 7, takenAt: '2026-12-31T05:00:00.000Z' } },
+      body: { idempotencyKey: KEY, customerName: 'Rahul Mehta', customerPhone: '+919811122233', offline: { deviceKey: DEVICE, tokenNo: 7, takenAt: '2026-12-31T05:00:00.000Z' } },
     }) as unknown as KeptBill;
 
   it('sealed: nothing of them is left in the text; opened by the same key: as it was', async () => {
@@ -72,7 +86,8 @@ describe('FR-5 — a waiting bill after a sign-out keeps no customer name or num
     const sealed = (await sealOne(bill(), key))!;
     expect(JSON.stringify(sealed)).not.toMatch(/Rahul|9811122233/);
     expect(await sealOne(sealed, key)).toBeNull(); // once
-    expect(await openOne(sealed, key)).toEqual(bill());
+    expect(sealed.body.offline).toEqual(await signedOffline());
+    expect(await openOne(sealed, key)).toEqual({ ...bill(), body: { ...bill().body, offline: await signedOffline() } });
   });
 
   it("another business's key opens nothing", async () => {
@@ -83,14 +98,14 @@ describe('FR-5 — a waiting bill after a sign-out keeps no customer name or num
 
   it('a bill with nobody on it, or only a customer on file, is left as it is', async () => {
     const key = await crypto.subtle.importKey('raw', new Uint8Array(32).fill(7), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
-    const onFile = { ...bill(), customer: { id: 'c1' }, body: { offline: bill().body.offline } } as unknown as KeptBill;
+    const onFile = { ...bill(), customer: { id: 'c1' }, body: { idempotencyKey: KEY, offline: bill().body.offline } } as unknown as KeptBill;
     expect(await sealOne(onFile, key)).toBeNull();
   });
 
   it('S6 — with no seal key, the name and number go and the bill and its money stay', async () => {
     const stripped = (await stripOne(bill()))!;
     expect(JSON.stringify(stripped)).not.toMatch(/Rahul|9811122233/);
-    expect(stripped).toMatchObject({ id: 'b1', totalMinor: 80_000, customer: {}, body: { offline: bill().body.offline } });
+    expect(stripped).toMatchObject({ id: 'b1', totalMinor: 80_000, customer: {}, body: { offline: await signedOffline() } });
     expect(await stripOne(stripped)).toBeNull();
   });
 });

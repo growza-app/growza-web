@@ -130,3 +130,11 @@
   width: 100%;
   min-height: 44px;
 }
+/* Review of GRW-803 round 2 (R3) — "Forgot your PIN?": the password instead, a whole 44px row to tap. */
+.tp-proof-switch {
+  align-self: flex-start;
+  min-height: 44px;
+  margin-top: var(--sp-1);
+  padding: 0 var(--sp-2);
+  font-size: 0.8125rem;
+}

@@ -657,7 +657,8 @@ export interface TillKeyAnswer {
   pin: TillPinCheck | null;
   /** Review S1 (c) — closes this person's signing key on this device; null with no PIN. Used at once, never kept. */
   wrapKey: string | null;
-  seal: { id: string; key: string };
+  /** Review of GRW-803 round 2 (R4 b, C7) — null: none for this person on this till (held to another branch), or none to be had just now. */
+  seal: { id: string; key: string } | null;
   openWith: Array<{ id: string; key: string }>;
 }
 /** A sale or a payment: the till stops waiting after `ANSWER_LIMIT_MS`. */

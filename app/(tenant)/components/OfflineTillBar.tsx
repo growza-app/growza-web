@@ -271,7 +271,8 @@ export function OfflineTillBar({
   return (
     <div className={`otb${shell ? ' is-shell' : ''}`}>
       {/* Jira GRW-803 — with no internet, whose name goes on each bill, always in sight. Outside the live region: it opens a dialog. */}
-      {!online && !shell && sends ? <TillPersonLine /> : null}
+      {/* Review of GRW-803 round 2 (C3) — with Wi-Fi and no internet too. */}
+      {cut && sends ? <TillPersonLine /> : null}
       <div className="otb-live" role="status" aria-live="polite">
         {line ? (
           <p className={`otb-line${old ? ' is-help' : online && !cut ? ' is-sending' : ''}`}>

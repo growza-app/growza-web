@@ -3,8 +3,9 @@ import { rewriteBills, tenantsOfBills } from './offline-bills';
 import type { KeptBill } from './offline-bill-check';
 
 /*
- * COPY, in part — `signedText`, `contentHash`, `pinMatches` and `wrapKeyOf` are the API's `signedText` / `contentHash`
- * (growza src/modules/booking/offline-seller.ts), `tillPinCheck` / `tillWrapKey` (src/modules/identity/till-person.ts) at commit ef59914b.
+ * COPY, in part — `signedText`, `contentHash`, `customerHash`, `pinMatches` and `wrapKeyOf` are the API's `signedText` / `contentHash` /
+ * `customerHash` (growza src/modules/booking/offline-seller.ts), `tillPinCheck` / `tillWrapKey` (src/modules/identity/till-person.ts) at
+ * commit d01586d6.
  * `till-people.test.ts` runs the API's fixed cases (test/unit/till-person-fixed-cases.test.ts): if they part, it fails.
  */
 /**
@@ -163,8 +164,11 @@ export async function enrolHere(who: { tenantId: string; userId: string; name: s
       wrapped = answer.wrapKey ? await wrapWith(answer.wrapKey, pair.privateKey) : null;
       session = wrapped && answer.wrapKey ? await unwrapWith(answer.wrapKey, wrapped) : await sessionCopy(pair.privateKey);
     }
-    const seal = await crypto.subtle.importKey('raw', unb64(answer.seal.key), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
-    await putOne('seal', { tenantId: who.tenantId, id: answer.seal.id, key: seal });
+    // Round 2 (R4 b, C7) — none for this person here: what the till kept is closed with the key it has, or, with none, its names go at sign-out.
+    if (answer.seal) {
+      const seal = await crypto.subtle.importKey('raw', unb64(answer.seal.key), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+      await putOne('seal', { tenantId: who.tenantId, id: answer.seal.id, key: seal });
+    }
     // One open signing key on a device: the one signed in now.
     for (const p of await allOf<TillPerson>('people').catch(() => [])) if (p.id !== id && p.session) await putOne('people', { ...p, session: undefined });
     // The internet is back for this person (FR-7): they may try their PIN again. Nobody else is unlocked by it (S3).
@@ -265,6 +269,8 @@ export async function wrapKeyOf(pin: TillPinCheck, at: { tenantId: string; userI
 /** Review S9 — what the signature covers beside the total: how it was paid, what was sold and to whom (`SignedContent` in the API). */
 export interface SignedContent {
   customerId?: string | null;
+  /** Round 2 (R5) — a walk-in's name and phone, as `customerHash`. */
+  customer?: string | null;
   paymentMode?: string | null;
   payments?: ReadonlyArray<{ mode: string; amountMinor: number }> | null;
   products?: ReadonlyArray<{ productId: string; variantId?: string | null; qty: number; paidMinor: number }> | null;
@@ -273,12 +279,24 @@ export interface SignedContent {
 export async function contentHash(c: SignedContent): Promise<string> {
   const canonical = JSON.stringify({
     customerId: c.customerId ? c.customerId.toLowerCase() : null,
+    customer: c.customer ?? null,
     paymentMode: c.paymentMode ?? null,
     payments: (c.payments ?? []).map((p) => ({ mode: p.mode, amountMinor: p.amountMinor })),
     products: (c.products ?? []).map((p) => ({ productId: p.productId.toLowerCase(), variantId: p.variantId ? p.variantId.toLowerCase() : null, qty: p.qty, paidMinor: p.paidMinor })),
   });
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return sha256Hex(canonical);
+}
+const sha256Hex = async (text: string): Promise<string> =>
+  [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+/**
+ * Round 2 (R5) — the walk-in's name and phone as the body sends them (trimmed; empty is none), with the bill's key: SHA-256 hex, or null with
+ * neither. Signed inside the content; sent as `offline.customerHash` once the body no longer carries them (sealed or let go at a sign-out).
+ */
+export async function customerHash(key: string, name: unknown, phone: unknown): Promise<string | null> {
+  const n = typeof name === 'string' && name.trim() ? name.trim() : null;
+  const p = typeof phone === 'string' && phone.trim() ? phone.trim() : null;
+  if (!n && !p) return null;
+  return sha256Hex(JSON.stringify({ key: key.toLowerCase(), name: n, phone: p }));
 }
 
 export interface SignedBill {
@@ -335,15 +353,18 @@ interface Pii {
   customerName?: unknown;
   customerPhone?: unknown;
 }
-const piiOf = (kept: KeptBill) => {
-  const { customerName, customerPhone, ...body } = kept.body as KeptBill['body'] & { customerName?: unknown; customerPhone?: unknown };
+const piiOf = async (kept: KeptBill) => {
+  const { customerName, customerPhone, ...rest } = kept.body as KeptBill['body'] & { customerName?: unknown; customerPhone?: unknown };
   const none = !kept.customer?.name && !kept.customer?.phone && customerName === undefined && customerPhone === undefined;
-  return { none, body: body as KeptBill['body'], pii: { customer: kept.customer, ...(customerName !== undefined ? { customerName } : {}), ...(customerPhone !== undefined ? { customerPhone } : {}) } as Pii };
+  // R5 — what the signature says of them stays with the bill, so it still proves who took the money once they are gone from it.
+  const signed = rest.offline ? await customerHash(String(rest.idempotencyKey ?? ''), customerName, customerPhone) : null;
+  const body = (signed ? { ...rest, offline: { ...rest.offline, customerHash: signed } } : rest) as KeptBill['body'];
+  return { none, body, pii: { customer: kept.customer, ...(customerName !== undefined ? { customerName } : {}), ...(customerPhone !== undefined ? { customerPhone } : {}) } as Pii };
 };
 
 /** The customer of one bill, closed with the seal key: what is left says nothing of who they are. Null: nothing to close. */
 export async function sealOne(kept: KeptBill, key: CryptoKey, keyId?: string): Promise<KeptBill | null> {
-  const { none, body, pii } = piiOf(kept);
+  const { none, body, pii } = await piiOf(kept);
   if (kept.sealed || none) return null;
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(pii)));
@@ -351,10 +372,18 @@ export async function sealOne(kept: KeptBill, key: CryptoKey, keyId?: string): P
 }
 /** S6 — no seal key here: the customer's name and number go, the bill and its money stay (a customer on file keeps their id). */
 export async function stripOne(kept: KeptBill): Promise<KeptBill | null> {
-  const { none, body } = piiOf(kept);
+  const { none, body } = await piiOf(kept);
   if (kept.sealed || none) return null;
   return { ...kept, customer: kept.customer?.id ? { id: kept.customer.id } : {}, body };
 }
+/**
+ * Round 2 (C1) — a sealed bill no key of this business opens any more (its key retired more than 30 days ago, or lost with the server's):
+ * it goes as `stripOne` sends a bill, with no name or phone and its money as taken. Kept closed, its sale would never reach the server.
+ */
+const unsealed = (kept: KeptBill): KeptBill => {
+  const { sealed: _sealed, ...rest } = kept;
+  return { ...rest, customer: kept.customer?.id ? { id: kept.customer.id } : {} };
+};
 export async function openOne(kept: KeptBill, key: CryptoKey): Promise<KeptBill | null> {
   if (!kept.sealed) return null;
   try {
@@ -371,11 +400,14 @@ export async function openOne(kept: KeptBill, key: CryptoKey): Promise<KeptBill 
 /**
  * Opened again by a login of the same business, with the key that closed each (this device's, or one a removal retired lately): they are
  * sent with their customer, as they were taken. S8 — a login held to one branch opens that branch's bills only.
+ *
+ * Round 2 (C1) — the server gives every key that may still open them. One that none of them opens never will: it is sent without its
+ * customer (`unsealed`), so its sale is never lost. Chosen over keeping retired keys for as long as sealed bills use them: the server
+ * cannot know what a phone still holds, and a phone away for months would keep a key alive for ever.
  */
 async function openSealed(tenantId: string, keys: TillKeyAnswer['openWith'], heldTo: string | null): Promise<void> {
   const opened = new Map<string, CryptoKey>();
   for (const k of keys) opened.set(k.id, await crypto.subtle.importKey('raw', unb64(k.key), { name: 'AES-GCM' }, false, ['decrypt']));
-  if (opened.size === 0) return;
   await rewriteBills(tenantId, async (kept) => {
     if (!kept.sealed || (heldTo && kept.branch !== heldTo)) return null;
     const named = kept.sealed.keyId ? opened.get(kept.sealed.keyId) : undefined;
@@ -383,7 +415,7 @@ async function openSealed(tenantId: string, keys: TillKeyAnswer['openWith'], hel
       const open = await openOne(kept, key);
       if (open) return open;
     }
-    return null;
+    return unsealed(kept);
   });
 }
 
@@ -430,4 +462,11 @@ export async function enrolOnce(who: Parameters<typeof enrolHere>[0], device: st
 /** The server gives a key only for a till it knows: once this till has its letter, the one that failed goes again. */
 export async function enrolAgain(): Promise<void> {
   if (failed) await enrolOnce(failed.who, failed.device);
+}
+/**
+ * Round 2 (R4 a) — the internet is back: the next `enrolOnce` asks the server again, so a seal key a removal retired while this till was
+ * away is replaced before the next sign-out closes anything with it, and a PIN changed elsewhere reaches this till.
+ */
+export function enrolOnBack(): void {
+  enrolled = null;
 }
