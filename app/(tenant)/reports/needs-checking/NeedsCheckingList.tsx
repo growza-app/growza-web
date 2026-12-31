@@ -126,6 +126,9 @@ export function NeedsCheckingList({
         {data.byHand.map((h) => (
           <li key={h.takenBy ?? ''}>
             {t('byHandRow', { name: h.takenBy ?? t('byHandNobody'), pieces: h.pieces, bills: h.bills })}
+            {/* Review S6 — past the count on a bill that never asked, and quick items, beside it. */}
+            {h.unaskedPieces ? <span className="nc-by-hand-more">{t('byHandUnasked', { pieces: h.unaskedPieces, bills: h.unaskedBills ?? 0 })}</span> : null}
+            {h.quickPieces ? <span className="nc-by-hand-more">{t('byHandQuick', { pieces: h.quickPieces, bills: h.quickBills ?? 0 })}</span> : null}
           </li>
         ))}
       </ul>

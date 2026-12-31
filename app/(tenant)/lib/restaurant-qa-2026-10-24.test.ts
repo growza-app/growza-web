@@ -60,7 +60,7 @@ describe('a held bill survives a reload (R3)', () => {
     const pay = src('appointments/new/PayFlow.tsx');
     expect(pay).toContain('const here = loadHeldBills<HeldBill>(heldKey);');
     // Jira GRW-804 (FR-7) — and, at a shop, beside the till's copy too (holdKept → saveHeldBills + keepHeld).
-    expect(pay).toContain('holdKept(heldKey, out);');
+    expect(pay).toContain('holdKept(heldKey, out, prev);');
     expect(pay).toContain('saveHeldBills(key, bills);');
   });
 });

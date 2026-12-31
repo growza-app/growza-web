@@ -4250,7 +4250,11 @@ export interface NeedsChecking {
   bills: BillToCheck[];
   more: { bills: string | null; notSaved: string | null; removed?: string | null; checked?: string | null };
   /** Jira GRW-804 — "Is the piece in your hand?" answered yes at 0 left, per person, in the last 30 days: the owner's alone. */
-  byHand?: Array<{ takenBy: string | null; bills: number; pieces: number }>;
+  /**
+   * Jira GRW-804 — per person, the last 30 days: pieces sold at 0 left "in my hand"; review S6 — pieces sold past the count on a bill that never
+   * asked, and quick items. The last four are absent from an older API.
+   */
+  byHand?: Array<{ takenBy: string | null; bills: number; pieces: number; unaskedBills?: number; unaskedPieces?: number; quickBills?: number; quickPieces?: number }>;
   /** What was marked, one entry a mark: as `removed`. `saved_differently` has both amounts in its detail. */
   checked?: Array<Omit<FlagToCheck, 'checkedAt'> & { checkedAt: string; saleId: string; token: string | null; branch: string; totalMinor: number; takenBy: string | null }>;
   /** Of the last 90 days, for the owner; in no count. */

@@ -55,7 +55,7 @@ import { cameraAfterScan, planScans, type ScanProblem } from '../../lib/scan-pla
 import { flyToBill, scanTone, toneFor, wakeScanSound } from '../../lib/scan-feedback';
 
 type ScanAddLike = ReturnType<typeof planScans>['add'][number];
-import { canAddSize, groupProductLines, rungUpLines, slipSums, hasSizes, productLineKey, sizedName, sizePriceMinor, QUICK_PREFIX } from '../../lib/till-sizes';
+import { canAddSize, groupProductLines, rungUpLines, slipSums, hasSizes, productLineKey, quickBarcode, sizedName, sizePriceMinor, QUICK_PREFIX } from '../../lib/till-sizes';
 import { gstAdjustments, receiptHeadOf, receiptItems } from '../../lib/offline-receipt';
 import type { ReceiptHead } from '../../lib/tills';
 import { expiredRefusal, expiryKey, leftToSell, maySellExpired, noteFor, refusedForExpiry, withSellAnyway, type ExpiredNote } from '../../lib/till-expiry';
@@ -95,7 +95,7 @@ import { hasLastWord, lostAfter, neverArrived, noAnswer, type LostSend, tillLett
 import { keep } from '../../lib/offline-bills';
 import { leaveTill, setNoAnswer } from '../../lib/no-internet';
 import { refreshWhenFree, markBillOnTill } from '../../lib/open-bill';
-import { ASK_AGAIN_MS, copyForTill, daysOver, expiredOnDay, heldKept, keepHeld, lessSold, lessWaiting, pricesRead, SLOW_MS, tillOpen } from '../../lib/till-copy';
+import { ASK_AGAIN_MS, claimHeldBill, copyForTill, daysOver, dropHeldBill, expiredOnDay, heldKept, keepHeldBill, lessSold, lessWaiting, pricesRead, SLOW_MS, tillOpen } from '../../lib/till-copy';
 import { QuickItemSheet, type QuickItemTyped } from './QuickItemSheet';
 import { OfflineTillBar, RefusedBillDialog } from '../../components/OfflineTillBar';
 import { useTillPerson } from '../../components/TillPerson';
@@ -1381,7 +1381,8 @@ export function PayFlow({
     // addProduct would refuse these quietly; a scan has no tile to show why, so it says.
     if (problem) felt(BUZZ.tooMany);
     // Jira GRW-804 (FR-5) — a code this phone does not know, with no internet to ask: offered as a quick item, and the camera gives way to it.
-    const quickCode = offlineNow && problem?.kind === 'miss' ? problem.code : null;
+    // Review C4 — as the server keeps a code (`quickBarcode`): one with nothing left of it is not offered.
+    const quickCode = offlineNow && problem?.kind === 'miss' ? quickBarcode(problem.code) : null;
     setQuickAsk(quickCode !== null ? { code: quickCode } : add.length > 0 ? null : quickAsk);
     setScanNote(problem && quickCode === null ? scanWords(problem) : null);
     if (problem?.kind === 'miss' && !wide && !fromCamera && quickCode === null) setMenuOpen(true);
@@ -1544,30 +1545,49 @@ export function PayFlow({
   /**
    * Jira GRW-804 (FR-7) — a shop's held bills are kept beside the till's copy too: the tab's list is gone when the phone restarts, and with
    * no internet the till is opened again from the icon. 24 hours, at most 20, as the tab's; gone with the copy at sign-out.
+   * Review C3 — bill by bill (`keepHeldBill`, `dropHeldBill`), never the whole list: two tabs of the till each add and take away their own.
    */
-  const holdKept = (key: string | null, bills: readonly HeldBill[]) => {
+  const holdKept = (key: string | null, bills: readonly HeldBill[], had: readonly HeldBill[]) => {
     saveHeldBills(key, bills);
-    if (productsOnly && key) void keepHeld(key, bills);
+    if (!productsOnly || !key) return;
+    const [was, now] = [new Set(had.map((h) => h.id)), new Set(bills.map((h) => h.id))];
+    for (const h of bills) if (!was.has(h.id)) void keepHeldBill(key, h);
+    for (const h of had) if (!now.has(h.id)) void dropHeldBill(key, h.id);
   };
+  /** Review C3 — a held bill another tab resumed first: said once, where the held bills are. */
+  const [heldTaken, setHeldTaken] = useState(false);
   useEffect(() => {
-    const here = loadHeldBills<HeldBill>(heldKey);
-    setHeldBillsState(here);
-    if (here.length > 0 || !productsOnly || !heldKey) return;
+    setHeldBillsState(loadHeldBills<HeldBill>(heldKey));
+    if (!productsOnly || !heldKey) return;
     let gone = false;
-    void heldKept<HeldBill>(heldKey).then((kept) => {
-      const fresh = freshHeld<HeldBill>(kept);
-      if (gone || fresh.length === 0 || loadHeldBills<HeldBill>(heldKey).length > 0) return;
-      saveHeldBills(heldKey, fresh);
-      setHeldBillsState((prev) => (prev.length > 0 ? prev : fresh));
-    });
+    // Review C3 — the tab's list and the copy's rows as one: what another tab held comes in, what another tab took off hold goes.
+    const sync = () =>
+      void heldKept<HeldBill>(heldKey).then((kept) => {
+        if (gone || !kept) return;
+        const here = loadHeldBills<HeldBill>(heldKey);
+        const ids = new Set(here.map((h) => h.id));
+        const both = freshHeld<HeldBill>([...here.filter((h) => !kept.gone.has(h.id)), ...kept.bills.filter((b) => !ids.has(b.id))].sort((a, b) => b.heldAt - a.heldAt));
+        saveHeldBills(heldKey, both);
+        setHeldBillsState(both);
+        // One the copy never got (it could not be written then) is written now.
+        for (const h of both) if (!kept.bills.some((b) => b.id === h.id)) void keepHeldBill(heldKey, h);
+      });
+    sync();
+    const shown = () => {
+      if (document.visibilityState === 'visible') sync();
+    };
+    window.addEventListener('focus', sync);
+    document.addEventListener('visibilitychange', shown);
     return () => {
       gone = true;
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', shown);
     };
   }, [heldKey, productsOnly]);
   const setHeldBills = (next: (prev: HeldBill[]) => HeldBill[]) =>
     setHeldBillsState((prev) => {
       const out = next(prev);
-      holdKept(heldKey, out);
+      holdKept(heldKey, out, prev);
       return out;
     });
   /** This bill may be saved, and leaving puts it on Hold (`parkLost`): the server has not had the last word, and there is a person to hold it for. */
@@ -1585,7 +1605,8 @@ export function PayFlow({
   /** The server has answered this key: the bill is not one to send again, wherever it waits. */
   const answeredKey = useRef<string | null>(null);
   const dropHeld = (key: string) => {
-    holdKept(heldKey, loadHeldBills<HeldBill>(heldKey).filter((h) => h.key !== key));
+    const was = loadHeldBills<HeldBill>(heldKey);
+    holdKept(heldKey, was.filter((h) => h.key !== key), was);
     setHeldBillsState((prev) => prev.filter((h) => h.key !== key));
   };
   /*
@@ -1603,7 +1624,7 @@ export function PayFlow({
       if (addingTo || sale || lines.length === 0 || answeredKey.current === attemptKey || !(willHold || sending)) return;
       const kept = loadHeldBills<HeldBill>(at);
       if (kept.some((h) => h.key === attemptKey)) return;
-      holdKept(at, [{ ...heldNow(true), lost: lostWords ?? (refused ? undefined : visit ? 'noAnswerVisit' : atTable ? 'noAnswerTable' : 'noAnswer') }, ...kept]);
+      holdKept(at, [{ ...heldNow(true), lost: lostWords ?? (refused ? undefined : visit ? 'noAnswerVisit' : atTable ? 'noAnswerTable' : 'noAnswer') }, ...kept], kept);
     };
   });
   useEffect(() => {
@@ -1635,6 +1656,19 @@ export function PayFlow({
   const resumedKey = useRef<string | null>(null);
   /** The bill on the till now, for a page that comes back (FR-7, below). */
   type DraftBill = HeldBill & { discountPct: number | null; firstWay: typeof firstWay; mode: PaymentMode | null; sellAnyway: string[] };
+  /** Review C3 — Resume of a shop's held bill: taken off hold first, in one go, so two tabs cannot both resume it. */
+  const takeHeldBill = (id: string) => {
+    if (saving) return;
+    setHeldTaken(false);
+    if (!productsOnly || !heldKey) return resumeHeldBill(id);
+    const at = heldKey;
+    void claimHeldBill(id).then((got) => {
+      if (got !== 'gone') return resumeHeldBill(id);
+      saveHeldBills(at, loadHeldBills<HeldBill>(at).filter((h) => h.id !== id));
+      setHeldBillsState((prev) => prev.filter((h) => h.id !== id));
+      setHeldTaken(true);
+    });
+  };
   const resumeHeldBill = (id: string, draft?: DraftBill) => {
     if (saving) return;
     const found = draft ?? heldBills.find((h) => h.id === id);
@@ -2761,7 +2795,7 @@ export function PayFlow({
         // Nothing to hold while adding to a waiting order: Stop is how to leave it.
         if (addingTo) return;
         if (lines.length > 0) holdBill();
-        else if (heldBills.length > 0) resumeHeldBill(heldBills[0]!.id);
+        else if (heldBills.length > 0) takeHeldBill(heldBills[0]!.id);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -2904,14 +2938,19 @@ export function PayFlow({
   const waitingGone = tokenGone && !lostWords;
   /** The bills on Hold: in the wide till's panel, and on a phone, where a lost bill also waits (QA 2026-12-29). */
   const heldStrip =
-    !addingTo && !visit && !token && heldBills.length > 0 ? (
+    !addingTo && !visit && !token && heldBills.length === 0 && heldTaken ? (
+      <div className="pos-held-strip" role="status">
+        <span className="pos-held-label pos-held-taken">{t('desk.heldTaken')}</span>
+      </div>
+    ) : !addingTo && !visit && !token && heldBills.length > 0 ? (
       <div className="pos-held-strip" role="status">
         <span className="pos-held-label">
           {t('desk.heldBills', { count: heldBills.length })}
           {heldAs(heldBills[0]) ? <span className="pos-held-lost">{t(heldAs(heldBills[0]) === 'noAnswerTable' ? 'desk.heldSent' : 'desk.heldSaved')}</span> : null}
+          {heldTaken ? <span className="pos-held-lost pos-held-taken">{t('desk.heldTaken')}</span> : null}
         </span>
         <div className="pos-held-actions">
-          <button type="button" className="pos-bill-action pos-bill-resume" onClick={() => resumeHeldBill(heldBills[0]!.id)} disabled={saving !== null}>
+          <button type="button" className="pos-bill-action pos-bill-resume" onClick={() => takeHeldBill(heldBills[0]!.id)} disabled={saving !== null}>
             {t('desk.resumeBill')} {productsOnly ? <kbd>F9</kbd> : null}
           </button>
           <button type="button" className="pos-bill-action pos-bill-discard" onClick={() => discardHeldBill(heldBills[0]!.id)}>

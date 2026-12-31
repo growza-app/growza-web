@@ -136,3 +136,7 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+/* Jira GRW-804 (review S6) — past the count on a bill that never asked, and quick items, after the row's own words. */
+.nc-by-hand-more {
+  color: var(--muted);
+}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Product } from './api-types';
 import { expiredOnDay, lessSold } from './till-copy';
-import { groupProductLines, QUICK_LINE_ID, QUICK_PREFIX } from './till-sizes';
+import { groupProductLines, QUICK_LINE_ID, QUICK_PREFIX, quickBarcode } from './till-sizes';
 import { flagWords } from '../reports/needs-checking/flag-words';
 import { ledgerKindKey } from '../products/throw-away-words';
 import { readQuickItem } from '../appointments/new/QuickItemSheet';
@@ -95,13 +95,37 @@ describe('what the bill sends (FR-2, FR-5)', () => {
     expect(groupProductLines([{ product: a }, { product: b }], [5000, 8000]).map((l) => l.quick?.name)).toEqual(['Grip tape', 'Wrist band']);
   });
 
-  it('one piece counted by hand is the row’s word', () => {
-    const sold = groupProductLines([{ product: { id: 'bat' } }, { product: { id: 'bat', handCounted: true } }], [120000, 120000]);
-    expect(sold).toEqual([{ productId: 'bat', qty: 2, paidMinor: 240000, handCounted: true }]);
+  it('review C5 — only the pieces put on past 0 are counted by hand: 3 bats, 2 on the shelf, is 1 by hand', () => {
+    const lines = [{ product: { id: 'bat' } }, { product: { id: 'bat' } }, { product: { id: 'bat', handCounted: true as const } }];
+    expect(groupProductLines(lines, [120000, 120000, 120000])).toEqual([{ productId: 'bat', qty: 3, paidMinor: 360000, handCounted: 1 }]);
+    const two = [...lines, { product: { id: 'bat', handCounted: true as const } }];
+    expect(groupProductLines(two, [1, 1, 1, 1])[0]!.handCounted).toBe(2);
   });
 
   it('a row nobody counted by hand does not say so', () => {
     expect(groupProductLines([{ product: { id: 'bat' } }], [120000])[0]).not.toHaveProperty('handCounted');
+  });
+});
+
+describe('review C4 — a scanned code as a quick item keeps it', () => {
+  it('an EAN stays as it is', () => {
+    expect(quickBarcode('8901234567893')).toBe('8901234567893');
+  });
+  it('a Code 39 space and a line break become _, and the ends are trimmed', () => {
+    expect(quickBarcode(' CODE 39 A\n')).toBe('CODE_39_A');
+    expect(quickBarcode('SKU\t77')).toBe('SKU_77');
+  });
+  it('a QR code’s long address is cut to 64', () => {
+    const qr = `https://example.in/p?id=${'9'.repeat(80)}`;
+    expect(quickBarcode(qr)).toBe(qr.slice(0, 64));
+    expect(quickBarcode(qr)!.length).toBe(64);
+  });
+  it('nothing left of it: no quick item', () => {
+    expect(quickBarcode('   ')).toBeNull();
+    expect(quickBarcode('')).toBeNull();
+  });
+  it('only printable ASCII is kept: an emoji or a rupee sign becomes _', () => {
+    expect(quickBarcode('₹99')).toBe('_99');
   });
 });
 
@@ -142,6 +166,34 @@ describe('what the owner reads (Needs checking, ledger)', () => {
   it('a quick item says its name, barcode and price', () => {
     const w = flagWords({ code: 'unknown_product', detail: { items: [{ name: 'Cricket ball (red)', qty: 1, unitMinor: 35000, barcode: '8901234567890' }] } }, say);
     expect(w).toEqual({ key: 'unknown_product', names: [], values: { items: 'Cricket ball (red) (8901234567890, ₹350.00)', n: 1 } });
+  });
+
+  it('review S1 — a quick item whose barcode a product here carries says which product, and at what price', () => {
+    const w = flagWords({ code: 'unknown_product', detail: { items: [{ name: 'Sticker', qty: 1, unitMinor: 1000, barcode: '8904028500016', known: { name: 'SG Sunny Tonny bat', listMinor: 120000 } }] } }, say);
+    expect(w).toEqual({ key: 'unknown_product_known', names: [], values: { items: 'Sticker (8904028500016, ₹10.00)', n: 1, product: 'SG Sunny Tonny bat', price: '₹1200.00' } });
+  });
+
+  it('review C4, S3 — a code cut to fit shows it was cut; a price under ₹0.01 or an odd GST rate is said', () => {
+    const cut = flagWords({ code: 'unknown_product', detail: { items: [{ name: 'Shoe bag', qty: 1, unitMinor: 5000, barcode: 'https://x', odd: ['barcode_cut'] }] } }, say);
+    expect(cut).toMatchObject({ key: 'unknown_product', values: { items: 'Shoe bag (https://x…, ₹50.00)' } });
+    expect(flagWords({ code: 'unknown_product', detail: { items: [{ name: 'Free sticker', qty: 1, unitMinor: 0, barcode: 'STK-1', odd: ['price'] }] } }, say).key).toBe('unknown_product_odd');
+    expect(flagWords({ code: 'unknown_product', detail: { items: [{ name: 'Grip', qty: 1, unitMinor: 5000, odd: ['rate', 'no_barcode'] }] } }, say)).toMatchObject({ key: 'unknown_product_odd', values: { items: 'Grip (—, ₹50.00)' } });
+  });
+
+  it('review C6 — a late bill after a count: the new words only where the server says it took nothing again', () => {
+    const counted = [{ productId: 'p', name: 'Nivia football' }];
+    expect(flagWords({ code: 'late', detail: { counted, noneTaken: true } }, say).key).toBe('late_counted_none');
+    // A flag written before 0275, when the piece was taken again: its old words.
+    expect(flagWords({ code: 'late', detail: { counted } }, say).key).toBe('late_counted');
+  });
+
+  it('review S2 — expired by the day the bill came, and sold just before a count: each names the product', () => {
+    expect(flagWords({ code: 'expired_on_arrival', detail: { items: [{ name: 'Max Protein bar', qty: 2, on: '2026-12-31' }] } }, say)).toEqual({
+      key: 'expired_on_arrival', names: ['Max Protein bar'], values: { n: 2, on: '2026-12-31' }, count: { name: 'Max Protein bar' },
+    });
+    expect(flagWords({ code: 'time_unproven', detail: { items: [{ name: 'Nivia football', qty: 1, countedAt: '2027-01-01T06:30:00.000Z' }] } }, say)).toMatchObject({
+      key: 'time_unproven', names: ['Nivia football'], values: { n: 1 },
+    });
   });
 
   it('a bill counted after its sale says it took nothing again', () => {

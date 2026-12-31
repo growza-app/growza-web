@@ -70,8 +70,11 @@ export interface SoldProduct {
   paidMinor: number;
   /** Owner, 2026-12-29 — what the line was drawn at (its typed price), before the bill's discount: for the order page, never for money. */
   drawnMinor?: number;
-  /** Jira GRW-804 (FR-2) — with no internet the till showed none left, and the cashier said the piece was in their hand. */
-  handCounted?: true;
+  /**
+   * Jira GRW-804 (FR-2) — with no internet the till showed none left, and the cashier said the piece was in their hand. Review C5 — how many
+   * of the entry's pieces went on past the till's 0: only those are "by hand".
+   */
+  handCounted?: number;
   /** Jira GRW-804 (FR-5) — a quick item: a barcode the till did not know, by what was typed. `productId` is then `QUICK_LINE_ID`. */
   quick?: QuickItem;
 }
@@ -87,6 +90,16 @@ export const QUICK_LINE_ID = '00000000-0000-0000-0000-000000000000';
 /** A quick item's line on the bill has a product id of its own, so two quick items are two rows. */
 export const QUICK_PREFIX = 'quick-';
 export const isQuickLine = (id: string): boolean => id.startsWith(QUICK_PREFIX);
+/** As a product's barcode may be (the API's 0119): printable ASCII with no space, at most 64. */
+export const QUICK_BARCODE_MAX = 64;
+/**
+ * Jira GRW-804 (review C4) — a scanned code as a quick item keeps it: what is not printable ASCII (a Code 39's space, a line break) becomes `_`,
+ * and past 64 it is cut (a QR code's long address), as the server keeps it. Null: nothing left of it, and no quick item is offered.
+ */
+export function quickBarcode(raw: string): string | null {
+  const code = raw.trim().replace(/[^!-~]+/g, '_').slice(0, QUICK_BARCODE_MAX);
+  return code === '' ? null : code;
+}
 
 /**
  * The bill's product lines (one per unit) grouped for the route: one entry per product, and per SIZE of a product that
@@ -113,8 +126,8 @@ export function groupProductLines(
       ...(drawn ? { drawnMinor: 0 } : {}),
       ...(quick ? { quick: { name: quick.name, gstRateBp: quick.gstRateBp, ...(quick.barcode ? { barcode: quick.barcode } : {}) } } : {}),
     };
-    // Jira GRW-804 (FR-2) — one piece of the row counted by hand is the row's word.
-    if (l.product.handCounted && !quick) at.handCounted = true;
+    // Jira GRW-804 (FR-2; review C5) — each piece put on past the till's 0 is counted by hand; the ones before it are not.
+    if (l.product.handCounted && !quick) at.handCounted = (at.handCounted ?? 0) + 1;
     at.qty += 1;
     at.paidMinor += amounts[i] ?? 0;
     if (drawn) at.drawnMinor = (at.drawnMinor ?? 0) + (drawn[i] ?? 0);

@@ -4245,6 +4245,7 @@
       "resumeBill": "Resume",
       "discardHeld": "Discard",
       "heldSaved": "May already be saved",
+      "heldTaken": "That bill was opened on another tab.",
       "heldSent": "May already be sent",
       "heldDiscardTitle": "Discard this held bill?",
       "heldDiscardBody": "It may already be saved. Look in {menu} before you discard it.",
@@ -9380,7 +9381,7 @@
       "branch_closed": "This branch was closed after the sale.",
       "free_bill": "This bill was free. The list price is {list}.",
       "late": "This bill was sent late. It reached us on {received}.",
-      "late_counted": "The stock was counted after this sale and before the bill came. The count already had it gone, so it was not taken again.",
+      "late_counted": "The stock was counted before this bill was sent. Count it again.",
       "clock_wrong": "The till’s clock was ahead. We used the time the bill reached us: {received}.",
       "customer_missing": "The customer could not be saved on this bill.",
       "unknown": "Something on this bill does not match. Check it.",
@@ -9424,7 +9425,12 @@
       "right_sell_expired": "Expired stock was sold anyway by somebody who may not do that.",
       "right_both": "This bill was free and sold expired stock anyway. The person who took it, or who sent it, may not do either.",
       "hand_counted": "{n, plural, one {# piece was sold when Growza showed none left. The cashier said it was in their hand. Count it.} other {# pieces were sold when Growza showed none left. The cashier said they were in their hand. Count them.}}",
-      "unknown_product": "Sold as a quick item, with a barcode the till did not know: {items}. Add the product, or give the barcode to one."
+      "unknown_product": "Sold as a quick item, with a barcode the till did not know: {items}. Add the product, or give the barcode to one.",
+      "late_counted_none": "The stock was counted after this sale and before the bill came. The count already had it gone, so it was not taken again.",
+      "unknown_product_known": "Sold as a quick item: {items}. This barcode is {product} at {price}. Check what was charged.",
+      "unknown_product_odd": "Sold as a quick item, with a barcode the till did not know: {items}. Its price or GST rate is not one the till allows. Check it.",
+      "expired_on_arrival": "{n, plural, one {# piece was} other {# pieces were}} in date on the day the till says it was sold, and past the date ({on}) on the day the bill came. Check the till's clock.",
+      "time_unproven": "{n, plural, one {# piece was} other {# pieces were}} sold just before the stock was counted ({counted}), so it was not taken off again. Only the till's clock says the sale was first. Count it again."
     },
     "takenBy": "Taken by {name}",
     "sentBy": "Sent by {name}",
@@ -9461,10 +9467,12 @@
     "savedAsIntro": "These bills are in your sales, but the till had something else. Compare the two.",
     "keepDate": "Keep its date",
     "dateToday": "Date it today",
-    "byHandTitle": "Sold at 0 left, “in my hand” (last 30 days)",
+    "byHandTitle": "Sold past the count, “in my hand”, and quick items (last 30 days)",
     "byHandRow": "{name}: {pieces, plural, one {# piece} other {# pieces}} on {bills, plural, one {# bill} other {# bills}}",
     "byHandNobody": "Not known",
-    "byHandHint": "Each time Growza showed none left with no internet, and the cashier said the piece was in their hand."
+    "byHandHint": "Each time Growza showed none left with no internet, and the cashier said the piece was in their hand.",
+    "byHandUnasked": " · {pieces, plural, one {# piece} other {# pieces}} past the count on {bills, plural, one {# bill} other {# bills}} that did not ask",
+    "byHandQuick": " · {pieces, plural, one {# quick item} other {# quick items}} on {bills, plural, one {# bill} other {# bills}}"
   },
   "tills": {
     "till": "Till {letter}",

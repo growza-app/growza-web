@@ -2,7 +2,7 @@ import type { FlagToCheck } from '../../lib/api-types';
 
 /** What a flag says, as a message and its figures. Plain, so it is tested without a screen. */
 export interface FlagWords {
-  key: 'item_removed' | 'item_removed_other' | 'item_size_removed' | 'item_no_size' | 'item_off_sale' | 'item_other_branch' | 'item_addon' | 'items_changed' | 'tax_in_price' | 'offer_unknown' | 'offer_moved' | 'price_differs' | 'tax_differs' | 'offer_ended' | 'offer_ended_none' | 'coupon_over_limit' | 'large_amount' | 'large_amount_confirmed' | 'branch_closed' | 'free_bill' | 'late' | 'late_counted' | 'clock_wrong' | 'clock_before_till' | 'customer_missing' | 'short_stock' | 'expired_sold' | 'expired_held' | 'expired_or_held' | 'till_lost' | 'tax_shown_unregistered' | 'total_differs_less' | 'total_differs_more' | 'month_closed' | 'month_closed_saved' | 'month_closed_year' | 'month_closed_year_numbered' | 'month_closed_held' | 'month_closed_kept' | 'month_closed_kept_numbered' | 'month_closed_today' | 'month_closed_today_numbered' | 'clock_before_seen' | 'seller_unproven' | 'seller_unproven_named' | 'seller_changed' | 'seller_changed_named' | 'seller_not_on_team' | 'seller_cannot_bill' | 'seller_other_branch' | 'right_free_bill' | 'right_sell_expired' | 'right_both' | 'hand_counted' | 'unknown_product' | 'unknown';
+  key: 'item_removed' | 'item_removed_other' | 'item_size_removed' | 'item_no_size' | 'item_off_sale' | 'item_other_branch' | 'item_addon' | 'items_changed' | 'tax_in_price' | 'offer_unknown' | 'offer_moved' | 'price_differs' | 'tax_differs' | 'offer_ended' | 'offer_ended_none' | 'coupon_over_limit' | 'large_amount' | 'large_amount_confirmed' | 'branch_closed' | 'free_bill' | 'late' | 'late_counted' | 'clock_wrong' | 'clock_before_till' | 'customer_missing' | 'short_stock' | 'expired_sold' | 'expired_held' | 'expired_or_held' | 'till_lost' | 'tax_shown_unregistered' | 'total_differs_less' | 'total_differs_more' | 'month_closed' | 'month_closed_saved' | 'month_closed_year' | 'month_closed_year_numbered' | 'month_closed_held' | 'month_closed_kept' | 'month_closed_kept_numbered' | 'month_closed_today' | 'month_closed_today_numbered' | 'clock_before_seen' | 'seller_unproven' | 'seller_unproven_named' | 'seller_changed' | 'seller_changed_named' | 'seller_not_on_team' | 'seller_cannot_bill' | 'seller_other_branch' | 'right_free_bill' | 'right_sell_expired' | 'right_both' | 'hand_counted' | 'unknown_product' | 'unknown_product_known' | 'unknown_product_odd' | 'late_counted_none' | 'expired_on_arrival' | 'time_unproven' | 'unknown';
   values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
@@ -89,8 +89,9 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
       return { key: Date.parse(text(d.takenAt)) < Date.parse(text(d.receivedAt)) ? 'clock_before_till' : code, names: [], values: { received: say.when(text(d.receivedAt)) } };
     case 'late': {
       const counted = list(d.counted).map((c) => text(c.name)).filter(Boolean);
+      // Jira GRW-804 (review C6) — `noneTaken`: a bill of after 0275, which did not take the piece again. A flag of before it keeps its words.
       return counted.length > 0
-        ? { key: 'late_counted', names: counted, count: { name: counted[0]! } }
+        ? { key: d.noneTaken === true ? 'late_counted_none' : 'late_counted', names: counted, count: { name: counted[0]! } }
         : { key: code, names: [], values: { received: say.when(text(d.receivedAt)) } };
     }
     // Jira GRW-803 — who took the money. Saved under the login that sent it when the till could not prove the name it gave.
@@ -110,8 +111,25 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
       return { key: code, names, values: { n: pieces('qty') }, ...(names[0] ? { count: { name: names[0] } } : {}) };
     // Jira GRW-804 (FR-5) — a quick item: what was typed, with the code, so the owner can add the product or give it the code.
     case 'unknown_product': {
-      const items = list(d.items).map((i) => `${text(i.name)} (${text(i.barcode) || '—'}, ${money(i.unitMinor)})`);
-      return { key: code, names: [], values: { items: items.join('; '), n: items.length } };
+      const all = list(d.items);
+      const items = all.map((i) => `${text(i.name)} (${text(i.barcode) || '—'}${Array.isArray(i.odd) && i.odd.includes('barcode_cut') ? '…' : ''}, ${money(i.unitMinor)})`);
+      const values = { items: items.join('; '), n: items.length };
+      // Review S1 — a product of the branch carries the code: what it is, and its price, so a ₹1,200 bat sold as a ₹10 "quick item" is seen.
+      const known = all.map((i) => i.known).find((k): k is Record<string, unknown> => typeof k === 'object' && k !== null);
+      if (known) return { key: 'unknown_product_known', names: [], values: { ...values, product: text(known.name), price: money(known.listMinor) } };
+      // Review S3 — saved as sent, with a price under ₹0.01 or a GST rate not on the list.
+      if (all.some((i) => Array.isArray(i.odd) && (i.odd.includes('price') || i.odd.includes('rate')))) return { key: 'unknown_product_odd', names: [], values };
+      return { key: code, names: [], values };
+    }
+    // Review S2 — in date by the till's day, past its date by the day the bill came: only the till's clock says it was sold in date.
+    case 'expired_on_arrival': {
+      const on = list(d.items).map((i) => text(i.on)).filter(Boolean).sort().at(-1) ?? '';
+      return { key: code, names, values: { n: pieces('qty'), on: say.day?.(on) ?? on }, ...(names[0] ? { count: { name: names[0] } } : {}) };
+    }
+    // Review S2 — sold within a day before a count, by the till's clock alone: the count took it as gone, and only the clock says it was.
+    case 'time_unproven': {
+      const at = list(d.items).map((i) => text(i.countedAt)).filter(Boolean).sort()[0] ?? '';
+      return { key: code, names, values: { n: pieces('qty'), counted: at ? say.when(at) : '' }, ...(names[0] ? { count: { name: names[0] } } : {}) };
     }
     default:
       // A newer server knows a flag this screen does not: the bill is still shown, and still looked at.
