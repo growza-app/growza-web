@@ -137,7 +137,8 @@ describe('the receipt of an order paid later', () => {
     const tk = order([dosa({ paidMinor: '40000' })]);
     expect(receipt(tk)).toContain('Added: ₹100\n*Total paid: ₹400*');
     const text = receipt(tk, 8000, 32000, [{ name: 'DROOL20', offMinor: 8000 }]);
-    expect(text).toContain('Added: ₹100\nDROOL20: −₹80\n*Total paid: ₹320*');
+    // Jira GRW-801 (UI/UX) — the offers first, then what the counter changed.
+    expect(text).toContain('DROOL20: −₹80\nAdded: ₹100\n*Total paid: ₹320*');
     expect(text).toContain('@ ₹100');
   });
 
@@ -145,7 +146,7 @@ describe('the receipt of an order paid later', () => {
   it('a total typed up by less than the offer took: both are said, as on the order page', () => {
     const offer = [{ name: 'Buy 2 get 1', offMinor: 10000 }];
     const text = receipt(order([dosa({ paidMinor: '21000' })]), 0, 21000, offer);
-    expect(text).toContain('Added: ₹10\nBuy 2 get 1: −₹100\n*Total paid: ₹210*');
+    expect(text).toContain('Buy 2 get 1: −₹100\nAdded: ₹10\n*Total paid: ₹210*');
     expect(text).not.toContain('Discount');
     // A dish that does not say what it was drawn at: nobody can say it was typed up, and the order page does not.
     const unsure = receipt(order([dosa({ paidMinor: '21000' }), dosa({ id: 'l2', productId: 'idli', name: 'Idli', qty: 1, paidMinor: '5000', priceMinor: '5000', drawnMinor: null })]), 0, 26000, offer);
@@ -157,7 +158,7 @@ describe('the receipt of an order paid later', () => {
     // ₹300 − ₹30 = ₹270, 20% coupon −₹54, 30 points −₹30 = ₹186, and 5% GST on that. The order's own GST line was on the ₹270.
     const tk = order([dosa(), { id: 'gst', productId: null, variantId: null, name: 'GST', kind: 'tax', priceMinor: '1350', qty: 1, paidMinor: '1350', drawnMinor: null }]);
     const text = receipt(tk, 5400, 19530, [{ name: 'DROOL20', offMinor: 5400 }], 3000);
-    expect(text).toContain('Discount: −₹30\nDROOL20: −₹54\nPoints (30): −₹30\nGST added on top: ₹9.3\n*Total paid: ₹195.3*');
+    expect(text).toContain('DROOL20: −₹54\nDiscount: −₹30\nPoints (30): −₹30\nGST added on top: ₹9.3\n*Total paid: ₹195.3*');
     expect(text).not.toContain('GST — ');
   });
 

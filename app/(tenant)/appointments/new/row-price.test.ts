@@ -292,7 +292,10 @@ describe('the till uses the rule everywhere a row is priced or grows', () => {
   });
 
   it('what is to pay is said once a coupon, an offer, points or GST moves it off the total (QA, 2026-12-29)', () => {
-    expect(flow).toMatch(/\{dueMinor !== totalMinor \? \(\s+<p className="pf-wide-due">/);
+    // Jira GRW-801 (UI/UX) — as the Total, last, after the points and the GST: what is taken. It was "Total ₹100", "GST ₹5", "To pay ₹105".
+    expect(flow).toMatch(/\{redeemRow\}\n\s+\{gstRow\}\n[\s\S]{0,400}?\{wideTotal\(dueMinor\)\}/);
+    expect(flow).toMatch(/\{redeemRow\}\n\s+\{gstRow\}\n\s+\{dueLine\}/);
+    expect(flow).not.toContain('pf-wide-due');
   });
 
   it('every way a piece goes on a row joins it at the row\'s typed price: a service, a product, a size, a dish with choices', () => {
@@ -304,7 +307,7 @@ describe('the till uses the rule everywhere a row is priced or grows', () => {
   });
 
   it('says "one" on every product row of two or more, and on a service row that is all one price, in both languages and in plain words', () => {
-    expect((flow.match(/title=\{keypadFor \? t\(keypadFor\.one \? 'desk\.priceForOne' : 'desk\.priceFor', \{ name: keypadFor\.name \}\) : t\(offersHere && billOffers\.taxOnTopLast \? 'keypadTitleNoGst' : 'keypadTitle'\)\}/g) ?? []).length).toBe(2);
+    expect((flow.match(/title=\{keypadFor \? t\(keypadFor\.one \? 'desk\.priceForOne' : 'desk\.priceFor', \{ name: keypadFor\.name \}\) : t\('keypadTitle'\)\}/g) ?? []).length).toBe(2);
     expect(card).toMatch(/aria-label=\{t\(r\.count > 1 && \(r\.even \|\| r\.first\.product\) \? 'desk\.priceForOne' : 'desk\.priceFor', \{ name: r\.name \}\)\}/);
     expect(pos).toMatch(/aria-label=\{t\(r\.count > 1 && \(r\.even \|\| r\.line\.product\) \? 'desk\.priceForOne' : 'desk\.priceFor', \{ name: r\.name \}\)\}/);
     expect(en.payFlow.desk.priceForOne).toBe('Price for one {name}');
@@ -454,7 +457,9 @@ describe('what the till asks about its offers', () => {
     expect(flow).toContain('const onBill = offersOnBill(baseAmounts, totalMinor, couponOn);');
     // QA, 2026-12-29 — the same question for the total it has and for a discount being typed.
     expect(flow).toContain('useBillOffers(offersHere ? offersAskAt(totalMinor) : null)');
-    expect(flow).toContain('const at = offersOnBill(baseAmounts, atMinor, couponOn);');
+    // Review of GRW-801 (#2) — or without the coupon: a total typed takes its place, and is worked back so.
+    expect(flow).toContain('const offersAskAt = (atMinor: number, withCoupon = couponOn) => {');
+    expect(flow).toContain('const at = offersOnBill(baseAmounts, atMinor, withCoupon);');
     expect(flow).toContain('const grouped = groupProductLines(lines, at.amounts, baseAmounts);');
     expect(flow).toContain('discountMinor: at.discountMinor,');
     // Below 0 it is refused. (A bill kept offline does record it so: Jira GRW-796.)

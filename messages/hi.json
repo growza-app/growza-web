@@ -2295,7 +2295,10 @@
       "returnedBadge": "{n} वापस",
       "returnProducts": "{product} वापस लें",
       "refunded": "वापस किए",
-      "freeReason": "मुफ़्त क्यों दिया"
+      "freeReason": "मुफ़्त क्यों दिया",
+      "gstOnTop": "ऊपर से जोड़ा गया GST",
+      "beforeGst": "GST से पहले क़ीमत",
+      "gstIncluded": "GST शामिल"
     },
     "daySchedule": {
       "seeAll": "सभी {count} बुकिंग देखें"
@@ -4411,7 +4414,9 @@
       "refusedYes": "हाँ, वह बिल खोलें",
       "refusedKept": "फिर से बिल नहीं बना। इस बिक्री का बिल {token} है। उसे ठीक किए बिना नहीं भेजा जा सकता।",
       "gone": "बिल {token} अब इस फ़ोन पर नहीं है। इसे ऑर्डर में देखें। वहाँ न मिले, तो इस बिक्री का बिल फिर से बनाएँ।"
-    }
+    },
+    "receiptBeforeGst": "GST से पहले क़ीमत: {amount}",
+    "receiptGstIncluded": "GST शामिल: {amount}"
   },
   "help": {
     "title": "मदद",
@@ -4835,6 +4840,11 @@
       "marginNeedsCost": "पहले खरीद दाम डालें",
       "generateBarcode": "बनाएँ",
       "generateBarcodeAria": "इस सामान का बारकोड बनाएँ",
+      "sizeCodesTitle": "हर साइज़ का बारकोड",
+      "sizeCodeNone": "बारकोड नहीं",
+      "generateSizeCodes": "{count, plural, one {# साइज़} other {# साइज़}} के लिए बनाएँ",
+      "generateSizeCodesAria": "जिन साइज़ का बारकोड नहीं है, उनका बनाएँ",
+      "sizeCodesMade": "{count, plural, one {# बारकोड बना} other {# बारकोड बने}}। लगाने के लिए लेबल छापें।",
       "scanBarcode": "स्कैन",
       "scanReplaced": "{code} स्कैन हुआ। सेव करने पर यह {old} की जगह लेगा।",
       "brand": "ब्रांड",
@@ -9357,6 +9367,9 @@
       "expired_or_held": "{n} पीस की तारीख़ निकल चुकी थी, या वे रोके गए बैच के थे।",
       "clock_before_till": "इस बिल का समय इस काउंटर के सेट होने से पहले का है। हमने बिल मिलने का समय लिखा है: {received}।",
       "till_lost": "यह बिल उस Till से आया जिसे खोया हुआ बताया गया है।",
+      "tax_shown_unregistered": "Till के बिल पर “GST शामिल” लिखा था। उस समय की आपकी GST सेटिंग से इस बिल में GST नहीं है। सेव हुआ बिल आपकी सेटिंग के हिसाब से है।",
+      "total_differs_less": "लिया गया: {took}। उस समय की आपकी क़ीमतों, ऑफ़र और GST से {server} बनता है। {gap} कम लिया गया।",
+      "total_differs_more": "लिया गया: {took}। उस समय की आपकी क़ीमतों, ऑफ़र और GST से {server} बनता है। {gap} ज़्यादा लिया गया।",
       "month_closed": "{month} में बिका। इसका GST बिल नंबर {number} {on} को मिला, उस महीने के बाद। अपने अकाउंटेंट को बताएँ।",
       "month_closed_saved": "{month} में बिका, पर हमें वह महीना खत्म होने के बाद मिला। जिसने बिल बनाया उससे समय पूछें, और अपने अकाउंटेंट को बताएँ।",
       "month_closed_year": "{month} में बिका, ऐसे वित्त वर्ष में जो खत्म हो चुका है। जिसने बिल बनाया उससे समय पूछें, और अपने अकाउंटेंट को बताएँ।",

@@ -95,6 +95,8 @@ export interface ReceiptInput {
   adjustMinor?: number;
   /** QA, 29 Dec 2026 — GST added on top of the lines. Its own row above the total, so the lines and the total agree. */
   taxMinor?: number;
+  /** Jira GRW-801 (AC-2) — the GST the prices hold: two rows above the total that add up to it (₹1,000 before GST, ₹180 of GST). */
+  taxInside?: { taxableMinor: number; taxMinor: number } | null;
   /** Owner, 2026-11-15 — the percentage the counter gave, named beside the discount ("Discount (10%): −₹38"). */
   discountPct?: number | null;
   /**
@@ -147,6 +149,9 @@ export interface ReceiptCopy {
   extra?: (amount: string) => string;
   /** "GST added on top: ₹120". */
   tax?: (amount: string) => string;
+  /** Jira GRW-801 (AC-2) — "Price before GST: ₹1,000" and "GST included: ₹180". */
+  beforeGst?: (amount: string) => string;
+  gstIncluded?: (amount: string) => string;
   /** "Reward points used: 100 (−₹100)". Absent means the bill never mentions points. */
   rewardUsed?: (points: number, amount: string) => string;
   /** "You earned 38 points." */
@@ -269,15 +274,16 @@ export function receiptRows(input: ReceiptInput, copy: ReceiptCopy, money: (mino
   }
 
   gap();
+  // Jira GRW-801 (UI/UX) — in the order the money is worked out, as the till and View bill say it: the offers, then the discount.
+  for (const o of input.offers ?? []) {
+    line({ t: `${plain(o.name)}: −${money(o.offMinor)}` });
+    saving += o.offMinor;
+  }
   const adjust = input.adjustMinor ?? 0;
   if (adjust < 0 && copy.discount) line({ t: copy.discount(money(-adjust), input.discountPct ?? undefined) });
   // Owner, 2026-12-01 — the discount is money the customer kept; it goes in "You saved" with a package's saving.
   if (adjust < 0) saving += -adjust;
   if (adjust > 0 && copy.extra) line({ t: copy.extra(money(adjust)) });
-  for (const o of input.offers ?? []) {
-    line({ t: `${plain(o.name)}: −${money(o.offMinor)}` });
-    saving += o.offMinor;
-  }
   // Above the total, where every other thing that changed it sits.
   if (input.rewardPoints && input.rewardMinor && copy.rewardUsed) {
     line({ t: copy.rewardUsed(input.rewardPoints, money(input.rewardMinor)) });
@@ -289,6 +295,11 @@ export function receiptRows(input: ReceiptInput, copy: ReceiptCopy, money: (mino
     line({ t: label });
   }
   if (input.taxMinor && input.taxMinor > 0 && copy.tax) line({ t: copy.tax(money(input.taxMinor)) });
+  const inside = input.taxMinor ? null : input.taxInside;
+  if (inside && inside.taxMinor > 0 && copy.beforeGst && copy.gstIncluded) {
+    line({ t: copy.beforeGst(money(inside.taxableMinor)) });
+    line({ t: copy.gstIncluded(money(inside.taxMinor)) });
+  }
   line({ t: copy.total(money(input.totalMinor)), bold: true });
   if (input.earnedPoints && copy.earned) line({ t: `⭐ ${copy.earned(input.earnedPoints)}` });
   if (saving > 0) line({ t: `🎉 ${copy.saved(money(saving))}` });

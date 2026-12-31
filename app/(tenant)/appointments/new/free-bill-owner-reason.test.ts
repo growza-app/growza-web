@@ -50,7 +50,7 @@ describe('the till’s payment step', () => {
   });
 
   it('draws the sentence or the Reason beside the discount, on both tills (wide and phone)', () => {
-    expect(payFlow.match(/\{discountRow\}\n\s+\{freeBillRow\}/g)).toHaveLength(2);
+    expect(payFlow.match(/\{discountRow\}\n\s+\{couponRow\}\n\s+\{freeBillRow\}/g)).toHaveLength(2);
     expect(payFlow).toContain('<FreeBillReason block={freeBlock}');
   });
 

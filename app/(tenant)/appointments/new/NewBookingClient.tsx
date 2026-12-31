@@ -2,7 +2,9 @@
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { useBranch } from '../../components/BranchProvider';
 import { NewVisitSheet, type VisitMode, type VisitPurpose } from '../../components/NewVisitSheet';
+import { tillOpen } from '../../lib/till-copy';
 import type { QueueEntry } from '../../lib/home-types';
 import { billKeyOf, nextCustomerHref } from '../../lib/pay-token';
 import type { Appointment } from '../../lib/api-types';
@@ -55,6 +57,13 @@ export function NewBookingClient({
    */
   const [wide, setWide] = useState(false);
   const quick = purpose === 'payment' && !full;
+  /*
+   * Jira GRW-801 (FR-2) — Record payment is a till at every width, the one-page form too: its copy of the products and the
+   * money rules is made when it opens and renewed while it is open (`KeepTillCopy`). A new booking takes no money: no copy.
+   */
+  const branch = useBranch();
+  const tillBranch = purpose === 'payment' && branch.ready ? (token?.locationId ?? visit?.appointment.locationId ?? branch.choice ?? branch.one ?? null) : null;
+  useEffect(() => (tillBranch ? tillOpen(tillBranch) : undefined), [tillBranch]);
   useEffect(() => {
     // Both in one effect, so React paints them together: no one-page form flashing up before the wide till.
     // Jira GRW-572 — asked for every purpose now: New booking has a wide layout of its own (`desk` below).

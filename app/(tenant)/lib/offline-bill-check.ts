@@ -38,6 +38,8 @@ export interface PaperOfBill {
   lines: Array<{ name: string; size?: string; offers?: LineOffer[]; rateBp?: number | null; taxableMinor?: number; taxMinor?: number }>;
   /** Jira GRW-801 — the version of the shared money rules the till worked it out with. */
   rulesVersion?: number;
+  /** Security review of GRW-801 (#1) — the paper said "GST included", from the till's copy: the server judges it by its own registration. */
+  gstShown?: boolean;
 }
 
 /** FR-10 — a kept bill, whole. Stored as JSON text, so an app update never reshapes one that waits (BR-2). */
@@ -58,6 +60,8 @@ export interface KeptBill {
     gst?: LineGst;
   }>;
   rulesVersion?: number;
+  /** Security review of GRW-801 (#1) — the paper printed "GST included" (`taxInsideOfLines`). */
+  gstShown?: boolean;
   /** Below 0: a total the desk typed up. */
   discountMinor: number;
   offers: { offMinor: number; couponCode?: string };
@@ -161,7 +165,7 @@ export function toSend(kept: KeptBill): OfflineOrderBody {
     name: l.name?.trim().slice(0, 300) || 'Item', ...(l.size?.trim() ? { size: l.size.trim().slice(0, 200) } : {}), ...(l.offers ? { offers: l.offers } : {}),
     ...(l.gst ? { rateBp: l.gst.rateBp, taxableMinor: l.gst.taxableMinor, taxMinor: l.gst.taxMinor } : {}),
   }));
-  const bill = { totalMinor, offMinor: offers.offMinor, taxMinor: gst.onTop ? gst.taxMinor : 0, taxOnTop: gst.onTop, lines, ...(kept.rulesVersion ? { rulesVersion: kept.rulesVersion } : {}) };
+  const bill = { totalMinor, offMinor: offers.offMinor, taxMinor: gst.onTop ? gst.taxMinor : 0, taxOnTop: gst.onTop, lines, ...(kept.rulesVersion ? { rulesVersion: kept.rulesVersion } : {}), ...(kept.gstShown ? { gstShown: true } : {}) };
   return { ...kept.body, offline: { ...kept.body.offline, bill } };
 }
 

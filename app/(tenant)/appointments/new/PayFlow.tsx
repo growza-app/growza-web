@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { largeAmountCeiling, MONEY_RULES_VERSION } from '@growza-app/shared';
+import { largeAmountCeiling, MONEY_RULES_VERSION } from '../../lib/money';
 import { api, ApiError, formatMoney } from '../../lib/api';
 import { fixVisitHref, nextCustomerHref } from '../../lib/pay-token';
 import type { AddonGroup, Appointment, Offer, PaymentMode, Product, ProductCategory, Provider, Service, TillSize } from '../../lib/api-types';
@@ -15,7 +15,7 @@ import type { QueueEntry } from '../../lib/home-types';
 import { receiptRows, splitSized, type ReceiptRow } from '../../lib/receipt-text';
 import { thankYouFrom } from '../../lib/social-links';
 import { ANSWER_LIMIT_MS } from '../../lib/answer-limit';
-import { billGoesByNumber, billNumberWithin, tokenOnBill } from '../../lib/bill-number';
+import { billFactsOf, billFactsWithin, billGoesByNumber, taxInsideOfLines, tokenOnBill, type TaxInside } from '../../lib/bill-number';
 import { numberAloneIsACustomer, shopSaleNeedsNoName } from './walk-in-sale';
 import { nameOrNumber, queueName, realName } from '../../lib/name-or-number';
 import { useFitToWindow } from '../../lib/use-fit-to-window';
@@ -95,12 +95,12 @@ import { hasLastWord, lostAfter, neverArrived, noAnswer, type LostSend, tillLett
 import { keep } from '../../lib/offline-bills';
 import { leaveTill, setNoAnswer } from '../../lib/no-internet';
 import { refreshWhenFree, markBillOnTill } from '../../lib/open-bill';
-import { ASK_AGAIN_MS, copyForTill, daysOver, lessSold, lessWaiting, pricesRead, SLOW_MS } from '../../lib/till-copy';
+import { ASK_AGAIN_MS, copyForTill, daysOver, lessSold, lessWaiting, pricesRead, SLOW_MS, tillOpen } from '../../lib/till-copy';
 import { OfflineTillBar, RefusedBillDialog } from '../../components/OfflineTillBar';
 import { DiscountSheet } from './DiscountSheet';
 import { freeBillBlock, isFreeBill, shownPercent } from './bill-discount';
 import { FreeBillReason } from './FreeBillReason';
-import { paidOnBill } from './paid-amount';
+import { paidOnBill, totalForDue } from './paid-amount';
 
 /**
  * Record payment in three taps (owner, 2026-10-09).
@@ -159,7 +159,7 @@ interface Sale {
   offlineToken?: string;
   receipt?: BillData;
   /** QA 2026-12-29 — kept on this device, not sent yet: what this screen shows once the server has it, under its own number. */
-  savedAs?: (r: AnsweredSale, billNo: string | null) => Partial<Sale>;
+  savedAs?: (r: AnsweredSale, billNo: string | null, taxInside?: TaxInside | null) => Partial<Sale>;
 }
 
 /**
@@ -976,8 +976,8 @@ export function PayFlow({
   const couponOn = couponCode !== null && couponLost === null;
   const onBill = offersOnBill(baseAmounts, totalMinor, couponOn);
   /** The question about this bill at a total of `atMinor`: the one it has, or the one a discount being typed would give it. */
-  const offersAskAt = (atMinor: number) => {
-    const at = offersOnBill(baseAmounts, atMinor, couponOn);
+  const offersAskAt = (atMinor: number, withCoupon = couponOn) => {
+    const at = offersOnBill(baseAmounts, atMinor, withCoupon);
     const grouped = groupProductLines(lines, at.amounts, baseAmounts);
     return {
       location: location!,
@@ -987,7 +987,7 @@ export function PayFlow({
       rates: grouped.map((p) => products.find((x) => x.id === p.productId)?.gstRateBp ?? null),
       // Security review of GRW-801 (#4) — each line at its catalogue price, in the same order: an offer frees no more (never sent).
       lists: groupProductLines(lines, lines.map((l) => l.priceMinor)).map((p) => p.paidMinor),
-      couponCode: couponOn ? couponCode : null,
+      couponCode: withCoupon ? couponCode : null,
       discountMinor: at.discountMinor,
       customerId: client.kind === 'existing' ? client.id : null,
       // L2 — a new guest's number, typed here: a per-guest coupon can be counted against them, so it is quoted (else refused, with the reason).
@@ -1417,6 +1417,30 @@ export function PayFlow({
     setCouponLost(null);
     setCouponWon(null);
     billOffers.resume();
+  };
+  /**
+   * Review of GRW-801 (#2, money) — "Change the total": the figure typed is what the customer pays (₹310 with a ₹50 coupon shows ₹260;
+   * typing 250 takes ₹250). It is worked back to the bill's own total, which is sent as its discount, with the server's arithmetic
+   * (`totalForDue`, `billOffers.dueAt`): the buy-get offers and the points stay, GST on top is added on again. A coupon does not stack with a
+   * discount (BR-1), so a typed total takes its place.
+   */
+  const takeTotal = (wantMinor: number) => {
+    if (wantMinor === dueMinor) return;
+    const dueAt = (atMinor: number): number => {
+      if (offersHere) {
+        const own = billOffers.dueAt(offersAskAt(atMinor, false));
+        if (own !== null) return own;
+        // No copy of the rules on this device: the offers as they stand, and GST on top at the bill's rate.
+        const net = Math.max(0, atMinor - billOffers.bogoMinor - discountMinor);
+        const rate = taxOnTopNow && dueMinor > billOffers.taxMinor ? billOffers.taxMinor / (dueMinor - billOffers.taxMinor) : 0;
+        return net + Math.round(net * rate);
+      }
+      return Math.max(0, atMinor - discountMinor);
+    };
+    const at = totalForDue(wantMinor, dueAt, Math.max(listMinor, wantMinor) * 2);
+    if (couponCode !== null) dropCoupon();
+    setDiscountPct(null);
+    setOverride(at !== listMinor ? at : null);
   };
   const clearBill = () => {
     if (saving) return;
@@ -2004,6 +2028,8 @@ export function PayFlow({
                   };
                 }),
                 ...(lineGst && billOffers.rulesVersion ? { rulesVersion: billOffers.rulesVersion } : {}),
+                // Security review of GRW-801 (#1) — the paper says "GST included" from this device's copy: said with the bill, for the server to judge.
+                ...(!taxOnTopNow && taxInsideOfLines(lineGst, billOffers.registered) ? { gstShown: true } : {}),
                 discountMinor: listMinor - totalMinor,
                 offers: { offMinor: totalMinor - afterOffersMinor, ...(common.couponCode ? { couponCode: common.couponCode } : {}) },
                 gst: { onTop: taxOnTopNow, taxMinor: billOffers.taxMinor, quoted: billOffers.quoted },
@@ -2118,13 +2144,18 @@ export function PayFlow({
       const receipt = offlineToken ? offlineReceipt(offlineToken, paidBy, paidMinor, result.startAt, (location ? (await copyForTill(location))?.paper : null) ?? null) : undefined;
       // Owner, 2026-12-01 — the bill's own number, asked before the till prints the same bill (see billNumberOf). An
       // offline sale has none yet, and a delivery app's guest is billed by the app.
-      const billNo = receipt || channel !== 'counter' ? null : await billNumberWithin(result.appointmentId, { issue: countedShelf }, ANSWER_LIMIT_MS);
+      const facts = receipt || channel !== 'counter' ? null : await billFactsWithin(result.appointmentId, { issue: countedShelf }, ANSWER_LIMIT_MS);
+      const billNo = facts?.number ?? null;
+      // Jira GRW-801 (AC-2) — the GST the prices hold: the bill's own document says it; a bill kept with no internet, the till's own figures.
+      // Review of GRW-801 (#1) — offline as online: only a GST-registered business's bill says it (`showsTax`).
+      const taxInside = receipt ? (taxOnTopNow ? null : taxInsideOfLines(billOffers.lineGst, billOffers.registered)) : (facts?.taxInside ?? null);
       if (receipt) printer.autoReceipt(receipt);
       else if (productsOnly && channel === 'counter') printer.autoBill(result.appointmentId);
       const here = branch.branches.find((b) => b.id === location) ?? session?.branches?.find((b) => b.id === location);
       // QA 2026-12-12 — kept as a function: a number typed on the bill after payment earns its points, and the bill is built again.
       // QA 2026-12-29 — and with its number: a bill kept on this device gets one when it is sent.
-      const billOf = (rewardsNow: VisitRewards | null | undefined, no: { tokenNo: number | null; billNo: string | null } = { tokenNo, billNo }) =>
+      // Security review of GRW-801 (#1) — a kept bill once it is saved: the GST rows the server's own document has (`showsTax`), never the copy's.
+      const billOf = (rewardsNow: VisitRewards | null | undefined, no: { tokenNo: number | null; billNo: string | null; taxInside?: TaxInside | null } = { tokenNo, billNo }) =>
         receiptRows(
         {
           businessName: session?.businessName ?? null,
@@ -2150,6 +2181,7 @@ export function PayFlow({
           totalMinor: paidMinor,
           adjustMinor: totalMinor - listMinor,
           taxMinor: taxOnTopNow ? billOffers.taxMinor : 0,
+          taxInside: no.taxInside === undefined ? taxInside : no.taxInside,
           // Owner, 2026-11-15 — "Discount (10%): −₹38" on the WhatsApp receipt when the counter gave a percentage.
           discountPct: offPct,
           /*
@@ -2184,6 +2216,8 @@ export function PayFlow({
           discount: nv.receiptDiscount,
           extra: nv.receiptExtra,
           tax: (amount) => `${t('offers.gst')}: ${amount}`,
+          beforeGst: (amount) => t('receiptBeforeGst', { amount }),
+          gstIncluded: (amount) => t('receiptGstIncluded', { amount }),
           saved: nv.receiptSaved,
           rewardsTitle: t('rewards.receiptTitle'),
           rewardRedeemed: (points, amount) => t('rewards.receiptUsed', { points, amount }),
@@ -2241,15 +2275,15 @@ export function PayFlow({
               offlineToken,
               receipt,
               // QA 2026-12-29 — sent since, by itself: the screen said "Kept on this device" for ever. Print bill is then the saved bill.
-              savedAs: (r: AnsweredSale, no: string | null): Partial<Sale> => {
+              savedAs: (r: AnsweredSale, no: string | null, inside?: TaxInside | null): Partial<Sale> => {
                 const at = r.tokenNo ?? null;
                 const goesBy = countedShelf && no ? nv.receiptBillNo(no) : (r.offlineToken ?? (at !== null ? nv.token(at) : null));
                 return {
                   appointmentId: r.appointmentId,
                   tokenNo: at,
                   offlineToken: r.offlineToken ?? undefined,
-                  bill: billOf(r.rewards, { tokenNo: at, billNo: no }),
-                  billWith: (rewards: VisitRewards) => billOf(rewards, { tokenNo: at, billNo: no }),
+                  bill: billOf(r.rewards, { tokenNo: at, billNo: no, taxInside: inside }),
+                  billWith: (rewards: VisitRewards) => billOf(rewards, { tokenNo: at, billNo: no, taxInside: inside }),
                   // Jira GRW-802 (FR-3) — a shop's bill gets its number by itself once sent; not there yet, the screen says so, and it comes.
                   // Review #7 — unless none will come by waiting (no GST details): then it says what to do.
                   summary: [summaryOf(goesBy, r.rewards?.earnedPoints ?? 0), countedShelf && !no ? t(r.billNoMissing === 'not_configured' ? 'offline.numberNeedsDetails' : 'offline.numberNotReady') : null].filter(Boolean).join(' · '),
@@ -2428,6 +2462,13 @@ export function PayFlow({
     if (!drafts) return;
     return () => saveHeldBills(drafts, []);
   }, [drafts]);
+
+  // Jira GRW-801 (FR-2) — every till is one, the desk too: its copy of the products and the money rules is made when it opens, and renewed
+  // while it is open (`KeepTillCopy`). Not before the branch is known: the first branch of several stands here until then.
+  useEffect(() => {
+    if (!location || !branch.ready) return;
+    return tillOpen(location);
+  }, [location, branch.ready]);
 
   const guestOptional = productsOnly && !counted;
   /*
@@ -2698,11 +2739,18 @@ export function PayFlow({
   useEffect(() => {
     if (!answered || !savedAs) return;
     let gone = false;
-    void billNumberWithin(answered.appointmentId, { issue: countedShelf }).then((no) => {
+    // Security review of GRW-801 (#1) — with the bill's number, the GST its own document says: Print bill is then the server's bill.
+    // Review #2 — no answer in time: the till's own GST rows stay (`undefined`), and the server's take their place when it does answer.
+    void billFactsWithin(answered.appointmentId, { issue: countedShelf }).then(({ number: no, taxInside: inside, known }) => {
       if (gone) return;
-      setSale((was) => (was?.savedAs === savedAs ? { ...was, ...savedAs(answered, no) } : was));
+      setSale((was) => (was?.savedAs === savedAs ? { ...was, ...savedAs(answered, no, known ? inside : undefined) } : was));
       onSaleCompleted?.(answered.appointmentId);
       refreshWhenFree(router);
+      if (known) return;
+      void billFactsOf(answered.appointmentId, { issue: false }).then((later) => {
+        if (gone || !later.known) return;
+        setSale((was) => (was?.appointmentId === answered.appointmentId ? { ...was, ...savedAs(answered, later.number ?? no, later.taxInside) } : was));
+      });
     });
     return () => {
       gone = true;
@@ -2913,17 +2961,20 @@ export function PayFlow({
    * required Reason. Drawn wherever the bill is ₹0, not only where the Discount button is, because a typed total gets
    * there too.
    */
-  /** Jira GRW-735 — the buy-get offers this bill takes, and the Coupon code, under the discount. */
-  const offersRows = offersHere ? (
-    <>
-      <OfferLines bogo={billOffers.bogo} />
-      {billOffers.taxOnTop && billOffers.taxMinor > 0 ? (
-        <p className="pf-tax-line">
-          <span>{t('offers.gst')}</span>
-          <strong>{money(billOffers.taxMinor)}</strong>
-        </p>
-      ) : null}
-      {fromApp || hidePayUntilGuest ? null : (
+  /*
+   * Jira GRW-735 — the buy-get offers this bill takes, the Coupon code and the GST added on top. Jira GRW-801 (UI/UX): drawn in the order the
+   * money is worked out (BR-1), on every till: the items, the offer, the discount or coupon, the points, the GST, and last the total taken.
+   */
+  const offerLinesRow = offersHere ? <OfferLines bogo={billOffers.bogo} /> : null;
+  const gstRow =
+    offersHere && billOffers.taxOnTop && billOffers.taxMinor > 0 ? (
+      <p className="pf-tax-line">
+        <span>{t('offers.gst')}</span>
+        <strong>{money(billOffers.taxMinor)}</strong>
+      </p>
+    ) : null;
+  const couponRow =
+    offersHere && !(fromApp || hidePayUntilGuest) ? (
         <CouponRow
           code={couponCode}
           coupon={couponLost ? { code: couponCode, name: couponLost, offMinor: 0 } : billOffers.coupon}
@@ -2943,9 +2994,7 @@ export function PayFlow({
             setCouponWon(null);
           }}
         />
-      )}
-    </>
-  ) : null;
+    ) : null;
   const freeBillRow = freeBill ? <FreeBillReason block={freeBlock} reason={freeReason} onReason={setFreeReason} disabled={saving !== null} /> : null;
   const discountSheet = discountOpen ? (
     <DiscountSheet
@@ -2980,6 +3029,20 @@ export function PayFlow({
         <span className="pf-how-total-off">{t('rewards.wasOff', { bill: money(totalMinor), amount: money(discountMinor) })}</span>
       ) : null}
     </p>
+  );
+
+  /** The wide till's Total, which can be typed over (owner, 2026-10-14: the pencil and the word say so). `shown`: the figure on it. */
+  const wideTotal = (shown: number) => (
+    <button type="button" className="pf-wide-total" aria-label={t('changeTotal')} onClick={() => setKeypad(rupeesText(shown))} disabled={lines.length === 0}>
+      <span className="pf-wide-total-words">
+        {t('total')}
+        <span className="pf-wide-total-edit">
+          <IconEdit />
+          {t('changeTotal')}
+        </span>
+      </span>
+      <strong className="pf-total-figure">{money(shown)}</strong>
+    </button>
   );
 
   /* ---------- ②b Let them scan ---------- */
@@ -3185,11 +3248,13 @@ export function PayFlow({
           <h1 className="pf-title">{atTable ? atTable.label : t('howTitle')}</h1>
           <span className="pf-head-gap" aria-hidden="true" />
         </header>
-        {dueLine}
+        {offerLinesRow}
         {discountRow}
+        {couponRow}
         {freeBillRow}
-        {offersRows}
         {redeemRow}
+        {gstRow}
+        {dueLine}
         {/* Owner, 2026-10-23 — a scan taken here is answered, not ignored. */}
         {scanNote ? (
           <div role="status" className="pf-error">
@@ -3903,26 +3968,11 @@ export function PayFlow({
                 noteFor={noteOnLine}
               />
             )}
-            <button
-              type="button"
-              className="pf-wide-total"
-              aria-label={t('changeTotal')}
-              onClick={() => setKeypad(rupeesText(totalMinor))}
-              disabled={lines.length === 0}
-            >
-              <span className="pf-wide-total-words">
-                {t('total')}
-                {/* Owner, 2026-10-14 — a figure alone looked like plain text; the pencil and the word say it can be typed over. */}
-                <span className="pf-wide-total-edit">
-                  <IconEdit />
-                  {t('changeTotal')}
-                </span>
-              </span>
-              <strong className="pf-total-figure">{money(totalMinor)}</strong>
-            </button>
+            {/* Jira GRW-801 (UI/UX) — in the order the money is worked out: the offer, the discount or coupon, then the points and the GST. */}
+            {offerLinesRow}
             {discountRow}
+            {couponRow}
             {freeBillRow}
-            {offersRows}
             {full ? (
               <div role="alert" className="pf-error">
                 {nv.billFull(MAX_LINES)}
@@ -3930,19 +3980,20 @@ export function PayFlow({
             ) : null}
             {errorBox()}
             {addingTo ? (
-              addButton
+              <>
+                {wideTotal(totalMinor)}
+                {addButton}
+              </>
             ) : (
               <>
             {/* Jira GRW-648 — between what the bill comes to and how it is being paid, which is what it is. */}
             {redeemRow}
-            {/* QA, 2026-12-29 — and with a coupon, an offer or GST on top: the till said "Total ₹310" over "Complete sale · ₹260". */}
-            {dueMinor !== totalMinor ? (
-              <p className="pf-wide-due">
-                {/* "To pay", not a second "Total": the bill's total is the button above it (salon QA 2026-11-07). */}
-                <span>{t('toPay')}</span>
-                <strong>{money(dueMinor)}</strong>
-              </p>
-            ) : null}
+            {gstRow}
+            {/*
+              * Jira GRW-801 (UI/UX) — last, and what is taken: with a coupon, an offer, points or GST on top too. It was "Total ₹100" over
+              * "GST ₹5" over "To pay ₹105"; the figure typed over is still the bill before them (the keypad says so when GST is added on top).
+              */}
+            {wideTotal(dueMinor)}
             {/* Owner, 2026-11-22 — how it is paid, kept in view at the panel's foot on the till (`.pf-wide-pay`, 99-pos). */}
             <div className="pf-wide-pay">
             {hidePayUntilGuest ? null : (
@@ -4061,7 +4112,7 @@ export function PayFlow({
         ) : null}
         {keypad !== null ? (
           <Keypad
-            title={keypadFor ? t(keypadFor.one ? 'desk.priceForOne' : 'desk.priceFor', { name: keypadFor.name }) : t(offersHere && billOffers.taxOnTopLast ? 'keypadTitleNoGst' : 'keypadTitle')}
+            title={keypadFor ? t(keypadFor.one ? 'desk.priceForOne' : 'desk.priceFor', { name: keypadFor.name }) : t('keypadTitle')}
             value={keypad}
             hint={keypadFor ? t('listPrice', { amount: money(keypadFor.list) }) : t('billAddsUp', { amount: money(listMinor) })}
             onChange={setKeypad}
@@ -4070,7 +4121,7 @@ export function PayFlow({
               const ok = Number.isFinite(rupees) && keypad !== '';
               if (keypadFor) {
                 if (ok) setRowPrice(keypadFor.key, Math.round(rupees * 100));
-              } else setOverride(ok && Math.round(rupees * 100) !== listMinor ? Math.round(rupees * 100) : null);
+              } else if (ok) takeTotal(Math.round(rupees * 100));
               setKeypad(null);
               setKeypadFor(null);
             }}
@@ -4440,10 +4491,10 @@ export function PayFlow({
           type="button"
           className="pf-total"
           aria-label={t('changeTotal')}
-          onClick={() => setKeypad(rupeesText(totalMinor))}
+          onClick={() => setKeypad(rupeesText(dueMinor))}
           disabled={lines.length === 0}
         >
-          <strong className="pf-total-figure">{money(taxOnTopNow ? dueMinor : totalMinor)}</strong>
+          <strong className="pf-total-figure">{money(dueMinor)}</strong>
         </button>
         {/*
           Two things stop Next, and each says which (owner, 2026-10-10). `aria-disabled` rather than `disabled`:
@@ -4525,8 +4576,8 @@ export function PayFlow({
           }}
           products={products}
           productCounts={new Map(products.map((p) => [p.id, productCountOf(p.id)]))}
-          onPickProduct={(p) => {
-            addProduct(p);
+          onPickProduct={(p, size) => {
+            addProduct(p, size);
             setMenuOpen(false);
             setSearchSeed(null);
           }}
@@ -4543,7 +4594,7 @@ export function PayFlow({
       ) : null}
       {keypad !== null ? (
         <Keypad
-          title={keypadFor ? t(keypadFor.one ? 'desk.priceForOne' : 'desk.priceFor', { name: keypadFor.name }) : t(offersHere && billOffers.taxOnTopLast ? 'keypadTitleNoGst' : 'keypadTitle')}
+          title={keypadFor ? t(keypadFor.one ? 'desk.priceForOne' : 'desk.priceFor', { name: keypadFor.name }) : t('keypadTitle')}
           value={keypad}
           hint={keypadFor ? t('listPrice', { amount: money(keypadFor.list) }) : t('billAddsUp', { amount: money(listMinor) })}
           onChange={setKeypad}
@@ -4552,7 +4603,7 @@ export function PayFlow({
             const ok = Number.isFinite(rupees) && keypad !== '';
             if (keypadFor) {
               if (ok) setRowPrice(keypadFor.key, Math.round(rupees * 100));
-            } else setOverride(ok && Math.round(rupees * 100) !== listMinor ? Math.round(rupees * 100) : null);
+            } else if (ok) takeTotal(Math.round(rupees * 100));
             setKeypad(null);
             setKeypadFor(null);
           }}

@@ -2295,7 +2295,10 @@
       "returnedBadge": "{n} returned",
       "returnProducts": "Return {product}",
       "refunded": "Refunded",
-      "freeReason": "Why it was free"
+      "freeReason": "Why it was free",
+      "gstOnTop": "GST added on top",
+      "beforeGst": "Price before GST",
+      "gstIncluded": "GST included"
     },
     "daySchedule": {
       "seeAll": "See all {count} bookings"
@@ -4411,7 +4414,9 @@
       "refusedYes": "Yes, open that bill",
       "refusedKept": "Not billed again. This sale is bill {token}. It needs help before it can be sent.",
       "gone": "Bill {token} is no longer on this phone. Look for it in Orders. If it is not there, bill this sale again."
-    }
+    },
+    "receiptBeforeGst": "Price before GST: {amount}",
+    "receiptGstIncluded": "GST included: {amount}"
   },
   "help": {
     "title": "Help",
@@ -4835,6 +4840,11 @@
       "marginNeedsCost": "Add Bought for first",
       "generateBarcode": "Generate",
       "generateBarcodeAria": "Generate a barcode for this product",
+      "sizeCodesTitle": "Barcode of each size",
+      "sizeCodeNone": "No barcode",
+      "generateSizeCodes": "Generate for {count, plural, one {# size} other {# sizes}}",
+      "generateSizeCodesAria": "Generate a barcode for each size that has none",
+      "sizeCodesMade": "{count, plural, one {# barcode made} other {# barcodes made}}. Print labels to stick them on.",
       "scanBarcode": "Scan",
       "scanReplaced": "Scanned {code}. It replaces {old} when you save.",
       "brand": "Brand",
@@ -9357,6 +9367,9 @@
       "expired_or_held": "{n} pieces were past their date, or from a batch that is on hold.",
       "clock_before_till": "The time on this bill is before this till was set up. We used the time the bill reached us: {received}.",
       "till_lost": "This bill came from a till that is marked as lost.",
+      "tax_shown_unregistered": "The till’s bill said “GST included”. By your GST settings at that time, this bill has no GST. The saved bill follows your settings.",
+      "total_differs_less": "Taken: {took}. By your prices, offers and GST at that time it is {server}. {gap} less was taken.",
+      "total_differs_more": "Taken: {took}. By your prices, offers and GST at that time it is {server}. {gap} more was taken.",
       "month_closed": "Sold in {month}. Its GST bill number {number} was given on {on}, after that month ended. Tell your accountant.",
       "month_closed_saved": "Sold in {month}, but it reached us after that month ended. Check the time with whoever took it, and tell your accountant.",
       "month_closed_year": "Sold in {month}, in a financial year that has ended. Check the time with whoever took it, and tell your accountant.",

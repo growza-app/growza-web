@@ -1,4 +1,4 @@
-import { areaUnitMinor } from '@growza-app/shared';
+import { areaUnitMinor } from './money';
 import type { Product } from './api-types';
 
 /**

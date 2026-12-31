@@ -1,4 +1,4 @@
-import type { TillMoneyRules } from '@growza-app/shared';
+import type { TillMoneyRules } from './money';
 import type { AddonGroup, Product, ProductCategory } from './api-types';
 
 /** Jira GRW-799 — the tills, as the API says them. */

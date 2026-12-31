@@ -1,4 +1,4 @@
-import { taxIncludedIn } from '@growza-app/shared';
+import { taxIncludedIn } from './money';
 
 /**
  * Jira GRW-582 — how much of a price is GST, for the line under the price field.

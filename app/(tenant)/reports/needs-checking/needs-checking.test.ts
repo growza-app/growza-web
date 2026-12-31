@@ -307,3 +307,24 @@ describe('D4 — why is it removed', () => {
     expect(words(ask('en', { online: false }))).toContain('Needs internet');
   });
 });
+
+// Security review of Jira GRW-801 — the server's own judgement of a bill a till worked out from its copy of the rules.
+describe('security review of GRW-801 — what the server makes of a till’s paper', () => {
+  it('#1 — "GST included" on the paper of a business with no GST then: said, with the bill, its till and who took it', () => {
+    const data = of([flag('tax_differs', { tookMinor: 0, serverMinor: 0, gstShown: true, registered: false })]);
+    const en = words(draw(data));
+    expect(en).toContain('The till’s bill said “GST included”. By your GST settings at that time, this bill has no GST. The saved bill follows your settings.');
+    for (const said of ['A05', 'Sunita']) expect(en).toContain(said);
+    expect(en).not.toContain('By today’s settings');
+    expect(words(draw(data, { lang: 'hi' }))).toContain('Till के बिल पर “GST शामिल” लिखा था। उस समय की आपकी GST सेटिंग से इस बिल में GST नहीं है।');
+  });
+
+  it('#2 — the total our rules make of it: what was taken, ours, and the gap either way', () => {
+    const less = of([flag('total_differs', { tookMinor: 100_000, serverMinor: 50_000, gapMinor: 50_000 })]);
+    expect(words(draw(less))).toContain('Taken: ₹1,000. By your prices, offers and GST at that time it is ₹500. ₹500 more was taken.');
+    const more = of([flag('total_differs', { tookMinor: 90_000, serverMinor: 100_000, gapMinor: -10_000 })]);
+    expect(words(draw(more))).toContain('Taken: ₹900. By your prices, offers and GST at that time it is ₹1,000. ₹100 less was taken.');
+    expect(words(draw(more, { lang: 'hi' }))).toContain('लिया गया: ₹900। उस समय की आपकी क़ीमतों, ऑफ़र और GST से ₹1,000 बनता है। ₹100 कम लिया गया।');
+    for (const said of ['A05', 'Sunita']) expect(words(draw(more))).toContain(said);
+  });
+});

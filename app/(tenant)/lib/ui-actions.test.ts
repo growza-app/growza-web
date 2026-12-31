@@ -719,9 +719,6 @@ describe('the reverse — nothing a limited role may do is left without a contro
     // screen opens only for a role whose grid has Kitchen, so the fixed desk role is not offered it.
     'POST /api/v1/kitchen/:saleId/ready': 'the kitchen screen opens only for a role whose grid has Kitchen',
     'POST /api/v1/kitchen/lines/:lineId/done': 'the kitchen screen opens only for a role whose grid has Kitchen',
-    // Jira GRW-799 — the till says what it still holds by itself (`api.tillReport`); nobody taps for it. Seen here when Jira GRW-801 moved
-    // the pin to 1.0.93.
-    'POST /api/v1/till-devices/:key/report': 'the till sends it by itself, with no control',
   };
 
   for (const [role, allowed] of [['receptionist', RECEPTIONIST_ALLOWED], ['staff', STAFF_ALLOWED]] as const) {

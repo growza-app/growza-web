@@ -57,7 +57,10 @@ describe("the vertical's nouns in Hindi", () => {
 describe('Record payment with points used', () => {
   it('says "To pay" for what is left, not a second "Total"', () => {
     const flow = read('appointments/new/PayFlow.tsx');
-    expect(flow).toMatch(/<p className="pf-wide-due">[\s\S]{0,200}t\('toPay'\)/);
+    // Jira GRW-801 (UI/UX) — the wide till has one Total, last, and it is what is taken: no "Total ₹100" over "To pay ₹105" any more. The
+    // phone's payment step still says "To pay" for what the points leave.
+    expect(flow).not.toContain('pf-wide-due');
+    expect(flow).toContain("{discountMinor > 0 ? t('toPay') : t('total')}");
     expect(en.payFlow.toPay).toBe('To pay');
     expect(hi.payFlow.toPay).toBe('देना है');
   });
