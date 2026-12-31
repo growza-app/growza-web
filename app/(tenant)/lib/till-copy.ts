@@ -192,7 +192,9 @@ export async function forgetCopy(): Promise<void> {
   renewed.clear();
   writeLocal(SIGN_IN, null);
   tellCopy();
-  await run('readwrite', empty).catch(() => undefined);
+  await run('readwrite', empty)
+    .then(() => writeLocal(OPEN_KEPT, null))
+    .catch(() => undefined);
 }
 /** The same, by a page whose session is over: a renewal still on its way must not put it back. */
 export async function endCopy(): Promise<void> {
@@ -245,8 +247,14 @@ async function write(login: TillLogin, copy: BranchCopy | null, before: string |
     if (over || readLocal(SIGN_IN) !== before) return null;
     const had = await done<LoginRow | undefined>(store('login').get('now'));
     const same = had !== undefined && had.signIn === before && whose(had) === whose(login);
-    if (!same) await empty(store);
     const id = same ? had.signIn : crypto.randomUUID();
+    if (!same) {
+      // Code review — the held bills kept with no copy (`OPEN`), and every mark of a bill taken off hold, go over to the new sign-in:
+      // emptied, a bill only a closed tab had was lost, and a tab still showing one resumed elsewhere could put it back.
+      const moved = (await done<HeldRow[]>(store('heldBills').getAll())).filter((r) => r.signIn === OPEN || r.gone !== undefined);
+      await empty(store);
+      for (const r of moved) await done(store('heldBills').put({ ...r, signIn: id } satisfies HeldRow));
+    }
     const newest = copy?.at ?? (same ? had.newest : undefined);
     await done(store('login').put({ ...login, id: 'now', signIn: id, ...(newest ? { newest } : {}) } satisfies LoginRow));
     if (copy) await done(store('packs').put(copy));
@@ -459,6 +467,9 @@ export function expiredOnDay(products: readonly Product[], day: string): Product
  * (`endCopy`), and nothing is written after it (`over`).
  */
 const OPEN = 'open';
+/** Code review — a bill was kept under `OPEN` on this device: a page of a session that ended (`ForgetTillCopy`) empties the store for it. */
+const OPEN_KEPT = 'growza.till.held.open';
+export const keptOpenHeld = (): boolean => readLocal(OPEN_KEPT) !== null;
 interface HeldRow {
   id: string;
   key: string;
@@ -492,6 +503,7 @@ export async function keepHeldBill(key: string, bill: { id: string; heldAt: numb
     const had = rows.find((r) => r.id === bill.id);
     if (had?.gone !== undefined || rows.filter((r) => r.key === key && r.bill !== undefined && r.id !== bill.id).length >= HELD_BILLS_MAX) return;
     await done(store('heldBills').put({ id: bill.id, key, signIn, heldAt: bill.heldAt, bill } satisfies HeldRow));
+    if (signIn === OPEN) writeLocal(OPEN_KEPT, '1');
   }).catch(() => undefined);
 }
 /** A bill taken off hold here (discarded, or resumed): its mark stays, so no other tab brings it back. */

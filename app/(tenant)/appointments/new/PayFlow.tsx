@@ -1651,14 +1651,14 @@ export function PayFlow({
       park();
     };
   }, []);
-  /** False when nothing was held: the bill stays on the till. */
-  const holdBill = (): boolean => {
-    if (saving || lines.length === 0) return false;
+  /** `full`: refused at 20, said in words, and the bill stays on the till; `no`: nothing to hold now (a send on its way, no lines). */
+  const holdBill = (): 'held' | 'full' | 'no' => {
+    if (saving || lines.length === 0) return 'no';
     // Blind QA (F2) — 20 at most: a 21st was taken, and the oldest fell off the end of the list without a word.
     if (heldBills.length >= HELD_BILLS_MAX) {
       felt(BUZZ.tooMany);
       setError(t('desk.heldFull', { max: HELD_BILLS_MAX }));
-      return false;
+      return 'full';
     }
     setHeldBills((prev) => [heldNow(), ...prev]);
     setAttemptKey(newAttemptKey());
@@ -1674,7 +1674,7 @@ export function PayFlow({
     clearSplit();
     setMissing(null);
     setError(null);
-    return true;
+    return 'held';
   };
   /** The bill on the till that came from Hold, by its key: answered as saved before, it is not the sale of whoever stands here now. */
   const resumedKey = useRef<string | null>(null);
@@ -2864,8 +2864,9 @@ export function PayFlow({
     }
     // Jira GRW-800 (FR-6) — with no internet the other page cannot come: asked first, and then the rest of this.
     if (step === 'what' && asked !== true) return leaveTill(() => leave(true));
-    // Blind QA (F2) — Hold full: the bill stays, and so does the till, with the words why.
-    if (productsOnly && !addingTo && step === 'what' && lines.length > 0 && !holdBill()) return;
+    // Blind QA (F2) — Hold full: the bill stays, and so does the till, with the words why. Code review — only then: while a send is on its
+    // way Back leaves as before, and the bill is held as the page goes (`parkLost`).
+    if (productsOnly && !addingTo && step === 'what' && lines.length > 0 && holdBill() === 'full') return;
     if (backTo) {
       router.push(backTo);
       return;

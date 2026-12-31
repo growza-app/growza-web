@@ -240,8 +240,10 @@ describe('blind QA 2027-01-01 — GRW-804 round 3', () => {
   });
 
   it('F2 — a 21st bill is not held: the till says so in words, and leaving keeps the bill', () => {
-    expect(fn('holdBill')).toMatch(/if \(heldBills\.length >= HELD_BILLS_MAX\) \{\s*felt\(BUZZ\.tooMany\);\s*setError\(t\('desk\.heldFull', \{ max: HELD_BILLS_MAX \}\)\);\s*return false;/);
-    expect(fn('leave')).toContain("lines.length > 0 && !holdBill()) return;");
+    expect(fn('holdBill')).toMatch(/if \(heldBills\.length >= HELD_BILLS_MAX\) \{\s*felt\(BUZZ\.tooMany\);\s*setError\(t\('desk\.heldFull', \{ max: HELD_BILLS_MAX \}\)\);\s*return 'full';/);
+    // Code review — only the 20 limit keeps the till: while a send is on its way Back leaves as before (the page holds the bill as it goes).
+    expect(fn('leave')).toContain("lines.length > 0 && holdBill() === 'full') return;");
+    expect(fn('holdBill')).toMatch(/if \(saving \|\| lines\.length === 0\) return 'no';/);
     const t = createTranslator({ locale: 'en', messages: en, namespace: 'payFlow.desk' });
     expect(t('heldFull', { max: 20 })).toBe('You can hold 20 bills at most. Finish or remove one first.');
     expect(createTranslator({ locale: 'hi', messages: hi, namespace: 'payFlow.desk' })('heldFull', { max: 20 })).toContain('20');
@@ -263,6 +265,10 @@ describe('blind QA 2027-01-01 — GRW-804 round 3', () => {
     expect(fn('addSaying')).toContain("if (did !== 'refused' || offlineNow || full || !counted) return;");
     expect(flow).toContain('onMoreProduct={addSaying}');
     expect(createTranslator({ locale: 'en', messages: en, namespace: 'payFlow.desk' })('noneLeftOf', { name: 'Team Cap' })).toBe('None left of Team Cap.');
+  });
+
+  it('code review 2 — a page of a session that ended empties the till store when held bills were kept with no copy', () => {
+    expect(read('../components/KeepTillCopy.tsx')).toContain('if (hasCopy() || madeDeviceKey() || keptOpenHeld()) void endCopy();');
   });
 
   it('every new word is in English and in Hindi', () => {

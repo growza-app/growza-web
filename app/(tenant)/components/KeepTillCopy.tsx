@@ -7,7 +7,7 @@ import { madeDeviceKey, watch } from '../lib/offline-bills';
 import { whenNoBill } from '../lib/open-bill';
 import { PRODUCTS_CHANGED_EVENT } from '../lib/products-changed';
 import { sendOwedSignOut, signOutOwed } from '../lib/sign-out-owed';
-import { askedTills, copyIsDue, endCopy, forgetCopy, hasCopy, isStale, markStale, onTillOpened, openTills, renewCopy, type TillLogin } from '../lib/till-copy';
+import { askedTills, copyIsDue, endCopy, forgetCopy, hasCopy, isStale, keptOpenHeld, markStale, onTillOpened, openTills, renewCopy, type TillLogin } from '../lib/till-copy';
 import { tillLetter } from '../lib/till-report';
 import { useMayBill, useSession } from './SessionProvider';
 
@@ -126,7 +126,8 @@ export function KeepTillCopy({ login }: { login?: Omit<TillLogin, 'session'> }) 
 /** BR-1 — a page only somebody signed out, refused or suspended is shown: what the till kept of the last sign-in goes, and a sign-out the server has not heard of is sent. */
 export function ForgetTillCopy() {
   useEffect(() => {
-    if (hasCopy() || madeDeviceKey()) void endCopy();
+    // Code review — and held bills kept with no copy (names, numbers): a session that expired or was suspended leaves none either.
+    if (hasCopy() || madeDeviceKey() || keptOpenHeld()) void endCopy();
     dropDrafts(null);
     const send = () => void sendOwedSignOut();
     send();

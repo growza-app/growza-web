@@ -475,11 +475,51 @@ describe('Jira GRW-804 (review C3, S5) — the bills on hold, beside the copy', 
       expect((await a.heldKept<{ id: string }>(OPEN_KEY))?.bills).toEqual([]);
     });
 
-    it('rows kept with no copy are not read by a sign-in that has one', async () => {
+    it('code review 1 — a first copy takes over the bills held before it, and the marks of bills taken off hold', async () => {
       const a = await page();
-      await a.keepHeldBill(KEY, held('before'));
+      await a.keepHeldBill(KEY, held('before', Date.now() - 2_000));
+      await a.keepHeldBill(KEY, held('taken', Date.now() - 1_000));
+      expect(await a.claimHeldBill('taken')).toBe('claimed');
       const { b } = await twoTabs();
-      expect((await b.heldKept<{ id: string }>(KEY))?.bills).toEqual([]);
+      const kept = await b.heldKept<{ id: string }>(KEY);
+      // A bill only a closed tab had is still there for the new tab.
+      expect(kept?.bills.map((x) => x.id)).toEqual(['before']);
+      // One resumed before the copy stays taken: a tab still showing it cannot resume it, or put it back.
+      expect([...kept!.gone]).toEqual(['taken']);
+      expect(await b.claimHeldBill('taken')).toBe('gone');
+      await b.keepHeldBill(KEY, held('taken'));
+      expect((await b.heldKept<{ id: string }>(KEY))?.bills.map((x) => x.id)).toEqual(['before']);
+      const signIn = device.storage.getItem('growza.till.copy');
+      expect(device.idb.rows<{ signIn: string }>('heldBills', DB).every((r) => r.signIn === signIn)).toBe(true);
+    });
+
+    it('code review 1 — the copy of another person: their held bills go, the marks stay', async () => {
+      const { a } = await twoTabs();
+      await a.keepHeldBill(KEY, held('asha-bill'));
+      await a.keepHeldBill(KEY, held('asha-taken'));
+      await a.dropHeldBill(KEY, 'asha-taken');
+      const c = await page();
+      tillPack.mockResolvedValueOnce(pack([BAT], { of: { user: 'ravi', tenant: 'biz', branch: 'mg' } }));
+      expect(await c.renewCopy('mg', login({ userId: 'ravi', phone: '+919800000002' }))).toBe('kept');
+      const rows = device.idb.rows<{ id: string; bill?: unknown; gone?: number }>('heldBills', DB);
+      expect(rows.map((r) => r.id)).toEqual(['asha-taken']);
+      expect(rows[0]!.bill).toBeUndefined();
+    });
+
+    it('code review 2 — a bill kept with no copy is known to the sign-in page, and signing out forgets it', async () => {
+      const a = await page();
+      expect(a.keptOpenHeld()).toBe(false);
+      await a.keepHeldBill(OPEN_KEY, held('h1'));
+      expect(a.keptOpenHeld()).toBe(true);
+      await a.endCopy();
+      expect(a.keptOpenHeld()).toBe(false);
+      expect(device.idb.rows('heldBills', DB)).toEqual([]);
+    });
+
+    it('code review 2 — a bill held under a copy sets no such mark: the copy is what the sign-in page looks for', async () => {
+      const { a } = await twoTabs();
+      await a.keepHeldBill(KEY, held('c1'));
+      expect(a.keptOpenHeld()).toBe(false);
     });
   });
 });
