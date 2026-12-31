@@ -30,6 +30,7 @@ import { useNewVisitCopy } from '../lib/use-copy';
 import { IconPrint } from './icons';
 import { MenuKebab } from '../products/MenuKebab';
 import { asPrinted, rememberPrinted, surePrinted } from '../lib/offline-receipt';
+import { afterPrint } from '../lib/print/after-print';
 
 /**
  * Jira GRW-713 — the till's printer: the KOT for the kitchen, the bill for the guest.
@@ -207,25 +208,30 @@ export function useTicketPrinter() {
               missed.push(j);
             }
           }
-          if (missed.length > 0) {
-            const names = [...new Set(missed.map((j) => j.station!))];
-            setStatus({
-              state: 'failed',
-              message: names.length === 1 ? t('stationFailed', { station: names[0]! }) : t('stationsFailed', { stations: names.join(', ') }),
-              retry: () => void attempt(missed),
-              again: true,
-            });
-            return;
-          }
-          if (unsure.length > 0) {
+          const next = afterPrint(unsure, missed);
+          const names = [...new Set(missed.map((j) => j.station!))];
+          const slipsFailed = names.length === 1 ? t('stationFailed', { station: names[0]! }) : t('stationsFailed', { stations: names.join(', ') });
+          const sayMissed = () => setStatus({ state: 'failed', message: slipsFailed, retry: () => void attempt(missed), again: true });
+          if (next.ask) {
             setStatus({
               state: 'ask',
               yes: () => {
                 for (const j of unsure) j.printed?.();
-                setStatus({ state: 'done' });
+                if (next.afterYes === 'missed') sayMissed();
+                else setStatus({ state: 'done' });
               },
-              no: () => setStatus({ state: 'failed', message: t('notPrinted'), retry: () => void attempt(only), again: true }),
+              no: () =>
+                setStatus({
+                  state: 'failed',
+                  message: missed.length > 0 ? `${t('notPrinted')} ${slipsFailed}` : t('notPrinted'),
+                  retry: () => void attempt(next.retryOnNo),
+                  again: true,
+                }),
             });
+            return;
+          }
+          if (missed.length > 0) {
+            sayMissed();
             return;
           }
           setStatus({ state: 'done' });

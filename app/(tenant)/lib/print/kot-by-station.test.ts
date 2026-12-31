@@ -116,8 +116,9 @@ describe('AC-02 — a station printer is not reachable', () => {
   it('the other slips still print, and the line names the one that did not: "Bar slip did not print" — Print again', () => {
     expect(printer).toContain('if (!j.station) throw e;');
     expect(printer).toContain('missed.push(j);');
-    expect(printer).toContain("message: names.length === 1 ? t('stationFailed', { station: names[0]! }) : t('stationsFailed', { stations: names.join(', ') }),");
-    expect(printer).toContain('retry: () => void attempt(missed),');
+    // GRW-802 — the words are kept once, and said after the till has asked about a receipt the dialog put out (after-print.ts).
+    expect(printer).toContain("const slipsFailed = names.length === 1 ? t('stationFailed', { station: names[0]! }) : t('stationsFailed', { stations: names.join(', ') });");
+    expect(printer).toContain("setStatus({ state: 'failed', message: slipsFailed, retry: () => void attempt(missed), again: true })");
     expect(printer).toContain("{s.again ? t('printAgain') : t('retry')}");
     expect(en.print.stationFailed.replace('{station}', 'Bar')).toBe('Bar slip did not print');
     expect(en.print.printAgain).toBe('Print again');
