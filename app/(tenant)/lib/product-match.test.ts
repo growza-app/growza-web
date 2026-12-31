@@ -65,7 +65,8 @@ describe('productMatchable — the same search on every shelf screen', () => {
   it('the Products screen, the desk till and the phone till all use it', () => {
     const here = (f: string) => readFileSync(resolve(__dirname, f), 'utf8');
     for (const f of ['../products/ProductsList.tsx', '../appointments/new/DeskServiceGrid.tsx', '../components/ServiceSheet.tsx']) {
-      expect(here(f), f).toMatch(/matchItems\(pool\.map\(productMatchable\), q\)/);
+      // Owner, 2026-12-31 — Stock adds its sizes' codes to what productMatchable gives (the till's list carries them already).
+      expect(here(f), f).toMatch(/matchItems\(pool\.map\(productMatchable\)(\.map\(withSizeCodes\))?, q\)/);
     }
   });
 });

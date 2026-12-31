@@ -7,7 +7,7 @@ import Link from '../../shared/AppLink';
 import { useRouter } from 'next/navigation';
 import { api, ApiError, formatMoney } from '../lib/api';
 import { firstShelfOfLoad, takeSheet } from './shelf-fresh';
-import type { ExpiryFilter, MenuImportResult, Product, ProductCategory, ProductImportResult, ProductSizes } from '../lib/api-types';
+import type { ExpiryFilter, MenuImportResult, Product, ProductCategory, ProductImportResult, ProductSizes, ShelfSize } from '../lib/api-types';
 import { ExpiringBatches } from './ExpiringBatches';
 import { PageHeader } from '../components/PageHeader';
 import { WriteOnly } from '../components/WriteOnly';
@@ -26,7 +26,7 @@ import { menuShareText } from './menu-share';
 import { sharePhone } from '@growza-app/shared';
 import { DateTime } from 'luxon';
 import { productShareItem } from '../lib/share-on-whatsapp';
-import { matchItems } from '../lib/service-match';
+import { matchItems, type Matchable } from '../lib/service-match';
 import { productMatchable } from '../lib/product-match';
 import { ProductSheet } from './ProductSheet';
 import { ImportProducts } from './ImportProducts';
@@ -148,6 +148,12 @@ export function filterShelf(
   filter: ShelfFilter,
   search: string,
   category: string | readonly string[] = ALL_CATEGORIES,
+  /**
+   * Owner, 2026-12-31 — the codes of each product's sizes (product id → its sizes' barcodes and SKUs). The shelf's own
+   * list carries only the product's codes, so a size's label scanned on Stock found nothing ("Nothing on the shelf is
+   * called 2900000000056") while the till found it. With these, a size's code finds its product here too.
+   */
+  sizeCodes?: ReadonlyMap<string, readonly string[]>,
 ): Product[] {
   const pool = rows.filter((p) => {
     if (!matchesCategories(p, category)) return false;
@@ -160,7 +166,26 @@ export function filterShelf(
     return true;
   });
   const q = search.trim();
-  return q.length >= 2 ? matchItems(pool.map(productMatchable), q) : pool;
+  if (q.length < 2) return pool;
+  const withSizeCodes = (m: Matchable<Product>): Matchable<Product> => {
+    const more = sizeCodes?.get(m.item.id);
+    return more && more.length > 0 ? { ...m, codes: [...(m.codes ?? []), ...more] } : m;
+  };
+  return matchItems(pool.map(productMatchable).map(withSizeCodes), q);
+}
+
+/** Each product's live, active sizes' codes, from the branch's size list (`GET /api/v1/products/import/sizes`). */
+export function sizeCodesByProduct(sizes: readonly ShelfSize[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const s of sizes) {
+    if (!s.active) continue;
+    const codes = [s.barcode, s.sku].filter((c): c is string => typeof c === 'string' && c.trim() !== '');
+    if (codes.length === 0) continue;
+    const list = out.get(s.productId);
+    if (list) list.push(...codes);
+    else out.set(s.productId, codes);
+  }
+  return out;
 }
 
 const statusRank = (p: Pick<Product, 'stock' | 'lowStockAt' | 'active'>): number => {
@@ -454,8 +479,32 @@ export function ProductsList({
       gone = true;
     };
   }, [mayValueAtCost, branchId, rows]);
+  /*
+   * Owner, 2026-12-31 — a size's barcode scanned or typed on Stock: the sizes' codes are read when the screen opens (so
+   * the first scan finds its product at once, not after a round trip that shows "Nothing on the shelf"), and again each
+   * time a search starts, so codes made on Print labels or by Generate barcode a moment ago are found. The codes already
+   * read stay until the new ones come. Only on a shop's Stock that has sizes.
+   */
+  const [sizeCodes, setSizeCodes] = useState<ReadonlyMap<string, readonly string[]> | undefined>(undefined);
+  const searching = search.trim().length >= 2;
+  const anySized = useMemo(() => rows.some(hasSizes), [rows]);
+  useEffect(() => {
+    if (!counted || !anySized) return;
+    let live = true;
+    api.importSizes(branchId).then(
+      (sizes) => {
+        if (live) setSizeCodes(sizeCodesByProduct(sizes));
+      },
+      () => {
+        // The product's own codes and names still search; only a size's code is not found.
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [counted, searching, anySized, branchId]);
   const shown = useMemo(() => {
-    const all = filterShelf(rows, filter, search, selectedCategories);
+    const all = filterShelf(rows, filter, search, selectedCategories, sizeCodes);
     const found =
       !counted && menuTab === 'noRecipe'
         ? all.filter((p) => needsRecipe(p, recipes))
@@ -463,7 +512,7 @@ export function ProductsList({
           ? all.filter((p) => lacksCost(p, recipes))
           : all;
     return searchKeepsBestFirst(search, sort, sortDir) ? found : sortShelf(found, sort, sortDir);
-  }, [rows, filter, search, selectedCategories, sort, sortDir, counted, menuTab, recipes]);
+  }, [rows, filter, search, selectedCategories, sizeCodes, sort, sortDir, counted, menuTab, recipes]);
   // The Menu's table reads section by section, so its pages are slices of the grouped order (the sort holds inside a section).
   // The laptop's table and the phone's rows (owner, 2026-11-21) both read section by section; the laptop's Cards view does not.
   const groupedTable = !counted && (desk === true ? menuView === 'table' : true);
