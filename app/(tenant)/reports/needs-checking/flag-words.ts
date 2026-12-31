@@ -2,7 +2,7 @@ import type { FlagToCheck } from '../../lib/api-types';
 
 /** What a flag says, as a message and its figures. Plain, so it is tested without a screen. */
 export interface FlagWords {
-  key: 'item_removed' | 'item_removed_other' | 'item_size_removed' | 'item_no_size' | 'item_off_sale' | 'item_other_branch' | 'item_addon' | 'items_changed' | 'tax_in_price' | 'offer_unknown' | 'offer_moved' | 'price_differs' | 'tax_differs' | 'offer_ended' | 'offer_ended_none' | 'coupon_over_limit' | 'large_amount' | 'large_amount_confirmed' | 'branch_closed' | 'free_bill' | 'late' | 'late_counted' | 'clock_wrong' | 'clock_before_till' | 'customer_missing' | 'short_stock' | 'expired_sold' | 'expired_held' | 'expired_or_held' | 'till_lost' | 'unknown';
+  key: 'item_removed' | 'item_removed_other' | 'item_size_removed' | 'item_no_size' | 'item_off_sale' | 'item_other_branch' | 'item_addon' | 'items_changed' | 'tax_in_price' | 'offer_unknown' | 'offer_moved' | 'price_differs' | 'tax_differs' | 'offer_ended' | 'offer_ended_none' | 'coupon_over_limit' | 'large_amount' | 'large_amount_confirmed' | 'branch_closed' | 'free_bill' | 'late' | 'late_counted' | 'clock_wrong' | 'clock_before_till' | 'customer_missing' | 'short_stock' | 'expired_sold' | 'expired_held' | 'expired_or_held' | 'till_lost' | 'month_closed' | 'unknown';
   values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
@@ -15,7 +15,13 @@ const list = (v: unknown): Array<Record<string, unknown>> => (Array.isArray(v) ?
 const ITEM: Record<string, FlagWords['key']> = { size_removed: 'item_size_removed', no_size: 'item_no_size', off_sale: 'item_off_sale', other_branch: 'item_other_branch', addon: 'item_addon' };
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say: { money: (minor: number) => string; when: (iso: string) => string }): FlagWords {
+export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say: {
+  money: (minor: number) => string;
+  when: (iso: string) => string;
+  /** Jira GRW-802 — "March 2026" from "2026-03", and "1 Apr 2026" from "2026-04-01". Absent: as the flag has them. */
+  month?: (yearMonth: string) => string;
+  day?: (isoDate: string) => string;
+}): FlagWords {
   const money = (v: unknown) => say.money(Number(v) || 0);
   const names = list(d.items).map((i) => text(i.name)).filter(Boolean);
   const pieces = (of: 'qty' | 'held') => list(d.items).reduce((n, i) => n + (Number(i[of]) || 0), 0);
@@ -53,6 +59,9 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
     case 'customer_missing':
     case 'till_lost':
       return { key: code, names: [] };
+    case 'month_closed':
+      // Jira GRW-802 (BR-4) — numbered after the month it was sold in had ended: the accountant files it with that month.
+      return { key: code, names: [], values: { month: say.month?.(text(d.soldMonth)) ?? text(d.soldMonth), on: say.day?.(text(d.numberedOn)) ?? text(d.numberedOn), number: text(d.number) } };
     case 'free_bill':
       return { key: code, names: [], values: { list: money(d.listMinor) } };
     case 'clock_wrong':
