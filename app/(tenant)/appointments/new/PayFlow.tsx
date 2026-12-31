@@ -4503,8 +4503,8 @@ export function PayFlow({
           }}
           products={products}
           productCounts={new Map(products.map((p) => [p.id, productCountOf(p.id)]))}
-          onPickProduct={(p) => {
-            addProduct(p);
+          onPickProduct={(p, size) => {
+            addProduct(p, size);
             setMenuOpen(false);
             setSearchSeed(null);
           }}
