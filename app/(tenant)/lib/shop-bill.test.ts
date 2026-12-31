@@ -126,8 +126,8 @@ describe('the till asks for the number before it prints the same bill', () => {
   const pay = readFileSync(new URL('../appointments/new/PayFlow.tsx', import.meta.url), 'utf8');
   const pos = readFileSync(new URL('../pos/PosClient.tsx', import.meta.url), 'utf8');
   it('on the pay screen and in the queue', () => {
-    expect(pay.indexOf('await billNumberWithin(result.appointmentId, { issue: countedShelf }, ANSWER_LIMIT_MS)')).toBeGreaterThan(-1);
-    expect(pay.indexOf('await billNumberWithin(result.appointmentId, { issue: countedShelf }, ANSWER_LIMIT_MS)')).toBeLessThan(pay.indexOf('printer.autoBill(result.appointmentId)'));
+    expect(pay.indexOf('await billFactsWithin(result.appointmentId, { issue: countedShelf }, ANSWER_LIMIT_MS)')).toBeGreaterThan(-1);
+    expect(pay.indexOf('await billFactsWithin(result.appointmentId, { issue: countedShelf }, ANSWER_LIMIT_MS)')).toBeLessThan(pay.indexOf('printer.autoBill(result.appointmentId)'));
     expect(pos.indexOf('await billNumberWithin(tk.id, { issue: countedShelf }, ANSWER_LIMIT_MS)')).toBeGreaterThan(-1);
     expect(pos.indexOf('await billNumberWithin(tk.id, { issue: countedShelf }, ANSWER_LIMIT_MS)')).toBeLessThan(pos.indexOf('printer.autoBill(tk.id)'));
   });
@@ -152,14 +152,14 @@ describe('the WhatsApp bill never sets a printed bill aside (restaurant suite, s
   it('reads the number a bill already has before it issues one', () => {
     expect(src.indexOf('api.documentPreview(visitKey)')).toBeGreaterThan(-1);
     expect(src.indexOf('api.documentPreview(visitKey)')).toBeLessThan(src.indexOf('api.issueDocument(visitKey)'));
-    expect(src).toContain('if (existing.issued?.number) return existing.issued.number;');
+    expect(src).toContain('if (existing.issued?.number) return { number: existing.issued.number, taxInside };');
   });
 });
 
 describe('a kitchen keeps its returns as they were', () => {
   const src = readFileSync(new URL('./bill-number.ts', import.meta.url), 'utf8');
   it('issues a number only where stock is counted; elsewhere it names one only a printed bill already has', () => {
-    expect(src).toMatch(/if \(existing\.issued\?\.number\) return existing\.issued\.number;\s*\/\/[\s\S]*?if \(!opts\.issue\) return null;/);
+    expect(src).toMatch(/if \(existing\.issued\?\.number\) return \{ number: existing\.issued\.number, taxInside \};\s*\/\/[\s\S]*?if \(!opts\.issue\) return \{ number: null, taxInside \};/);
     for (const file of ['../appointments/new/PayFlow.tsx', '../pos/PosClient.tsx']) {
       expect(readFileSync(new URL(file, import.meta.url), 'utf8'), file).toContain('const countedShelf = billGoesByNumber(areas);');
     }

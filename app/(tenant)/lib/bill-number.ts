@@ -34,17 +34,42 @@ export function tokenOnBill<T>(byNumber: boolean, billNo: string | null | undefi
  * number rather than race it to the counter.
  */
 export async function billNumberOf(visitKey: string, opts: { issue: boolean }): Promise<string | null> {
+  return (await billFactsOf(visitKey, opts)).number;
+}
+
+/** Jira GRW-801 (AC-2) — the GST a bill's prices hold: ₹1,180 at 18% is ₹1,000 before GST and ₹180 of it. */
+export interface TaxInside {
+  taxableMinor: number;
+  taxMinor: number;
+}
+/** From what the bill's document would say: only where GST is collected, in the prices, and there is some. */
+export function taxInsideOf(preview: Awaited<ReturnType<typeof api.documentPreview>>): TaxInside | null {
+  if (!preview.showsTax || !preview.pricesIncludeTax || !preview.totals) return null;
+  const { taxableMinor, cgstMinor, sgstMinor, igstMinor } = preview.totals;
+  const taxMinor = cgstMinor + sgstMinor + igstMinor;
+  return taxMinor > 0 ? { taxableMinor, taxMinor } : null;
+}
+/** The till's own figures for a bill kept with no internet: each line's GST as it worked it out, inside the prices. */
+export function taxInsideOfLines(lines: ReadonlyArray<{ taxableMinor: number; taxMinor: number }> | undefined): TaxInside | null {
+  const taxMinor = (lines ?? []).reduce((n, l) => n + l.taxMinor, 0);
+  return taxMinor > 0 ? { taxableMinor: lines!.reduce((n, l) => n + l.taxableMinor, 0), taxMinor } : null;
+}
+
+/** `billNumberOf`, and the GST the bill's prices hold, from the one question. Neither is ever a reason not to send the bill. */
+export async function billFactsOf(visitKey: string, opts: { issue: boolean }): Promise<{ number: string | null; taxInside: TaxInside | null }> {
+  let taxInside: TaxInside | null = null;
   try {
     const existing = await api.documentPreview(visitKey);
-    if (existing.issued?.number) return existing.issued.number;
+    taxInside = taxInsideOf(existing);
+    if (existing.issued?.number) return { number: existing.issued.number, taxInside };
     // Only a shop issues one here — stock counted, no bookings (owner, 2026-12-01: "no regression on the restaurant").
     // A bill with a document makes every return ask the desk to acknowledge it, and takes the next number in the
     // series: a kitchen and a salon keep both as they were, and show a number only for a bill they printed.
-    if (!opts.issue) return null;
+    if (!opts.issue) return { number: null, taxInside };
     const doc = await api.issueDocument(visitKey);
-    return doc.number || null;
+    return { number: doc.number || null, taxInside };
   } catch {
-    return null;
+    return { number: null, taxInside };
   }
 }
 
@@ -55,12 +80,16 @@ export async function billNumberOf(visitKey: string, opts: { issue: boolean }): 
  * in flight finishes on the server, so the number is there for the printed bill and for a return.
  */
 export async function billNumberWithin(visitKey: string, opts: { issue: boolean }, ms = 4000): Promise<string | null> {
+  return (await billFactsWithin(visitKey, opts, ms)).number;
+}
+/** `billFactsOf`, waited for no longer than `ms`: after it, the bill goes with neither. */
+export async function billFactsWithin(visitKey: string, opts: { issue: boolean }, ms = 4000): Promise<{ number: string | null; taxInside: TaxInside | null }> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), ms);
+  const late = new Promise<{ number: null; taxInside: null }>((resolve) => {
+    timer = setTimeout(() => resolve({ number: null, taxInside: null }), ms);
   });
   try {
-    return await Promise.race([billNumberOf(visitKey, opts), late]);
+    return await Promise.race([billFactsOf(visitKey, opts), late]);
   } finally {
     clearTimeout(timer);
   }

@@ -99,7 +99,8 @@ describe('every till has the button (owner: every business)', () => {
 
   it('under the wide till’s total and on the phone’s payment step', () => {
     expect(payFlow.match(/\{discountRow\}/g)?.length).toBe(2);
-    expect(payFlow).toContain('{dueLine}\n        {discountRow}');
+    // Jira GRW-801 (UI/UX) — after the offer, before the coupon: the order the money is worked out in.
+    expect(payFlow).toContain('{offerLinesRow}\n        {discountRow}\n        {couponRow}');
   });
 
   it('is not tied to a business type', () => {

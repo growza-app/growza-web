@@ -2295,7 +2295,10 @@
       "returnedBadge": "{n} वापस",
       "returnProducts": "{product} वापस लें",
       "refunded": "वापस किए",
-      "freeReason": "मुफ़्त क्यों दिया"
+      "freeReason": "मुफ़्त क्यों दिया",
+      "gstOnTop": "ऊपर से जोड़ा गया GST",
+      "beforeGst": "GST से पहले क़ीमत",
+      "gstIncluded": "GST शामिल"
     },
     "daySchedule": {
       "seeAll": "सभी {count} बुकिंग देखें"
@@ -4406,7 +4409,9 @@
       "refusedYes": "हाँ, वह बिल खोलें",
       "refusedKept": "फिर से बिल नहीं बना। इस बिक्री का बिल {token} है। उसे ठीक किए बिना नहीं भेजा जा सकता।",
       "gone": "बिल {token} अब इस फ़ोन पर नहीं है। इसे ऑर्डर में देखें। वहाँ न मिले, तो इस बिक्री का बिल फिर से बनाएँ।"
-    }
+    },
+    "receiptBeforeGst": "GST से पहले क़ीमत: {amount}",
+    "receiptGstIncluded": "GST शामिल: {amount}"
   },
   "help": {
     "title": "मदद",

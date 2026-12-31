@@ -292,7 +292,10 @@ describe('the till uses the rule everywhere a row is priced or grows', () => {
   });
 
   it('what is to pay is said once a coupon, an offer, points or GST moves it off the total (QA, 2026-12-29)', () => {
-    expect(flow).toMatch(/\{dueMinor !== totalMinor \? \(\s+<p className="pf-wide-due">/);
+    // Jira GRW-801 (UI/UX) — as the Total, last, after the points and the GST: what is taken. It was "Total ₹100", "GST ₹5", "To pay ₹105".
+    expect(flow).toMatch(/\{redeemRow\}\n\s+\{gstRow\}\n[\s\S]{0,400}?\{wideTotal\(dueMinor\)\}/);
+    expect(flow).toMatch(/\{redeemRow\}\n\s+\{gstRow\}\n\s+\{dueLine\}/);
+    expect(flow).not.toContain('pf-wide-due');
   });
 
   it('every way a piece goes on a row joins it at the row\'s typed price: a service, a product, a size, a dish with choices', () => {

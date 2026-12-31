@@ -2295,7 +2295,10 @@
       "returnedBadge": "{n} returned",
       "returnProducts": "Return {product}",
       "refunded": "Refunded",
-      "freeReason": "Why it was free"
+      "freeReason": "Why it was free",
+      "gstOnTop": "GST added on top",
+      "beforeGst": "Price before GST",
+      "gstIncluded": "GST included"
     },
     "daySchedule": {
       "seeAll": "See all {count} bookings"
@@ -4406,7 +4409,9 @@
       "refusedYes": "Yes, open that bill",
       "refusedKept": "Not billed again. This sale is bill {token}. It needs help before it can be sent.",
       "gone": "Bill {token} is no longer on this phone. Look for it in Orders. If it is not there, bill this sale again."
-    }
+    },
+    "receiptBeforeGst": "Price before GST: {amount}",
+    "receiptGstIncluded": "GST included: {amount}"
   },
   "help": {
     "title": "Help",
