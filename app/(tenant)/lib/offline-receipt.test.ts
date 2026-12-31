@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { asPrinted, gstAdjustments, gstByRate, receiptHeadOf, receiptItems } from './offline-receipt';
+import { asPrinted, rememberPrinted, gstAdjustments, gstByRate, receiptHeadOf, receiptItems } from './offline-receipt';
 import { billTicket, type BillCopy, type BillData } from './print/ticket';
 import { withChanges } from './till-copy';
 import type { TillPack } from './tills';
@@ -8,6 +8,7 @@ import type { TillPack } from './tills';
 /** Jira GRW-802 — the receipt a till prints with no internet is complete, and a second print says COPY. */
 const figure = (minor: number) => (minor / 100).toFixed(2);
 const words = { tax: (n: string, r: number, inc: boolean) => `${n} @${r}%${inc ? ' (incl.)' : ''}`, taxable: (r: number) => `Taxable @${r}%` };
+const GSTIN_OF = (h: { gstin: string | null }) => h.gstin;
 const HEAD = { name: 'Kapoor Garments', legalName: 'Kapoor Garments Private Limited', address: '14 Ajmal Khan Road, Karol Bagh, Delhi', phone: '+91 98100 08021', gstin: '07ABCDE1234F1Z2', collectsTax: true, fssai: null, footer: 'Thank you' };
 const copy: BillCopy = {
   reprint: 'REPRINT', phone: (v) => `Ph: ${v}`, gstin: (v) => `GSTIN: ${v}`, fssai: (v) => v, name: (v) => `Name: ${v}`, date: (v) => v, cashier: (v) => v, billNo: (v) => `Bill No: ${v}`,
@@ -19,8 +20,13 @@ describe('FR-1 · BR-5 — the head', () => {
   it('the business, its legal name, the branch’s address and phone, and its GSTIN', () => {
     expect(receiptHeadOf(HEAD, 'x')).toMatchObject({ businessName: 'Kapoor Garments', legalName: 'Kapoor Garments Private Limited', address: HEAD.address, phone: HEAD.phone, gstin: HEAD.gstin, collectsTax: true });
   });
-  it('a business that does not collect GST prints no GSTIN', () => {
-    expect(receiptHeadOf({ ...HEAD, collectsTax: false }, 'x').gstin).toBeNull();
+  it('review #6 — a composition dealer prints its GSTIN, as its online bill does, and no GST lines', () => {
+    const top = receiptHeadOf({ ...HEAD, collectsTax: false }, 'x');
+    expect(top).toMatchObject({ gstin: GSTIN_OF(HEAD), collectsTax: false });
+    expect(gstAdjustments({ collectsTax: top.collectsTax, lineGst: [{ rateBp: 500, taxableMinor: 76_095, taxMinor: 3_805 }], onTopMinor: 0, onTopLabel: 'GST' }, words, figure)).toEqual([]);
+  });
+  it('an unregistered business has no GSTIN to print (the till copy sends none)', () => {
+    expect(receiptHeadOf({ ...HEAD, gstin: null, collectsTax: false }, 'x').gstin).toBeNull();
   });
   it('a copy from before 802 has no head: the business name alone, as before', () => {
     expect(receiptHeadOf(undefined, 'Kapoor Garments')).toEqual({ businessName: 'Kapoor Garments', collectsTax: false });
@@ -94,14 +100,25 @@ describe('FR-2 · FR-8 — the paper', () => {
       const store = new Map<string, string>();
       vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), clear: () => store.clear() });
     });
-    it('the first print is the receipt; the second and third are copies', () => {
+    it('the first print is the receipt; once it has printed, the next ones are copies', () => {
       expect(asPrinted(bill, 'COPY').reprint).toBeFalsy();
+      rememberPrinted(bill);
       const again = asPrinted(bill, 'COPY');
       expect(text(again)[0]).toBe('** COPY **');
       expect(asPrinted(bill, 'COPY').reprint).toBe(true);
     });
-    it('another bill is its own first print; nothing of the guest is kept', () => {
+    it('review #2 — a print that never came out is not remembered: the next one is still the guest’s receipt', () => {
       asPrinted(bill, 'COPY');
+      asPrinted(bill, 'COPY');
+      expect(asPrinted(bill, 'COPY').reprint).toBeFalsy();
+    });
+    it('the printer is told when the paper came out, never before', () => {
+      const printer = readFileSync(new URL('../components/TicketPrinter.tsx', import.meta.url), 'utf8');
+      expect(printer).toMatch(/await printTicket\(j\.ticket, j\.settings \?\? current, j\.copies\);\s*j\.printed\?\.\(\);/);
+      expect(printer).toContain('printed: () => rememberPrinted(data)');
+    });
+    it('another bill is its own first print; nothing of the guest is kept', () => {
+      rememberPrinted(bill);
       expect(asPrinted({ ...bill, offlineToken: 'A06' }, 'COPY').reprint).toBeFalsy();
       expect(localStorage.getItem('growza.offlineReceiptsPrinted')).not.toMatch(/Meera|799/);
     });
@@ -116,5 +133,11 @@ describe('UX — the story’s words, English and Hindi', () => {
       ['Receipt. Your GST bill number follows.', 'The bill is saved. Its number is not ready yet.'],
       ['रसीद। GST बिल नंबर बाद में मिलेगा।', 'बिल सेव है। नंबर अभी तैयार नहीं है।'],
     ]);
+  });
+  it('review #7 — no GST details: the paid screen says what to do, not "not ready" for ever', () => {
+    expect(en.payFlow.offline.numberNeedsDetails).toMatch(/GST details are not filled in\. Fill them in under Settings/);
+    expect(hi.payFlow.offline.numberNeedsDetails).toContain('सेटिंग्स में भरें');
+    const flow = readFileSync(new URL('../appointments/new/PayFlow.tsx', import.meta.url), 'utf8');
+    expect(flow).toContain("t(r.billNoMissing === 'not_configured' ? 'offline.numberNeedsDetails' : 'offline.numberNotReady')");
   });
 });

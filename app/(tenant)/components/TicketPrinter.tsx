@@ -29,7 +29,7 @@ import { useBranch } from './BranchProvider';
 import { useNewVisitCopy } from '../lib/use-copy';
 import { IconPrint } from './icons';
 import { MenuKebab } from '../products/MenuKebab';
-import { asPrinted } from '../lib/offline-receipt';
+import { asPrinted, rememberPrinted } from '../lib/offline-receipt';
 
 /**
  * Jira GRW-713 — the till's printer: the KOT for the kitchen, the bill for the guest.
@@ -60,6 +60,8 @@ interface PrintJob {
   copies: number;
   settings?: PrinterSettings | null;
   station?: string | null;
+  /** Jira GRW-802 (review #2) — called once this job has printed: a receipt is remembered as printed only then. */
+  printed?: () => void;
 }
 
 export interface OrderRef {
@@ -192,6 +194,7 @@ export function useTicketPrinter() {
           for (const j of here) {
             try {
               await printTicket(j.ticket, j.settings ?? current, j.copies);
+              j.printed?.();
             } catch (e) {
               // A slip for no station is the order's only slip: say it as before.
               if (!j.station) throw e;
@@ -324,10 +327,18 @@ export function useTicketPrinter() {
    * Jira GRW-716 — a receipt the till built itself, printed with no internet: no bill number yet (the server gives the
    * next one when the order is sent; the owner's decision, 2026-11-16 — one numbering run), and a line that says so.
    */
+  /**
+   * Jira GRW-802 (FR-7) — a receipt printed before on this device says COPY. It is remembered as printed only when the printer took it
+   * (review #2): a print that failed leaves the next one as the guest's receipt, not a copy.
+   */
+  const receiptJob = useCallback(
+    (data: BillData): PrintJob => ({ ticket: billTicket(asPrinted(data, t('copyMark')), billCopy()), copies: readPrinterSettings().billCopies, printed: () => rememberPrinted(data) }),
+    [billCopy, t],
+  );
   const printReceipt = useCallback(
     // Jira GRW-802 (FR-7) — printed again on this device, it is a copy, and says so.
-    (data: BillData) => run(async () => [{ ticket: billTicket(asPrinted(data, t('copyMark')), billCopy()), copies: readPrinterSettings().billCopies }]),
-    [run, billCopy, t],
+    (data: BillData) => run(async () => [receiptJob(data)]),
+    [run, receiptJob],
   );
   /**
    * Owner, 2026-11-23 — "one option to print … both print bill and kitchen slip should be printed along with it". The bill
@@ -338,7 +349,7 @@ export function useTicketPrinter() {
   const printBillAndKots = useCallback(
     (input: { saleId: string; order: OrderRef; kot?: KitchenTicketDto | readonly KitchenTicketDto[]; receipt?: BillData }) =>
       run(async () => {
-        const bill = input.receipt ? [{ ticket: billTicket(asPrinted(input.receipt, t('copyMark')), billCopy()), copies: readPrinterSettings().billCopies }] : await billJobs(input.saleId);
+        const bill = input.receipt ? [receiptJob(input.receipt)] : await billJobs(input.saleId);
         let kots: PrintJob[];
         if (input.kot) kots = await kotJobs(Array.isArray(input.kot) ? input.kot : [input.kot as KitchenTicketDto], input.order, false);
         else {
@@ -347,7 +358,7 @@ export function useTicketPrinter() {
         }
         return [...bill, ...kots];
       }),
-    [run, billJobs, kotJobs, billCopy, t],
+    [run, billJobs, kotJobs, receiptJob],
   );
   const autoReceipt = useCallback(
     (data: BillData) => {

@@ -41,8 +41,8 @@ export function receiptHeadOf(head: ReceiptHead | null | undefined, fallbackName
     legalName: head.legalName && head.legalName !== head.name ? head.legalName : null,
     address: head.address,
     phone: head.phone,
-    // BR-5 — a business with no GSTIN prints none, and no GST lines.
-    gstin: head.collectsTax ? head.gstin : null,
+    // As the online bill: a GSTIN when the business has one (a composition dealer's too, review #6); GST lines only where it collects GST.
+    gstin: head.gstin,
     fssai: head.fssai,
     footer: head.footer,
     collectsTax: head.collectsTax,
@@ -121,17 +121,25 @@ function readPrinted(): string[] {
 
 /**
  * FR-7 — a receipt printed again on this device is marked as a copy, so two papers for one sale cannot both pass as the guest's
- * receipt. The first print is the receipt; every later one says COPY. Returns the bill to print.
+ * receipt. The first print is the receipt; every later one says COPY. Reads only: the print is remembered by `rememberPrinted`, once
+ * the printer took it (review #2), so a print that failed never turns the guest's only receipt into a copy.
+ *
+ * Known limit: what was printed is kept in this browser's storage. Cleared (or another phone), the next print is not known to be a copy.
  */
 export function asPrinted(bill: BillData, copyWord: string): BillData {
   const key = receiptKey(bill);
-  if (!key) return bill;
+  return key && readPrinted().includes(key) ? { ...bill, reprint: true, reprintWord: copyWord } : bill;
+}
+
+/** The receipt has come out of the printer: from now on it is printed. */
+export function rememberPrinted(bill: Pick<BillData, 'offlineToken' | 'when'>): void {
+  const key = receiptKey(bill);
+  if (!key) return;
   const printed = readPrinted();
-  if (printed.includes(key)) return { ...bill, reprint: true, reprintWord: copyWord };
+  if (printed.includes(key)) return;
   try {
     localStorage.setItem(PRINTED, JSON.stringify([...printed, key].slice(-KEEP)));
   } catch {
-    // A full or blocked store: this print is the receipt, and the next one is not known to be a copy. Printing never stops for it.
+    // A full or blocked store: the next print is not known to be a copy. Printing never stops for it.
   }
-  return bill;
 }
