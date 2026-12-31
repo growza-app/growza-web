@@ -59,21 +59,32 @@ export function taxInsideOfLines(lines: ReadonlyArray<{ taxableMinor: number; ta
   return taxMinor > 0 ? { taxableMinor: lines!.reduce((n, l) => n + l.taxableMinor, 0), taxMinor } : null;
 }
 
+/**
+ * What the bill's own document says. Review of GRW-801 (#2) — `known`: the server answered about its GST; false when it did not (an error, or
+ * too late), so a caller can keep the GST rows it has rather than print none.
+ */
+export interface BillFacts {
+  number: string | null;
+  taxInside: TaxInside | null;
+  known: boolean;
+}
 /** `billNumberOf`, and the GST the bill's prices hold, from the one question. Neither is ever a reason not to send the bill. */
-export async function billFactsOf(visitKey: string, opts: { issue: boolean }): Promise<{ number: string | null; taxInside: TaxInside | null }> {
+export async function billFactsOf(visitKey: string, opts: { issue: boolean }): Promise<BillFacts> {
   let taxInside: TaxInside | null = null;
+  let known = false;
   try {
     const existing = await api.documentPreview(visitKey);
     taxInside = taxInsideOf(existing);
-    if (existing.issued?.number) return { number: existing.issued.number, taxInside };
+    known = true;
+    if (existing.issued?.number) return { number: existing.issued.number, taxInside, known };
     // Only a shop issues one here — stock counted, no bookings (owner, 2026-12-01: "no regression on the restaurant").
     // A bill with a document makes every return ask the desk to acknowledge it, and takes the next number in the
     // series: a kitchen and a salon keep both as they were, and show a number only for a bill they printed.
-    if (!opts.issue) return { number: null, taxInside };
+    if (!opts.issue) return { number: null, taxInside, known };
     const doc = await api.issueDocument(visitKey);
-    return { number: doc.number || null, taxInside };
+    return { number: doc.number || null, taxInside, known };
   } catch {
-    return { number: null, taxInside };
+    return { number: null, taxInside, known };
   }
 }
 
@@ -87,10 +98,10 @@ export async function billNumberWithin(visitKey: string, opts: { issue: boolean 
   return (await billFactsWithin(visitKey, opts, ms)).number;
 }
 /** `billFactsOf`, waited for no longer than `ms`: after it, the bill goes with neither. */
-export async function billFactsWithin(visitKey: string, opts: { issue: boolean }, ms = 4000): Promise<{ number: string | null; taxInside: TaxInside | null }> {
+export async function billFactsWithin(visitKey: string, opts: { issue: boolean }, ms = 4000): Promise<BillFacts> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<{ number: null; taxInside: null }>((resolve) => {
-    timer = setTimeout(() => resolve({ number: null, taxInside: null }), ms);
+  const late = new Promise<BillFacts>((resolve) => {
+    timer = setTimeout(() => resolve({ number: null, taxInside: null, known: false }), ms);
   });
   try {
     return await Promise.race([billFactsOf(visitKey, opts), late]);

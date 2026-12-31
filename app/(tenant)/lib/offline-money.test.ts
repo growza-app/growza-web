@@ -129,7 +129,11 @@ describe('where the till uses it', () => {
   it('security review of GRW-801 (#1) — the paper\'s "GST included" goes with the bill; once saved, Print bill has the server\'s GST rows', () => {
     const pay = read('../appointments/new/PayFlow.tsx');
     expect(pay).toContain('...(!taxOnTopNow && taxInsideOfLines(lineGst, billOffers.registered) ? { gstShown: true } : {}),');
-    expect(pay).toContain('void billFactsWithin(answered.appointmentId, { issue: countedShelf }).then(({ number: no, taxInside: inside }) => {');
+    expect(pay).toContain('void billFactsWithin(answered.appointmentId, { issue: countedShelf }).then(({ number: no, taxInside: inside, known }) => {');
+    // Review #2 — no answer: the till's rows stay, and the server's replace them when it answers.
+    expect(pay).toContain('savedAs(answered, no, known ? inside : undefined)');
+    expect(pay).toContain('void billFactsOf(answered.appointmentId, { issue: false }).then((later) => {');
+    expect(pay).toContain('savedAs(answered, later.number ?? no, later.taxInside)');
     expect(pay).toContain('bill: billOf(r.rewards, { tokenNo: at, billNo: no, taxInside: inside }),');
     expect(pay).toContain('taxInside: no.taxInside === undefined ? taxInside : no.taxInside,');
   });

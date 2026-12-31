@@ -15,7 +15,7 @@ import type { QueueEntry } from '../../lib/home-types';
 import { receiptRows, splitSized, type ReceiptRow } from '../../lib/receipt-text';
 import { thankYouFrom } from '../../lib/social-links';
 import { ANSWER_LIMIT_MS } from '../../lib/answer-limit';
-import { billFactsWithin, billGoesByNumber, taxInsideOfLines, tokenOnBill, type TaxInside } from '../../lib/bill-number';
+import { billFactsOf, billFactsWithin, billGoesByNumber, taxInsideOfLines, tokenOnBill, type TaxInside } from '../../lib/bill-number';
 import { numberAloneIsACustomer, shopSaleNeedsNoName } from './walk-in-sale';
 import { nameOrNumber, queueName, realName } from '../../lib/name-or-number';
 import { useFitToWindow } from '../../lib/use-fit-to-window';
@@ -2255,7 +2255,7 @@ export function PayFlow({
               offlineToken,
               receipt,
               // QA 2026-12-29 — sent since, by itself: the screen said "Kept on this device" for ever. Print bill is then the saved bill.
-              savedAs: (r: AnsweredSale, no: string | null, inside: TaxInside | null = null): Partial<Sale> => {
+              savedAs: (r: AnsweredSale, no: string | null, inside?: TaxInside | null): Partial<Sale> => {
                 const at = r.tokenNo ?? null;
                 const goesBy = countedShelf && no ? nv.receiptBillNo(no) : (r.offlineToken ?? (at !== null ? nv.token(at) : null));
                 return {
@@ -2718,11 +2718,17 @@ export function PayFlow({
     if (!answered || !savedAs) return;
     let gone = false;
     // Security review of GRW-801 (#1) — with the bill's number, the GST its own document says: Print bill is then the server's bill.
-    void billFactsWithin(answered.appointmentId, { issue: countedShelf }).then(({ number: no, taxInside: inside }) => {
+    // Review #2 — no answer in time: the till's own GST rows stay (`undefined`), and the server's take their place when it does answer.
+    void billFactsWithin(answered.appointmentId, { issue: countedShelf }).then(({ number: no, taxInside: inside, known }) => {
       if (gone) return;
-      setSale((was) => (was?.savedAs === savedAs ? { ...was, ...savedAs(answered, no, inside) } : was));
+      setSale((was) => (was?.savedAs === savedAs ? { ...was, ...savedAs(answered, no, known ? inside : undefined) } : was));
       onSaleCompleted?.(answered.appointmentId);
       refreshWhenFree(router);
+      if (known) return;
+      void billFactsOf(answered.appointmentId, { issue: false }).then((later) => {
+        if (gone || !later.known) return;
+        setSale((was) => (was?.appointmentId === answered.appointmentId ? { ...was, ...savedAs(answered, later.number ?? no, later.taxInside) } : was));
+      });
     });
     return () => {
       gone = true;
