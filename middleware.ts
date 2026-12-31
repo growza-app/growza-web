@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { SIGN_OUT_OWED } from './app/(tenant)/lib/sign-out-owed';
 import { addressFor } from './app/shared/admin-address';
 
 /**
@@ -83,14 +84,22 @@ function pass(req: NextRequest): NextResponse {
   return res;
 }
 
+/** Pages that are drawn for nobody in particular, and the admin portal, which has its own sign-in. */
+const NOBODYS_PAGE = /^\/(?:login|join|claim-session|till-offline|admin)(?:\/|$)/;
+
 export function middleware(req: NextRequest) {
   // Jira GRW-689 — each address serves its own pages: /admin on admin.growza.biz, the business app on app.growza.biz.
   // API calls and files (manifests, icons, the service worker) are served on both, as they always were.
   const { pathname, search } = req.nextUrl;
   if (!isProxiedToApi(pathname) && !isStaticAsset(pathname)) {
     const proto = req.headers.get('x-forwarded-proto') ?? req.nextUrl.protocol.replace(':', '');
-    const to = addressFor(req.headers.get('x-forwarded-host') ?? req.headers.get('host'), pathname, search, proto);
+    const host = req.headers.get('x-forwarded-host') ?? req.headers.get('host');
+    const to = addressFor(host, pathname, search, proto);
     if (to) return NextResponse.redirect(to, 308);
+    // Jira GRW-800 — signed out with no internet, and the server has not heard of it: the sign-in page sends that, and no page is drawn before.
+    if (req.cookies.get(SIGN_OUT_OWED)?.value === '1' && !NOBODYS_PAGE.test(pathname)) {
+      return NextResponse.redirect(new URL('/login', host ? `${proto}://${host}` : req.nextUrl), { status: 307, headers: { 'Cache-Control': 'no-store' } });
+    }
   }
   if (!USER || !PASS) return pass(req);
 

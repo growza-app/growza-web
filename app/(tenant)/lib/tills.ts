@@ -1,4 +1,21 @@
+import type { AddonGroup, Product, ProductCategory } from './api-types';
+
 /** Jira GRW-799 — the tills, as the API says them. */
+
+/** Jira GRW-800 — `GET /api/v1/till-pack`: one branch's shelf for a till with no internet, or what changed on it. `check`: the `v` of all its rows, XORed. */
+export interface TillPack {
+  /** Its first 13 digits: the server's time in ms. */
+  version: string;
+  /** Whose session asked for it, and of which branch. Absent: a server from before it said so. */
+  of?: { user: string | null; tenant: string; branch: string; role?: string | null; /** What they may do now, as `/me` says it (`rights`). */ rights?: string };
+  full: boolean;
+  rows: number;
+  check: number;
+  products: Array<Product & { v: string }>;
+  removed: string[];
+  categories?: ProductCategory[];
+  addons?: { groups: AddonGroup[]; products: Record<string, string[]> };
+}
 
 /** What a till says it still holds. No name, no phone, no item. */
 export interface TillReport {

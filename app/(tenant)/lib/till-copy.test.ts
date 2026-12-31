@@ -1,0 +1,356 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TillPack } from './api';
+import type { StoredBill } from './offline-bill-check';
+import { aBill, offlineDevice } from './test-support/offline-device';
+import type { BranchCopy, TillLogin } from './till-copy';
+
+/** Jira GRW-800 — what a till keeps to open with no internet: whole or not at all, for one sign-in, and gone with it. */
+const DB = 'growza-till-copy';
+const tillPack = vi.fn<(branch: string, since?: string) => Promise<TillPack>>();
+vi.mock('./api', async (real) => ({ ...(await real<object>()), api: { tillPack: (b: string, s?: string) => tillPack(b, s) } }));
+
+let device: ReturnType<typeof offlineDevice>;
+/** A page opened on this device. */
+const page = async () => {
+  vi.resetModules();
+  return import('./till-copy');
+};
+const login = (more: Partial<TillLogin['session']> = {}): TillLogin => ({
+  session: { initial: 'N', role: 'receptionist', phone: '+919800000001', name: 'Asha', businessName: 'Nadar Sports', tenantId: 'biz', userId: 'asha', branches: [], heldTo: 'mg', writable: true, ...more },
+  labels: {}, workBranchName: null, branchCount: 1, whatsappDemo: false, products: true, returnWindowDays: 7, returnBranch: null,
+});
+const row = (id: string, v: string, more: object = {}) => ({ id, v, name: id, priceMinor: '10000', stock: 5, ...more }) as unknown as TillPack['products'][number];
+const pack = (products: TillPack['products'], more: Partial<TillPack> = {}): TillPack => ({
+  version: 'v1', of: { user: 'asha', tenant: 'biz', branch: 'mg' }, full: true, rows: products.length, check: products.reduce((n, p) => (n ^ parseInt(p.v, 16)) >>> 0, 0), products, removed: [], categories: [], addons: { groups: [], products: {} }, ...more,
+});
+const names = (c: BranchCopy | null) => c?.products.map((p) => p.id).sort() ?? null;
+const BAT = row('bat', 'ffffffff');
+const BALL = row('ball', '0000000f');
+
+beforeEach(() => {
+  vi.useRealTimers();
+  tillPack.mockReset();
+  device = offlineDevice();
+});
+
+describe('the copy of a branch', () => {
+  it('is kept whole, and then only what changed is asked for', async () => {
+    const till = await page();
+    tillPack.mockResolvedValueOnce(pack([BAT, BALL]));
+    await till.renewCopy('mg', login());
+    expect(names(await till.readCopy('mg'))).toEqual(['ball', 'bat']);
+
+    const dearer = row('bat', '00000001', { priceMinor: '12000' });
+    tillPack.mockResolvedValueOnce({ ...pack([dearer]), version: 'v2', full: false, removed: ['ball'], categories: undefined, addons: undefined });
+    await till.renewCopy('mg', login());
+    expect(tillPack.mock.calls).toEqual([['mg', undefined], ['mg', 'v1']]);
+    const now = await till.readCopy('mg');
+    expect(now?.products).toEqual([dearer]);
+    expect(now?.version).toBe('v2');
+  });
+
+  it('asks for everything when the changes do not come to what the server has', async () => {
+    const till = await page();
+    tillPack.mockResolvedValueOnce(pack([BAT]));
+    await till.renewCopy('mg', login());
+    tillPack.mockResolvedValueOnce({ ...pack([]), full: false, rows: 2, check: 9 }).mockResolvedValueOnce(pack([BAT, BALL], { version: 'v3' }));
+    await till.renewCopy('mg', login());
+    expect(tillPack.mock.calls.at(-1)).toEqual(['mg', undefined]);
+    expect(names(await till.readCopy('mg'))).toEqual(['ball', 'bat']);
+  });
+
+  it('cut in the middle is not used, and the one before stays', async () => {
+    const till = await page();
+    tillPack.mockResolvedValueOnce(pack([BAT]));
+    await till.renewCopy('mg', login());
+    tillPack.mockResolvedValue({ ...pack([BAT]), rows: 5_000 });
+    await till.renewCopy('mg', login());
+    expect(names(await till.readCopy('mg'))).toEqual(['bat']);
+    device.idb.faults.commit = true;
+    tillPack.mockResolvedValue(pack([BAT, BALL]));
+    await till.renewCopy('mg', login());
+    device.idb.faults.commit = false;
+    expect(names(await till.readCopy('mg'))).toEqual(['bat']);
+    device.idb.poke('packs', { ...device.idb.rows<BranchCopy>('packs', DB)[0]!, products: [] }, DB);
+    expect(await till.readCopy('mg')).toBeNull();
+  });
+
+  it('takes 5,000 products of ten sizes', async () => {
+    const till = await page();
+    const sizes = Array.from({ length: 10 }, (_, i) => ({ id: `z${i}`, option1: `${i}`, option2: null, priceMinor: '100', sku: null, barcode: `89${i}`, stock: 3 }));
+    const many = Array.from({ length: 5_000 }, (_, i) => row(`p${i}`, (i + 1).toString(16).padStart(8, '0'), { sizes }));
+    tillPack.mockResolvedValueOnce(pack(many));
+    await till.renewCopy('mg', login());
+    expect((await till.readCopy('mg'))?.products).toHaveLength(5_000);
+  });
+
+  it('storage that is blocked or does not answer is no copy, never an error on the till', async () => {
+    const till = await page();
+    device.idb.faults.open = 'blocked';
+    tillPack.mockResolvedValue(pack([BAT]));
+    await expect(till.renewCopy('mg', login())).resolves.toBe('later');
+    await expect(till.forgetCopy()).resolves.toBeUndefined();
+  });
+});
+
+describe('whose it is (BR-1, AC-3, AC-4)', () => {
+  const kept = async () => {
+    const till = await page();
+    tillPack.mockResolvedValue(pack([BAT]));
+    await till.renewCopy('mg', login());
+    return till;
+  };
+  const nothing = () => {
+    for (const store of ['login', 'packs', 'photos']) expect(device.idb.rows(store, DB), store).toEqual([]);
+  };
+
+  it('is there for the next page of the same sign-in', async () => {
+    await kept();
+    const later = await page();
+    expect((await later.readLogin())?.session.name).toBe('Asha');
+    expect(names(await later.readCopy('mg'))).toEqual(['bat']);
+  });
+
+  it('signing out leaves nothing, and a renewal still on its way does not put it back', async () => {
+    const till = await kept();
+    let answer!: (p: TillPack) => void;
+    tillPack.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    const late = till.renewCopy('mg', login());
+    await new Promise((r) => setTimeout(r, 20));
+    await till.endCopy();
+    answer(pack([BAT, BALL]));
+    await late;
+    tillPack.mockClear();
+    expect(await till.renewCopy('mg', login()), 'nor is another one asked for').toBe('notOurs');
+    expect(tillPack).not.toHaveBeenCalled();
+    nothing();
+    expect(await (await page()).readLogin()).toBeNull();
+  });
+
+  // QA, 30 Dec 2026 — "Main Road" stayed on the phone after signing out.
+  it('takes the names of the branches with it, but for one whose bill still waits here', async () => {
+    const till = await kept();
+        const bills = await import('./offline-bills');
+    bills.keepBranchName('mg', 'Main Road');
+    bills.keepBranchName('air', 'Airport');
+    expect(await bills.keep(aBill('c1', { branch: 'air' }))).toMatchObject({ ok: true });
+    await till.endCopy();
+    expect([bills.branchName('mg'), bills.branchName('air')]).toEqual([null, 'Airport']);
+  });
+
+  it('is no copy from the moment of signing out, also when the store could not be emptied', async () => {
+    const till = await kept();
+    device.idb.faults.commit = true;
+    await till.endCopy();
+    device.idb.faults.commit = false;
+    expect(device.idb.rows('login', DB)).toHaveLength(1);
+    const next = await page();
+    expect(await next.readLogin()).toBeNull();
+    expect(await next.readCopy('mg')).toBeNull();
+  });
+
+  it.each([
+    ['another person', { userId: 'vikram', name: 'Vikram' }],
+    ['another role', { role: 'stylist' }],
+    ['another branch', { heldTo: 'air' }],
+    ['a business that may only read', { writable: false }],
+  ])('%s finds nothing of the one before', async (_what, more) => {
+    const old = await kept();
+    const next = await page();
+    const now = login(more);
+    tillPack.mockResolvedValue(pack([BALL], { of: { user: now.session.userId!, tenant: 'biz', branch: 'mg' } }));
+    expect(await next.copyIsDue('mg', now)).toBe(true);
+    await next.renewCopy('mg', now);
+    expect(tillPack.mock.calls.at(-1), 'all of it, not what changed since the other one').toEqual(['mg', undefined]);
+    expect(names(await next.readCopy('mg'))).toEqual(['ball']);
+    expect(device.idb.rows<TillLogin>('login', DB).map((l) => l.session)).toEqual([now.session]);
+    expect(old.copyTime('mg'), 'the tab from before has none').toBeNull();
+  });
+
+  it.each([401, 403])('a login the server refuses (%i) loses it', async (status) => {
+    const till = await kept();
+    const { ApiError } = await import('./api');
+    tillPack.mockRejectedValueOnce(new ApiError(status, 'no'));
+    await till.renewCopy('mg', login());
+    nothing();
+  });
+
+  /* Review, 2026-12-30 — two people, two tabs, one browser: the cookie is of whoever signed in last. */
+  describe('a tab from before, with the cookie of the next person', () => {
+    const VIKRAM = { user: 'vikram', tenant: 'biz', branch: 'air' };
+    const vikram = login({ userId: 'vikram', name: 'Vikram', heldTo: 'air' });
+    const both = async () => {
+      const asha = await kept();
+      const next = await page();
+      tillPack.mockResolvedValue(pack([BALL], { of: VIKRAM }));
+      await next.renewCopy('air', vikram);
+      return { asha, next };
+    };
+
+    it('keeps nothing of what the server gives the other one, and his copy stays his', async () => {
+      const { asha, next } = await both();
+      tillPack.mockResolvedValue(pack([BAT, BALL], { of: { ...VIKRAM, branch: 'mg' } }));
+      expect(await asha.renewCopy('mg', login())).toBe('notOurs');
+      expect((await next.readLogin())?.session.name).toBe('Vikram');
+      expect(names(await next.readCopy('air'))).toEqual(['ball']);
+      expect(await next.readCopy('mg')).toBeNull();
+    });
+
+    it.each([401, 403])('refused (%i), it takes nothing of his away', async (status) => {
+      const { asha, next } = await both();
+      const { ApiError } = await import('./api');
+      tillPack.mockRejectedValueOnce(new ApiError(status, 'no'));
+      expect(await asha.renewCopy('mg', login())).toBe('notOurs');
+      expect(names(await next.readCopy('air'))).toEqual(['ball']);
+    });
+
+    it('an answer from before he signed in does not come over his copy', async () => {
+      const asha = await kept();
+      let answer!: (p: TillPack) => void;
+      tillPack.mockReturnValueOnce(new Promise((r) => (answer = r)));
+      const late = asha.renewCopy('mg', login());
+      await new Promise((r) => setTimeout(r, 20));
+      const next = await page();
+      tillPack.mockResolvedValue(pack([BALL], { of: VIKRAM }));
+      await next.renewCopy('air', vikram);
+      answer(pack([BAT]));
+      await late;
+      expect((await next.readLogin())?.session.name).toBe('Vikram');
+    });
+
+    it('a server that does not say whose it is, is not believed', async () => {
+      const till = await page();
+      tillPack.mockResolvedValue({ ...pack([BAT]), of: undefined });
+      expect(await till.renewCopy('mg', login())).toBe('notOurs');
+      nothing();
+    });
+  });
+
+  it('a tab whose copy another one took away makes it again; one just renewed is left alone', async () => {
+    const till = await kept();
+    expect(await till.copyIsDue('mg', login())).toBe(false);
+    await (await page()).forgetCopy();
+    expect(await till.copyIsDue('mg', login())).toBe(true);
+    await till.renewCopy('mg', login());
+    expect(names(await till.readCopy('mg'))).toEqual(['bat']);
+  });
+
+  it('the same login with rights that changed: the page from before stops, and the two do not take each other’s copy away', async () => {
+    const [was, now] = [login({ rights: 'aaaaaaaaaaaa' }), login({ rights: 'bbbbbbbbbbbb' })];
+    const mark = (rights: string, role = 'receptionist') => pack([BAT], { of: { user: 'asha', tenant: 'biz', branch: 'mg', role, rights } });
+    const old = await page();
+    tillPack.mockResolvedValue(mark('aaaaaaaaaaaa'));
+    expect(await old.renewCopy('mg', was)).toBe('kept');
+    tillPack.mockResolvedValue(mark('bbbbbbbbbbbb'));
+    const next = await page();
+    expect(await next.renewCopy('mg', now)).toBe('kept');
+    expect(await old.copyIsDue('mg', was)).toBe(true);
+    expect(await old.renewCopy('mg', was)).toBe('notOurs');
+    expect(await next.copyIsDue('mg', now)).toBe(false);
+    expect((await next.readLogin())?.session.rights).toBe('bbbbbbbbbbbb');
+    // The mark is what is compared, not each thing it stands for: `/me` may count what the pack does not.
+    expect(await next.copyIsDue('mg', login({ rights: 'bbbbbbbbbbbb', reportTabs: ['sales'] }))).toBe(false);
+    tillPack.mockResolvedValue(mark('bbbbbbbbbbbb', 'owner'));
+    expect(await next.renewCopy('mg', now), 'another role').toBe('notOurs');
+  });
+
+  it('two draws of one page, before and after the rights changed: the new one does not get the answer of the old', async () => {
+    const till = await page();
+    const mark = (rights: string) => pack([BAT], { of: { user: 'asha', tenant: 'biz', branch: 'mg', role: 'receptionist', rights } });
+    tillPack.mockResolvedValue(mark('bbbbbbbbbbbb'));
+    const [was, now] = await Promise.all(['aaaaaaaaaaaa', 'bbbbbbbbbbbb'].map((rights) => till.renewCopy('mg', login({ rights }))));
+    expect([was, now]).toEqual(['notOurs', 'kept']);
+  });
+
+  it('while a sign-out is owed nothing is renewed', async () => {
+    const till = await kept();
+    Object.assign(device.document, { cookie: 'a=b; growza_sign_out_owed=1' });
+    tillPack.mockClear();
+    expect(await till.renewCopy('mg', login())).toBe('notOurs');
+    expect(tillPack).not.toHaveBeenCalled();
+  });
+
+  it('no answer, or a server from before, takes nothing away', async () => {
+    const till = await kept();
+    const { ApiError } = await import('./api');
+    for (const e of [new TypeError('offline'), new ApiError(404, 'no'), new ApiError(502, 'no')]) {
+      tillPack.mockRejectedValueOnce(e);
+      await till.renewCopy('mg', login());
+    }
+    expect(names(await till.readCopy('mg'))).toEqual(['bat']);
+  });
+});
+
+describe('how old it is (D5)', () => {
+  it('goes by the newest time ever seen: a clock put back makes no copy fresh', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T09:10:00Z') });
+    const till = await page();
+    tillPack.mockResolvedValue(pack([BAT]));
+    await till.renewCopy('mg', login());
+    const copy = (await till.readCopy('mg'))!;
+    vi.setSystemTime(new Date('2027-01-07T09:10:00Z'));
+    expect(till.ageOf(copy)).toBeGreaterThan(till.OVER_MS);
+    vi.setSystemTime(new Date('2026-12-30T10:00:00Z'));
+    expect(till.ageOf(copy)).toBeGreaterThan(till.OVER_MS);
+    expect((await page()).ageOf(copy), 'after a reload').toBeGreaterThan(till.OVER_MS);
+    // The server answers: the clock is right again.
+    await till.renewCopy('mg', login());
+    expect(till.ageOf((await till.readCopy('mg'))!)).toBeLessThan(1_000);
+  });
+
+  it('goes by the server when this clock stood ahead: put right, the copy is as old as it is', async () => {
+    const right = Date.parse('2026-12-30T09:10:00Z');
+    vi.useFakeTimers({ toFake: ['Date'], now: right + 10 * 86_400_000 });
+    const till = await page();
+    tillPack.mockResolvedValue(pack([BAT], { version: `${right}.aaaaaaaaaaaa.bbbbbbbbbbbb` }));
+    await till.renewCopy('mg', login());
+    vi.setSystemTime(right + 3_600_000);
+    const next = await page();
+    const age = next.ageOf((await next.readCopy('mg'))!);
+    expect(age).toBeGreaterThanOrEqual(3_600_000);
+    expect(age).toBeLessThan(3_700_000);
+  });
+
+  it('a till left open past the seventh day says how old its prices are, before a bill is kept (D5)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T09:10:00Z') });
+    const till = await page();
+    expect(await till.daysOver('mg'), 'no copy: as before').toBeNull();
+    tillPack.mockResolvedValue(pack([BAT]));
+    await till.renewCopy('mg', login());
+    vi.setSystemTime(new Date('2027-01-05T09:10:00Z'));
+    expect(await till.daysOver('mg')).toBeNull();
+    vi.setSystemTime(new Date('2027-01-07T09:10:00Z'));
+    expect(await till.daysOver('mg')).toBe(8);
+    till.pricesRead('mg');
+    expect(await till.daysOver('mg'), 'the server has just given the prices on the screen').toBeNull();
+    // Storage kept no copy, and the till was left open all the same.
+    await till.forgetCopy();
+    vi.setSystemTime(new Date('2027-01-16T09:10:00Z'));
+    expect(await till.daysOver('mg')).toBe(9);
+  });
+});
+
+it('the pieces of every bill that is not on the server yet are off the shelf, also of one from before the copy', async () => {
+  const till = await page();
+  const rows = [row('bat', '1'), row('shoe', '2', { stock: 9, sizes: [{ id: 'uk8', stock: 4 }, { id: 'uk9', stock: 5 }] })];
+  const bill = (products: object[], branch = 'mg') => ({ branch, takenAt: '2026-12-30T08:59:00Z', body: { products } }) as unknown as StoredBill;
+  const left = till.lessKept('mg', rows, [bill([{ productId: 'bat', qty: 1 }]), bill([{ productId: 'bat', qty: 2 }, { productId: 'shoe', variantId: 'uk8', qty: 6 }]), bill([{ productId: 'bat', qty: 1 }], 'air')]);
+  expect(left[0]!.stock).toBe(2);
+  expect(left[1]!.sizes!.map((z) => z.stock)).toEqual([0, 5]);
+});
+
+it('photos: another picture of a product is got again, and the oldest go first when they are too many', async () => {
+  const till = await page();
+  tillPack.mockResolvedValue(pack([BAT, BALL]));
+  await till.renewCopy('mg', login());
+  const wanted = new Map([['bat', 'https://s3/bat.webp?sig=1'], ['ball', 'https://s3/ball.webp?sig=1']]);
+  expect(await till.photosToGet(wanted)).toEqual(['bat', 'ball']);
+  await till.savePhotos({ bat: 'x'.repeat(60) }, wanted, 100);
+  expect(await till.readPhoto('bat', 'https://s3/bat.webp?sig=2')).toHaveLength(60);
+  expect(await till.readPhoto('bat', 'https://s3/bat-new.webp')).toBeNull();
+  expect(await till.photosToGet(wanted)).toEqual(['ball']);
+  await new Promise((r) => setTimeout(r, 5));
+  await till.savePhotos({ ball: 'y'.repeat(60) }, wanted, 100);
+  expect(await till.readPhoto('bat', wanted.get('bat')!)).toBeNull();
+  expect(await till.readPhoto('ball', wanted.get('ball')!)).toHaveLength(60);
+});

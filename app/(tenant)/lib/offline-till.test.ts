@@ -56,6 +56,27 @@ const load = () => import('./offline-till');
 const keep = async (id: string, branch = 'mg', takenAt = '2026-11-16T10:00:00.000Z') => expect(await (await import('./offline-bills')).keep(aBill(id, { branch, takenAt }))).toMatchObject({ ok: true });
 const holds = () => device.idb.rows<BillRow>('bills').map(({ id, state }) => `${id} ${state}`);
 
+/* QA, 30 Dec 2026 — "Main Road" stayed on the phone after signing out, and after the bill it was kept for was sent. */
+it('the name of a branch goes with the last of its bills', async () => {
+  const till = await load();
+  const bills = await import('./offline-bills');
+  await keep('a', 'mg', '2026-11-16T10:00:00.000Z');
+  await keep('b', 'mg', '2026-11-16T10:01:00.000Z');
+  for (const [branch, name] of [['mg', 'Main Road'], ['old', 'Old Market']] as const) bills.keepBranchName(branch, name);
+  const names = async () => {
+    bills.dropBranchNames(await bills.list());
+    return ['mg', 'old'].map(till.tillBranchName);
+  };
+  recordCounterSale.mockResolvedValueOnce({ appointmentId: 's' }).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  await till.sendOfflineOrders(WHO);
+  expect([holds(), await names()]).toEqual([['b waiting'], ['Main Road', null]]);
+  bills.dropBranchNames({ bills: [], problem: 'storage' });
+  expect(till.tillBranchName('mg'), 'the bills could not be read').toBe('Main Road');
+  recordCounterSale.mockResolvedValue({ appointmentId: 's' });
+  await till.sendOfflineOrders(WHO, true);
+  expect([holds(), await names()]).toEqual([[], [null, null]]);
+});
+
 describe('BR-03 — the till’s own tokens', () => {
   it('"A01", "A12", "B07": the letter and the count, two digits at least', async () => {
     const { offlineTokenOf } = await import('./offline-bill-check');
@@ -544,6 +565,6 @@ describe('UX — plain words, both languages', () => {
     expect(bar).toContain("done.phone ? t('removeFailed') : (done.why ?? t(done.words ?? 'removeNoAnswer'))");
     // Only while a bill waits; and a till online with nothing to say draws nothing, as before.
     expect(bar).toContain("waiting > 0 && till.mayClear ? t('mayClear') : null,");
-    expect(bar).toContain('if (!open && online && waiting === 0 && needHelp === 0 && renamed.length === 0 && warnings.length === 0 && elsewhere === 0) return null;');
+    expect(bar).toContain('if (!open && online && prices === null && waiting === 0 && needHelp === 0 && renamed.length === 0 && warnings.length === 0 && elsewhere === 0) return null;');
   });
 });

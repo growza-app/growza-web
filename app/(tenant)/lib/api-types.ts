@@ -186,6 +186,8 @@ export interface Me {
    */
   /** Jira GRW-74 — the pages the signed-in member's role grants, by level. Meaningful for a member who holds a role (`member.tenantRoleId`). */
   permissions?: Record<string, 'none' | 'view' | 'manage'>;
+  /** Jira GRW-800 — a short mark of what this person may do now; only compared. Absent from an older API. */
+  rights?: string;
   reportTabs?: string[];
   /**
    * Jira GRW-90 · GRW-137 — a platform admin is looking at this account.

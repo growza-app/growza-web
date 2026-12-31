@@ -18,6 +18,9 @@
 // straight to the network, untouched. If a PAGE load fails because the device
 // is offline, a small honest offline notice replaces the browser's error page.
 //
+// Jira GRW-800 — and one page more: `/till-offline`, that a till opens from with no internet. It is asked for with no cookie, is the same
+// for everybody, and says nothing of anybody: names, products and prices are in this device's own store, which signing out empties.
+//
 // Only an OK, non-redirected response is ever stored, and every write is held
 // open with event.waitUntil so the worker cannot be stopped mid-write.
 
@@ -53,10 +56,136 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME && !key.startsWith(SHELL)).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });
+
+/*
+ * Jira GRW-800 (FR-1, BR-5) — the till's page with everything it is made of, in one cache for each version of the app: the page is put in
+ * last, so a cache that has it is whole, and a till is never half old and half new. A page of a browser that is a till asks for it
+ * (`KeepTillCopy`). A new version is stored beside the one before, and is what the NEXT load opens: nothing here replaces an open page.
+ */
+const SHELL = 'growza-till-shell-';
+const SHELL_PAGE = '/till-offline';
+/** A page of a till is not waited for longer than this, where the till can open from here. */
+const SHELL_AFTER_MS = 8000;
+const PARTS_MAX = 400;
+/** Every build file named in the page, in its styles and in the scripts themselves (those they load later). */
+const PARTS = /(?:\/_next\/)?static\/(?:chunks|css|media)\/[\w.~%()[\]/-]+?\.(?:js|css|woff2)/g;
+const partsIn = (text) => [...new Set(text.match(PARTS) ?? [])].map((path) => (path.startsWith('/') ? path : `/_next/${path}`));
+
+/** What is being got now, by the version asked for: a page asks again while it waits. */
+const keeping = new Map();
+self.addEventListener('message', (event) => {
+  const version = event.data?.tillShell;
+  if (typeof version !== 'string' || !VERSION_TEXT.test(version)) return;
+  const work =
+    keeping.get(version) ??
+    keepShell(version)
+      .catch(() => false)
+      .finally(() => keeping.delete(version));
+  keeping.set(version, work);
+  // The page asks until it hears that this browser has it (`keep-shell.ts`).
+  event.waitUntil(work.then((kept) => event.ports?.[0]?.postMessage({ kept })));
+});
+const VERSION_TEXT = /^[\w.-]{1,80}$/;
+
+/** True: the page is here, whole, for the version asked for or a newer one that is out already. */
+async function keepShell(asked) {
+  // `dev`: a build with no version of its own is every time another one.
+  const has = async (version) => version !== 'dev' && (await caches.keys()).includes(SHELL + version) && Boolean(await (await caches.open(SHELL + version)).match(SHELL_PAGE));
+  if (await has(asked)) return true;
+  const page = await fetch(SHELL_PAGE, { credentials: 'omit', cache: 'no-store' });
+  if (!page.ok || page.redirected) return false;
+  const html = await page.clone().text();
+  // The page says of which version it is, and is kept as that one.
+  const version = /name="till-shell" content="([^"]+)"/.exec(html)?.[1];
+  if (!version || !VERSION_TEXT.test(version)) return false;
+  if (await has(version)) return true;
+  const name = SHELL + version;
+  const cache = await caches.open(name);
+  const all = new Set(partsIn(html));
+  for (const path of all) {
+    if (all.size > PARTS_MAX) return false;
+    const had = await caches.match(path);
+    const part = had ?? (await fetch(path, { credentials: 'omit' }));
+    if (!part.ok || part.redirected) return false;
+    if (/\.(?:js|css)$/.test(path)) for (const more of partsIn(await part.clone().text())) all.add(more);
+    await cache.put(path, part);
+  }
+  await cache.put(SHELL_PAGE, page);
+  // The one before stays, for a page still open.
+  const shells = (await caches.keys()).filter((key) => key.startsWith(SHELL) && key !== name);
+  await Promise.all(shells.slice(0, -1).map((key) => caches.delete(key)));
+  return true;
+}
+
+/** The newest whole one, or nothing: this browser is no till. */
+async function shell() {
+  for (const key of (await caches.keys()).filter((k) => k.startsWith(SHELL)).reverse()) {
+    const page = await (await caches.open(key)).match(SHELL_PAGE);
+    if (page) return page;
+  }
+  return undefined;
+}
+
+/** Where a till is, and where the app's icon opens. */
+const OPENS_TILL = ['/', '/pos', '/orders/new', '/products/sell'];
+/** The platform's own pages, and what the API answers itself, are no till's. */
+const notOurs = (pathname) => /^\/(?:admin|api|uploads|d)(?:\/|$)/.test(pathname);
+
+const WEEK_MS = 7 * 86_400_000;
+/**
+ * Would a till open here: somebody who bills is signed in, with prices of the last seven days (`till-copy.ts`)? The page decides that by
+ * itself; this is only whether to stop waiting for the network. With nothing to open, the page that was asked for is all there is.
+ */
+async function tillOpens() {
+  const db = await openStore('growza-till-copy').catch(() => null); // storage is blocked
+  if (!db) return false;
+  try {
+    const login = await inStore(db, ['login'], 'readonly', (store) => store('login').get('now'));
+    return login?.newest > Date.now() - WEEK_MS;
+  } catch {
+    return false;
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * QA, 30 Dec 2026 — a till's address with no till's page here: no till was ever opened on this browser, and it says so. A copy of its own, so
+ * that the notice stays one file; the words are those of `payFlow.offline.noCopy`.
+ */
+const NO_TILL = 'Open the till once with the internet on. After that it also works without it.';
+const NO_TILL_HI = 'एक बार इंटरनेट के साथ काउंटर खोलें। उसके बाद यह बिना इंटरनेट भी चलेगा।';
+async function offlineNotice(pathname) {
+  const notice = await caches.match(OFFLINE_URL);
+  if (!notice || pathname === '/' || !OPENS_TILL.includes(pathname)) return notice;
+  const hindi = (await self.cookieStore?.get('growza_lang').catch(() => null))?.value === 'hi';
+  let html = (await notice.text()).replace(/<p>.*<\/p>/, `<p>${hindi ? NO_TILL_HI : NO_TILL}</p>`);
+  if (hindi) html = html.replace("You're offline", 'इंटरनेट नहीं है').replace('>Retry<', '>फिर कोशिश करें<');
+  return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+}
+
+async function openPage(request, pathname) {
+  const atTill = OPENS_TILL.includes(pathname);
+  const till = async () => (atTill && (await tillOpens()) ? shell() : undefined);
+  let timer;
+  try {
+    const page = fetch(request);
+    const late = new Promise((resolve) => {
+      if (atTill) timer = setTimeout(resolve, SHELL_AFTER_MS);
+    }).then(async () => (await till()) ?? page);
+    const response = await Promise.race([page, late]);
+    // The API or the server behind the proxy is away: a till bills all the same.
+    return [502, 503, 504].includes(response.status) ? ((await till()) ?? response) : response;
+  } catch {
+    return (notOurs(pathname) ? undefined : await shell()) ?? (await offlineNotice(pathname)) ?? Response.error();
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** Hashed build output: the same for everyone, and a URL never changes its content. */
 const isBuildAsset = (pathname) => pathname.startsWith('/_next/static/');
@@ -95,9 +224,9 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   // A page load: always the network. Only a failed load — the device is offline —
-  // gets the offline notice; nothing about the page was ever kept.
+  // gets the till's page or the offline notice; nothing about the page was ever kept.
   if (request.mode === 'navigate') {
-    event.respondWith(fetch(request).catch(async () => (await caches.match(OFFLINE_URL)) ?? Response.error()));
+    event.respondWith(openPage(request, url.pathname));
     return;
   }
 
@@ -262,17 +391,19 @@ async function notNow(db, { waitMs }) {
 }
 
 /** The very person who kept them, in the same business; never a support session: else null. The session is renewed once, as a page does. */
-async function sameSignIn(db, who) {
+async function sameSignIn(db, who, stillAllowed) {
   let me = await ours('/api/v1/me');
-  if (me.status === 401 && (await ours('/api/v1/auth/refresh', { method: 'POST' })).status < 300) me = await ours('/api/v1/me');
+  // Not after a sign-out in a tab: it would bring the session back.
+  if (me.status === 401 && (await stillAllowed()) && (await ours('/api/v1/auth/refresh', { method: 'POST' })).status < 300) me = await ours('/api/v1/me');
   if (me.status >= 500 || me.status === 429) await notNow(db, me);
   return me.status === 200 && !me.body?.impersonation && me.body?.member?.userId === who.userId && me.body?.tenant?.id === who.tenantId ? me.body.member : null;
 }
 
 /** Null: this device keeps no bills, and none is made here. */
-const openTill = () =>
+const openTill = () => openStore('growza-till');
+const openStore = (name) =>
   new Promise((resolve) => {
-    const ask = indexedDB.open('growza-till');
+    const ask = indexedDB.open(name);
     ask.onupgradeneeded = () => ask.transaction.abort();
     ask.onerror = () => resolve(null);
     ask.onsuccess = () => {
@@ -326,7 +457,7 @@ async function sendAllowed() {
       // Before each: they may have signed out (the page takes the record away, internet or not), or somebody else in.
       const still = await said('background');
       if (still?.userId !== who.userId || still.tenantId !== who.tenantId) return 0;
-      const member = await sameSignIn(db, who);
+      const member = await sameSignIn(db, who, async () => Boolean(await said('background')));
       if (!member) return 0;
       if (member.locationId && member.locationId !== bill.branch) {
         // Moved to another branch since: the page says so.

@@ -551,9 +551,11 @@ it('Jira GRW-797 — the store of the version before gets its new part, and ever
   expect(device.idb.rows('sender')).toMatchObject([{ id: 'lease', owner: 'me' }]);
 });
 
-it('no other file opens IndexedDB, and none writes bills to localStorage', () => {
+it('no other file opens the store of bills, and none writes bills to localStorage', () => {
   const app = path.resolve(__dirname, '../..');
   const files = (text: string) => execSync(`grep -rlE "${text}" . --include=*.ts --include=*.tsx --exclude=*.test.ts --exclude-dir=test-support || true`, { cwd: app, encoding: 'utf8' }).trim().split('\n');
-  expect(files('indexedDB')).toEqual(['./(tenant)/lib/offline-bills.ts']);
+  // Jira GRW-800 — and the till's copy of products, in a database of its own, with no bill in it.
+  expect(files('indexedDB').sort()).toEqual(['./(tenant)/lib/offline-bills.ts', './(tenant)/lib/till-copy.ts']);
+  expect(files('indexedDB\\.open\\(DB, VERSION\\)')).toEqual(['./(tenant)/lib/till-copy.ts']);
   expect(files('growza\\.till\\.offline')).toEqual(['./(tenant)/lib/offline-bills.ts']);
 });

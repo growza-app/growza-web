@@ -30,6 +30,7 @@ import { HomeOnly } from './components/HomeOnly';
 import { PaymentReceived } from './components/PaymentReceived';
 import { SetupBanner } from './components/SetupBanner';
 import { KeptBills } from './components/KeptBills';
+import { ForgetTillCopy, KeepTillCopy } from './components/KeepTillCopy';
 import { NeedsCheckingLine } from './components/NeedsCheckingLine';
 import { ToBuyNote } from './components/ToBuyNote';
 import { isLive } from './lib/go-live';
@@ -38,6 +39,7 @@ import { ImpersonationBanner } from './components/ImpersonationBanner';
 import { accountStatusRefusal, shouldSignInAgain } from './lib/session-policy';
 import { AccountStatusScreen } from './components/AccountStatusScreen';
 import { serverLang } from './lib/lang';
+import { DEFAULT_PRODUCT_RETURN_WINDOW_DAYS } from './sales/sales-helpers';
 import { NextIntlClientProvider } from 'next-intl';
 import { getMessages } from 'next-intl/server';
 import { pickNamespaces, type Messages } from '../../i18n/messages';
@@ -191,12 +193,16 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
    * every report route for them.
    */
   let reportTabs: string[] | undefined;
+  let rights: string | undefined;
   /** GRW-203 — the number they sign in with, for the account menu. */
   let memberPhone: string | null = null;
   let memberName: string | null = null;
   /** Owner, 2026-11-26 — the picture this person picked; null: the face drawn from their number. */
   let memberAvatar: string | null = null;
   let memberUserId: string | null = null;
+  /** Jira GRW-800 — what `/pos` reads of `/me` for itself, for the till that opens with no internet. */
+  let returnWindowDays = DEFAULT_PRODUCT_RETURN_WINDOW_DAYS;
+  let returnBranch: string | null = null;
   /** Jira GRW-90 · GRW-137 — null on every ordinary session. */
   let impersonation: { businessName: string; role: string } | null = null;
   /** GRW-164 — set when the API says this account may not operate. */
@@ -261,10 +267,13 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     canOpenBilling = mayUse(role, 'billing.payNow');
     paymentReceived = me.paymentReceived ?? null;
     reportTabs = me.reportTabs;
+    rights = me.rights;
     memberPhone = me.member?.phone ?? null;
     memberName = me.member?.name?.trim() || null;
     memberAvatar = me.member?.avatar ?? null;
     memberUserId = me.member?.userId ?? null;
+    returnWindowDays = me.tenant?.productReturnWindowDays ?? returnWindowDays;
+    returnBranch = me.member?.returnBranchId ?? null;
     branches = me.branches ?? [];
     share = { tone: me.share?.tone === 'casual' ? 'casual' : 'neutral', businessPhone: me.tenant?.phone ?? null };
     memberLocationId = me.member?.locationId ?? null;
@@ -319,6 +328,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <html lang={lang} className={fontClass}>
         <body>
           <BrowserGate nonce={nonce} />
+          <ForgetTillCopy />
           <AccountStatusScreen message={accountStatus.message} support={accountStatus.support} />
         </body>
       </html>
@@ -353,6 +363,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <NextIntlClientProvider locale={lang} messages={pickNamespaces(messages as Messages, CLIENT_MESSAGES)}>
         <SessionProvider
           session={{
+            rights,
             initial: Array.from(memberName ?? tenantName ?? 'S')[0]!.toUpperCase(),
             role: role ?? null,
             phone: memberPhone,
@@ -385,6 +396,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <BranchProvider branches={branches} role={role ?? null} memberLocationId={memberLocationId} workBranchName={workBranchName}>
         <LabelsProvider labels={localLabels}>
         {impersonation ? null : <NamePrompt />}
+        {impersonation ? null : (
+          <KeepTillCopy login={{ labels, workBranchName, branchCount: role === 'owner' ? branchCount : 1, whatsappDemo, products, returnWindowDays, returnBranch }} />
+        )}
         <MobileNavProvider>
           <div className={impersonation ? 'shell shell-impersonating' : 'shell'}>
             <Sidebar tenantName={tenantName} labels={localLabels} role={role} reportTabs={reportTabs} whatsappLive={whatsappLive} whatsappDemo={whatsappDemo} products={products} lang={lang} locationName={locationName} branchCount={role === 'owner' ? branchCount : 1} phone={memberPhone} name={memberName} avatar={memberAvatar} />

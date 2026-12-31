@@ -1,6 +1,8 @@
 import { stopHolding } from './held-bills';
 import { forgetBackground } from './offline-bills';
 import { SIGN_IN_PATH } from './session-policy';
+import { oweSignOut, sendAndLeave } from './sign-out-owed';
+import { endCopy } from './till-copy';
 
 /** Review, 2026-12-29 — what a screen still has on its way (To buy's numbers): waited for before the session ends, a few seconds at most. */
 export const beforeSignOut = new Set<() => Promise<unknown>>();
@@ -23,23 +25,22 @@ const SAVES_WAIT_MS = 4000;
  * where `refresh()` only approximates it.
  */
 export async function signOut(): Promise<void> {
+  oweSignOut(); // until the server has it: with no internet the cookies stay
   stopHolding(); // before the clear below: the page parks an unanswered bill as it closes
+  const copyGone = endCopy(); // Jira GRW-800 — what a till opens from with no internet: at once, also with none now
   const forgotten = forgetBackground(); // first, and whether or not the server hears of it: see there
   // A field still being typed in saves as it is left, and that save needs the session (an iPhone keeps the focus on a tap).
   (document.activeElement as HTMLElement | null)?.blur?.();
-  await Promise.race([Promise.allSettled([forgotten, ...[...beforeSignOut].map((done) => done())]), new Promise((late) => setTimeout(late, SAVES_WAIT_MS))]);
-  try {
-    await fetch('/api/v1/auth/logout', { method: 'POST' });
-  } catch {
-    /**
-     * Leave anyway.
-     *
-     * A failed request does not mean the session survived, and leaving somebody
-     * signed in because the network blipped is the wrong way to be wrong about
-     * logging out. If the cookie really did survive, the sign-in screen is
-     * still the right place to be.
-     */
-  }
+  await Promise.race([Promise.allSettled([copyGone, forgotten, ...[...beforeSignOut].map((done) => done())]), new Promise((late) => setTimeout(late, SAVES_WAIT_MS))]);
+  /**
+   * Leave anyway.
+   *
+   * A failed request does not mean the session survived, and leaving somebody
+   * signed in because the network blipped is the wrong way to be wrong about
+   * logging out. If the cookie really did survive, the sign-in screen is
+   * still the right place to be: it sends the sign-out that is owed.
+   */
+  await sendAndLeave();
   forgetKept();
   // A number still in a field of To buy is kept once more as the page closes: this listener, added last, runs after that.
   window.addEventListener('pagehide', forgetKept);

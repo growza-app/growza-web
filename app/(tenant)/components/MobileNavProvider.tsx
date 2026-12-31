@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
+import { signOutOwed } from '../lib/sign-out-owed';
 
 /**
  * Jira GRW-300 — the mobile hamburger drawer's open/closed state.
@@ -36,6 +37,9 @@ export function MobileNavProvider({ children }: { children: ReactNode }) {
     const restored = (e: PageTransitionEvent) => {
       if (!e.persisted) return;
       setOpen(false);
+      // Jira GRW-800 (FR-6) — with no internet there is nothing newer to show, and the till would be loaded again under the cashier.
+      // Not after signing out: Back must not show the till of whoever left.
+      if (navigator.onLine === false && !signOutOwed()) return;
       // A page brought back from the cache is also a page of old figures, and on some phones one that no longer
       // answers touches. This is a live tool: it is shown again from the server, not from a snapshot.
       window.location.reload();

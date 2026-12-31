@@ -23,7 +23,8 @@ describe("the phone till's Back to Home", () => {
   it('goes straight Home from an empty till, and asks first when a bill is being made', () => {
     // QA 2026-12-29 — not of a bill that may be saved: it goes on Hold by itself, so nothing is dropped.
     expect(flow).toContain('homeRef.current = () => (willHold ? 0 : lines.length);');
-    expect(pos).toMatch(/const n = homeRef\.current\?\.\(\) \?\? 0;\s*if \(n > 0\) setLeaveAsk\(n\);\s*else router\.push\('\/'\);/);
+    // Jira GRW-800 — with no internet the till has a question of its own: one of the two is asked, never both.
+    expect(pos).toMatch(/const n = homeRef\.current\?\.\(\) \?\? 0;\s*if \(n > 0 && !tillAsks\(\)\) setLeaveAsk\(n\);\s*else leaveTill\(\(\) => router\.push\('\/'\)\);/);
     expect(pos).toMatch(/<ConfirmDialog\s+title=\{t\('leaveOrderTitle'\)\}[\s\S]*?tone="danger"/);
   });
 

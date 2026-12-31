@@ -559,6 +559,22 @@
   /* A long email must not push the card wider than the viewport. */
   overflow-wrap: anywhere;
 }
+/* Jira GRW-800 — the same, as a button: the page the till opens with no internet. */
+button.account-status-contact {
+  width: 100%;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+.account-status-contact {
+  min-height: 44px;
+  box-sizing: border-box;
+  line-height: 1.5;
+}
+.account-status-card .otb {
+  margin: var(--sp-4) 0 0;
+  text-align: start;
+}
 
 .account-status-contact:hover {
   background: var(--accent-soft);

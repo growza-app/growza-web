@@ -24,7 +24,6 @@ const GOODBYE_MS = 2_000;
 const DAYS = 9;
 
 const letterKey = (branch: string) => `growza.till.letter.${branch}`;
-const nameKey = (branch: string) => `growza.till.branch.${branch}`;
 /** In `localStorage`: two tabs are one till. */
 const saidKey = (branch: string) => `growza.till.said.${branch}`;
 const upKey = (branch: string) => `growza.till.up.${branch}`;
@@ -33,12 +32,7 @@ export function tillLetter(branch: string): string | null {
   const l = readLocal(letterKey(branch));
   return l && /^[A-Z]{1,2}$/.test(l) ? l : null;
 }
-/** FR-7 — the branch's name is kept with its letter: a login of another branch is not sent it. */
-export function keepLetter(branch: string, letter: string, name: string | null): void {
-  writeLocal(letterKey(branch), letter);
-  if (name) writeLocal(nameKey(branch), name);
-}
-export const tillBranchName = (branch: string): string | null => readLocal(nameKey(branch));
+export const keepLetter = (branch: string, letter: string): boolean => writeLocal(letterKey(branch), letter);
 
 /* ---------------------------------------------------------------- the till's screen */
 

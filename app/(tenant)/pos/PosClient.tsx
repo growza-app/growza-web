@@ -4,6 +4,7 @@ import { WaiterContext } from './waiter';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
+import { leaveTill, tillAsks } from '../lib/no-internet';
 import { deletedCustomer, type RefusedNumber } from '../lib/deleted-customer';
 import { RestoreCustomer } from '../components/RestoreCustomer';
 import Link from '../../shared/AppLink';
@@ -881,8 +882,8 @@ export function PosClient({
   const tx = useTranslations('expenses');
   const backToHome = () => {
     const n = homeRef.current?.() ?? 0;
-    if (n > 0) setLeaveAsk(n);
-    else router.push('/');
+    if (n > 0 && !tillAsks()) setLeaveAsk(n);
+    else leaveTill(() => router.push('/'));
   };
 
   const storageKey = posQueueStorageKey(location, todayISO);
@@ -1893,7 +1894,7 @@ export function PosClient({
               tone="danger"
               onConfirm={() => {
                 setLeaveAsk(null);
-                router.push('/');
+                leaveTill(() => router.push('/'));
               }}
               onCancel={() => setLeaveAsk(null)}
             />

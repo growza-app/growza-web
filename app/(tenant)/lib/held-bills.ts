@@ -50,11 +50,30 @@ export const stopHolding = (): void => {
 
 /** Writes the list as it is now; an empty list leaves nothing behind. */
 export function saveHeldBills<T extends { id: string; heldAt: number }>(key: string | null, bills: readonly T[], s: Storage | null = store()): void {
-  if (!key || !s || signingOut) return;
+  if (!key || !s || signingOut || (draftsOver && key.startsWith(DRAFT))) return;
   try {
     if (bills.length === 0) s.removeItem(key);
     else s.setItem(key, JSON.stringify(bills.slice(0, HELD_BILLS_MAX)));
   } catch {
     // The browser would not keep it: the bills still work for as long as the till is open.
+  }
+}
+
+/*
+ * Jira GRW-800 (FR-7) — the bill on the till now, kept beside the held ones on every change: a reload, a phone that let the page go, or the
+ * till opened again from the menu or the address bar (each is a page load) brings it back. Session storage as they are, and gone with them at sign-out.
+ */
+const DRAFT = `${PREFIX}draft.`;
+export const draftKeyOf = (heldKey: string | null): string | null => heldKey && `${DRAFT}${heldKey.slice(PREFIX.length)}`;
+/** A draft names a customer: it does not outlive its sign-in, however that ended. `who` is signed in now; null: nobody, and this page writes none again. */
+let draftsOver = false;
+export function dropDrafts(who: string | null): void {
+  if (who === null) draftsOver = true;
+  try {
+    const kept = store();
+    const keys = Array.from({ length: kept?.length ?? 0 }, (_, i) => kept!.key(i)!);
+    for (const key of keys) if (key.startsWith(DRAFT) && (who === null || !key.endsWith(`.${who}`))) kept!.removeItem(key);
+  } catch {
+    // Storage is blocked: no draft was kept.
   }
 }

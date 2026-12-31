@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { api } from '../lib/api';
 import { announceLiveTick } from '../lib/live-signal';
+import { whenNoBill } from '../lib/open-bill';
 import { renewSession } from '../lib/renew-session';
 import { useVisibleInterval, type VisibleReason } from './useVisibleInterval';
 
@@ -130,10 +131,24 @@ export function LiveRefresh({ initialVersion = null }: { initialVersion?: string
     const back = generation.current;
     const how = await renewSession();
     if (how === 'notYet' || back !== generation.current) return;
+    redraw();
+  };
+  /**
+   * Jira GRW-800 (FR-6, BR-5) — not under an open bill: after an update of the app this read replaces the whole page, and it does with the
+   * internet gone again. Once the bill is paid, held or cleared.
+   */
+  const held = useRef<(() => void) | null>(null);
+  const redraw = () => {
     owed.current = false;
     generation.current += 1;
-    router.refresh();
+    held.current?.();
+    held.current = whenNoBill(() => {
+      held.current = null;
+      if (navigator.onLine === false) owed.current = true;
+      else router.refresh();
+    });
   };
+  useEffect(() => () => held.current?.(), []);
   const readPageRef = useRef(readPage);
   readPageRef.current = readPage;
   useEffect(() => {
@@ -167,9 +182,7 @@ export function LiveRefresh({ initialVersion = null }: { initialVersion?: string
       if (mine !== generation.current) return;
       if (owed.current && version !== null) {
         // It answered, so the session is good: the page that is owed can be read.
-        owed.current = false;
-        generation.current += 1;
-        router.refresh();
+        redraw();
         return;
       }
       const next = decideTick({ tick: thisTick, version, baseline: baseline.current });

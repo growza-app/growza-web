@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, formatMoney, type DiningArea, type DiningTable, type OrderDetail } from '../lib/api';
 import { refusedForNow, settleOnce, whyNotSettled } from '../lib/sent-again';
 import { useDialog } from '../../shared/a11y/useDialog';
-import { useBackCloses } from '../lib/use-back-closes';
+import { useBackCloses } from '../lib/back-closes';
 import { useScrimDismiss } from '../../shared/a11y/scrim-dismiss';
 import type { useTicketPrinter } from '../components/TicketPrinter';
 import type { BillShown } from './pos-helpers';

@@ -135,7 +135,7 @@ describe('the way out of Take an order', () => {
   const flow = readFileSync(path.resolve(__dirname, '../../appointments/new/PayFlow.tsx'), 'utf8');
 
   it('prefers where it came from over starting the next customer', () => {
-    const leave = flow.slice(flow.indexOf('const leave = () => {'));
+    const leave = flow.slice(flow.indexOf('const leave = ('));
     const end = leave.indexOf('};');
     const body = leave.slice(0, end);
     expect(body).toMatch(/if \(backTo\) \{/);
@@ -151,7 +151,7 @@ describe('the way out of Take an order', () => {
   });
 
   it('goes Home rather than nowhere when there is nothing to clear', () => {
-    const leave = flow.slice(flow.indexOf('const leave = () => {'));
+    const leave = flow.slice(flow.indexOf('const leave = ('));
     const body = leave.slice(0, leave.indexOf('};'));
     // The last line of `leave`, now reachable from a products-only till for the first time.
     expect(body.trimEnd().endsWith("router.push('/');")).toBe(true);

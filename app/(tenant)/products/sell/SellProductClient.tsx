@@ -2,6 +2,8 @@
 
 import { useEffect, useState, type ComponentProps } from 'react';
 import { PayFlow } from '../../appointments/new/PayFlow';
+import { LeaveAsk } from '../../components/LeaveAsk';
+import { useNoInternet } from '../../lib/no-internet';
 
 /**
  * Dedicated counter sale / retail POS screen for products (`/products/sell`).
@@ -50,6 +52,8 @@ export function SellProductClient({
 }) {
   const [ready, setReady] = useState(false);
   const [wide, setWide] = useState(false);
+  // Jira GRW-800 (FR-6) — only the till works without internet: leaving it asks first.
+  const cut = useNoInternet();
 
   useEffect(() => {
     /*
@@ -68,6 +72,8 @@ export function SellProductClient({
   if (!ready) return <div className="pf" aria-busy="true" />;
 
   return (
+    <>
+    <LeaveAsk when={cut} till />
     <PayFlow
       tokenGone={false}
       providerId={null}
@@ -87,5 +93,6 @@ export function SellProductClient({
       addingTo={addingTo}
       inactive={inactive}
     />
+    </>
   );
 }

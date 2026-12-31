@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { pageBehind } from '../lib/back-closes';
+import { leaveTill } from '../lib/no-internet';
 import { IconArrowLeft } from './icons';
 
 /**
@@ -17,7 +18,7 @@ export function BackButton({ onBack, phoneOnly, href }: { onBack?: () => void; p
   const t = useTranslations('chrome');
   const router = useRouter();
   // A `href` is a screen that knows where it came from (Orders filtered to one guest): it goes there, not wherever history was.
-  const back = onBack ?? (href ? () => router.push(href) : () => (pageBehind() ? router.back() : router.push('/')));
+  const back = onBack ?? (() => leaveTill(() => (href ? router.push(href) : pageBehind() ? router.back() : router.push('/'))));
   return (
     <button type="button" className={`staff-icon-btn topbar-back ${phoneOnly ? 'topbar-back-phone' : ''}`} aria-label={t('back')} onClick={back}>
       <IconArrowLeft />

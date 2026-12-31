@@ -423,6 +423,25 @@ export async function list(): Promise<BillList> {
   };
 }
 
+const BRANCH_NAME = 'growza.till.branch.';
+/**
+ * FR-7 — the name of a branch whose bills wait here: a login of another branch is told whose they are. QA, 30 Dec 2026 — "Main Road" stayed on
+ * the phone after signing out, so it is here only as long as one of them is.
+ */
+export const branchName = (branch: string): string | null => readLocal(BRANCH_NAME + branch);
+export const keepBranchName = (branch: string, name: string): boolean => writeLocal(BRANCH_NAME + branch, name);
+export function dropBranchNames({ bills, problem }: Pick<BillList, 'bills' | 'problem'>): void {
+  if (problem) return; // nobody knows what waits
+  const waiting = new Set(bills.map((b) => BRANCH_NAME + b.branch));
+  try {
+    const { localStorage: kept } = window;
+    const keys = Array.from({ length: kept.length }, (_, i) => kept.key(i)!);
+    for (const key of keys) if (key.startsWith(BRANCH_NAME) && !waiting.has(key)) kept.removeItem(key);
+  } catch {
+    // Storage is blocked: no name was kept.
+  }
+}
+
 /** The bill as it is now, read just before it is sent: another tab may have sent or removed it. Null: not to be sent. */
 export async function stillWaiting(id: string): Promise<StoredBill | null> {
   let row: BillRow | undefined;

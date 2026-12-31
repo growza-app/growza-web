@@ -22,9 +22,21 @@ describe('the till and the device’s answer', () => {
     const not = save.indexOf("if (!kept.ok) throw new BillNotKept(kept.why === 'write_failed' ? 'writeFailed' : 'keepFailed');");
     expect(not).toBeGreaterThan(0);
     for (const after of ['const kot: KitchenTicketDto', 'setLost(null);', 'printer.autoKot(', 'const receipt = offlineToken', 'setSale({', "setStep('done');"]) expect(save.indexOf(after), after).toBeGreaterThan(not);
-    expect(save).toContain('e instanceof BillNotKept ? t(`offline.${e.words}`)');
+    expect(save).toContain('e instanceof BillNotKept ? t(`offline.${e.words}`, { n: e.days })');
     // A TypeError, so that "may already be saved" is said only when a send really left the till (`lostAfter`).
     expect(src).toContain('class BillNotKept extends TypeError {');
+  });
+
+  it('Jira GRW-800 (D5) — a till left open past the seventh day keeps no bill: it says how old its prices are, and the bill stays', () => {
+    const over = save.indexOf("if (days !== null) throw new BillNotKept('pricesOver', days);");
+    expect(over).toBeGreaterThan(save.indexOf('const keepOffline = async () => {'));
+    expect(save.indexOf('await keep({')).toBeGreaterThan(over);
+  });
+
+  it('Jira GRW-800 — the pieces of a bill kept here come off the shelf that is shown, for the next one', () => {
+    const off = save.indexOf('setProducts((shelf) => lessSold(shelf, productLines));');
+    expect(off).toBeGreaterThan(save.indexOf('if (!kept.ok) throw new BillNotKept('));
+    expect(off).toBeLessThan(save.indexOf('const kept = tillAt && letter'));
   });
 
   it('a bill kept already and changed since (on Hold in two tabs): its own words, with its token and what to do, never "ring it up again"', () => {

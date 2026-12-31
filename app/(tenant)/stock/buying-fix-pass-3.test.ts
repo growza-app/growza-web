@@ -133,13 +133,13 @@ describe('#8 — the phone\'s Back closes a sheet, not the page', () => {
     expect(b.depth()).toBe(0);
     expect(onClose).not.toHaveBeenCalled();
   });
-  it('a sheet mounted again at once (a re-render) keeps its own entry', () => {
+  it('a sheet mounted again at once (a re-render) keeps the one entry: Back closes it, and the next Back leaves', () => {
     const b = fakeBrowser();
     const first = backCloser(b.history, b.win, () => vi.fn());
     first.dispose();
     backCloser(b.history, b.win, () => vi.fn());
     b.tick();
-    expect(b.depth()).toBe(2);
+    expect(b.depth()).toBe(1);
   });
   it('a save that moves on takes the entry off first and waits, never closing twice', async () => {
     const b = fakeBrowser();

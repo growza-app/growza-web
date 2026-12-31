@@ -233,8 +233,8 @@ import type {
   StockSupplier, SupplierPage, SupplierAccount, SendBack, SendBackReason, ToPayPage, ClearedBill, SupplierPaymentRow, SupplierPayMode, SupplierOrderPage, SupplierOrderDetail, SupplierOrderEdit, SupplierOrderState, DeliveryPage, DeliveryDetail, DeliveryInput, CostHistory, RememberedPack, PurchaseSummary, PurchaseDetail, PurchaseInput, WasteReason, MaterialMovement, StockCount, FinishedCount,
   BuyList, PriceTrend, DishCost, FoodCostReportPage, StockLossReportPage, RecipeCostDish, MadeBarcodes, PriceBatch, BillEditState, NeedsChecking } from './api-types';
 import type { DaySummary, HomeOverview, HomePeriod, QueueEntry, ShopDaySummary, TokenBoard } from './home-types';
-import type { TillReport, TillRow } from './tills';
-export type { TillReport };
+import type { TillPack, TillReport, TillRow } from './tills';
+export type { TillPack, TillReport };
 import type { BranchSettings } from './branch-types';
 
 /** Where a business stands on payment QRs: the business-wide one, and each branch's own. */
@@ -257,6 +257,8 @@ import type { ReceivedDate, BillOffer, BillOffersQuote, DocumentTicket, KitchenS
 import { downscaleImage } from './downscale';
 import { stockReportParams } from './stock-report-params';
 import { renewForRequest } from './resume-session';
+import { whenNoBill } from './open-bill';
+import { announceProductsChanged, changesProducts } from './products-changed';
 import { withSessionRenewal } from './session-renewal';
 import type {
   ClientProfile,
@@ -425,6 +427,13 @@ const getInTime = <T>(path: string): Promise<T> =>
     return res.json() as Promise<T>;
   });
 
+/** Jira GRW-800 — as `getInTime`, for an answer that may be megabytes: a slow line has a minute. */
+async function getQuietly<T>(path: string): Promise<T> {
+  const res = await apiFetch(`${API_URL}${path}`, { cache: 'no-store', headers: await authHeaders(), signal: AbortSignal.timeout(60_000) });
+  if (!res.ok) throw await apiError(res, path, true);
+  return res.json() as Promise<T>;
+}
+
 /** Jira GRW-794 — a download the API writes itself (a .csv): the body as text, for a Blob. */
 async function getText(path: string): Promise<string> {
   const res = await apiFetch(`${API_URL}${path}`, { cache: 'no-store', headers: await authHeaders() });
@@ -446,6 +455,9 @@ function fieldOf(body: unknown): string | undefined {
   const field = (body as { field?: unknown } | null)?.field;
   return typeof field === 'string' ? field : undefined;
 }
+
+/** One function, so that a till that is refused again and again goes once. */
+const toSignIn = () => window.location.assign('/login');
 
 async function extractError(
   res: Response,
@@ -471,7 +483,8 @@ async function extractError(
   // leave a button that can only fail; a wrong password elsewhere (sign-in, invites) sends a sentence, not this code.
   if (!stay && res.status === 401 && body?.error === 'unauthorized' && typeof window !== 'undefined' && window.location.pathname !== '/login') {
     // `SIGN_IN_PATH` (session-policy.ts), written out: that file imports this one.
-    window.location.assign('/login');
+    // Not under an open bill (Jira GRW-800): a till that reads by itself would take it away. What the person did says that it needs a sign-in.
+    whenNoBill(toSignIn);
   }
   return {
     // Jira GRW-365 — in the browser, a sentence we have in Hindi shows in Hindi when the page is; the server side
@@ -545,6 +558,7 @@ async function send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string
   if (!res.ok) throw await apiError(res, path, quiet);
   // Owner, 2026-11-21 — an order changed here: an open Home (this tab or another) reads its orders once (orders-changed.ts).
   if (!quiet && changesOrders(path)) announceOrdersChanged();
+  if (changesProducts(path)) announceProductsChanged();
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
@@ -657,6 +671,7 @@ async function uploadFile<T>(path: string, field: string, file: File): Promise<T
   // No Content-Type of our own — the browser must set its own boundary'd one.
   const res = await apiFetch(`${API_URL}${path}`, { method: 'POST', body: form, headers: await authHeaders() });
   if (!res.ok) throw await apiError(res, path);
+  if (changesProducts(path)) announceProductsChanged();
   return res.json() as Promise<T>;
 }
 
@@ -2173,6 +2188,10 @@ export const api = {
   /** Jira GRW-716 — this till's letter at its branch, so it can keep billing if the internet drops. */
   registerTill: (location: string, deviceKey: string) => post<{ letter: string }>('/api/v1/till-devices', { location, deviceKey }),
   /** Jira GRW-799 (FR-1) — what this till still holds. By itself, so signed out takes nobody away. `last`: the page is being closed. */
+  /** Jira GRW-800 — what a till keeps to sell with no internet: everything, or what changed after the `version` it has. */
+  tillPack: (location: string, since?: string) => getQuietly<TillPack>(`/api/v1/till-pack?locationId=${encodeURIComponent(location)}${since ? `&since=${encodeURIComponent(since)}` : ''}`),
+  tillPhotos: (location: string, products: readonly string[]) =>
+    getQuietly<{ photos: Record<string, string> }>(`/api/v1/till-pack/photos?locationId=${encodeURIComponent(location)}&products=${products.join(',')}`),
   tillReport: (key: string, says: TillReport, last = false) => send<void>('POST', `/api/v1/till-devices/${key}/report`, says, { quiet: true, keepalive: last }),
   /** Jira GRW-799 (FR-3) — the tills of the branches this sign-in sees. */
   tills: () => get<{ tills: TillRow[] }>('/api/v1/till-devices'),

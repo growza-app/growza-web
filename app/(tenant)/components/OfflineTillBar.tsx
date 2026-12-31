@@ -1,7 +1,7 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import { useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { formatMoney } from '../lib/api';
 import {
   dismissRenumbered,
@@ -14,9 +14,14 @@ import {
   useOnline,
 } from '../lib/offline-till';
 import { ofBusiness, type StoredBill } from '../lib/offline-bill-check';
+import { hindiPart } from '../lib/hindi-time';
 import { givenOver, maySend } from '../lib/offline-sender';
+import { useNoInternet } from '../lib/no-internet';
+import { photosOf } from '../lib/till-photos';
+import { ageOf, onCopy, OVER_MS, copyTime, readCopy, tillOpened, WARN_MS } from '../lib/till-copy';
 import { useNouns } from '../lib/use-nouns';
 import { useSalesMenu } from '../lib/use-sales-menu';
+import { useBranch } from './BranchProvider';
 import { ConfirmDialog } from './ConfirmDialog';
 import { IconAlert, IconUpload } from './icons';
 import { RemoveBillDialog } from './RemoveBillDialog';
@@ -103,6 +108,36 @@ export const tryTime = (at: number, locale: string, timeZone?: string): string =
     .replace(/\s/g, ' ')
     .trim();
 
+const DAY_MS = 86_400_000;
+/** "today 9:10 am", "yesterday 9:10 am", "28 Dec 9:10 am"; in Hindi "आज सुबह 9:10 बजे": the business's own days. */
+export function pricesFrom(at: number, now: number, locale: string, timeZone: string | undefined, t: (key: 'todayAt' | 'yesterdayAt' | 'dayAt', values: { time: string; day: string }) => string): string {
+  const day = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(ms);
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone }).format(at));
+  const values = { time: locale === 'hi' ? `${hindiPart(hour)} ${tryTime(at, 'hi', timeZone)} बजे` : tryTime(at, 'en', timeZone), day: new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', { day: 'numeric', month: 'short', timeZone }).format(at) };
+  return t(day(at) === day(now) ? 'todayAt' : day(at) === day(now - DAY_MS) ? 'yesterdayAt' : 'dayAt', values);
+}
+
+/** Jira GRW-800 (FR-4) — of when the prices on this till are, while it has no internet. Null: there is no copy to say it of. */
+function usePrices(branch: string | null, cut: boolean): { from: string; age: number } | null {
+  const t = useTranslations('payFlow.offline');
+  const locale = useLocale();
+  const zone = useSession()?.timezone;
+  const [, look] = useState(0);
+  useEffect(() => {
+    if (!branch || !cut) return;
+    const again = () => look((n) => n + 1);
+    if (copyTime(branch) === null) void readCopy(branch).then(again, () => undefined);
+    const timer = setInterval(again, 60_000);
+    const off = onCopy(again);
+    return () => {
+      clearInterval(timer);
+      off();
+    };
+  }, [branch, cut]);
+  const at = branch && cut ? copyTime(branch) : null;
+  return at === null ? null : { from: pricesFrom(at, Date.now(), locale, zone, t), age: ageOf({ at }) };
+}
+
 /**
  * Jira GRW-716 — what the till is holding, said plainly and never in the way: an amber line over the till while it is
  * offline or has orders waiting ("Offline — 3 orders waiting to send"), and under it any order the server refused, with
@@ -143,6 +178,17 @@ export function OfflineTillBar({
     count(1);
     return () => count(-1);
   }, [shell]);
+  const { ready } = useBranch();
+  // Jira GRW-800 — a till is open here: its products are kept for a day with no internet, and the photos it draws.
+  useEffect(() => {
+    // Not the first branch of several, that stands here until the remembered one is read.
+    if (shell || !branch || !ready) return;
+    tillOpened(branch);
+    photosOf(branch);
+    return () => photosOf(null);
+  }, [shell, branch, ready]);
+  const cut = useNoInternet() && !shell;
+  const prices = usePrices(shell ? null : branch, cut);
   const { till, who } = useSender(branches);
   const ours = till.bills.filter((i) => ofBusiness(i, who));
   const held = sends ? ours.filter((i) => maySend(i, who)) : [];
@@ -184,13 +230,15 @@ export function OfflineTillBar({
     ...reasons,
   ].filter((w): w is string => w !== null);
   const open = removing !== null || savedAs !== null;
-  if (!open && online && waiting === 0 && needHelp === 0 && renamed.length === 0 && warnings.length === 0 && elsewhere === 0) return null;
+  if (!open && online && prices === null && waiting === 0 && needHelp === 0 && renamed.length === 0 && warnings.length === 0 && elsewhere === 0) return null;
   if (covered || (!open && shell && waiting === 0 && failed.length === 0 && renamed.length === 0 && elsewhere === 0)) return null;
   const { round } = till;
   // Each of them has its time, or there is one for all (the server's, or nobody answers): when the first is tried.
   const tries = waits.map((i) => i.nextAt ?? 0);
   const nextTry = till.until ?? (tries.length > 0 && tries.every((at) => at > Date.now()) ? Math.min(...tries) : till.retryAt);
   const canKeep = branch ? Boolean(tillLetter(branch)) : false;
+  const old = prices !== null && prices.age > WARN_MS;
+  const pricesLine = !prices ? null : prices.age > OVER_MS ? t('pricesOver', { n: Math.floor(prices.age / DAY_MS) }) : t(old ? 'pricesOld' : 'prices', { time: prices.from });
   const line = !online
     ? waiting === 0 && shell
       ? null
@@ -199,7 +247,7 @@ export function OfflineTillBar({
         : till.problem
           ? null
           : canKeep
-            ? t('offlineReady')
+            ? (pricesLine ?? t('offlineReady'))
             : t('offlineCannot')
     : waiting > 0
       ? till.signedOut
@@ -207,20 +255,23 @@ export function OfflineTillBar({
         : !round && nextTry !== null
           ? t('nextTry', { n: waiting, time: tryTime(nextTry, locale, session?.timezone) })
           : t('sending', { n: round?.total ?? waiting })
-      : null;
+      : cut
+        ? pricesLine
+        : null;
   const mayAsk = online && waiting > 0 && !round && till.until === null;
   return (
     <div className={`otb${shell ? ' is-shell' : ''}`}>
       <div className="otb-live" role="status" aria-live="polite">
         {line ? (
-          <p className={`otb-line${online ? ' is-sending' : ''}`}>
+          <p className={`otb-line${old ? ' is-help' : online && !cut ? ' is-sending' : ''}`}>
             <span className="otb-icon" aria-hidden="true">
-              {online ? <IconUpload /> : <IconOffline />}
+              {old ? <IconAlert /> : online && !cut ? <IconUpload /> : <IconOffline />}
             </span>
             <span>
               {line}
               {/* L1 (owner, 2026-11-17) — these orders exist only in this browser until they are sent. */}
               {waiting > 0 ? <span className="otb-keep">{t('keepBrowser')}</span> : null}
+              {waiting > 0 && prices ? <span className="otb-keep"> {old ? pricesLine : t('pricesOnly', { time: prices.from })}</span> : null}
             </span>
           </p>
         ) : null}
