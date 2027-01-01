@@ -36,6 +36,8 @@ export interface PickupStep {
   token?: string;
   state: 'waiting' | 'refused';
   reason?: string;
+  /** `handover`: tapped with no internet. Only such a one is sent as a till's (`offline`): a browser that is no till hands over online. */
+  offline?: true;
 }
 
 /** What the queue shows of a step not sent yet, and of an order kept here: the rows are the server's shape. */
@@ -205,6 +207,12 @@ export function keepStep(step: Omit<PickupStep, 'state'>): Promise<boolean> {
   });
 }
 
+/** A refused step that was read and closed. */
+export const forgetStep = (tenantId: string | null, branch: string, actionId: string): Promise<boolean> =>
+  change(tenantId, branch, (row) => {
+    row.steps = row.steps.filter((s) => s.actionId !== actionId);
+  });
+
 export const noteStepSlips = (tenantId: string | null, branch: string, actionId: string, slips: SlipSent[]): Promise<boolean> =>
   change(tenantId, branch, (row) => {
     for (const s of row.steps) if (s.actionId === actionId) s.slips = slips;
@@ -257,7 +265,17 @@ const nothingGoes = (e: unknown): boolean => !(e instanceof ApiError) || e.statu
 async function post(step: PickupStep, device: string): Promise<void> {
   const keys = { actionId: step.actionId, takenAt: step.takenAt };
   if (step.kind === 'handover') {
-    await api.handOver(step.saleId, { handedOver: step.body.handedOver !== false, ...keys, offline: { deviceKey: device } });
+    const handOver = (asTill: boolean) => api.handOver(step.saleId, { handedOver: step.body.handedOver !== false, ...keys, ...(asTill ? { offline: { deviceKey: device } } : {}) });
+    try {
+      await handOver(step.offline === true);
+    } catch (e) {
+      /*
+       * Jira GRW-809 — not found one way, asked the other (the server keeps nothing of a refusal): a device that is no till of the branch
+       * hands over as online, and an order still known by the id its till made for it is found as a till's.
+       */
+      if (!(e instanceof ApiError) || e.status !== 404) throw e;
+      await handOver(step.offline !== true);
+    }
     return;
   }
   await api.pickupStep({ ...step.body, ...keys, offline: { deviceKey: device, takenAt: step.takenAt, ...(step.soldBy ? { soldBy: step.soldBy } : {}), ...(step.slips?.length ? { slips: step.slips } : {}) } });
@@ -291,12 +309,16 @@ export async function syncPickups(who: { tenantId: string | null; heldTo: string
             behind.add(step.saleId);
             continue;
           }
-          // A handover carries no money: refused, it is let go and the queue shows what the server says.
-          if (answer === 'done' || step.kind === 'handover') {
+          if (answer === 'done') {
             await drop();
             continue;
           }
           const reason = (e as ApiError).message.slice(0, 300) || 'refused';
+          // A handover carries no money, so nothing goes to Needs checking: the queue says it was not saved, until closed.
+          if (step.kind === 'handover') {
+            await change(row.tenantId, row.branch, (r) => void r.steps.forEach((s) => s.actionId === step.actionId && Object.assign(s, { state: 'refused', reason })));
+            continue;
+          }
           // Money that could not be saved goes to Needs checking, whole.
           const given = await api
             .offlineNotSaved({

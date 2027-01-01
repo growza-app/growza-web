@@ -47,7 +47,7 @@ import { newAttemptKey } from '../../admin/lib/attempt-key';
 import { useTillPerson } from '../components/TillPerson';
 import { KEPT_SENT_EVENT } from '../lib/orders-changed';
 import { moveOldQueueMarks } from '../lib/old-queue-marks';
-import { keepCopy, keepStep, pickupRows, syncPickups, usePickup, type PickupStep } from '../lib/pickup-store';
+import { keepCopy, forgetStep, keepStep, pickupRows, syncPickups, usePickup, type PickupStep } from '../lib/pickup-store';
 import { addedDishes, type AddedDish } from './pickup-offline';
 import { billChanged, refusedForNow, settleKept, settleKeys, settleOnce, tableOnce, whyNotSettled } from '../lib/sent-again';
 import { useNewVisitCopy } from '../lib/use-copy';
@@ -960,9 +960,11 @@ export function PosClient({
    * Jira GRW-809 — kept on this device under an action id first, then sent: with no internet it waits and goes once. The server's
    * answer is the truth on the next read.
    */
+  const tokenLabels = useRef(new Map<string, string>());
   const setTokenState = useCallback(
     (visitId: string, state: PosTokenState) => {
-      const step = { actionId: newAttemptKey(), takenAt: new Date().toISOString(), saleId: visitId, kind: 'handover' as const, body: { handedOver: state === 'completed' } };
+      const label = tokenLabels.current.get(visitId);
+      const step = { actionId: newAttemptKey(), takenAt: new Date().toISOString(), saleId: visitId, kind: 'handover' as const, body: { handedOver: state === 'completed' }, ...(label ? { token: label } : {}), ...(navigator.onLine ? {} : { offline: true as const }) };
       void (async () => {
         try {
           // A device that can keep nothing (a blocked store) tells the server now or not at all.
@@ -992,6 +994,10 @@ export function PosClient({
   );
   const dailyTokens = useMemo(() => buildDailyTokens(queueRows, location, {}, nowMs), [queueRows, location, nowMs]);
   const unpaid = useMemo(() => unpaidSummary(dailyTokens), [dailyTokens]);
+  // Jira GRW-809 — an order's token by its id, for the words of a handover that was not saved.
+  useEffect(() => {
+    tokenLabels.current = new Map(dailyTokens.map((tk) => [tk.id, tk.tokenLabel]));
+  }, [dailyTokens]);
   const refusedSteps = pickup.steps.filter((s) => s.state === 'refused');
   const preparingTokens = useMemo(
     () =>
@@ -2367,7 +2373,15 @@ export function PosClient({
           {unpaid.count > 0 ? <p className="pos-queue-unpaid">{t('unpaidOrders', { count: unpaid.count, amount: formatMoney(String(unpaid.totalMinor)) })}</p> : null}
           {!online ? <p className="pos-queue-unpaid" role="status">{t('onThisTill')}</p> : null}
           {refusedSteps.map((step) => (
-            <p key={step.actionId} role="alert" className="pf-error">{t('stepRefused', { token: step.token ?? '', reason: step.reason ?? '' })}</p>
+            <p key={step.actionId} role="alert" className="pf-error">
+              {t('stepRefused', { token: step.token ?? '', reason: step.reason ?? '' })}
+              {/* A handover has no money in Needs checking to wait for: read, it is closed here. */}
+              {step.kind === 'handover' ? (
+                <button type="button" className="pos-queue-note-close" aria-label={tc('close')} onClick={() => void forgetStep(step.tenantId, step.branch, step.actionId)}>
+                  <IconClose />
+                </button>
+              ) : null}
+            </p>
           ))}
           {queueNote ? (
             <div className="pos-queue-note" role="status">

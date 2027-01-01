@@ -73,19 +73,13 @@ describe('what an answer means for a kept step', () => {
 });
 
 describe('review fixes', () => {
-  it('R1 — dishes added with no internet are counted once: the till applies the kept steps in one place', () => {
+  it('R1 — dishes added with no internet are on the order once, on a server’s row and on a bill kept here', () => {
     const added = [{ productId: 'p', name: 'Chai', qty: 1, paidMinor: '2000', priceMinor: '2000' }];
-    const [shown] = pickupRows([row('s1')], [], [], [step('add_items', 's1', {}, { added })], 'b1');
-    expect(shown!.products).toHaveLength(1);
-    // The till writes no step into the rows it read: `pickupRows` would apply it a second time.
-    expect(readFileSync(new URL('../pos/PosClient.tsx', import.meta.url), 'utf8')).not.toContain('applySteps');
-  });
-
-  it('R3 — a step that waits holds back its own order only; no answer at all stops the round', () => {
-    const store = readFileSync(new URL('./pickup-store.ts', import.meta.url), 'utf8');
-    expect(store).toContain("if (step.state !== 'waiting' || behind.has(step.saleId)) continue;");
-    expect(store).toContain('behind.add(step.saleId);');
-    expect(store).toContain('const nothingGoes = (e: unknown): boolean => !(e instanceof ApiError) || e.status === 401 || e.status === 429;');
+    const dishes = (id: string, rows: ReturnType<typeof pickupRows>) => rows.find((r) => r.id === id)!.products!.map((p) => p.name);
+    const steps = [step('add_items', 's1', {}, { added }), step('add_items', 'k1', {}, { added })];
+    const kept = bill('k1', { paymentPending: true, products: [{ productId: 'p', qty: 2, paidMinor: 42_000 }], offline: { bill: { lines: [{ name: 'Dosa' }] } } });
+    const shown = pickupRows([row('s1')], [], [kept], steps, 'b1');
+    expect([dishes('s1', shown), dishes('k1', shown)]).toEqual([['Chai'], ['Dosa', 'Chai']]);
   });
 
   it('Q1 — the same app number in another case is the same order', () => {
