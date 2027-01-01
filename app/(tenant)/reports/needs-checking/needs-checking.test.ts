@@ -393,3 +393,24 @@ describe('Jira GRW-806 round 4 — drawn', () => {
   });
 });
 
+/* Jira GRW-809 — one card can hold several people's flags: each flag's `own` rules its buttons, as the API judges the mark. */
+describe('own, flag by flag', () => {
+  const mixed = [flag('branch_closed', {}, { own: true }), flag('total_differs', { takenMinor: 100, serverMinor: 200 }, { own: false })];
+  const row = (h: string, n: number) => words(h.split('<li class="nc-flag')[n]!);
+
+  it('a manager’s own first flag does not hide the Mark button of a cashier’s later one', () => {
+    const h = draw({ ...of([]), bills: [{ ...bill(mixed), own: true }] });
+    expect(row(h, 1)).not.toContain('Looks right');
+    expect(row(h, 1)).toContain('The owner must check this one.');
+    expect(row(h, 2)).toContain('Looks right');
+    expect(words(h)).not.toContain('so the owner must check it');
+  });
+
+  it('an own flag on a card that is not own has no button; when every flag is own, the card says it once', () => {
+    expect(row(draw(of(mixed)), 1)).not.toContain('Looks right');
+    const all = words(draw(of(mixed.map((f) => ({ ...f, own: true })))));
+    expect(all).not.toContain('Looks right');
+    expect(all).not.toContain('The owner must check this one.');
+    expect(all).toContain('You took or sent this bill, so the owner must check it.');
+  });
+});

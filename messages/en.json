@@ -9656,6 +9656,7 @@
       "saved": "This bill is saved, so it was not removed. It is in your sales."
     },
     "ownUnknown": "This bill does not say who took it, so the owner must check it.",
+    "ownFlag": "The owner must check this one.",
     "removedTitle": "Removed bills",
     "removedBy": "Removed by {name}, {when}",
     "removedOn": "Removed, {when}",

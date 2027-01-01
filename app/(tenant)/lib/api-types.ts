@@ -4278,6 +4278,8 @@ export interface FlagToCheck {
   detail: Record<string, unknown>;
   checkedAt: string | null;
   checkedBy: string | null;
+  /** A manager may not mark this one. Absent from an API of before Jira GRW-809: the bill's `own` is used. */
+  own?: boolean;
 }
 export interface BillToCheck {
   saleId: string;

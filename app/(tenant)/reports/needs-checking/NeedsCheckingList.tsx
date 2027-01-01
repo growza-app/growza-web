@@ -299,7 +299,12 @@ export function NeedsCheckingList({
           <h2 id="nc-flagged" className="nc-title">{t('flaggedTitle')}</h2>
           <p className="srp-hint">{t('intro')}</p>
           <ul className="srp-list">
-            {data.bills.map((b) => (
+            {data.bills.map((b) => {
+              // Each flag has its own people (Jira GRW-809). An older API says it of the bill only.
+              const ownFlag = (f: FlagToCheck) => f.own ?? b.own;
+              const open = b.flags.filter((f) => !f.checkedAt && f.code !== 'paid_twice');
+              const allOwn = open.length > 0 ? open.every(ownFlag) : b.own;
+              return (
               <li key={billKeyOf(b)} className="srp-card nc-card">
                 <div className="srp-head">
                   <p className="nc-amount">{money(b.totalMinor)}</p>
@@ -310,37 +315,39 @@ export function NeedsCheckingList({
                   {b.flags.map((f) => {
                     const words = wordsOf(b.guest, f);
                     const twice = f.code === 'paid_twice';
+                    const own = ownFlag(f);
                     return (
                       <li key={f.id} className={`nc-flag${f.checkedAt ? ' is-checked' : ''}`}>
                         <p className="nc-what">{flagSays(words)}</p>
                         {twice ? paidTwice(b) : null}
                         {twice && !f.checkedAt ? null : f.checkedAt ? (
                           <p className="srp-hint">{markedBy(f.checkedBy, f.checkedAt)}</p>
-                        ) : b.own && !words.count ? null : (
+                        ) : own && !words.count ? null : (
                           <div className="nc-actions">
                             {words.count ? (
                               <AppLink className="btn nc-btn" href={countHref(b, words.count.name)}>
                                 {t('count')}
                               </AppLink>
                             ) : null}
-                            {b.own ? null : (
+                            {own ? null : (
                               <button type="button" className={`btn${words.count ? ' btn-ghost' : ''} nc-btn`} disabled={busy.has(f.id)} onClick={() => onMark(f)}>
                                 {t(words.key === 'month_closed_held' ? 'keepDate' : 'looksRight')}
                               </button>
                             )}
                             {/* Jira GRW-802 (re-review #1) — or its GST bill is dated today, in this year's series. */}
-                            {!b.own && words.key === 'month_closed_held' ? (
+                            {!own && words.key === 'month_closed_held' ? (
                               <button type="button" className="btn btn-ghost nc-btn" disabled={busy.has(f.id)} onClick={() => onMark(f, 'today')}>
                                 {t('dateToday')}
                               </button>
                             ) : null}
                           </div>
                         )}
+                        {own && !allOwn && !twice && !f.checkedAt ? <p className="srp-hint">{t('ownFlag')}</p> : null}
                       </li>
                     );
                   })}
                 </ul>
-                {b.own ? <p className="srp-hint">{t(b.takenBy ? 'own' : 'ownUnknown')}</p> : null}
+                {allOwn ? <p className="srp-hint">{t(b.takenBy ? 'own' : 'ownUnknown')}</p> : null}
                 <div className="nc-foot">
                   <p className="srp-hint">{about([when(b.soldAt), b.till && t('till', { letter: b.till }), ...people(b), several && b.branch])}</p>
                   {b.returnable === false ? null : (
@@ -350,7 +357,8 @@ export function NeedsCheckingList({
                   )}
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ul>
           {more('bills')}
         </section>
