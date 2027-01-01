@@ -2266,6 +2266,7 @@ export function PayFlow({
         })),
         guests,
         session?.userId ?? null,
+        session?.tenantId ?? null,
       );
       setSaving(null);
       if (kept) {
@@ -4457,6 +4458,7 @@ export function PayFlow({
             areaName={billOf.area}
             canManage={role === 'owner' || role === 'manager'}
             userId={session?.userId ?? null}
+            tenantId={session?.tenantId ?? null}
             serviceChargeBp={session?.branches?.find((b) => b.id === location)?.serviceChargeBp ?? null}
             onAddDishes={() => {
               setAtTable({ id: billOf.table.id, label: `${billOf.table.name} · ${billOf.area}`, ...(billOf.pricing ? { pricing: billOf.pricing } : {}), ...(billOf.table.openBill ? { billId: billOf.table.openBill.saleId } : {}) });

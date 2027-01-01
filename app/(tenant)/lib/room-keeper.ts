@@ -53,6 +53,8 @@ export interface ActionBody {
   copyAt: string | null;
   deviceKey: string;
   takenBy: string | null;
+  /** Review S6 — `takenBy`'s signature of this change with their key on this till (GRW-803): another login may send it later. */
+  takenBySignature?: string;
   action: RoomAction;
 }
 

@@ -22,6 +22,7 @@ export function OfflineTableSheet({
   areaName,
   canManage,
   userId,
+  tenantId,
   serviceChargeBp,
   onAddDishes,
   onDone,
@@ -32,6 +33,8 @@ export function OfflineTableSheet({
   /** The owner or a manager (owner decision 2026-11-16). */
   canManage: boolean;
   userId: string | null;
+  /** Review S6 — the business, for the till's signature of who took each change. */
+  tenantId: string | null;
   serviceChargeBp: number | null;
   onAddDishes: () => void;
   onDone: (said?: string) => void;
@@ -51,7 +54,7 @@ export function OfflineTableSheet({
   const keep = async (action: Parameters<typeof keepTableAction>[2], said?: string) => {
     setBusy(true);
     setError(null);
-    const kept = await keepTableAction(branch, table.id, action, userId);
+    const kept = await keepTableAction(branch, table.id, action, userId, tenantId);
     setBusy(false);
     if (!kept) {
       setError(t('notKept'));

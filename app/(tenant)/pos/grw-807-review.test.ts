@@ -4,10 +4,19 @@ import { describe, expect, it } from 'vitest';
 
 /** Jira GRW-807 — the code review of 2027-01-01, on the till's own code. */
 const flow = readFileSync(join(__dirname, '../appointments/new/PayFlow.tsx'), 'utf8');
+const store = readFileSync(join(__dirname, '../lib/room-store.ts'), 'utf8');
+const sheet = readFileSync(join(__dirname, 'OfflineTableSheet.tsx'), 'utf8');
 
 describe('Jira GRW-807 review', () => {
   it('#2 — a table round sends the time of its first try with the try’s key, so a retry after a lost answer is the same round', () => {
     expect(flow).toContain('takenAt: takenAtOf(attemptKey),');
     expect(flow).not.toMatch(/actionId: attemptKey,\s*takenAt: new Date\(\)/);
+  });
+
+  it('S6 — a kept table change is signed by who took it, with their key on this till, and the sheet and the order screen give the business', () => {
+    expect(store).toMatch(/signFor\(\{ tenantId, branch, deviceKey: device, key: made\.actionId, takenAt: made\.takenAt, soldBy: takenBy, totalMinor: 0, content: \{\} \}\)/);
+    expect(store).toContain('takenBySignature: signed.signature');
+    expect(sheet).toContain('keepTableAction(branch, table.id, action, userId, tenantId)');
+    expect(flow).toMatch(/session\?\.userId \?\? null,\s*session\?\.tenantId \?\? null,\s*\);/);
   });
 });

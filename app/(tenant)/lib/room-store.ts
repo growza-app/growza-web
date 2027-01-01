@@ -5,6 +5,7 @@ import { newAttemptKey } from '../../admin/lib/attempt-key';
 import { api, ApiError } from './api';
 import { deviceKey } from './offline-bills';
 import { noAnswer } from './offline-till';
+import { signFor } from './till-people';
 import {
   afterSync, COPY_EVERY_MS, keepable, makeAction, mapOf, mayGiveBack, offerTakeover, roomNow, syncRoom, tablesToSend,
   type ActionBody, type Queued, type RoomAction, type RoomCopy, type RoundLine, type SendAnswer,
@@ -112,12 +113,15 @@ function load(branch: string): Promise<void> {
 export const roomIsKept = (branch: string): boolean => rowOf(branch).keeping;
 
 /** FR-6 — one change of a table, kept on this till (the room keeper's) until it is sent. */
-export async function keepTableAction(branch: string, tableId: string, action: RoomAction, takenBy: string | null): Promise<ActionBody | null> {
+export async function keepTableAction(branch: string, tableId: string, action: RoomAction, takenBy: string | null, tenantId: string | null = null): Promise<ActionBody | null> {
   await load(branch);
   const row = rowOf(branch);
   const device = deviceKey();
   if (!row.keeping || !row.copy || !device) return null;
-  const body = makeAction(row.queue, roomNow(row.copy, row.queue), { tableId, action, takenAt: new Date(), deviceKey: device, takenBy, newId: newAttemptKey });
+  const made = makeAction(row.queue, roomNow(row.copy, row.queue), { tableId, action, takenAt: new Date(), deviceKey: device, takenBy, newId: newAttemptKey });
+  // Review S6 — signed by who took it, so the server believes the name when another login sends the sync (a take-off stays theirs).
+  const signed = takenBy && tenantId ? await signFor({ tenantId, branch, deviceKey: device, key: made.actionId, takenAt: made.takenAt, soldBy: takenBy, totalMinor: 0, content: {} }) : null;
+  const body: ActionBody = signed?.signature ? { ...made, takenBySignature: signed.signature } : made;
   const saved = await put({ ...row, queue: [...row.queue, { body, state: 'waiting' }] });
   // A change that could not be stored is not taken: the till says so, and the guest is not told it was.
   if (!saved) {
@@ -128,8 +132,8 @@ export async function keepTableAction(branch: string, tableId: string, action: R
 }
 
 /** The order screen's round, as the room keeper's action: the dishes at the prices the till showed (BR-1). */
-export const keepTableRound = (branch: string, tableId: string, lines: Array<Omit<RoundLine, 'lineId'>>, guests: number | null, takenBy: string | null) =>
-  keepTableAction(branch, tableId, { kind: 'round', ...(guests ? { guests } : {}), lines: lines.map((l) => ({ ...l, lineId: newAttemptKey() })) }, takenBy);
+export const keepTableRound = (branch: string, tableId: string, lines: Array<Omit<RoundLine, 'lineId'>>, guests: number | null, takenBy: string | null, tenantId: string | null = null) =>
+  keepTableAction(branch, tableId, { kind: 'round', ...(guests ? { guests } : {}), lines: lines.map((l) => ({ ...l, lineId: newAttemptKey() })) }, takenBy, tenantId);
 
 /** FR-4 — this till takes the room; FR-10 — it gives it back. Told to the server when it can be; this device's word stands meanwhile. */
 export async function takeRoom(branch: string): Promise<void> {
