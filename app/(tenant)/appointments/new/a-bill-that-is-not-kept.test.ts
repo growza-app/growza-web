@@ -21,7 +21,7 @@ describe('the till and the device’s answer', () => {
   it('not kept: it throws, so the bill is not sent on, not cleared, and nothing is printed; the kitchen slip and the receipt come after', () => {
     const not = save.indexOf("if (!kept.ok) throw new BillNotKept(kept.why === 'write_failed' ? 'writeFailed' : 'keepFailed');");
     expect(not).toBeGreaterThan(0);
-    for (const after of ['const kot: KitchenTicketDto', 'setLost(null);', 'printer.autoKot(', 'const receipt = offlineToken', 'setSale({', "setStep('done');"]) expect(save.indexOf(after), after).toBeGreaterThan(not);
+    for (const after of ['const slipJobs = await kitchenSlipsFor(', 'setLost(null);', 'printer.autoKot(', 'const receipt = offlineToken', 'setSale({', "setStep('done');"]) expect(save.indexOf(after), after).toBeGreaterThan(not);
     expect(save).toContain('e instanceof BillNotKept ? t(`offline.${e.words}`, { n: e.days })');
     // A TypeError, so that "may already be saved" is said only when a send really left the till (`lostAfter`).
     expect(src).toContain('class BillNotKept extends TypeError {');

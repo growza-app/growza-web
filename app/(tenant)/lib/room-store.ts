@@ -1,5 +1,6 @@
 'use client';
 
+import type { SlipSent } from './print/offline-slips';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { newAttemptKey } from '../../admin/lib/attempt-key';
 import { api, ApiError } from './api';
@@ -261,6 +262,26 @@ export async function keepTableAction(branch: string, tableId: string, action: R
 /** The order screen's round, as the room keeper's action: the dishes at the prices the till showed (BR-1). */
 export const keepTableRound = (branch: string, tableId: string, lines: Array<Omit<RoundLine, 'lineId'>>, guests: number | null, takenBy: string | null, tenantId: string | null = null) =>
   keepTableAction(branch, tableId, { kind: 'round', ...(guests ? { guests } : {}), lines: lines.map((l) => ({ ...l, lineId: newAttemptKey() })) }, takenBy, tenantId);
+
+/**
+ * Jira GRW-808 (FR-4, FR-5) — what became of a kept round's kitchen slips, put in the round before it is sent. A round already sent keeps what
+ * the server was told (its dishes came up on the kitchen's screen as not printed). Never throws.
+ */
+export async function noteRoundSlips(branch: string, actionId: string, slips: readonly SlipSent[]): Promise<boolean> {
+  try {
+    await load(branch);
+    const row = rowOf(branch);
+    let found = false;
+    const queue = row.queue.map((q) => {
+      if (q.body.actionId !== actionId || q.state !== 'waiting' || q.body.action.kind !== 'round') return q;
+      found = true;
+      return { ...q, body: { ...q.body, action: { ...q.body.action, slips: [...slips] } } };
+    });
+    return found ? await put({ ...row, queue }) : false;
+  } catch {
+    return false;
+  }
+}
 
 /** FR-4 — this till takes the room; FR-10 — it gives it back. Told to the server when it can be; this device's word stands meanwhile. */
 export async function takeRoom(branch: string): Promise<void> {

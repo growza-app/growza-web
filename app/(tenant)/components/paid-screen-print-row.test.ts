@@ -113,7 +113,9 @@ describe('one Print for the bill and the kitchen slip; WhatsApp first (owner, 20
   const hi = JSON.parse(readFileSync(new URL('../../../messages/hi.json', import.meta.url), 'utf8'));
 
   it('one button prints both; the bill alone, the slip alone and the printer are in its ⋮', () => {
-    expect(printer).toContain('onClick={() => void printer.printBillAndKots({ saleId, order, kot, receipt })}');
+    // Jira GRW-808 — taken offline, the till's own slips (one per station) print in place of the server's.
+    expect(printer).toContain('onClick={() => void printBoth()}');
+    expect(printer).toContain('if (!slips) return printer.printBillAndKots({ saleId, order, kot, receipt });');
     expect(printer).toContain("{ label: t('billOnly'), onSelect: printBillOnly },");
     expect(printer).toContain("{ label: t('kotOnly'), onSelect: printKotOnly },");
     expect(printer).toContain("{ label: t('settings'), onSelect: () => setPrinterOpen(true) },");
@@ -121,7 +123,7 @@ describe('one Print for the bill and the kitchen slip; WhatsApp first (owner, 20
 
   it('slips the kitchen already had (an order paid at Pickup, read from the server) print marked REPRINT', () => {
     expect(printer).toContain('kots = await kotJobs(read.tickets, read, true);');
-    expect(printer).toContain("const printKotOnly = () => void (kot ? printer.printKot(kot, order) : printer.printOrderKots(saleId, true));");
+    expect(printer).toContain("const printKotOnly = () => void (slips ? printer.printOfflineSlips(slips) : kot ? printer.printKot(kot, order) : printer.printOrderKots(saleId, true));");
   });
 
   it('Send has its word and is never greyed out on a till: with no number a tap asks for one', () => {

@@ -1,3 +1,4 @@
+import type { SlipSent } from './print/offline-slips';
 import { businessOf, offlineTokenOf, problemOf, readOldBills, readRow, sameBill, TOKEN_MAX, unsaid, type BillRow, type Damaged, type KeptBill, type NewBill, type StoredBill } from './offline-bill-check';
 
 /**
@@ -370,6 +371,27 @@ export async function keep(bill: NewBill): Promise<KeepResult> {
     // An old browser cannot measure; the bill is kept.
   }
   return at.changed ? { ok: false, why: 'changed', token: at.token } : { ok: true, tokenNo: at.tokenNo, token: at.token };
+}
+
+/**
+ * Jira GRW-808 (FR-4, FR-5) — what became of the bill's kitchen slips, put in its body before it is sent (`offline.slips`): printed and
+ * when, or the kitchen did not get it. Outside the signature and outside `sameBill` (both leave `offline` out). A bill already sent keeps
+ * what the server was told: its lines went to the kitchen's screen as not printed. Never throws; false when not written.
+ */
+export async function noteSlips(id: string, slips: readonly SlipSent[]): Promise<boolean> {
+  try {
+    return await run(['bills'], 'readwrite', async (tx) => {
+      const had = await get<BillRow>(tx, 'bills', id);
+      if (!had || had.state !== 'waiting') return false;
+      const kept = JSON.parse(had.json) as KeptBill;
+      if (!kept.body.offline) return false;
+      const json = JSON.stringify({ ...kept, body: { ...kept.body, offline: { ...kept.body.offline, slips } } });
+      await put(tx, 'bills', { ...had, json });
+      return true;
+    });
+  } catch {
+    return false;
+  }
 }
 
 /* ---------------------------------------------------------------- read, and what becomes of a bill */

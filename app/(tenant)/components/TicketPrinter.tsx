@@ -23,6 +23,7 @@ import {
   type StationRoute,
 } from '../lib/print/printer';
 import { billTicket, kotTicket, type BillData, type Ticket } from '../lib/print/ticket';
+import type { OfflineSlipJob } from '../lib/print/offline-slips';
 import { useAreas, useSession } from './SessionProvider';
 import { billGoesByNumber, tokenOnBill } from '../lib/bill-number';
 import { useBranch } from './BranchProvider';
@@ -49,7 +50,14 @@ export type PrintStatus =
   /** Jira GRW-733 — `again`: the retry is "Print again" for the slips that did not come out ("Bar slip did not print"). */
   | { state: 'failed'; message: string; retry: () => void; again?: boolean }
   /** Blind QA (FR-7) — the print dialog cannot say whether it printed: Yes remembers the receipt as printed, No does not. */
-  | { state: 'ask'; yes: () => void; no: () => void };
+  | { state: 'ask'; yes: () => void; no: () => void }
+  /**
+   * Jira GRW-808 (FR-5) — a kitchen slip printed with no internet did not come out: "Did the kitchen get this order?", with Print again.
+   * No: at sync the order comes up new on the kitchen's screen (or "check with the counter" when it is over an hour old).
+   */
+  | { state: 'kitchen'; message: string; retry: () => void; yes: () => void; no: () => void };
+
+export type { OfflineSlipJob } from '../lib/print/offline-slips';
 
 /** Thrown by a job with nothing to print, so the line can say why instead of claiming it printed. */
 class NothingToPrint extends Error {}
@@ -426,12 +434,63 @@ export function useTicketPrinter() {
     [run, session?.businessName, t, kotWhen],
   );
 
+  /**
+   * Jira GRW-808 (FR-1, FR-5, FR-10) — the slips of an order taken with no internet, one per station, each out of its station's printer on
+   * this device, or this device's own when the station prints elsewhere (no other printer can be reached without internet). The print dialog
+   * counts as printed, as a Bluetooth printer that took it: the cashier saw it come out, and asking each time would be asked past. A slip
+   * that was printed before prints again marked COPY, and is not told again.
+   */
+  const printOfflineSlips = useCallback(
+    async (jobs: readonly OfflineSlipJob[]) => {
+      if (jobs.length === 0) return;
+      const copy = { ...kotCopy(), copyWord: t('copyMark') };
+      const attempt = async (these: readonly OfflineSlipJob[]): Promise<void> => {
+        setStatus({ state: 'printing' });
+        const device = readPrinterSettings();
+        const missed: OfflineSlipJob[] = [];
+        for (const j of these) {
+          try {
+            await printTicket(kotTicket({ ...j.kot, ...(j.printed ? { copy: true } : {}) }, copy), settingsForStation(device, j.stationId) ?? device, 1);
+            if (!j.printed) j.told({ printedAt: new Date() });
+            j.printed = true;
+          } catch {
+            missed.push(j);
+          }
+        }
+        if (missed.length === 0) {
+          setStatus({ state: 'done' });
+          return;
+        }
+        const unsaid = missed.filter((j) => !j.printed);
+        setStatus({
+          state: 'kitchen',
+          message: t('offlineSlipFailed'),
+          retry: () => void attempt(missed),
+          yes: () => {
+            // Told by word of mouth: the kitchen has it, as if printed.
+            for (const j of unsaid) {
+              j.told({ printedAt: new Date() });
+              j.printed = true;
+            }
+            setStatus({ state: 'done' });
+          },
+          no: () => {
+            for (const j of unsaid) j.told('no');
+            setStatus({ state: 'idle' });
+          },
+        });
+      };
+      await attempt(jobs);
+    },
+    [kotCopy, t],
+  );
+
   const clearStatus = useCallback(() => setStatus({ state: 'idle' }), []);
   // One object for as long as nothing in it changes, so a screen can put the printer in a callback's dependencies
   // without rebuilding that callback on every render.
   return useMemo(
-    () => ({ settings, setSettings, status, clearStatus, printKot, printOrderKots, reprintKots, printBill, printBillAndKots, printReceipt, autoKot, autoBill, autoReceipt, testPrint }),
-    [settings, setSettings, status, clearStatus, printKot, printOrderKots, reprintKots, printBill, printBillAndKots, printReceipt, autoKot, autoBill, autoReceipt, testPrint],
+    () => ({ settings, setSettings, status, clearStatus, printKot, printOrderKots, reprintKots, printBill, printBillAndKots, printReceipt, autoKot, autoBill, autoReceipt, testPrint, printOfflineSlips }),
+    [settings, setSettings, status, clearStatus, printKot, printOrderKots, reprintKots, printBill, printBillAndKots, printReceipt, autoKot, autoBill, autoReceipt, testPrint, printOfflineSlips],
   );
 }
 
@@ -454,6 +513,23 @@ export function PrintStatusLine({ printer }: { printer: TicketPrinter }) {
       <p className="tp-status" role="status">
         <span>{t('askPrinted')}</span>
         <button type="button" className="btn btn-primary tp-retry" onClick={s.yes}>
+          {t('yesPrinted')}
+        </button>
+        <button type="button" className="btn btn-ghost tp-retry" onClick={s.no}>
+          {t('noPrinted')}
+        </button>
+      </p>
+    );
+  }
+  if (s.state === 'kitchen') {
+    return (
+      <p className="tp-status is-failed" role="alert">
+        <span>{s.message}</span>
+        <span>{t('kitchenGotIt')}</span>
+        <button type="button" className="btn btn-ghost tp-retry" onClick={s.retry}>
+          {t('printAgain')}
+        </button>
+        <button type="button" className="btn btn-ghost tp-retry" onClick={s.yes}>
           {t('yesPrinted')}
         </button>
         <button type="button" className="btn btn-ghost tp-retry" onClick={s.no}>
@@ -493,6 +569,7 @@ export function TillPrintActions({
   order,
   bill = false,
   receipt,
+  offlineSlips,
 }: {
   printer: TicketPrinter;
   saleId: string;
@@ -503,14 +580,22 @@ export function TillPrintActions({
   bill?: boolean;
   /** Jira GRW-716 — taken offline: the receipt the till built itself, printed in place of the server's bill. */
   receipt?: BillData;
+  /** Jira GRW-808 — taken offline: the till's own slips, one per station. In place of `kot`; printed again, each says COPY (FR-10). */
+  offlineSlips?: readonly OfflineSlipJob[];
 }) {
   const t = useTranslations('print');
   const [printerOpen, setPrinterOpen] = useState(false);
   const busy = printer.status.state === 'printing';
-  const hasKot = (Array.isArray(kot) ? kot.length > 0 : Boolean(kot)) || kitchen;
+  const slips = offlineSlips && offlineSlips.length > 0 ? offlineSlips : null;
+  const hasKot = Boolean(slips) || (Array.isArray(kot) ? kot.length > 0 : Boolean(kot)) || kitchen;
   if (!hasKot && !bill) return null;
   const printBillOnly = () => void (receipt ? printer.printReceipt(receipt) : printer.printBill(saleId));
-  const printKotOnly = () => void (kot ? printer.printKot(kot, order) : printer.printOrderKots(saleId, true));
+  const printKotOnly = () => void (slips ? printer.printOfflineSlips(slips) : kot ? printer.printKot(kot, order) : printer.printOrderKots(saleId, true));
+  const printBoth = async () => {
+    if (!slips) return printer.printBillAndKots({ saleId, order, kot, receipt });
+    if (receipt) await printer.printReceipt(receipt);
+    await printer.printOfflineSlips(slips);
+  };
   /*
    * Owner, 2026-11-23 — one Print for both: the bill and the kitchen's slip together, the button the counter needs every
    * time; the bill alone, the slip alone and the printer are in its ⋮. A slip the kitchen already had (an order paid at
@@ -520,7 +605,7 @@ export function TillPrintActions({
     return (
       <div className="tp-actions">
         <div className="tp-actions-row tp-actions-one">
-          <button type="button" className="btn btn-ghost tp-print-both" disabled={busy} onClick={() => void printer.printBillAndKots({ saleId, order, kot, receipt })}>
+          <button type="button" className="btn btn-ghost tp-print-both" disabled={busy} onClick={() => void printBoth()}>
             <IconPrint />
             {t('printBoth')}
           </button>
@@ -553,7 +638,7 @@ export function TillPrintActions({
             type="button"
             className="btn btn-ghost"
             disabled={busy}
-            onClick={() => void (kot ? printer.printKot(kot, order) : printer.printOrderKots(saleId, false))}
+            onClick={() => void (slips ? printer.printOfflineSlips(slips) : kot ? printer.printKot(kot, order) : printer.printOrderKots(saleId, false))}
           >
             <IconPrint />
             {t('printKot')}

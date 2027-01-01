@@ -1,3 +1,4 @@
+import type { SlipSent } from './print/offline-slips';
 import type { DiningArea, DiningTable } from './api-types';
 import { taxOnTopMinor } from './money/gst';
 
@@ -32,7 +33,8 @@ export interface RoundLine {
 }
 export type RoomAction =
   | { kind: 'seat'; guests: number | null }
-  | { kind: 'round'; guests?: number; lines: RoundLine[] }
+  /** Jira GRW-808 — `slips`: what became of the round's kitchen slips (printed, or the kitchen did not get it). Not signed: no money. */
+  | { kind: 'round'; guests?: number; lines: RoundLine[]; slips?: SlipSent[] }
   | { kind: 'take_off'; lineId: string; qty?: number; reason: string; cooked: boolean }
   | { kind: 'service_charge'; on: boolean; bp?: number }
   | {

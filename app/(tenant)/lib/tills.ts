@@ -61,6 +61,17 @@ export interface TillPack {
   paper?: ReceiptHead;
   /** Jira GRW-805 (FR-1) — a business that sells services: the branch's services, packages and staff. Absent: as they were, or none. */
   salon?: TillSalon;
+  /** Jira GRW-808 (FR-1) — a kitchen's stations and which category goes to which. Absent: as they were, no kitchen, or a server from before. */
+  kitchen?: TillKitchenCopy;
+}
+
+/**
+ * Jira GRW-808 (FR-1) — a branch's kitchen stations in the owner's order, and the station of each category that has one. A dish of any other
+ * category goes to the default station, Kitchen. No stations: one slip, with no station on it, as online.
+ */
+export interface TillKitchenCopy {
+  stations: Array<{ id: string; name: string; sortOrder: number }>;
+  categoryStation: Record<string, string>;
 }
 
 /**

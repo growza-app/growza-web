@@ -76,11 +76,12 @@ import { dropCarry, takeCarry } from '../../lib/till-carry';
 import { whileStillAt } from '../../lib/branch-answer';
 import { nextSeedN, seedAfterScans, type SearchSeed } from './scan-seed';
 import { PaymentDone } from '../../components/PaymentDone';
-import { PrintStatusLine, TillPrintActions, useTicketPrinter } from '../../components/TicketPrinter';
+import { PrintStatusLine, TillPrintActions, useTicketPrinter, type OfflineSlipJob } from '../../components/TicketPrinter';
+import { slipJobsOf, type SlipSent } from '../../lib/print/offline-slips';
 import { TableMap } from '../../pos/TableMap';
 import { RoomKeeperBar } from '../../pos/RoomKeeperBar';
 import { OfflineTableSheet } from '../../pos/OfflineTableSheet';
-import { keepTableRound, roomIsKept, roomIsOffline, useRoom } from '../../lib/room-store';
+import { keepTableRound, noteRoundSlips, roomIsKept, roomIsOffline, useRoom } from '../../lib/room-store';
 import { TableBillSheet } from '../../pos/TableBillSheet';
 import type { BillShown } from '../../pos/pos-helpers';
 import { useWaiter } from '../../pos/waiter';
@@ -99,7 +100,7 @@ import { useBackCloses } from '../../lib/back-closes';
 import { twinWords, waitingTwin } from '../../lib/same-sale';
 import type { StoredBill } from '../../lib/offline-bill-check';
 import { hasLastWord, lostAfter, neverArrived, noAnswer, type LostSend, tillLetter, deviceKey, useAnsweredAs, useOfflineOrders, useOfflineTill, useOnline, type AnsweredSale } from '../../lib/offline-till';
-import { keep } from '../../lib/offline-bills';
+import { keep, noteSlips } from '../../lib/offline-bills';
 import { leaveTill, setNoAnswer } from '../../lib/no-internet';
 import { refreshWhenFree, markBillOnTill } from '../../lib/open-bill';
 import { ASK_AGAIN_MS, claimHeldBill, copyForTill, daysOver, dropHeldBill, expiredOnDay, hasCopy, heldKept, keepHeldBill, lessSold, lessWaiting, onCopy, pricesRead, readBookings, SLOW_MS, tillOpen } from '../../lib/till-copy';
@@ -166,6 +167,8 @@ interface Sale {
   productOnly: boolean;
   /** Jira GRW-713 — the KOT this order sent to the kitchen, for Print KOT on the done screen. Absent with no kitchen. Jira GRW-733 — one per station. */
   kot?: KitchenSlips;
+  /** Jira GRW-808 — taken with no internet: the till's own slips, one per station (Print KOT prints them again, marked COPY). */
+  offlineSlips?: OfflineSlipJob[];
   /** Where the order came from: 'counter' or a delivery app. The KOT names it. */
   channel: string;
   /** Jira GRW-716 — taken with no internet: its till's token ("A12") and the receipt the till printed itself. */
@@ -400,6 +403,7 @@ export function PayFlow({
   /** What the till just did at a table, said in full: "Sent to kitchen · T3", "T3 paid · ₹640", "T1 moved to T3." */
   const [tableSent, setTableSent] = useState<string | null>(null);
   const tTables = useTranslations('posTables');
+  const tPrint = useTranslations('print');
   // Jira GRW-723 — a waiter's till is the room only: Dine-in, no type tabs, and an "off" screen where the branch seats nobody.
   const waiter = useWaiter();
   const providerNoun = useLabel('provider', 'Staff member');
@@ -2261,6 +2265,33 @@ export function PayFlow({
       };
     };
     /*
+     * Jira GRW-808 — the kitchen slips of a bill or a table's round kept on this device: cut by the stations of the till's copy (FR-1), the dish
+     * with its size, add-ons and note (FR-2; no guest's name or phone). What became of each (printed, or "the kitchen did not get it") goes
+     * with the bill or the round (`note`), for the server to file at sync (FR-4, FR-5). No copy of the stations: one slip, as with none.
+     */
+    const kitchenSlipsFor = async (
+      branch: string, offlineToken: string | null, takenAt: Date, refs: ReadonlyArray<number | string>, destination: string, note: (sent: SlipSent[]) => void,
+    ): Promise<OfflineSlipJob[]> => {
+      if (!hasOrderQueue(areas)) return [];
+      const kitchen = (await copyForTill(branch).catch(() => null))?.kitchen ?? null;
+      const dishLines = productLines.map((p, i) => {
+        const key = productLineKey(p.productId, p.variantId, p.addons);
+        const name = p.quick ? p.quick.name : (lines.find((l) => lineKey(l) === key)?.name ?? '');
+        return { ref: refs[i] ?? i, categoryId: products.find((x) => x.id === p.productId)?.categoryId ?? null, name, qty: p.qty };
+      });
+      return slipJobsOf(
+        dishLines,
+        kitchen,
+        {
+          letter: tillLetter(branch) ?? 'A', branch,
+          day: new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(takenAt),
+          when: new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', { timeZone: timezone, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(takenAt),
+          destination, offlineToken, takenBy: tillPerson.name?.trim() || null,
+        },
+        note,
+      );
+    };
+    /*
      * Jira GRW-807 (FR-6) — the room is run from this till with no internet: the round is kept as the table's change, at the prices shown
      * (BR-1), and sent with the rest of the table when the internet is back. The kitchen slip waits for the server.
      */
@@ -2285,6 +2316,12 @@ export function PayFlow({
       );
       setSaving(null);
       if (kept) {
+        // Jira GRW-808 (FR-1) — the round's slips, one per station, printed here: the kitchen's screen hears of it only at sync.
+        if (kept.action.kind === 'round') {
+          const actionId = kept.actionId;
+          const jobs = await kitchenSlipsFor(location, null, new Date(kept.takenAt), kept.action.lines.map((l) => l.lineId), `${tPrint('typeDineIn').toLocaleUpperCase()} · ${atTable.label}`, (sent) => void noteRoundSlips(location, actionId, sent));
+          if (jobs.length > 0) void printer.printOfflineSlips(jobs);
+        }
         nextCustomer();
         setTableSent(tTables('room.sentOffline', { table: atTable.label }));
         setAtTable(null);
@@ -2485,6 +2522,11 @@ export function PayFlow({
             // Jira GRW-805 — and a salon's walk-in with its services, paid in full: the visit is saved in the diary when it is sent.
             const tillAt = location && !token && !atTable && !pending && !fromApp && (legs.length === 0 || walkInTill) && redeemPoints === 0 ? location : null;
             const letter = tillAt ? tillLetter(tillAt) : null;
+            /*
+             * Jira GRW-808 — the kitchen slips of a bill kept on this device: cut by the stations of the till's copy (FR-1), the dish with its size,
+             * add-ons and note (FR-2; no guest's name or phone). What became of each (printed, or "the kitchen did not get it") goes into the
+             * kept bill, for the server to file it at sync (FR-4, FR-5). No copy of the stations: one slip, as a branch without stations.
+             */
             // Jira GRW-796 — null: not a bill this till can keep. A bill it can, and could not store, stays open (`BillNotKept`).
             const keepOffline = async (largeConfirmed = false) => {
               const device = deviceKey();
@@ -2566,12 +2608,11 @@ export function PayFlow({
               const offlineToken = kept.token;
               // Jira GRW-730 — the slip printed offline names whoever is at this till, as the server's would.
               // QA 2026-12-29 — a shop has no kitchen: no slip, and its paid screen says "Print bill", as online.
-              const kot: KitchenTicketDto | undefined = hasOrderQueue(areas)
-                ? { id: attemptKey, number: 0, kind: 'new', createdAt: takenAt.toISOString(), items: productLines.map((p) => ({ name: lines.find((l) => l.product?.id === p.productId)?.name ?? '', qty: p.qty })), takenBy: tillPerson.name?.trim() || null }
-                : undefined;
+              // Jira GRW-808 (FR-1, FR-2) — one slip per station, as the server would cut them, each with the till's own number for the day.
+              const slipJobs = await kitchenSlipsFor(tillAt, offlineToken, takenAt, productLines.map((_, i) => i), (orderTab === 'dine_in' && tablesHere ? tPrint('typeDineIn') : tPrint('typeTakeaway')).toLocaleUpperCase(), (sent) => void noteSlips(attemptKey, sent));
               const at = takenAt.toISOString();
               return {
-                appointmentId: attemptKey, tokenNo: null, offlineToken, schedulableId: 'schedulableId' in doneBy ? doneBy.schedulableId : null, startAt: at, rewards: undefined, kot,
+                appointmentId: attemptKey, tokenNo: null, offlineToken, schedulableId: 'schedulableId' in doneBy ? doneBy.schedulableId : null, startAt: at, rewards: undefined, kot: undefined as KitchenTicketDto | undefined, offlineSlips: slipJobs,
                 legs: legs.map((l) => ({ appointmentId: attemptKey, serviceId: l.serviceId, paidAmountMinor: l.paidAmountMinor, startAt: at, endAt: at })),
               };
             };
@@ -2627,6 +2668,7 @@ export function PayFlow({
               rewards: r.rewards ?? null,
               // Jira GRW-713 — the kitchen's ticket for this order, printed below if this counter prints them. Jira GRW-733 — every station's.
               kot: 'kots' in r ? slipsOf(r) : r.kot,
+              offlineSlips: 'offlineSlips' in r ? r.offlineSlips : undefined,
               offlineToken: 'offlineToken' in r ? (r.offlineToken ?? undefined) : undefined,
               replayed: 'replayed' in r && r.replayed === true,
             };
@@ -2656,7 +2698,10 @@ export function PayFlow({
       const channel = fromApp ?? 'counter';
       // Jira GRW-720 — the slip says how it is eaten ("TAKEAWAY"); the server decided the same from the same choice.
       const orderType = fromApp ? ('delivery' as const) : tablesHere && orderTab === 'dine_in' ? ('dine_in' as const) : ('takeaway' as const);
-      printer.autoKot(result.kot, { tokenNo, offlineToken, channel, orderType, ...(atTable ? { tableName: atTable.label } : {}) });
+      // Jira GRW-808 (FR-1) — with no internet the paper is the kitchen's only way to hear of it: its slips print whatever the auto-print setting.
+      const slipsNow = 'offlineSlips' in result && result.offlineSlips && result.offlineSlips.length > 0 ? result.offlineSlips : null;
+      if (slipsNow) void printer.printOfflineSlips(slipsNow);
+      else printer.autoKot(result.kot, { tokenNo, offlineToken, channel, orderType, ...(atTable ? { tableName: atTable.label } : {}) });
       // Jira GRW-721 — sent to a table: back to the map, which reads again and shows the table busy.
       if (pending && atTable) {
         // Review #5 — the table and its bill moved on: keys kept for their earlier unanswered changes go.
@@ -2803,6 +2848,7 @@ export function PayFlow({
         day: new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(visit?.appointment.startAt ?? result.startAt)),
         productOnly: !lines.some((l) => !l.product),
         ...(result.kot ? { kot: result.kot } : {}),
+        ...(slipsNow ? { offlineSlips: slipsNow } : {}),
         channel,
         ...(offlineToken
           ? {
@@ -3648,6 +3694,7 @@ export function PayFlow({
               printer={printer}
               saleId={sale.appointmentId}
               kot={sale.kot}
+              {...(sale.offlineSlips ? { offlineSlips: sale.offlineSlips } : {})}
               order={{ tokenNo: sale.tokenNo, offlineToken: sale.offlineToken, channel: sale.channel }}
               bill={sale.channel === 'counter'}
               receipt={sale.receipt}
