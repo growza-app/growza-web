@@ -156,7 +156,8 @@ describe('api.ts sends every request through the renewal, and keeps sign-in wher
     // Jira GRW-794 — the eighth: getText (the payout orders as a spreadsheet), through apiFetch like the rest.
     // Jira GRW-797 — the ninth: getInTime (who is signed in now, asked before kept bills are sent).
     // Jira GRW-800 — the tenth: getQuietly (what a till keeps for a day with no internet).
-    expect(src.match(/await apiFetch\(`\$\{API_URL\}/g)?.length).toBe(10);
+    // Jira GRW-807 (re-review 2, C2) — the eleventh: getWithHeaders (the room's copy names its till in a header, not the URL).
+    expect(src.match(/await apiFetch\(`\$\{API_URL\}/g)?.length).toBe(11);
   });
   it('renewal only in the browser, off the sign-in page, never for the /auth/ routes', () => {
     expect(src).toContain("typeof window !== 'undefined' && window.location.pathname !== '/login' && !input.includes('/api/v1/auth/')");
