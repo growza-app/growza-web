@@ -77,9 +77,13 @@ describe('Needs checking — what a visit kept offline says', () => {
     [{ code: 'booking_same_time', detail: { bookingId: 'b', startAt: '2027-01-01T09:00:00.000Z' } }, { key: 'booking_same_time', values: { at: '09:00' } }],
     [{ code: 'offer_ended', detail: { packages: 1 } }, { key: 'package_ended' }],
     [{ code: 'item_removed', detail: { items: [{ serviceId: 's', name: 'Hair spa', qty: 1, why: 'service_removed' }] } }, { key: 'item_service_removed', names: ['Hair spa'] }],
+    // Review CR1 — deleted outright since, saved from the till's line.
+    [{ code: 'item_removed', detail: { items: [{ serviceId: 's', name: 'Threading', qty: 1, why: 'service_removed', deleted: true }] } }, { key: 'item_service_deleted', names: ['Threading'] }],
+    // Review S2 — not at this branch when it was sold: saved with nobody.
+    [{ code: 'staff_off', detail: { why: 'not_here', name: 'Sana' } }, { key: 'staff_not_here', values: { name: 'Sana' } }],
   ])('%j', (flag, words) => expect(flagWords(flag, say)).toMatchObject(words));
   it('each has words in both languages', () => {
-    for (const key of ['item_service_removed', 'package_ended', 'staff_off', 'staff_other_branch', 'staff_unknown', 'closed_day', 'booking_same_time']) {
+    for (const key of ['item_service_removed', 'item_service_deleted', 'package_ended', 'staff_off', 'staff_other_branch', 'staff_not_here', 'staff_unknown', 'closed_day', 'booking_same_time']) {
       expect((en.needsChecking.flag as Record<string, string>)[key], key).toBeTruthy();
       expect((hi.needsChecking.flag as Record<string, string>)[key], key).toBeTruthy();
     }
@@ -140,5 +144,30 @@ describe('FR-4 — the diary marks a visit taken offline', () => {
     expect(summary).toContain("{tc('sheet.takenOffline')}");
     expect(en.chrome.sheet.takenOffline).toBe('Walk-in, taken offline');
     expect(hi.chrome.sheet.takenOffline).toBeTruthy();
+  });
+});
+
+describe('review of GRW-805 — PayFlow', () => {
+  const src = readFileSync(resolve(__dirname, '../appointments/new/PayFlow.tsx'), 'utf8');
+  it('CR6 — the offline "far more than usual" question counts the services, as online', () => {
+    expect(src).toContain('const paidHere = productLines.reduce((n, p) => n + p.paidMinor, 0) + legs.reduce((n, l) => n + l.paidAmountMinor, 0);');
+    expect(src).toContain('if (!largeConfirmed && paidHere > largeAmountCeiling(worth))');
+  });
+  it('CR7 — staff that arrived never stops the copy’s services standing in for ones that did not', () => {
+    // Only the services' answer marks the services arrived; the staff's answer marks the staff.
+    expect(src.match(/servicesArrived = true/g)).toHaveLength(1);
+    expect(src).toMatch(/\.services\(location \?\? undefined\)\s*\.then\(\(rows\) => \{\s*servicesArrived = true;/);
+    expect(src).toMatch(/\.providers\(\{ location \}\)\s*\.then\(\(rows\) => \{\s*if \(gone\) return;\s*staffArrived = true;/);
+    expect(src).toContain('if (!servicesArrived) {');
+    expect(src).toContain('if (staffArrived) return;');
+  });
+  it('CR2 — a bill with services and an offer or GST on top is refused before the money is taken, in words that say why', () => {
+    expect(src).toContain("if (legs.length > 0 && (totalMinor !== afterOffersMinor || billOffers.taxMinor !== 0)) throw new BillNotKept('visitOffers');");
+    // Before the bill is kept, and after the name is asked for.
+    expect(src.indexOf("throw new BillNotKept('visitOffers')")).toBeLessThan(src.indexOf('const kept = await keep({'));
+    expect(en.payFlow.offline.visitOffers).toMatch(/Connect to the internet/);
+    expect(hi.payFlow.offline.visitOffers).toMatch(/इंटरनेट/);
+    // And online or offline alike, a bill with a service has no offers worked out on it: they are for a bill of products only.
+    expect(src).toContain('const offersHere = Boolean(productsOnly && ');
   });
 });

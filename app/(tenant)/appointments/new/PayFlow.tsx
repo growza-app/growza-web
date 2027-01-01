@@ -132,7 +132,7 @@ const inWholeView = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: 'n
  */
 class BillNotKept extends TypeError {
   /** Jira GRW-805 — `nameMissing`: a salon's bill of services names the guest (FR-8). */
-  constructor(readonly words: 'writeFailed' | 'keepFailed' | 'pricesOver' | 'rulesMissing' | 'nameMissing', readonly days = 0) {
+  constructor(readonly words: 'writeFailed' | 'keepFailed' | 'pricesOver' | 'rulesMissing' | 'nameMissing' | 'visitOffers', readonly days = 0) {
     super(words);
   }
 }
@@ -726,17 +726,22 @@ export function PayFlow({
      * Jira GRW-805 (FR-1) — a salon's walk-in: the services, packages and staff of the copy. No diary is on the device (D3), so nobody is
      * shown as free or busy. A copy with none: the till says to open it once online.
      */
+    // Review of GRW-805 (CR7) — each from the server by itself: staff that came never stops the copy's services standing in for ones that did not.
     let servicesArrived = false;
+    let staffArrived = false;
     const salonFromCopy = (copy: NonNullable<Awaited<ReturnType<typeof copyForTill>>>) => {
-      if (!walkInTill || servicesArrived || gone) return;
+      if (!walkInTill || gone) return;
       const salon = copy.salon;
-      setServicesMissing(!salon);
-      setServices(salon ? salon.services.map((x) => ({ ...x, bufferBeforeMin: 0, bufferAfterMin: 0, currency: 'INR' })) : []);
+      if (!servicesArrived) {
+        setServicesMissing(!salon);
+        setServices(salon ? salon.services.map((x) => ({ ...x, bufferBeforeMin: 0, bufferAfterMin: 0, currency: 'INR' })) : []);
+        if (salon && wide) {
+          setOffers(salon.packages.map((o) => ({ ...o, locationId: location ?? undefined, description: null, active: true, sortOrder: null, updatedAt: '', bookingsCount: 0, revenueMinor: '0' })));
+        }
+      }
+      if (staffArrived) return;
       setProviders(salon ? salon.staff.map((p) => ({ id: p.id, displayName: p.displayName, photoUrl: p.photoUrl, locationId: location ?? undefined, title: p.title, sortOrder: p.sortOrder })) : []);
       setProvidersKnown(true);
-      if (salon && wide) {
-        setOffers(salon.packages.map((o) => ({ ...o, locationId: location ?? undefined, description: null, active: true, sortOrder: null, updatedAt: '', bookingsCount: 0, revenueMinor: '0' })));
-      }
     };
     const fromCopy = async (): Promise<boolean> => {
       const copy = (productsOnly || walkInTill) && location ? await copyForTill(location) : null;
@@ -837,7 +842,7 @@ export function PayFlow({
       .providers({ location })
       .then((rows) => {
         if (gone) return;
-        servicesArrived = true;
+        staffArrived = true;
         setProviders(rows);
         setProvidersKnown(true);
       })
@@ -2228,10 +2233,16 @@ export function PayFlow({
               if (offersHere && !ownMoney && !gstKnownInside) throw new BillNotKept('rulesMissing');
               // FR-8 — far more than the catalogue prices (`worth`, as the server's `listPriceOf`; a typed row price is not one): asked here, as
               // online, and the yes goes with the bill.
-              const paidHere = productLines.reduce((n, p) => n + p.paidMinor, 0);
+              // Review of GRW-805 (CR6) — the services too: a haircut typed as ₹50,000 is asked about offline, as online.
+              const paidHere = productLines.reduce((n, p) => n + p.paidMinor, 0) + legs.reduce((n, l) => n + l.paidAmountMinor, 0);
               if (!largeConfirmed && paidHere > largeAmountCeiling(worth)) throw new ApiError(409, 'That amount is far more than this visit usually costs.', 'amount_unusually_large');
               // Jira GRW-805 (FR-8) — a salon's bill names the guest; a phone number is not needed.
               if (legs.length > 0 && !(client.kind !== 'none' && client.name?.trim())) throw new BillNotKept('nameMissing');
+              /*
+               * Review of GRW-805 (CR2) — a bill with services takes no offer and adds no GST on top, online or offline (the server refuses
+               * one that does: `assertVisitAddsUp`). Said here, before the money is taken, in words that say why: never "could not keep".
+               */
+              if (legs.length > 0 && (totalMinor !== afterOffersMinor || billOffers.taxMinor !== 0)) throw new BillNotKept('visitOffers');
               const takenAt = new Date();
               // Jira GRW-805 (FR-2) — who did it: the stylist, or nobody (no diary slot).
               const doneBy = legs.length > 0 && stylistId ? { schedulableId: stylistId } : { noStylist: true as const };
