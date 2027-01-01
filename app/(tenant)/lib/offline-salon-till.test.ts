@@ -129,3 +129,13 @@ describe('PayFlow — a salon’s walk-in kept offline', () => {
     expect(src).toContain("{diaryUnknown ? <p className=\"pf-diary-note\">{t('offline.diaryChanged')}</p> : null}");
   });
 });
+
+describe('FR-4 — the diary marks a visit taken offline', () => {
+  const sheet = readFileSync(resolve(__dirname, '../components/BookingSheet.tsx'), 'utf8');
+  it('"Walk-in, taken offline", with its till’s token, in both languages', () => {
+    expect(sheet).toContain("{appointment.takenOfflineAt ? (");
+    expect(sheet).toContain("{appointment.offlineToken ? ` · ${appointment.offlineToken}` : ''}");
+    expect(en.chrome.sheet.takenOffline).toBe('Walk-in, taken offline');
+    expect(hi.chrome.sheet.takenOffline).toBeTruthy();
+  });
+});

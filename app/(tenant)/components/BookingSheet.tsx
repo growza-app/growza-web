@@ -202,6 +202,13 @@ export function BookingSheet({
                 : `${appointment.serviceName}${appointment.providerName ? ` · ${appointment.providerName}` : ''}`}{' '}
               · {formatTime(appointment.startAt, timezone)}
             </div>
+            {/* Jira GRW-805 (FR-4) — billed at the counter with no internet: at the time it was paid, with its till's token. */}
+            {appointment.takenOfflineAt ? (
+              <div className="sheet-sub bk-taken-offline">
+                {tsh('takenOffline')}
+                {appointment.offlineToken ? ` · ${appointment.offlineToken}` : ''}
+              </div>
+            ) : null}
           </div>
           <span className="ref">{bookingRef(appointment.id)}</span>
           {inline && (

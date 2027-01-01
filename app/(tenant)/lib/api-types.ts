@@ -1173,6 +1173,8 @@ export interface Appointment {
   billNo?: string | null;
   /** Jira GRW-716 — an order taken while the till was offline: "A12". Never numbered as a plain token (it would clash). */
   offlineToken?: string | null;
+  /** Jira GRW-805 — a salon's walk-in billed with no internet: when it was paid. Null for any other visit; absent from an older API. */
+  takenOfflineAt?: string | null;
   providerId: string | null;
   providerName: string | null;
   reminderSent: boolean;

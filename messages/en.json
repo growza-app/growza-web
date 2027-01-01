@@ -2305,7 +2305,8 @@
     },
     "sheet": {
       "loadServicesFailed": "Could not load services. Check the connection and try again.",
-      "saveFailed": "That did not save. Check the connection and try again."
+      "saveFailed": "That did not save. Check the connection and try again.",
+      "takenOffline": "Walk-in, taken offline"
     },
     "payNow": {
       "pay": "Pay now",
