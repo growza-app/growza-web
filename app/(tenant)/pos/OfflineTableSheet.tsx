@@ -7,7 +7,7 @@ import { useDialog } from '../../shared/a11y/useDialog';
 import { useScrimDismiss } from '../../shared/a11y/scrim-dismiss';
 import { billTotal, offlinePrintHead, type CopyBill, type PaymentModeWord } from '../lib/room-keeper';
 import { keepTableAction, roomBillOf } from '../lib/room-store';
-import { useTicketPrinter } from '../components/TicketPrinter';
+import { PrintStatusLine, useTicketPrinter } from '../components/TicketPrinter';
 import { copyForTill } from '../lib/till-copy';
 import { tillLetter } from '../lib/offline-till';
 import { slipJobsOf } from '../lib/print/offline-slips';
@@ -76,7 +76,7 @@ export function OfflineTableSheet({
         letter: tillLetter(branch) ?? 'A', branch,
         day: new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(now),
         when: new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', { timeZone: timezone, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(now),
-        destination: `${tPrint('typeDineIn').toLocaleUpperCase()} · ${table.name}`, offlineToken: null, takenBy: null,
+        destination: `${tPrint('typeDineIn').toLocaleUpperCase()} · ${table.name}`, offlineToken: null, takenBy: null, saidBy: userId,
       },
       () => undefined,
     ).map((j) => ({ ...j, kot: { ...j.kot, kind: 'cancel' as const } }));
@@ -213,6 +213,8 @@ export function OfflineTableSheet({
               <span>{t('total')}</span>
               <span>{money(total)}</span>
             </p>
+            {/* Jira GRW-808 (review #5) — the Cancel slip's own state: a failed one, and "Did the kitchen get this?", are said here. */}
+            <PrintStatusLine printer={printer} />
             <div className="rk-sheet-actions">
               <button type="button" className="btn btn-ghost" disabled={busy} onClick={onAddDishes}>
                 {t('addDishes')}

@@ -35,7 +35,13 @@ export interface SlipSent {
   lineIds: Array<number | string>;
   printedAt: string | null;
   number: string | null;
-  said?: 'no' | null;
+  /**
+   * `no`: the cashier said the kitchen did not get it. `unknown` (review #4): not told yet — the slip is printing. Sent so only when the wait
+   * for it ran out (`SLIP_HOLD_MS`): the server then says "check with the counter", never "not printed".
+   */
+  said?: 'no' | 'unknown' | null;
+  /** Security review S7 — the login signed in on this till when the cashier answered No. */
+  saidBy?: string | null;
 }
 
 export const DEFAULT_STATION_NAME = 'Kitchen';
@@ -105,15 +111,28 @@ export function offlineKot(
 }
 
 /** What the server is told of a slip: printed now, or the kitchen did not get it (FR-5). */
-export function slipSent(slip: OfflineSlip, number: string, outcome: { printedAt: Date } | 'no'): SlipSent {
+export function slipSent(slip: OfflineSlip, number: string | null, outcome: { printedAt: Date } | 'no' | 'unknown', saidBy: string | null = null): SlipSent {
   return {
     station: slip.station?.id ?? (slip.station ? 'kitchen' : null),
     lineIds: slip.lines.map((l) => l.ref),
-    printedAt: outcome === 'no' ? null : outcome.printedAt.toISOString(),
+    printedAt: typeof outcome === 'string' ? null : outcome.printedAt.toISOString(),
     number,
-    ...(outcome === 'no' ? { said: 'no' as const } : {}),
+    ...(outcome === 'no' ? { said: 'no' as const, ...(saidBy ? { saidBy } : {}) } : outcome === 'unknown' ? { said: 'unknown' as const } : {}),
   };
 }
+
+/**
+ * Jira GRW-808 (review #4) — how long a kept bill or round waits for its slips' outcome before it is sent anyway. The sync never goes ahead of
+ * the printer: a bill sent before its slips were noted came up new on the kitchen's screen with a chime, and was cooked twice.
+ */
+export const SLIP_HOLD_MS = 60_000;
+
+/** Review #4 — the slips of a bill or round before any is printed: every one "not told yet", kept with it from the moment it is kept. */
+export const pendingSlips = (lines: readonly SlipLine[], kitchen: TillKitchenCopy | null | undefined): SlipSent[] =>
+  offlineSlips(lines, kitchen).map((slip) => slipSent(slip, null, 'unknown'));
+
+/** Review #4 — a slip is still printing (or its question is not answered): the bill or round waits to be sent. */
+export const slipsPending = (slips: readonly SlipSent[] | null | undefined): boolean => Boolean(slips?.some((s) => s.said === 'unknown'));
 
 /**
  * One kitchen slip the till prints with no internet. `told` is called once with what became of it: printed (and when), or the kitchen did not
@@ -133,20 +152,21 @@ export interface OfflineSlipJob {
 export function slipJobsOf(
   lines: readonly SlipLine[],
   kitchen: TillKitchenCopy | null | undefined,
-  at: { letter: string; branch: string; day: string; when: string; destination: string | null; offlineToken: string | null; takenBy: string | null },
+  at: { letter: string; branch: string; day: string; when: string; destination: string | null; offlineToken: string | null; takenBy: string | null; saidBy?: string | null },
   note: (sent: SlipSent[]) => void,
   store?: Pick<Storage, 'getItem' | 'setItem'> | null,
 ): OfflineSlipJob[] {
-  const sent: Array<SlipSent | null> = [];
+  // Review #4 — every slip is said from the start, "not told yet" until its outcome: a slip left out would read as "not printed".
+  const sent: SlipSent[] = [];
   return offlineSlips(lines, kitchen).map((slip, i) => {
     const number = nextSlipNumber(at.letter, at.branch, at.day, store);
-    sent.push(null);
+    sent.push(slipSent(slip, number, 'unknown'));
     return {
       kot: { ...offlineKot(slip, { number, offlineToken: at.offlineToken ?? '', destination: at.destination, when: at.when, takenBy: at.takenBy }), offlineToken: at.offlineToken },
       stationId: slip.station?.id ?? null,
       told: (outcome) => {
-        sent[i] = slipSent(slip, number, outcome);
-        note(sent.filter((x): x is SlipSent => x !== null));
+        sent[i] = slipSent(slip, number, outcome, at.saidBy ?? null);
+        note([...sent]);
       },
     };
   });

@@ -16,7 +16,8 @@ describe('Jira GRW-807 review', () => {
   it('S6 — a kept table change is signed by who took it, with their key on this till, and the sheet and the order screen give the business', () => {
     expect(store).toContain('takenBySignature: signature');
     expect(sheet).toContain('keepTableAction(branch, table.id, action, userId, tenantId)');
-    expect(flow).toMatch(/session\?\.userId \?\? null,\s*session\?\.tenantId \?\? null,\s*\);/);
+    // Jira GRW-808 review #4 — the round's slips "not told yet" come after the business.
+    expect(flow).toMatch(/session\?\.userId \?\? null,\s*session\?\.tenantId \?\? null,\s*cut \? \(ids\) => pendingSlips\([^\n]*\n\s*\);/);
   });
 
   it('blind QA — a dish taken off with no internet is given a reason by the same chips as online, kept in words', () => {

@@ -117,6 +117,11 @@ export interface Queued {
   why?: string;
   /** Review 2027-01-01 (#1) — how many times the server answered it with an error of its own (5xx). */
   failures?: number;
+  /**
+   * Jira GRW-808 (review #4) — a round whose kitchen slips are printing: not sent before this time (ms), unless every slip's outcome is noted
+   * first. It and the table's later changes wait, in order.
+   */
+  slipsHeldUntil?: number;
 }
 
 /** Review 2027-01-01 (#1) — a server error this many times on one action is not "no internet": its table goes to Needs checking. */

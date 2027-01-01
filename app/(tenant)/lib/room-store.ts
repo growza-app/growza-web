@@ -1,6 +1,6 @@
 'use client';
 
-import type { SlipSent } from './print/offline-slips';
+import { SLIP_HOLD_MS, slipsPending, type SlipSent } from './print/offline-slips';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { newAttemptKey } from '../../admin/lib/attempt-key';
 import { api, ApiError } from './api';
@@ -240,7 +240,7 @@ export const roomIsKept = (branch: string): boolean => rowOf(branch).keeping;
 export const roomIsOffline = (branch: string): boolean => (typeof navigator !== 'undefined' && navigator.onLine === false) || rowOf(branch).offlineSince !== null;
 
 /** FR-6 — one change of a table, kept on this till (the room keeper's) until it is sent. */
-export async function keepTableAction(branch: string, tableId: string, action: RoomAction, takenBy: string | null, tenantId: string | null = null): Promise<ActionBody | null> {
+export async function keepTableAction(branch: string, tableId: string, action: RoomAction, takenBy: string | null, tenantId: string | null = null, hold: { slipsMs?: number } = {}): Promise<ActionBody | null> {
   await load(branch);
   const row = rowOf(branch);
   const device = deviceKey();
@@ -250,7 +250,7 @@ export async function keepTableAction(branch: string, tableId: string, action: R
   const signature = takenBy && tenantId ? await signTextFor(tenantId, takenBy, await tableChangeText({ tenantId, branch, body: made, takenBy })) : null;
   const body: ActionBody = signature ? { ...made, takenBySignature: signature } : made;
   const takenByName = takenBy && takenBy === who?.userId ? who.name : null;
-  const saved = await put({ ...rowOf(branch), queue: [...rowOf(branch).queue, { body, state: 'waiting', takenByName }] });
+  const saved = await put({ ...rowOf(branch), queue: [...rowOf(branch).queue, { body, state: 'waiting', takenByName, ...(hold.slipsMs ? { slipsHeldUntil: Date.now() + hold.slipsMs } : {}) }] });
   // A change that could not be stored is not taken: the till says so, and the guest is not told it was.
   if (!saved) {
     await put(row);
@@ -259,9 +259,18 @@ export async function keepTableAction(branch: string, tableId: string, action: R
   return body;
 }
 
-/** The order screen's round, as the room keeper's action: the dishes at the prices the till showed (BR-1). */
-export const keepTableRound = (branch: string, tableId: string, lines: Array<Omit<RoundLine, 'lineId'>>, guests: number | null, takenBy: string | null, tenantId: string | null = null) =>
-  keepTableAction(branch, tableId, { kind: 'round', ...(guests ? { guests } : {}), lines: lines.map((l) => ({ ...l, lineId: newAttemptKey() })) }, takenBy, tenantId);
+/**
+ * The order screen's round, as the room keeper's action: the dishes at the prices the till showed (BR-1). Jira GRW-808 (review #4) —
+ * `slipsOf`: its kitchen slips, "not told yet", kept with it from the start; it waits to be sent until they are told (`noteRoundSlips`).
+ */
+export const keepTableRound = (
+  branch: string, tableId: string, lines: Array<Omit<RoundLine, 'lineId'>>, guests: number | null, takenBy: string | null, tenantId: string | null = null,
+  slipsOf?: (lineIds: string[]) => SlipSent[],
+) => {
+  const withIds = lines.map((l) => ({ ...l, lineId: newAttemptKey() }));
+  const slips = slipsOf?.(withIds.map((l) => l.lineId)) ?? [];
+  return keepTableAction(branch, tableId, { kind: 'round', ...(guests ? { guests } : {}), lines: withIds, ...(slips.length > 0 ? { slips } : {}) }, takenBy, tenantId, slips.length > 0 ? { slipsMs: SLIP_HOLD_MS } : {});
+};
 
 /**
  * Jira GRW-808 (FR-4, FR-5) — what became of a kept round's kitchen slips, put in the round before it is sent. A round already sent keeps what
@@ -275,7 +284,9 @@ export async function noteRoundSlips(branch: string, actionId: string, slips: re
     const queue = row.queue.map((q) => {
       if (q.body.actionId !== actionId || q.state !== 'waiting' || q.body.action.kind !== 'round') return q;
       found = true;
-      return { ...q, body: { ...q.body, action: { ...q.body.action, slips: [...slips] } } };
+      // Review #4 — every slip told: the round may go.
+      const { slipsHeldUntil: _held, ...free } = q;
+      return { ...(slipsPending(slips) ? q : free), body: { ...q.body, action: { ...q.body.action, slips: [...slips] } } };
     });
     return found ? await put({ ...row, queue }) : false;
   } catch {
@@ -356,12 +367,34 @@ export async function syncBranch(branch: string): Promise<void> {
   tell();
   let forbidden = false;
   try {
-    const r = await syncRoom(row.queue, { send: (b) => send(b, () => (forbidden = true)), giveOver: (tableId, why, rest) => giveOver(branch, tableId, why, rest) });
+    /*
+     * Jira GRW-808 (review #4) — a round is sent as it stands now (its slips may have been told since the sync began), and never while its
+     * slips are still printing: it waits, and the table's later changes with it, until they are told or the minute is out.
+     */
+    const current = (b: ActionBody) => rowOf(branch).queue.find((q) => q.body.actionId === b.actionId);
+    const r = await syncRoom(row.queue, {
+      send: (b) => {
+        const q = current(b);
+        const body = q?.body ?? b;
+        if (q?.slipsHeldUntil && q.slipsHeldUntil > Date.now() && body.action.kind === 'round' && slipsPending(body.action.slips)) return Promise.resolve({ ok: false, refused: false });
+        return send(body, () => (forbidden = true));
+      },
+      giveOver: (tableId, why, rest) => giveOver(branch, tableId, why, rest),
+    });
     if (forbidden) holdRoom(heldKey(branch));
     const now = rowOf(branch);
-    // Actions kept while this sync ran stay, after the ones it answered.
+    // Actions kept while this sync ran stay, after the ones it answered; one still waiting keeps what was noted on it meanwhile (its slips).
     const added = now.queue.filter((q) => !row.queue.some((o) => o.body.actionId === q.body.actionId));
-    const queue = [...afterSync(row.queue, r), ...added];
+    const latest = new Map(now.queue.map((q) => [q.body.actionId, q]));
+    const queue = [
+      ...afterSync(row.queue, r).map((q) => {
+        const l = latest.get(q.body.actionId);
+        if (q.state !== 'waiting' || !l) return q;
+        const { slipsHeldUntil: _held, ...rest } = q;
+        return { ...rest, body: l.body, ...(l.slipsHeldUntil ? { slipsHeldUntil: l.slipsHeldUntil } : {}) };
+      }),
+      ...added,
+    ];
     const done = mayGiveBack(queue) && r.waiting.length === 0;
     await put({ ...now, queue, syncing: false, ...(done ? { keeping: false } : {}) });
     const device = deviceKey();

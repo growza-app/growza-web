@@ -86,7 +86,8 @@ describe('the till and the device’s answer', () => {
   it('Jira GRW-798 — it keeps what each line was given and by which offer, and who took the money', () => {
     expect(save).toContain('...(billOffers.lineOffers ? { offers: (billOffers.lineOffers[i] ?? []).map(({ offerId, kind, offMinor }) => ({ offerId, kind, offMinor })) } : {}),');
     // Jira GRW-803 — and who took the money at the till, with its signature (`signFor`), beside the login that sends it.
-    expect(save).toContain('takenAt: takenAt.toISOString(), ...(session?.userId ? { takenBy: session.userId } : {}), ...(seller ?? {}) }');
+    // Jira GRW-808 review #4 — and its kitchen slips, "not told yet", from the moment it is kept.
+    expect(save).toContain('takenAt: takenAt.toISOString(), ...(session?.userId ? { takenBy: session.userId } : {}), ...(seller ?? {}), ...(pendingNow.length > 0 ? { slips: pendingNow } : {}) }');
     expect(save).toContain('soldBy: tillPerson.userId');
   });
 

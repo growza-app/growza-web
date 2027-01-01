@@ -64,7 +64,7 @@ const TYPE_ICON: Record<'dine_in' | 'takeaway' | 'delivery', string> = {
 
 /** Jira GRW-808 (FR-6) — one kept press, sent. No answer, a server error or a lapsed sign-in: it waits. Any other refusal: let go (the server's word stands). */
 async function sendKept(a: KitchenAction): Promise<SendOutcome> {
-  const kept = { actionId: a.actionId, at: a.at };
+  const kept = { actionId: a.actionId, at: a.at, ...(a.seen ? { seen: a.seen } : {}) };
   try {
     if (a.kind === 'ready' || a.kind === 'undo') await api.kitchenReady(a.saleId ?? '', a.kind === 'ready', a.station ?? null, kept);
     else await api.kitchenDishDone(a.lineId ?? '', a.kind === 'done', kept);
@@ -88,10 +88,13 @@ export function KitchenClient() {
   const [failed, setFailed] = useState(false);
   const [off, setOff] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const [undo, setUndo] = useState<{ saleId: string; label: string; until: number; station?: string | null; card: KitchenCard } | null>(null);
+  /** The note under the screen after Ready: `text` says what happened; `canUndo` false when it was Ready already (blind QA of GRW-808, Q2). */
+  const [undo, setUndo] = useState<{ saleId: string; text: string; canUndo: boolean; until: number; station?: string | null; card: KitchenCard } | null>(null);
   /** Jira GRW-808 (FR-7) — when the server last answered, once it stops: "No internet since 7:40 pm". */
   const [offlineSince, setOfflineSince] = useState<number | null>(null);
   const lastOk = useRef<number | null>(null);
+  /** Review #1 — when the server read the cards this screen shows, on its clock: sent with a kept press as `seen`. */
+  const lastSeen = useRef<string | null>(null);
   /** Jira GRW-808 (FR-6) — presses kept on this tablet, waiting for the internet. */
   const [queued, setQueued] = useState(0);
   const [chime, setChime] = useState(false);
@@ -112,19 +115,34 @@ export function KitchenClient() {
     }
   }, []);
 
-  const qKey = location ? queueKey(session?.tenantId, location) : null;
-  /** Keep a press the server did not hear (no internet): sent with its own id and when it was pressed (FR-6). */
-  const keepPress = (a: Omit<KitchenAction, 'actionId' | 'at'>, at: Date): boolean => {
+  const qKey = location ? queueKey(session?.tenantId, location, session?.userId) : null;
+  /** Keep a press, with its own id, when it was pressed (FR-6) and what the screen had loaded then (review #1). */
+  const keep = (a: Omit<KitchenAction, 'actionId' | 'at' | 'seen'>, at: Date): boolean => {
     if (!qKey) return false;
-    const kept = queueAction(qKey, { ...a, actionId: crypto.randomUUID(), at: at.toISOString() });
+    const kept = queueAction(qKey, { ...a, actionId: crypto.randomUUID(), at: at.toISOString(), ...(lastSeen.current ? { seen: lastSeen.current } : {}) });
     setQueued(readQueue(qKey).length);
+    return kept;
+  };
+  /** Keep a press the server did not hear (no internet). */
+  const keepPress = (a: Omit<KitchenAction, 'actionId' | 'at' | 'seen'>, at: Date): boolean => {
+    const kept = keep(a, at);
     setFailed(true);
     setOfflineSince((was) => was ?? lastOk.current ?? Date.now());
     return kept;
   };
+  /**
+   * Review #2 — older presses still wait to be sent: a new one goes behind them, never around them, so an old "done" sent late never lands
+   * after a newer untick or Undo (the server files each at its own time, and the later one stands). True: it is kept (and sending).
+   */
+  const sendBehind = (a: Omit<KitchenAction, 'actionId' | 'at' | 'seen'>, at: Date): boolean => {
+    if (!qKey || readQueue(qKey).length === 0) return false;
+    if (!keep(a, at)) return false;
+    void flushQueue(qKey, sendKept).then(setQueued);
+    return true;
+  };
   const load = useCallback(async () => {
     if (!location) return;
-    const key = queueKey(session?.tenantId, location);
+    const key = queueKey(session?.tenantId, location, session?.userId);
     try {
       // Jira GRW-808 (FR-6) — what was pressed with no internet goes first, once and in order; then the screen is read as the server has it.
       if (readQueue(key).length > 0) setQueued(await flushQueue(key, sendKept));
@@ -135,10 +153,11 @@ export function KitchenClient() {
       setFailed(false);
       setOfflineSince(null);
       lastOk.current = Date.now();
+      lastSeen.current = answer.at ?? new Date().toISOString();
       setNow(Date.now());
       const ids = new Set(shown.map((c) => c.saleId));
-      // Jira GRW-808 (FR-4, FR-5) — an order the kitchen had on paper makes no sound: one that came too late is "check with the counter".
-      if (seen.current && chime && shown.some((c) => !seen.current!.has(c.saleId) && !c.checkWithCounter)) {
+      // Jira GRW-808 (FR-4, FR-5) — an order the kitchen has on paper makes no sound (review #3), nor one that came too late ("check with the counter").
+      if (seen.current && chime && shown.some((c) => !seen.current!.has(c.saleId) && !c.checkWithCounter && !c.onPaper)) {
         try {
           const ctx = new AudioContext();
           const o = ctx.createOscillator();
@@ -158,7 +177,7 @@ export function KitchenClient() {
         setOfflineSince((was) => was ?? lastOk.current ?? Date.now());
       }
     }
-  }, [location, chime, station, session?.tenantId]);
+  }, [location, chime, station, session?.tenantId, session?.userId]);
 
   useEffect(() => {
     void load();
@@ -181,9 +200,22 @@ export function KitchenClient() {
   const ready = async (c: KitchenCard) => {
     const at = new Date();
     setCards((prev) => (prev ?? []).filter((x) => x.saleId !== c.saleId));
-    const said = { saleId: c.saleId, label: stationName ? t('stationReadyDone', { label: labelOf(c), station: stationName }) : labelOf(c), until: Date.now() + UNDO_MS, station, card: c };
+    // Blind QA of GRW-808 (Q2) — one sentence: "#10 · Bar is ready.", never "#10 · Bar ready is ready.".
+    const said = {
+      saleId: c.saleId, text: stationName ? t('stationReadyDone', { label: labelOf(c), station: stationName }) : t('readyDone', { label: labelOf(c) }),
+      canUndo: true, until: Date.now() + UNDO_MS, station, card: c,
+    };
+    if (sendBehind({ kind: 'ready', saleId: c.saleId, station }, at)) {
+      setUndo(said);
+      return;
+    }
     try {
-      await api.kitchenReady(c.saleId, true, station);
+      const answer = await api.kitchenReady(c.saleId, true, station);
+      // Q2 — another tablet closed it first: this press changed nothing, so there is nothing to undo.
+      if (answer.already) {
+        setUndo({ ...said, canUndo: false, text: stationName ? t('stationAlreadyReady', { label: labelOf(c), station: stationName }) : t('alreadyReady', { label: labelOf(c) }) });
+        return;
+      }
       setUndo(said);
     } catch (e) {
       // Jira GRW-808 (FR-6) — no internet: kept here, and the card stays off the screen.
@@ -192,10 +224,14 @@ export function KitchenClient() {
     }
   };
   const doUndo = async () => {
-    if (!undo) return;
+    if (!undo?.canUndo) return;
     const u = undo;
     setUndo(null);
     const at = new Date();
+    if (sendBehind({ kind: 'undo', saleId: u.saleId, station: u.station ?? null }, at)) {
+      setCards((prev) => [u.card, ...(prev ?? []).filter((x) => x.saleId !== u.saleId)]);
+      return;
+    }
     try {
       await api.kitchenReady(u.saleId, false, u.station ?? null);
     } catch (e) {
@@ -209,6 +245,7 @@ export function KitchenClient() {
   const tick = async (c: KitchenCard, dishId: string, done: boolean) => {
     const at = new Date();
     setCards((prev) => (prev ?? []).map((x) => (x.saleId === c.saleId ? { ...x, dishes: x.dishes.map((d) => (d.id === dishId ? { ...d, done } : d)) } : x)));
+    if (sendBehind({ kind: done ? 'done' : 'undone', lineId: dishId }, at)) return;
     try {
       await api.kitchenDishDone(dishId, done);
     } catch (e) {
@@ -338,13 +375,19 @@ export function KitchenClient() {
             const mins = minutesSince(c.placedAt, now);
             const sentBy = sentByOf(c.takenBy);
             return (
-              <li key={c.saleId} className={`kd-card${c.late ? ' is-late' : ''}`} aria-label={labelOf(c)}>
+              <li key={c.saleId} className={`kd-card${c.late && !c.onPaper ? ' is-late' : ''}${c.onPaper ? ' is-paper' : ''}`} aria-label={labelOf(c)}>
                 <div className="kd-card-head">
                   <span className="kd-card-label">{labelOf(c)}</span>
                   {/* Jira GRW-808 (FR-5) — came too late to cook from the screen: the words, never the colour alone. */}
                   {c.checkWithCounter ? (
                     <span className="kd-check" title={t('checkWithCounterHint')}>
                       {t('checkWithCounter')}
+                    </span>
+                  ) : null}
+                  {/* Jira GRW-808 (review #3) — the till printed it with no internet: the kitchen has the paper. Words, never the grey alone. */}
+                  {c.onPaper ? (
+                    <span className="kd-paper" title={t('onPaperHint')}>
+                      {t('onPaper')}
                     </span>
                   ) : null}
                   {/* Laptop sweep 2026-11-22 — who and how long travel as one piece: beside the table when there is room, on
@@ -417,6 +460,7 @@ export function KitchenClient() {
                         {/* Jira GRW-733 — on an all-stations screen, whose dish it is. */}
                         {station === null && d.station ? <span className="kd-station">{d.station}</span> : null}
                         {d.isNew ? <span className="kd-new">{t('new')}</span> : null}
+                        {d.onPaper && !c.onPaper ? <span className="kd-paper">{d.tillSlip ? t('onPaperSlip', { slip: d.tillSlip }) : t('onPaper')}</span> : null}
                         {d.cancelled ? <span className="kd-off">{t('cancelled')}</span> : null}
                       </button>
                     </li>
@@ -434,10 +478,12 @@ export function KitchenClient() {
 
       {undo ? (
         <div className="kd-undo" role="status">
-          <span>{t('readyDone', { label: undo.label })}</span>
-          <button type="button" className="btn btn-ghost" onClick={() => void doUndo()}>
-            {t('undo')}
-          </button>
+          <span>{undo.text}</span>
+          {undo.canUndo ? (
+            <button type="button" className="btn btn-ghost" onClick={() => void doUndo()}>
+              {t('undo')}
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>

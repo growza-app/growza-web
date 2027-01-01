@@ -3084,9 +3084,15 @@ export interface KitchenCard {
   takenBy?: string[];
   /** `size` (owner, 2026-11-17): the portion it was sold in, set in bold on the card; null with no sizes or on an older API. */
   /** Jira GRW-733 — `station`: the station the dish's slip went to, where the branch has stations (null otherwise, or on an older API). */
-  dishes: Array<{ id: string; name: string; qty: number; done: boolean; isNew: boolean; cancelled: boolean; size?: string | null; station?: string | null }>;
+  /** Jira GRW-808 (review #3) — `onPaper`: the till printed its slip with no internet (`tillSlip`: its number there, "A-K12"). */
+  dishes: Array<{
+    id: string; name: string; qty: number; done: boolean; isNew: boolean; cancelled: boolean; size?: string | null; station?: string | null;
+    onPaper?: boolean; tillSlip?: string | null;
+  }>;
   /** Jira GRW-808 (FR-5) — reached us over an hour late, or on a later day, with no slip: the kitchen may have cooked it from paper. No chime. */
   checkWithCounter?: boolean;
+  /** Jira GRW-808 (review #3) — every dish is on a slip the till printed: shown muted, no chime; Ready once it goes out. */
+  onPaper?: boolean;
 }
 
 /** Jira GRW-737 — kitchen stock. Every quantity is a whole number of THOUSANDTHS of the item's unit (0.25 kg arrives as 250). */

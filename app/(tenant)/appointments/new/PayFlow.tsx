@@ -77,7 +77,7 @@ import { whileStillAt } from '../../lib/branch-answer';
 import { nextSeedN, seedAfterScans, type SearchSeed } from './scan-seed';
 import { PaymentDone } from '../../components/PaymentDone';
 import { PrintStatusLine, TillPrintActions, useTicketPrinter, type OfflineSlipJob } from '../../components/TicketPrinter';
-import { slipJobsOf, type SlipSent } from '../../lib/print/offline-slips';
+import { pendingSlips, slipJobsOf, SLIP_HOLD_MS, type SlipSent } from '../../lib/print/offline-slips';
 import { TableMap } from '../../pos/TableMap';
 import { RoomKeeperBar } from '../../pos/RoomKeeperBar';
 import { OfflineTableSheet } from '../../pos/OfflineTableSheet';
@@ -2269,16 +2269,28 @@ export function PayFlow({
      * with its size, add-ons and note (FR-2; no guest's name or phone). What became of each (printed, or "the kitchen did not get it") goes
      * with the bill or the round (`note`), for the server to file at sync (FR-4, FR-5). No copy of the stations: one slip, as with none.
      */
-    const kitchenSlipsFor = async (
-      branch: string, offlineToken: string | null, takenAt: Date, refs: ReadonlyArray<number | string>, destination: string, note: (sent: SlipSent[]) => void,
-    ): Promise<OfflineSlipJob[]> => {
-      if (!hasOrderQueue(areas)) return [];
+    /** The dishes as slips cut them, with the till's copy of the stations; null where this till sends nothing to a kitchen. */
+    const kitchenLinesFor = async (branch: string, refs: ReadonlyArray<number | string>) => {
+      if (!hasOrderQueue(areas)) return null;
       const kitchen = (await copyForTill(branch).catch(() => null))?.kitchen ?? null;
       const dishLines = productLines.map((p, i) => {
         const key = productLineKey(p.productId, p.variantId, p.addons);
         const name = p.quick ? p.quick.name : (lines.find((l) => lineKey(l) === key)?.name ?? '');
         return { ref: refs[i] ?? i, categoryId: products.find((x) => x.id === p.productId)?.categoryId ?? null, name, qty: p.qty };
       });
+      return { kitchen, dishLines };
+    };
+    /** Review #4 — the slips "not told yet", kept with the bill or round from the moment it is kept: never sent ahead of the printer. */
+    const slipsBeforeKeep = async (branch: string, refs: ReadonlyArray<number | string>): Promise<SlipSent[]> => {
+      const cut = await kitchenLinesFor(branch, refs);
+      return cut ? pendingSlips(cut.dishLines, cut.kitchen) : [];
+    };
+    const kitchenSlipsFor = async (
+      branch: string, offlineToken: string | null, takenAt: Date, refs: ReadonlyArray<number | string>, destination: string, note: (sent: SlipSent[]) => void,
+    ): Promise<OfflineSlipJob[]> => {
+      const cut = await kitchenLinesFor(branch, refs);
+      if (!cut) return [];
+      const { kitchen, dishLines } = cut;
       return slipJobsOf(
         dishLines,
         kitchen,
@@ -2286,7 +2298,7 @@ export function PayFlow({
           letter: tillLetter(branch) ?? 'A', branch,
           day: new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(takenAt),
           when: new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', { timeZone: timezone, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(takenAt),
-          destination, offlineToken, takenBy: tillPerson.name?.trim() || null,
+          destination, offlineToken, takenBy: tillPerson.name?.trim() || null, saidBy: session?.userId ?? null,
         },
         note,
       );
@@ -2297,6 +2309,8 @@ export function PayFlow({
      */
     // Review #3 — the same offline signal as the takeover and the sheet: the room's own (no copy fetched), not only the browser's.
     if (pending && atTable && location && roomIsKept(location) && roomIsOffline(location)) {
+      // Jira GRW-808 (review #4) — the round's slips go with it from the start, "not told yet".
+      const cut = await kitchenLinesFor(location, productLines.map((_, i) => i));
       const kept = await keepTableRound(
         location,
         atTable.id,
@@ -2313,6 +2327,7 @@ export function PayFlow({
         guests,
         session?.userId ?? null,
         session?.tenantId ?? null,
+        cut ? (ids) => pendingSlips(cut.dishLines.map((l, i) => ({ ...l, ref: ids[i] ?? l.ref })), cut.kitchen) : undefined,
       );
       setSaving(null);
       if (kept) {
@@ -2572,6 +2587,8 @@ export function PayFlow({
                 ...(legs.length > 0 ? { services: legs, schedulableId: 'schedulableId' in doneBy ? doneBy.schedulableId : null } : {}),
               };
               const seller = session?.tenantId && tillPerson.userId ? await signFor({ tenantId: session.tenantId, branch: tillAt, deviceKey: device, key: attemptKey, takenAt: takenAt.toISOString(), soldBy: tillPerson.userId, totalMinor: dueMinor, content }) : null;
+              // Jira GRW-808 (review #4) — its slips go with it from the start, "not told yet": it is not sent until they are (or a minute passes).
+              const pendingNow = await slipsBeforeKeep(tillAt, productLines.map((_, i) => i));
               const kept = await keep({
                 id: attemptKey, tenantId: session?.tenantId ?? null, branch: tillAt, letter, takenAt: takenAt.toISOString(),
                 day: new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(takenAt),
@@ -2597,8 +2614,8 @@ export function PayFlow({
                 payments: ways,
                 // Security 2026-12-29 — a customer on file is their id: no name or phone is left on the device.
                 customer: client.kind === 'none' ? {} : client.kind === 'existing' ? { id: client.id } : { ...(client.name ? { name: client.name } : {}), ...(client.phone ? { phone: client.phone } : {}) },
-                bodyFor: (tokenNo) => ({ ...common, ...doneBy, location: tillAt, idempotencyKey: attemptKey, ...(largeConfirmed ? { confirmLargeAmount: true } : {}), offline: { deviceKey: device, tokenNo, takenAt: takenAt.toISOString(), ...(session?.userId ? { takenBy: session.userId } : {}), ...(seller ?? {}) } }),
-              });
+                bodyFor: (tokenNo) => ({ ...common, ...doneBy, location: tillAt, idempotencyKey: attemptKey, ...(largeConfirmed ? { confirmLargeAmount: true } : {}), offline: { deviceKey: device, tokenNo, takenAt: takenAt.toISOString(), ...(session?.userId ? { takenBy: session.userId } : {}), ...(seller ?? {}), ...(pendingNow.length > 0 ? { slips: pendingNow } : {}) } }),
+              }, pendingNow.length > 0 ? { slipsMs: SLIP_HOLD_MS } : {});
               // Kept before as another bill (on Hold, opened in two tabs): refused, as the server would, in words of its own. It is not in
               // the menu yet, and rung up again it is sold twice. The way on, a new bill, is beside it.
               if (!kept.ok && kept.why === 'changed') throw new ApiError(409, t('offline.keptAlready', { token: kept.token }), 'idempotency_key_in_use');

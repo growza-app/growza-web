@@ -6,7 +6,7 @@
  * Ready offline stay Ready (AC-4). A change the server refuses (a card another cook already closed, a ticket this screen never had) is let
  * go: the screen reads the server again, and the server's word stands.
  *
- * localStorage, per business and branch: a few short rows, read on every render, and kept through a reload.
+ * localStorage, per business, branch and person: a few short rows, read on every render, and kept through a reload.
  */
 
 export type KitchenActionKind = 'ready' | 'undo' | 'done' | 'undone';
@@ -22,6 +22,11 @@ export interface KitchenAction {
   station?: string | null;
   /** When it was pressed (ISO). */
   at: string;
+  /**
+   * Review #1 — when the screen last loaded its cards, on the server's clock (the `at` of its answer): only slips that had reached the server
+   * by then were on the screen, so a Ready marks only those. Absent: the server takes the press time.
+   */
+  seen?: string;
 }
 
 const KEY = 'growza.kitchenQueue';
@@ -36,7 +41,11 @@ const storeOf = (): Store | null => {
   }
 };
 
-export const queueKey = (tenantId: string | null | undefined, location: string): string => `${KEY}.${tenantId ?? ''}.${location}`;
+/**
+ * Security review S8 — per business, branch AND person: what one cook pressed offline is sent only under their own sign-in, never under the
+ * next person's who signs in on the same tablet.
+ */
+export const queueKey = (tenantId: string | null | undefined, location: string, userId?: string | null): string => `${KEY}.${tenantId ?? ''}.${location}.${userId ?? ''}`;
 
 export function readQueue(key: string, store: Store | null = storeOf()): KitchenAction[] {
   try {
