@@ -152,6 +152,15 @@ export interface KotData {
   /** Printed again from the order screen: says so across the top so the kitchen does not cook it twice. */
   reprint?: boolean;
   branchName?: string | null;
+  /**
+   * Jira GRW-808 (FR-2) — a slip the till printed with no internet: its own number for the day ("A-K12"), printed where the server's
+   * number goes, so the kitchen and the order screen name the same paper. Absent: the server's number.
+   */
+  tillSlip?: string | null;
+  /** Jira GRW-808 (UI) — the dish and its quantity in double size, readable from a metre away. */
+  big?: boolean;
+  /** Jira GRW-808 (FR-10) — printed again from the till with no internet: "COPY" across the top, in place of REPRINT. */
+  copy?: boolean;
 }
 
 export interface KotCopy {
@@ -166,6 +175,8 @@ export interface KotCopy {
   items: (n: number) => string;
   /** Jira GRW-730 — "By Ravi". Absent: the name is printed on its own. */
   by?: (name: string) => string;
+  /** Jira GRW-808 (FR-10) — "COPY". Absent: the reprint word. */
+  copyWord?: string;
 }
 
 /**
@@ -177,7 +188,8 @@ export interface KotCopy {
  */
 export function kotTicket(kot: KotData, copy: KotCopy): Ticket {
   const lines: TicketLine[] = [];
-  if (kot.reprint) lines.push({ kind: 'text', text: `** ${copy.reprint} **`, align: 'center', bold: true });
+  if (kot.copy) lines.push({ kind: 'text', text: `** ${copy.copyWord ?? copy.reprint} **`, align: 'center', bold: true, size: 2 });
+  else if (kot.reprint) lines.push({ kind: 'text', text: `** ${copy.reprint} **`, align: 'center', bold: true });
   const heading = kot.kind === 'cancel' ? copy.cancelled : kot.kind === 'add' ? copy.added : kot.kind === 'pack' ? copy.packed : copy.title;
   lines.push({ kind: 'text', text: heading, align: 'center', bold: true, size: kot.kind === 'new' ? 1 : 2 });
   const station = kot.station?.trim();
@@ -186,13 +198,14 @@ export function kotTicket(kot: KotData, copy: KotCopy): Ticket {
   if (kotToken !== null) lines.push({ kind: 'text', text: copy.token(kotToken), align: 'center', bold: true, size: 2 });
   if (kot.destination) lines.push({ kind: 'text', text: kot.destination, align: 'center', bold: true });
   // Jira GRW-716 — a slip printed offline has no kitchen number yet (the server gives it when the order is sent).
-  lines.push({ kind: 'pair', left: kot.number > 0 ? copy.kotNo(kot.number) : '', right: kot.when });
+  // Jira GRW-808 — an offline slip carries the till's own number for it ("A-K12").
+  lines.push({ kind: 'pair', left: kot.tillSlip?.trim() || (kot.number > 0 ? copy.kotNo(kot.number) : ''), right: kot.when });
   const sender = kot.takenBy?.trim();
   if (sender) lines.push({ kind: 'text', text: copy.by ? copy.by(sender) : sender });
   if (kot.branchName) lines.push({ kind: 'text', text: kot.branchName });
   lines.push({ kind: 'rule' });
   for (const item of kot.items) {
-    lines.push({ kind: 'text', text: `${item.qty} x ${item.name}`, bold: true });
+    lines.push({ kind: 'text', text: `${item.qty} x ${item.name}`, bold: true, ...(kot.big ? { size: 2 as const } : {}) });
     for (const opt of item.options ?? []) lines.push({ kind: 'text', text: `  + ${opt}` });
     if (item.note) lines.push({ kind: 'text', text: `  > ${item.note}` });
   }

@@ -1,4 +1,5 @@
 import type { PaymentMode } from './api-types';
+import type { SlipSent } from './print/offline-slips';
 
 /**
  * Jira GRW-796 — what a bill kept on this device looks like, whether one may be kept, and whether one can still be read.
@@ -20,6 +21,8 @@ export interface OfflineOrderBody {
      */
     bareSignature?: string;
     customerRemoved?: true;
+    /** Jira GRW-808 (FR-4, FR-5) — the kitchen slips the till printed for it, or that the kitchen did not get. Not signed: no money. */
+    slips?: SlipSent[];
   };
 }
 

@@ -2129,6 +2129,11 @@ export interface OrderDetail {
     swappable: boolean;
     /** Jira GRW-721 — taken off an unpaid table bill, and why; charged nothing. Absent from an older API. */
     cancelReason?: string | null;
+    /**
+     * Jira GRW-808 (FR-3) — the line's kitchen slip when the till printed it with no internet (and when, and its number "A-K12"), when the
+     * till said the kitchen did not get it (and who said so), or when it reached us too late to cook from the screen. Absent otherwise.
+     */
+    kitchenSlip?: { printedOfflineAt: string | null; tillSlip: string | null; notGotSaidBy: string | null; checkWithCounter: boolean };
     /** Jira GRW-723 — who put the line on the bill ("Ravi"). */
     addedBy?: string | null;
     /** Jira GRW-724 — `service_charge`: the bill's service charge line, never a dish to return or take off. */
@@ -3079,7 +3084,19 @@ export interface KitchenCard {
   takenBy?: string[];
   /** `size` (owner, 2026-11-17): the portion it was sold in, set in bold on the card; null with no sizes or on an older API. */
   /** Jira GRW-733 — `station`: the station the dish's slip went to, where the branch has stations (null otherwise, or on an older API). */
-  dishes: Array<{ id: string; name: string; qty: number; done: boolean; isNew: boolean; cancelled: boolean; size?: string | null; station?: string | null }>;
+  /** Jira GRW-808 (review #3) — `onPaper`: the till printed its slip with no internet (`tillSlip`: its number there, "A-K12"). */
+  dishes: Array<{
+    id: string; name: string; qty: number; done: boolean; isNew: boolean; cancelled: boolean; size?: string | null; station?: string | null;
+    onPaper?: boolean; tillSlip?: string | null;
+    /** Jira GRW-808 — `station` is the default one: said in the screen's language. */
+    defaultStation?: boolean;
+  }>;
+  /** Jira GRW-808 (FR-5) — reached us over an hour late, or on a later day, with no slip: the kitchen may have cooked it from paper. No chime. */
+  checkWithCounter?: boolean;
+  /** Jira GRW-808 (review #3) — every dish is on a slip the till printed: shown muted, no chime; Ready once it goes out. */
+  onPaper?: boolean;
+  /** Code review R3 — when this order's newest slip reached the server: a press on the card sends it as what it had seen. */
+  at?: string;
 }
 
 /** Jira GRW-737 — kitchen stock. Every quantity is a whole number of THOUSANDTHS of the item's unit (0.25 kg arrives as 250). */
@@ -3643,12 +3660,18 @@ export interface FoodCostReportPage {
     lostMinor: number;
     foundMinor: number;
   };
-  days: Array<{ dateISO: string; salesMinor: number; costedSalesMinor: number; foodMinor: number; foodCostPct: number | null; givenFreeMinor: number }>;
+  /** `noPriceSalesMinor` and `noRecipeSalesMinor`: what of `salesMinor` is not counted, by why (absent from an older API). */
+  days: Array<{ dateISO: string; salesMinor: number; costedSalesMinor: number; noPriceSalesMinor?: number; noRecipeSalesMinor?: number; stockOffSalesMinor?: number; foodMinor: number; foodCostPct: number | null; givenFreeMinor: number }>;
   costliest: Array<{ name: string; qty: number; salesMinor: number; foodMinor: number; foodCostPct: number }>;
   /** `stillMissing` (Jira GRW-743) — of `names`, the dishes that have no recipe now either. Absent from an older API. */
   noRecipe: { dishes: number; salesMinor: number; pctOfSales: number | null; names: string[]; stillMissing?: string[] };
   /** `items` (QA 2026-11-19) — the items that still have no price, to open and give one. Absent from an older API. */
-  noPrice: { dishes: number; salesMinor: number; names: string[]; items?: Array<{ materialId: string; name: string }> };
+  /** `fixableDishes` come back in when `items` are priced; `stuckDishes` were sold before `soldUnpriced` had a price, and never will. */
+  noPrice: {
+    dishes: number; salesMinor: number; names: string[]; items?: Array<{ materialId: string; name: string }>; left?: Array<{ name: string; qty: number; salesMinor: number; fixable?: boolean; stuck?: boolean; archived?: boolean; parts?: Record<'fixable' | 'stuck' | 'archived', { qty: number; salesMinor: number }> }>;
+    fixableDishes?: number; stuckDishes?: number; soldUnpriced?: Array<{ materialId: string; name: string }>;
+    archivedDishes?: number; archivedUnpriced?: Array<{ materialId: string; name: string }>;
+  };
 }
 export type LossKind = 'wasted' | 'lost' | 'found';
 /** `GET /api/v1/reports/stock-loss` */

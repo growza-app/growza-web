@@ -208,6 +208,14 @@
 /* The sidebar is the way back on a wide screen. */
 @media (min-width: 861px) { .kd-back { display: none; } }
 .kd-offline { margin: 0 0 var(--sp-3); padding: var(--sp-2) var(--sp-3); border-radius: var(--radius); background: var(--amber-soft); color: var(--amber-ink); border: 1px solid var(--amber); }
+/* Jira GRW-808 (UI) — the kitchen reads it from across the pass: large text, the colour always with its words. */
+.kd-offline { font-size: var(--fs-7); font-weight: 600; }
+.kd-gone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.kd-gone .btn { min-width: 44px; min-height: 44px; }
+/* Jira GRW-808 (review #3) — a slip the till printed with no internet: the kitchen has the paper. Muted, with its words, never the grey alone. */
+.kd-paper { display: inline-block; margin-inline-start: var(--sp-2); padding: 0 var(--sp-2); border-radius: var(--radius); background: var(--slate-soft); color: var(--text); border: 1px solid var(--border); font-weight: 700; }
+.kd-card.is-paper { background: var(--page-bg); border-style: dashed; }
+.kd-check { display: inline-block; margin-inline-start: var(--sp-2); padding: 0 var(--sp-2); border-radius: var(--radius); background: var(--amber-soft); color: var(--amber-ink); border: 1px solid var(--amber); font-weight: 700; }
 /* Owner, 2026-11-17 — sized for a rush of 100 orders: about five tickets across a laptop, three or four on an iPad. */
 .kd-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15.5rem), 1fr)); gap: var(--sp-2); align-items: start; }
 .kd-card { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3); border: 2px solid var(--border); border-radius: var(--radius); background: var(--surface); min-width: 0; }

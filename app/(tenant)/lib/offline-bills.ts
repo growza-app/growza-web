@@ -1,3 +1,4 @@
+import { slipsPending, type SlipSent } from './print/offline-slips';
 import { businessOf, offlineTokenOf, problemOf, readOldBills, readRow, sameBill, TOKEN_MAX, unsaid, type BillRow, type Damaged, type KeptBill, type NewBill, type StoredBill } from './offline-bill-check';
 
 /**
@@ -308,7 +309,11 @@ async function takeBack(): Promise<void> {
  * Keep a bill taken with no internet. `ok` only when it was read back from the store; else it is not kept and no token is used.
  * The same bill again is the bill it was, under its token. Never throws: the till reads a TypeError as "no internet".
  */
-export async function keep(bill: NewBill): Promise<KeepResult> {
+/**
+ * `hold.slipsMs` (Jira GRW-808 review #4): its kitchen slips are printing — it is not sent for that long, or until `noteSlips` has every
+ * slip's outcome, whichever is first. Both senders (this page and the service worker) wait for a bill's `nextAt`.
+ */
+export async function keep(bill: NewBill, hold: { slipsMs?: number } = {}): Promise<KeepResult> {
   const problem = problemOf(bill);
   if (problem) {
     console.error(`offline-bill invalid: ${problem}`);
@@ -341,6 +346,7 @@ export async function keep(bill: NewBill): Promise<KeepResult> {
       row = {
         id, tenantId: bill.tenantId, branch, day, tokenNo, token: offlineTokenOf(letter, tokenNo), takenAt: bill.takenAt, totalMinor: bill.totalMinor,
         state: 'waiting', write: crypto.randomUUID(), json: JSON.stringify(kept),
+        ...(hold.slipsMs ? { nextAt: Date.now() + hold.slipsMs } : {}),
       };
       await put(tx, 'bills', row);
       return { tokenNo, token: row.token, changed: false };
@@ -370,6 +376,32 @@ export async function keep(bill: NewBill): Promise<KeepResult> {
     // An old browser cannot measure; the bill is kept.
   }
   return at.changed ? { ok: false, why: 'changed', token: at.token } : { ok: true, tokenNo: at.tokenNo, token: at.token };
+}
+
+/**
+ * Jira GRW-808 (FR-4, FR-5) — what became of the bill's kitchen slips, put in its body before it is sent (`offline.slips`): printed and
+ * when, or the kitchen did not get it. Outside the signature and outside `sameBill` (both leave `offline` out). A bill already sent keeps
+ * what the server was told: its lines went to the kitchen's screen as not printed. Never throws; false when not written.
+ */
+export async function noteSlips(id: string, slips: readonly SlipSent[]): Promise<boolean> {
+  try {
+    return await run(['bills'], 'readwrite', async (tx) => {
+      const had = await get<BillRow>(tx, 'bills', id);
+      if (!had || had.state !== 'waiting') return false;
+      const kept = JSON.parse(had.json) as KeptBill;
+      if (!kept.body.offline) return false;
+      const json = JSON.stringify({ ...kept, body: { ...kept.body, offline: { ...kept.body.offline, slips } } });
+      // Review #4 — every slip told: the wait for them ends (a bill that failed to send keeps its own next try).
+      const { nextAt: _held, ...free } = had;
+      await put(tx, 'bills', slipsPending(slips) || had.tries ? { ...had, json } : { ...free, json });
+      return true;
+    }).then((written) => {
+      if (written && !slipsPending(slips)) announce();
+      return written;
+    });
+  } catch {
+    return false;
+  }
 }
 
 /* ---------------------------------------------------------------- read, and what becomes of a bill */

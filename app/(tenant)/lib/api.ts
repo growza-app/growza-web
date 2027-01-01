@@ -914,12 +914,18 @@ export const api = {
   /** Jira GRW-714 — the kitchen screen: today's open orders at a branch, no money. */
   /** Jira GRW-733 — `station`: one station's part only (an id, or 'kitchen' for the default); absent: every dish. */
   kitchen: (location: string, station?: string | null) =>
-    get<{ lateMinutes: number; cards: KitchenCard[]; stations?: Array<{ id: string; name: string }> }>(
+    // Jira GRW-808 (review #1) — `at`: when the server read these cards, on its clock (a press kept offline sends it back as `seen`).
+    get<{ lateMinutes: number; cards: KitchenCard[]; stations?: Array<{ id: string; name: string }>; at?: string }>(
       `/api/v1/kitchen?location=${encodeURIComponent(location)}${station ? `&station=${encodeURIComponent(station)}` : ''}`,
     ),
   /** Jira GRW-733 — with `station`, that station's part is Ready; the order is Ready once every station's is (BR-02). */
-  kitchenReady: (saleId: string, ready: boolean, station?: string | null) =>
-    post<{ saleId: string; readyAt: string | null; orderReady?: boolean }>(`/api/v1/kitchen/${encodeURIComponent(saleId)}/ready`, station ? { ready, station } : { ready }),
+  /** Jira GRW-808 (FR-6) — `kept`: pressed with no internet, sent now with its own id and when it was pressed (saved once, at that time). */
+  /** Re-review N1 — a press made online names itself (`pressId`, `pressedAt`); an Undo names the Ready it takes back (`undoes`). */
+  kitchenReady: (saleId: string, ready: boolean, station?: string | null, kept?: { actionId?: string; at?: string; seen?: string; pressId?: string; pressedAt?: string; undoes?: string }) =>
+    post<{ saleId: string; readyAt?: string | null; orderReady?: boolean; applied?: boolean; superseded?: boolean; already?: boolean }>(
+      `/api/v1/kitchen/${encodeURIComponent(saleId)}/ready`,
+      { ready, ...(station ? { station } : {}), ...(kept ?? {}) },
+    ),
   /** Jira GRW-733 — Settings › Kitchen stations: a branch's stations and its menu categories' stations. */
   kitchenStations: (location: string) => get<KitchenStations>(`/api/v1/kitchen/stations?location=${encodeURIComponent(location)}`),
   addKitchenStation: (location: string, name: string) => post<KitchenStations>('/api/v1/kitchen/stations', { location, name }),
@@ -927,7 +933,8 @@ export const api = {
   removeKitchenStation: (id: string) => del<KitchenStations>(`/api/v1/kitchen/stations/${encodeURIComponent(id)}`),
   setCategoryStation: (location: string, categoryId: string, stationId: string | null) =>
     put<KitchenStations>('/api/v1/kitchen/stations/categories', { location, categoryId, stationId }),
-  kitchenDishDone: (lineId: string, done: boolean) => post<{ lineId: string; done: boolean }>(`/api/v1/kitchen/lines/${encodeURIComponent(lineId)}/done`, { done }),
+  kitchenDishDone: (lineId: string, done: boolean, kept?: { actionId: string; at: string; seen?: string }) =>
+    post<{ lineId: string; done: boolean; applied?: boolean }>(`/api/v1/kitchen/lines/${encodeURIComponent(lineId)}/done`, { done, ...(kept ?? {}) }),
   setKitchenLate: (branchId: string, lateMinutes: number) => put<{ lateMinutes: number }>(`/api/v1/settings/kitchen/${encodeURIComponent(branchId)}`, { lateMinutes }),
   /** Jira GRW-737 — kitchen stock: raw materials (quantities in thousandths), the owner's switch, opening counts, and each dish's recipe. */
   kitchenStock: (location?: string | null, filter: 'all' | 'low' = 'all') =>
@@ -1034,6 +1041,8 @@ export const api = {
   /** QA 2026-11-19 — how much of ONE item there is now, typed on the item (the owner or a manager). */
   countItem: (id: string, qty: number) =>
     post<{ counted: { materialId: string; name: string; stockBefore: number; stock: number } }>(`/api/v1/stock/materials/${encodeURIComponent(id)}/count`, { qty }),
+  /** The branch's open count as it stands now, or null: starts nothing. */
+  openStockCount: (location: string) => get<{ count: StockCount | null }>(`/api/v1/stock/counts?location=${encodeURIComponent(location)}`),
   /** The branch's open count, or a new one (one per branch). */
   startCount: (location: string) => post<{ count: StockCount }>('/api/v1/stock/counts', { locationId: location }),
   saveCount: (id: string, entries: Array<{ materialId: string; qty: number | null }>) =>

@@ -132,6 +132,18 @@ export function CountSheet({
       setError(t('nothingTyped'));
       return;
     }
+    // Jira GRW-808 (D-D) — read again: a sale since the figure was typed comes off it, and the check must show what Finish will save.
+    try {
+      const fresh = (await api.openStockCount(branchId)).count;
+      if (fresh?.id !== countNow.current.id) {
+        setError(t('alreadyFinishedNoName'));
+        return;
+      }
+      setCount(fresh);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : tk('saveFailed'));
+      return;
+    }
     setReviewing(true);
   };
 
@@ -154,7 +166,7 @@ export function CountSheet({
   const q = query.trim().toLowerCase();
   const shown = q ? lines.filter((l) => l.name.toLowerCase().includes(q)) : lines;
   const countedN = lines.filter((l) => (typed[l.materialId] ?? '').trim() !== '').length;
-  const changes = lines.filter((l) => l.counted !== null && l.difference !== 0);
+  const changes = lines.filter((l) => l.counted !== null && (l.difference !== 0 || l.since !== 0));
   const title = reviewing ? t('reviewTitle') : t('title');
 
   return (
@@ -196,9 +208,14 @@ export function CountSheet({
                           {t('fromTo', { from: amount(l.stock), to: amount(l.after!), unit: unitWord(l.unit) })}
                           {typeof l.differenceMinor === 'number' ? ` · ${t('worth', { money: formatMoney(Math.abs(l.differenceMinor), 'INR', locale) })}` : ''}
                         </span>
+                        {l.since !== 0 ? (
+                          <span className="ks-meta">
+                            {t(l.since < 0 ? 'typedUsed' : 'typedAdded', { typed: amount(l.counted!), qty: amount(Math.abs(l.since)), after: amount(l.after!), unit: unitWord(l.unit) })}
+                          </span>
+                        ) : null}
                       </span>
                       <span className={`ks-amount ${l.difference! < 0 ? 'is-below' : ''}`}>
-                        {l.difference! > 0 ? '+' : '−'}
+                        {l.difference === 0 ? '' : l.difference! > 0 ? '+' : '−'}
                         {amount(Math.abs(l.difference!))} {unitWord(l.unit)}
                       </span>
                     </li>

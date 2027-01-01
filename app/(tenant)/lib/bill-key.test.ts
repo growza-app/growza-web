@@ -132,7 +132,10 @@ describe('the key a bill is sent under', () => {
   });
 
   it('only a kitchen’s order kept on this device has a kitchen slip, and only there can one be printed again', () => {
-    expect(fn('completePay')).toMatch(/const kot: KitchenTicketDto \| undefined = hasOrderQueue\(areas\)\s*\? \{/);
+    // Jira GRW-808 — one slip per station, from `kitchenSlipsFor`, which makes none where there is no kitchen.
+    expect(fn('completePay')).toMatch(/const kitchenLinesFor = async \([^)]*\) => \{\s*if \(!hasOrderQueue\(areas\)\) return null;/);
+    expect(fn('completePay')).toMatch(/const kitchenSlipsFor = async \([\s\S]*?\): Promise<OfflineSlipJob\[\]> => \{\s*const cut = await kitchenLinesFor\(branch, refs\);\s*if \(!cut\) return \[\];/);
+    expect(fn('completePay')).toContain('const slipJobs = await kitchenSlipsFor(tillAt, offlineToken, takenAt,');
     expect(src).toMatch(/<OfflineTillBar [^\n]*\{\.\.\.\(hasOrderQueue\(areas\) \? \{ onReprint: /);
   });
 

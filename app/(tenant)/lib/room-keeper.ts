@@ -1,3 +1,4 @@
+import type { SlipSent } from './print/offline-slips';
 import type { DiningArea, DiningTable } from './api-types';
 import { taxOnTopMinor } from './money/gst';
 
@@ -32,7 +33,8 @@ export interface RoundLine {
 }
 export type RoomAction =
   | { kind: 'seat'; guests: number | null }
-  | { kind: 'round'; guests?: number; lines: RoundLine[] }
+  /** Jira GRW-808 — `slips`: what became of the round's kitchen slips (printed, or the kitchen did not get it). Not signed: no money. */
+  | { kind: 'round'; guests?: number; lines: RoundLine[]; slips?: SlipSent[] }
   | { kind: 'take_off'; lineId: string; qty?: number; reason: string; cooked: boolean }
   | { kind: 'service_charge'; on: boolean; bp?: number }
   | {
@@ -115,6 +117,11 @@ export interface Queued {
   why?: string;
   /** Review 2027-01-01 (#1) — how many times the server answered it with an error of its own (5xx). */
   failures?: number;
+  /**
+   * Jira GRW-808 (review #4) — a round whose kitchen slips are printing: not sent before this time (ms), unless every slip's outcome is noted
+   * first. It and the table's later changes wait, in order.
+   */
+  slipsHeldUntil?: number;
 }
 
 /** Review 2027-01-01 (#1) — a server error this many times on one action is not "no internet": its table goes to Needs checking. */

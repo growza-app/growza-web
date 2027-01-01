@@ -2,7 +2,7 @@ import type { SessionInfo } from '../components/SessionProvider';
 import type { TillMoneyRules } from './money';
 import { api, ApiError, type TillPack } from './api';
 import type { AddonGroup, ExpiredOnShelf, Me, Product, ProductCategory, TillBatch } from './api-types';
-import type { ReceiptHead, TillBookingLeg, TillBookings, TillSalon } from './tills';
+import type { ReceiptHead, TillBookingLeg, TillBookings, TillKitchenCopy, TillSalon } from './tills';
 import { areasOf } from './areas';
 import type { StoredBill } from './offline-bill-check';
 import { dropBranchNames, list, madeDeviceKey, readLocal, sentSince, writeLocal } from './offline-bills';
@@ -78,6 +78,8 @@ export interface BranchCopy {
   stockAt?: number;
   /** Jira GRW-805 (FR-1) — a salon's services, packages and staff. Absent: a business that sells none, or a copy from before 805. */
   salon?: TillSalon;
+  /** Jira GRW-808 (FR-1) — the kitchen's stations, for one slip per station with no internet. Absent: no kitchen, or a copy from before 808. */
+  kitchen?: TillKitchenCopy;
 }
 interface PhotoRow {
   id: string;
@@ -229,6 +231,8 @@ export function withChanges(had: BranchCopy | null, pack: TillPack, branch: stri
     ...((pack.paper ?? had?.paper) ? { paper: pack.paper ?? had!.paper } : {}),
     // A whole copy says all there is: a business that stopped selling services has none left here.
     ...((pack.salon ?? (pack.full ? undefined : had?.salon)) ? { salon: pack.salon ?? had!.salon } : {}),
+    // Jira GRW-808 — as the salon's: a whole copy says all there is.
+    ...((pack.kitchen ?? (pack.full ? undefined : had?.kitchen)) ? { kitchen: pack.kitchen ?? had!.kitchen } : {}),
     ...(Number.isFinite(Date.parse(pack.stockAt ?? '')) ? { stockAt: Date.parse(pack.stockAt!) } : {}),
   };
   return isWhole(next) ? next : null;

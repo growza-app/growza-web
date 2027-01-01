@@ -21,7 +21,7 @@ describe('the till and the device’s answer', () => {
   it('not kept: it throws, so the bill is not sent on, not cleared, and nothing is printed; the kitchen slip and the receipt come after', () => {
     const not = save.indexOf("if (!kept.ok) throw new BillNotKept(kept.why === 'write_failed' ? 'writeFailed' : 'keepFailed');");
     expect(not).toBeGreaterThan(0);
-    for (const after of ['const kot: KitchenTicketDto', 'setLost(null);', 'printer.autoKot(', 'const receipt = offlineToken', 'setSale({', "setStep('done');"]) expect(save.indexOf(after), after).toBeGreaterThan(not);
+    for (const after of ['const slipJobs = await kitchenSlipsFor(', 'setLost(null);', 'printer.autoKot(', 'const receipt = offlineToken', 'setSale({', "setStep('done');"]) expect(save.indexOf(after), after).toBeGreaterThan(not);
     expect(save).toContain('e instanceof BillNotKept ? t(`offline.${e.words}`, { n: e.days })');
     // A TypeError, so that "may already be saved" is said only when a send really left the till (`lostAfter`).
     expect(src).toContain('class BillNotKept extends TypeError {');
@@ -86,7 +86,8 @@ describe('the till and the device’s answer', () => {
   it('Jira GRW-798 — it keeps what each line was given and by which offer, and who took the money', () => {
     expect(save).toContain('...(billOffers.lineOffers ? { offers: (billOffers.lineOffers[i] ?? []).map(({ offerId, kind, offMinor }) => ({ offerId, kind, offMinor })) } : {}),');
     // Jira GRW-803 — and who took the money at the till, with its signature (`signFor`), beside the login that sends it.
-    expect(save).toContain('takenAt: takenAt.toISOString(), ...(session?.userId ? { takenBy: session.userId } : {}), ...(seller ?? {}) }');
+    // Jira GRW-808 review #4 — and its kitchen slips, "not told yet", from the moment it is kept.
+    expect(save).toContain('takenAt: takenAt.toISOString(), ...(session?.userId ? { takenBy: session.userId } : {}), ...(seller ?? {}), ...(pendingNow.length > 0 ? { slips: pendingNow } : {}) }');
     expect(save).toContain('soldBy: tillPerson.userId');
   });
 
