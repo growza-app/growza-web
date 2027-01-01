@@ -9610,7 +9610,7 @@
     "byHandHint": "Each time Growza showed none left with no internet, and the cashier said the piece was in their hand.",
     "byHandUnasked": " · {pieces, plural, one {# piece} other {# pieces}} past the count on {bills, plural, one {# bill} other {# bills}} that did not ask",
     "byHandQuick": " · {pieces, plural, one {# quick item} other {# quick items}} on {bills, plural, one {# bill} other {# bills}}",
-    "moneyTaken": "Money was taken for this bill: {paid}. Do not charge the guest again."
+    "moneyTaken": "The till says {paid} was taken for this bill. Check the cash before you charge the guest again."
   },
   "tills": {
     "till": "Till {letter}",

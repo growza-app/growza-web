@@ -9610,7 +9610,7 @@
     "byHandHint": "हर बार जब इंटरनेट नहीं था, Growza में स्टॉक ख़त्म दिखा, और कैशियर ने कहा पीस उनके हाथ में है।",
     "byHandUnasked": " · {bills, plural, one {# बिल} other {# बिल}} पर गिनती से {pieces, plural, one {# पीस} other {# पीस}} ज़्यादा, बिना पूछे",
     "byHandQuick": " · {bills, plural, one {# बिल} other {# बिल}} पर {pieces, plural, one {# क्विक आइटम} other {# क्विक आइटम}}",
-    "moneyTaken": "इस बिल का पैसा लिया जा चुका है: {paid}। मेहमान से दोबारा पैसा न लें।"
+    "moneyTaken": "Till के अनुसार इस बिल का {paid} लिया गया है। मेहमान से दोबारा पैसा लेने से पहले कैश जाँच लें।"
   },
   "tills": {
     "till": "Till {letter}",
