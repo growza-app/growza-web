@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  afterSync, applyToCopy, billTotal, keepable, makeAction, mapOf, mayGiveBack, mayRunRoom, offerTakeover, offlinePrintHead, roomNow, syncRoom, tablesToSend,
+  afterSync, applyToCopy, billTotal, keepable, makeAction, mapOf, mayGiveBack, mayRunRoom, mergeRoom, offerTakeover, offlinePrintHead, oldRowIsTheirs, roomKey, roomNow, staysAfterSignOut, syncRoom, tablesToSend,
   TAKE_OVER_AFTER_MS, type ActionBody, type Queued, type RoomAction, type RoomCopy, type SendAnswer,
 } from './room-keeper';
 
@@ -220,5 +220,34 @@ describe('Jira GRW-807 — the room keeper', () => {
     // Kept through a reload.
     expect(keepable(t2).gst).toEqual({ onTop: true, dineInRateBp: null });
     expect(keepable(t2).bills.find((b) => b.id === 'bill-2')!.lines[1]!.gstRateBp).toBe(1_800);
+  });
+
+  /* Review 2027-01-01 (#8) — two POS tabs of one browser: each writes the room per action, never the whole row over the other's. */
+  it('#8 — a second tab’s kept change survives this tab’s write; a change this tab sent is not brought back; the newer copy wins', () => {
+    const body = (id: string, takenBy = 'meena'): ActionBody => ({ actionId: id, tableId: 't2', tableBillId: 'b2', takenAt: at(1).toISOString(), after: null, copyAt: null, deviceKey: 'till-a', takenBy, action: { kind: 'seat', guests: 2 } });
+    const older = copy();
+    const newer = { ...copy(), at: '2027-01-01T14:05:00.000Z' };
+    const mine: { queue: Queued[]; copy: RoomCopy } = { queue: [{ body: body('a1'), state: 'waiting' as const }, { body: body('a2'), state: 'waiting' as const, failures: 1 }], copy: older };
+    const stored: { queue: Queued[]; copy: RoomCopy } = { queue: [{ body: body('a2'), state: 'stopped' as const, why: 'refused' }, { body: body('b1'), state: 'waiting' as const }, { body: body('a0'), state: 'waiting' as const }], copy: newer };
+    const merged = mergeRoom(mine, stored, new Set(['a0', 'a1', 'a2']));
+    expect(merged.queue.map((q) => [q.body.actionId, q.state])).toEqual([['a1', 'waiting'], ['a2', 'stopped'], ['b1', 'waiting']]);
+    expect(merged.queue[1]!.failures).toBe(1);
+    expect(merged.copy!.at).toBe(newer.at);
+    expect(mergeRoom(mine, null, new Set())).toBe(mine);
+  });
+
+  /* Review 2027-01-01 (S10) — one room per business and person: never shown to, or sent under, another login; kept while it still waits. */
+  it('S10 — a room is kept per business and person; at sign-out it stays only while a change waits; an old row is its taker’s only', () => {
+    const meena = { tenantId: 'spice', userId: 'meena' };
+    expect(roomKey(meena, 'mg')).toBe('spice|meena|mg');
+    expect(roomKey({ tenantId: 'spice', userId: 'anita' }, 'mg')).not.toBe(roomKey(meena, 'mg'));
+    expect(roomKey({ tenantId: 'chai', userId: 'meena' }, 'mg')).not.toBe(roomKey(meena, 'mg'));
+    expect(roomKey(null, 'mg')).toBeNull();
+    const body = (takenBy: string): ActionBody => ({ actionId: takenBy, tableId: 't2', tableBillId: 'b2', takenAt: at(1).toISOString(), after: null, copyAt: null, deviceKey: 'till-a', takenBy, action: { kind: 'seat', guests: 2 } });
+    expect(staysAfterSignOut({ key: 'spice|meena|mg', queue: [{ body: body('meena'), state: 'waiting' }] }, meena)).toBe(true);
+    expect(staysAfterSignOut({ key: 'spice|meena|mg', queue: [{ body: body('meena'), state: 'stopped' }] }, meena)).toBe(false);
+    expect(staysAfterSignOut({ key: 'spice|anita|mg', queue: [] }, meena)).toBe(true);
+    expect(oldRowIsTheirs({ queue: [{ body: body('meena'), state: 'waiting' }] }, 'meena')).toBe(true);
+    expect(oldRowIsTheirs({ queue: [{ body: body('meena'), state: 'waiting' }, { body: body('anita'), state: 'waiting' }] }, 'meena')).toBe(false);
   });
 });

@@ -345,6 +345,36 @@ export function afterSync(queue: readonly Queued[], r: SyncResult): Queued[] {
   });
 }
 
+/**
+ * Review 2027-01-01 (#8) — this tab's row written over what another tab of this browser wrote since: per action, never row over row. Every
+ * action either tab kept stays; of the same action, the one further on (stopped or failed more often) wins; an action this tab knew and
+ * let go (sent) is not brought back. The newer copy of the room wins.
+ */
+export function mergeRoom<R extends { queue: Queued[]; copy: RoomCopy | null }>(mine: R, stored: Pick<R, 'queue' | 'copy'> | null, known: ReadonlySet<string>): R {
+  if (!stored) return mine;
+  const theirs = new Map(stored.queue.map((q) => [q.body.actionId, q]));
+  const rank = (q: Queued) => (q.state === 'waiting' ? 0 : 1);
+  const queue = mine.queue.map((q) => {
+    const t = theirs.get(q.body.actionId);
+    if (!t) return q;
+    const further = rank(t) > rank(q) ? t : q;
+    const failures = Math.max(q.failures ?? 0, t.failures ?? 0);
+    return failures > 0 ? { ...further, failures } : further;
+  });
+  const mineIds = new Set(mine.queue.map((q) => q.body.actionId));
+  for (const t of stored.queue) if (!mineIds.has(t.body.actionId) && !known.has(t.body.actionId)) queue.push(t);
+  const copy = !mine.copy ? stored.copy : !stored.copy ? mine.copy : Date.parse(stored.copy.at) > Date.parse(mine.copy.at) ? stored.copy : mine.copy;
+  return { ...mine, queue, copy };
+}
+
+/** Review S10 — the stored row of a person's room at a branch: `business|person|branch`; nobody signed in keeps none. */
+export const roomKey = (who: { tenantId: string; userId: string } | null, branch: string): string | null => (who ? `${who.tenantId}|${who.userId}|${branch}` : null);
+/** Review S10 — at sign-out, a row of this person stays only while a change in it waits to be sent: it is theirs to send. */
+export const staysAfterSignOut = (row: { key: string; queue: readonly Queued[] }, who: { tenantId: string; userId: string }): boolean =>
+  !row.key.startsWith(`${who.tenantId}|${who.userId}|`) || row.queue.some((q) => q.state === 'waiting');
+/** Review S10 — a row kept before rooms had a person (version 1) is this person's only when they took every change in it. */
+export const oldRowIsTheirs = (row: { queue: readonly Queued[] }, userId: string): boolean => row.queue.every((q) => q.body.takenBy === userId);
+
 /** FR-10 — the room is given back when nothing of this till waits. */
 export const mayGiveBack = (queue: readonly Queued[]): boolean => queue.every((q) => q.state !== 'waiting');
 

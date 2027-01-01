@@ -36,4 +36,12 @@ describe('Jira GRW-807 review', () => {
     expect(flow).toContain('if (pending && atTable && location && roomIsKept(location) && roomIsOffline(location)) {');
     expect(flow).not.toContain('knownOffline && roomIsKept(location)');
   });
+
+  it('#8, S10 — the room store merges per action in one transaction, keys rows by business and person, and forgets at sign-out', () => {
+    expect(store).toContain('merged = mergeRoom(row, (get.result as RoomRow | undefined) ?? null, knownOf(row.key));');
+    expect(store).toContain("const keyOf = (branch: string): string => roomKey(who, branch) ?? `|${branch}`;");
+    expect(store).toContain('beforeSignOut.add(forgetRoomOnSignOut);');
+    expect(store).toContain('if (!staysAfterSignOut(r, mine)) store.delete(r.key);');
+    expect(flow).toContain('useRoom(tablesHere && location ? location : null, { mayRun: !waiter, tenantId: session?.tenantId, userId: session?.userId })');
+  });
 });

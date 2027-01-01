@@ -6,20 +6,29 @@ import { api, ApiError } from './api';
 import { deviceKey } from './offline-bills';
 import { noAnswer } from './offline-till';
 import { signFor } from './till-people';
+import { beforeSignOut } from './sign-out';
 import {
-  afterSync, COPY_EVERY_MS, keepable, makeAction, mapOf, mayGiveBack, offerTakeover, roomNow, syncRoom, tablesToSend,
+  afterSync, COPY_EVERY_MS, keepable, makeAction, mapOf, mayGiveBack, mergeRoom, offerTakeover, oldRowIsTheirs, roomKey, roomNow, staysAfterSignOut, syncRoom, tablesToSend,
   type ActionBody, type Queued, type RoomAction, type RoomCopy, type RoundLine, type SendAnswer,
 } from './room-keeper';
 
 /**
  * Jira GRW-807 — the room kept on this device: the server's copy, this till's actions, and whether it runs the room. In a database of its
- * own (`growza-room`), one row per branch, so a reload with no internet still shows every open table (AC-7) and nothing waiting is lost.
- * Signing out keeps it, as the till's kept bills are kept: the next sign-in of the business sends them.
+ * own (`growza-room`), so a reload with no internet still shows every open table (AC-7) and nothing waiting is lost.
+ *
+ * Review 2027-01-01 (S10) — one row per business, person and branch: what one login kept is never shown to, or sent under, another. At
+ * sign-out a row with nothing waiting goes; one with changes still waiting stays, under its person, until they sign in again and it is sent
+ * (or given to Needs checking when refused). Review #8 — a row is written per action, merged with what another tab wrote (`mergeRoom`).
  */
 const DB = 'growza-room';
-const VERSION = 1;
+const VERSION = 2;
+/** The rows of version 1, one per branch with no person: read once, into the row of the person who took every change in it. */
+const OLD = 'room';
+const ROOMS = 'rooms';
 
 export interface RoomRow {
+  /** `business|person|branch`. */
+  key: string;
   branch: string;
   copy: RoomCopy | null;
   queue: Queued[];
@@ -31,14 +40,26 @@ export interface RoomRow {
   offlineSince: number | null;
   syncing: boolean;
 }
-const EMPTY = (branch: string): RoomRow => ({ branch, copy: null, queue: [], keeping: false, declined: false, offlineSince: null, syncing: false });
+
+/** Review S10 — whose room this tab shows: the signed-in person of the business. None: nothing is kept or sent. */
+let who: { tenantId: string; userId: string } | null = null;
+export function roomPerson(person: { tenantId: string | null | undefined; userId: string | null | undefined } | null): void {
+  who = person?.tenantId && person.userId ? { tenantId: person.tenantId, userId: person.userId } : null;
+}
+const keyOf = (branch: string): string => roomKey(who, branch) ?? `|${branch}`;
+const EMPTY = (branch: string): RoomRow => ({ key: keyOf(branch), branch, copy: null, queue: [], keeping: false, declined: false, offlineSince: null, syncing: false });
 
 let opening: Promise<IDBDatabase | null> | null = null;
 function open(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
   opening ??= new Promise((resolve) => {
     const ask = indexedDB.open(DB, VERSION);
-    ask.onupgradeneeded = () => ask.result.createObjectStore('room', { keyPath: 'branch' });
+    ask.onupgradeneeded = () => {
+      const db = ask.result;
+      if (!db.objectStoreNames.contains(ROOMS)) db.createObjectStore(ROOMS, { keyPath: 'key' });
+      // Version 1's rows stay where they are until their person signs in: never dropped, never sent under somebody else.
+      if (!db.objectStoreNames.contains(OLD)) db.createObjectStore(OLD, { keyPath: 'branch' });
+    };
     ask.onerror = () => resolve(null);
     ask.onsuccess = () => {
       const db = ask.result;
@@ -51,63 +72,132 @@ function open(): Promise<IDBDatabase | null> {
   });
   return opening;
 }
+const asked = <T>(req: IDBRequest<T>): Promise<T | undefined> =>
+  new Promise((resolve) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => resolve(undefined);
+  });
 async function readRow(branch: string): Promise<RoomRow | null> {
   const db = await open();
-  if (!db) return null;
-  return new Promise((resolve) => {
-    const get = db.transaction('room', 'readonly').objectStore('room').get(branch);
-    get.onsuccess = () => resolve((get.result as RoomRow | undefined) ?? null);
-    get.onerror = () => resolve(null);
-  });
+  if (!db || !who) return null;
+  const key = keyOf(branch);
+  const had = (await asked(db.transaction(ROOMS, 'readonly').objectStore(ROOMS).get(key))) as RoomRow | undefined;
+  if (had) return had;
+  // S10 — a version 1 row of this branch is this person's only when every change in it was taken by them.
+  const tx = db.transaction([OLD, ROOMS], 'readwrite');
+  const old = (await asked(tx.objectStore(OLD).get(branch))) as Omit<RoomRow, 'key'> | undefined;
+  if (!old || !oldRowIsTheirs(old, who.userId)) return null;
+  const row: RoomRow = { ...old, key };
+  tx.objectStore(ROOMS).put(row);
+  tx.objectStore(OLD).delete(branch);
+  return row;
 }
-async function writeRow(row: RoomRow): Promise<boolean> {
+/** Review #8 — read, merged per action, and written in one transaction: a second tab's kept change is never written over. */
+async function writeRow(row: RoomRow): Promise<RoomRow | null> {
   const db = await open();
-  if (!db) return false;
+  if (!db || !who) return null;
   return new Promise((resolve) => {
-    const tx = db.transaction('room', 'readwrite');
-    tx.objectStore('room').put({ ...row, syncing: false });
-    tx.oncomplete = () => resolve(true);
-    tx.onerror = () => resolve(false);
-    tx.onabort = () => resolve(false);
+    const tx = db.transaction(ROOMS, 'readwrite');
+    const store = tx.objectStore(ROOMS);
+    let merged: RoomRow = row;
+    const get = store.get(row.key);
+    get.onsuccess = () => {
+      merged = mergeRoom(row, (get.result as RoomRow | undefined) ?? null, knownOf(row.key));
+      store.put({ ...merged, syncing: false });
+    };
+    tx.oncomplete = () => resolve(merged);
+    tx.onerror = () => resolve(null);
+    tx.onabort = () => resolve(null);
   });
 }
 
 const rows = new Map<string, RoomRow>();
 const listeners = new Set<() => void>();
 const loaded = new Map<string, Promise<void>>();
+/** #8 — every action id this tab has had in a row: one it let go (sent) is not brought back from storage. */
+const known = new Map<string, Set<string>>();
+const knownOf = (key: string): Set<string> => {
+  let k = known.get(key);
+  if (!k) known.set(key, (k = new Set()));
+  return k;
+};
+const learn = (row: RoomRow) => {
+  const k = knownOf(row.key);
+  for (const q of row.queue) k.add(q.body.actionId);
+};
 const tell = () => listeners.forEach((l) => l());
 /** The rows made up before the device's own was read: the stored row replaces them. */
 const blank = new WeakSet<RoomRow>();
 /** The same object until the row changes: `useSyncExternalStore` loops for ever on a new object per read. */
 const rowOf = (branch: string): RoomRow => {
-  const had = rows.get(branch);
+  const key = keyOf(branch);
+  const had = rows.get(key);
   if (had) return had;
   const empty = EMPTY(branch);
-  rows.set(branch, empty);
+  rows.set(key, empty);
   blank.add(empty);
   return empty;
 };
 async function put(row: RoomRow): Promise<boolean> {
   await load(row.branch);
-  rows.set(row.branch, row);
+  if (row.key !== keyOf(row.branch)) return false;
+  learn(row);
+  rows.set(row.key, row);
   tell();
-  return writeRow(row);
+  const merged = await writeRow(row);
+  if (!merged) return false;
+  // Another tab's changes came in with the write: this tab shows them too.
+  if (merged !== row && rows.get(row.key) === row) {
+    learn(merged);
+    rows.set(row.key, { ...merged, syncing: row.syncing });
+    tell();
+  }
+  return true;
 }
-/** The device's own row, read once per branch; every write waits for it, so a row kept before a reload is never written over. */
+/** The device's own row, read once per person and branch; every write waits for it, so a row kept before a reload is never written over. */
 function load(branch: string): Promise<void> {
-  const had = loaded.get(branch);
+  const key = keyOf(branch);
+  const had = loaded.get(key);
   if (had) return had;
   const reading = (async () => {
     const stored = await readRow(branch);
-    const now = rows.get(branch);
+    const now = rows.get(key);
     if (stored && (!now || blank.has(now))) {
-      rows.set(branch, { ...stored, syncing: false });
+      learn(stored);
+      rows.set(key, { ...stored, syncing: false });
       tell();
     }
   })();
-  loaded.set(branch, reading);
+  loaded.set(key, reading);
   return reading;
 }
+
+/**
+ * Review S10 — signing out: this person's rows with nothing waiting go (the copy has the room's bills); a row with changes still waiting
+ * stays, under its person, to be sent when they sign in again. Nothing is sent or shown under whoever signs in next.
+ */
+export async function forgetRoomOnSignOut(): Promise<void> {
+  const db = await open();
+  const mine = who;
+  who = null;
+  for (const key of [...rows.keys()]) rows.delete(key);
+  loaded.clear();
+  known.clear();
+  tell();
+  if (!db || !mine) return;
+  await new Promise<void>((resolve) => {
+    const tx = db.transaction(ROOMS, 'readwrite');
+    const store = tx.objectStore(ROOMS);
+    const all = store.getAll();
+    all.onsuccess = () => {
+      for (const r of (all.result as RoomRow[]) ?? []) if (!staysAfterSignOut(r, mine)) store.delete(r.key);
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => resolve();
+    tx.onabort = () => resolve();
+  });
+}
+beforeSignOut.add(forgetRoomOnSignOut);
 
 /** Does this till run the room at `branch` now? Read by the order screen before it sends a round. */
 export const roomIsKept = (branch: string): boolean => rowOf(branch).keeping;
@@ -249,7 +339,9 @@ export interface RoomView {
 }
 
 /** The room of `branch` on this device; keeps its copy fresh, and sends what waits when the internet is back. */
-export function useRoom(branch: string | null, me: { mayRun: boolean }): RoomView | null {
+export function useRoom(branch: string | null, me: { mayRun: boolean; tenantId?: string | null; userId?: string | null }): RoomView | null {
+  // Review S10 — the room of the person signed in here, and only theirs.
+  roomPerson({ tenantId: me.tenantId, userId: me.userId });
   const row = useSyncExternalStore(
     (l) => {
       listeners.add(l);

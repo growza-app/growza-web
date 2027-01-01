@@ -429,7 +429,7 @@ export function PayFlow({
   // Jira GRW-720 — after `location`, which it reads (it sat above it once, and the till did not open: caught by the e2e run).
   const tablesHere = productsOnly && Boolean(session?.branches?.find((b) => b.id === location)?.tableOrders);
   // Jira GRW-807 — the room kept on this device, and whether this till runs it with no internet (never a waiter's, BR-5).
-  const room = useRoom(tablesHere && location ? location : null, { mayRun: !waiter });
+  const room = useRoom(tablesHere && location ? location : null, { mayRun: !waiter, tenantId: session?.tenantId, userId: session?.userId });
   /*
    * Owner, 2026-11-23 — "when we switch off the table, it moves to the old design: only remove the dine-in tab and keep the
    * takeaway tab as it is". A restaurant (`areas.tables`: one that may seat guests) keeps the order-type switch, Pickup and
