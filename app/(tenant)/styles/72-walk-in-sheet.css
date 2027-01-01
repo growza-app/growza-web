@@ -342,6 +342,18 @@ input.wi-search-input-plain {
   height: 0.8125rem;
 }
 
+/* QA Q6b (Jira GRW-806) — the picked client's ×, drawn 44px at every width: at a desk it had no ring, and was 26px. */
+.wi-picked-row .wi-remove {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+@media (max-width: 860px) {
+  .wi-picked-row .wi-remove::after {
+    inset: 0;
+  }
+}
+
 .wi-picked-total {
   display: flex;
   align-items: center;

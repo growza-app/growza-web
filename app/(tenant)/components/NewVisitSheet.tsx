@@ -27,6 +27,10 @@ import { useSalesMenu } from '../lib/use-sales-menu';
 import Link from '../../shared/AppLink';
 import { copyForTill } from '../lib/till-copy';
 import { carriedLines, carryToTill, dropCarry } from '../lib/till-carry';
+import { readBookings } from '../lib/till-copy';
+import { paidHere, readDayList, sameVisitAs, type DayListRead, type DayVisit } from '../lib/till-bookings';
+import { useOfflineOrders } from '../lib/offline-till';
+import { ConfirmDialog } from './ConfirmDialog';
 import { nounInSentence, pickNoun } from '../lib/nouns';
 import { useNewVisitCopy } from '../lib/use-copy';
 import { useLocale, useTranslations } from 'next-intl';
@@ -1908,6 +1912,53 @@ export function NewVisitSheet({
     };
   };
 
+  /*
+   * QA Q1b (Jira GRW-806, AC-6, BR-1) — the one-page form rings up walk-ins too (861–1100px, and `?full=1`): a walk-in's bill for a guest with
+   * a booking still open today is asked "Is this the same visit?" here as on the till. Today's list is read when the guest is picked (never
+   * waited for by the save), else the kept copy. Yes opens the booking's payment; No saves the walk-in and is not asked again for this bill.
+   */
+  const keptHere = useOfflineOrders();
+  const [sameVisit, setSameVisit] = useState<{ visit: DayVisit; day: string; client: PickedClient } | null>(null);
+  const notSameVisit = useRef(false);
+  const dayList = useRef<{ key: string; read: DayListRead } | null>(null);
+  const askBranch = forPayment && !paysToken ? (listBranch ?? null) : null;
+  const guestNamed = stage.step !== 'client' || Boolean(selected) || newName.trim().length >= 2;
+  useEffect(() => {
+    if (!askBranch || !guestNamed || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+    if (dayList.current?.key === askBranch) return;
+    dayList.current = { key: askBranch, read: readDayList(() => api.tillBookings(askBranch)) };
+  }, [askBranch, guestNamed]);
+  const sameVisitOf = async (client: PickedClient): Promise<{ visit: DayVisit; day: string } | null> => {
+    if (!askBranch || later || savedVisit || notSameVisit.current) return null;
+    const listed = dayList.current?.key === askBranch ? dayList.current.read.now() : null;
+    const day = listed ?? (await readBookings(askBranch).catch(() => null));
+    const same = day ? sameVisitAs(day.bookings, { id: client.kind === 'existing' ? client.id : null, name: client.name }, paidHere(keptHere)) : null;
+    return same && day ? { visit: same, day: day.day } : null;
+  };
+  const tb = useTranslations('tillBookings');
+  const visitTime = (iso: string) =>
+    new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', { timeZone: timezone, hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(iso));
+  // On the way out by default: the booking — one visit is never billed twice.
+  const sameVisitDialog = sameVisit ? (
+    <ConfirmDialog
+      title={tb('sameTitle')}
+      body={tb('sameBody', { name: sameVisit.visit.guest ?? '', time: visitTime(sameVisit.visit.startAt), services: sameVisit.visit.services.map((x) => x.name).join(', ') })}
+      confirmLabel={tb('sameNo')}
+      cancelLabel={tb('sameYes')}
+      onConfirm={() => {
+        notSameVisit.current = true;
+        const { client } = sameVisit;
+        setSameVisit(null);
+        void submit(client);
+      }}
+      onCancel={() => {
+        const { visit: booked, day } = sameVisit;
+        setSameVisit(null);
+        router.push(`/appointments/new?purpose=payment&visit=${encodeURIComponent(booked.id)}&on=${day}`);
+      }}
+    />
+  ) : null;
+
   const submit = async (client: PickedClient) => {
     // QA 2026-12-29 — the points never answered: said, and asked again. An earlier send that may be saved keeps its own words.
     if (pointsLate) {
@@ -1919,6 +1970,11 @@ export function NewVisitSheet({
     if (pointsChecking) return;
     if (picked.length === 0) return;
     if (later && !slotUtc) return;
+    const same = await sameVisitOf(client);
+    if (same) {
+      setSameVisit({ ...same, client });
+      return;
+    }
     // Round 7 (C1) — this form's own bill is on its way: one handed to the till before (then Back) is not a second one.
     dropCarry();
     setStage({ step: 'saving', client });
@@ -3981,6 +4037,7 @@ export function NewVisitSheet({
     return (
       <>
         {largeAmountDialog}
+        {sameVisitDialog}
         <div className="walk-in-page wi-desk wi-desk2">
           <div className="sheet-head">
             {goBack ? (
@@ -4122,6 +4179,7 @@ export function NewVisitSheet({
     <>
       {/* Jira GRW-478 (U-4) — once a client or a service is picked, a stray tap above the sheet keeps the visit; Close shuts it. */}
       {largeAmountDialog}
+      {sameVisitDialog}
       {/* New booking's open question, over the form: the menu, the people, or when. */}
       {askSheet}
       {!asPage && <div className="sheet-backdrop" onClick={busy || picked.length > 0 || newName.trim() || newPhone.trim() || stage.step !== 'client' ? undefined : onClose} />}

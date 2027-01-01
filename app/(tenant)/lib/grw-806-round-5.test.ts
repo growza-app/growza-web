@@ -10,7 +10,6 @@ import hi from '../../../messages/hi.json';
 import type { Appointment } from './api-types';
 import { bookedLines } from '../appointments/new/booked-lines';
 import { OfflineMoneyLines } from '../components/OfflineMoneyLines';
-import { visitQuery } from './pay-token';
 import { asAppointment, readDayList, visitTotal } from './till-bookings';
 import type { TillBookingLeg } from './tills';
 
@@ -70,14 +69,13 @@ describe('QA Q1 — a walk-in bill for a guest with a booking open today asks "I
   });
 });
 
-describe('QA Q2 — Simple ⇄ Full keeps the booking being paid', () => {
-  it('its visit, day and Close ride along, both ways; nothing for a walk-in', () => {
-    const address = new URLSearchParams({ purpose: 'payment', visit: 'a1', on: '2027-01-01', from: 'bookings' });
-    expect(visitQuery(address)).toBe('&visit=a1&on=2027-01-01&from=bookings');
-    expect(visitQuery(new URLSearchParams({ purpose: 'payment' }))).toBe('');
+describe('QA Q2b — the Simple ⇄ Full switch is drawn only where it can switch', () => {
+  it('not on a booking bill (Full cannot hold one), and not at a desk, on the till as on the one-page form', () => {
     const flow = code('../appointments/new/PayFlow.tsx');
-    expect(flow).toMatch(/const fullForm = `\/appointments\/new\?purpose=payment&full=1\$\{payToken\}\$\{payVisit\}`/);
-    expect(flow).toMatch(/const simpleForm = `[^`]*\$\{payToken\}\$\{payVisit\}`/);
+    expect(flow).toMatch(/\{visit \|\| visitGone \? null : <FormModeSwitch now="simple"/);
+    expect(flow).not.toMatch(/visitQuery|payVisit/);
+    const css = code('../styles/73-pay-flow.css');
+    expect(css).toMatch(/@media \(min-width: 861px\) \{\n  \.sheet-head \.pf-modes,\n  \.pf-head \.pf-modes \{\n    display: none;/);
   });
 });
 
@@ -139,5 +137,21 @@ describe('round 6', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('round 6 — QA re-test', () => {
+  it('Q1b — the one-page form asks "Is this the same visit?" before it saves a walk-in, from the list read when the guest was picked', () => {
+    const sheet = code('../components/NewVisitSheet.tsx');
+    expect(sheet).toMatch(/dayList\.current = \{ key: askBranch, read: readDayList\(\(\) => api\.tillBookings\(askBranch\)\) \}/);
+    expect(sheet).toMatch(/const same = await sameVisitOf\(client\);\n\s*if \(same\) \{\n\s*setSameVisit\(\{ \.\.\.same, client \}\);\n\s*return;/);
+    expect(sheet).not.toMatch(/await api\.tillBookings\(/);
+    // Both of the sheet's layouts draw the question.
+    expect(sheet.match(/\{sameVisitDialog\}/g)).toHaveLength(2);
+  });
+
+  it('Q6b — the picked client × on the one-page form and the wide till’s + are 44px', () => {
+    expect(code('../styles/72-walk-in-sheet.css')).toMatch(/\.wi-picked-row \.wi-remove \{\n  width: 2\.75rem;\n  height: 2\.75rem;/);
+    expect(code('../styles/79-desk-till.css')).toMatch(/\.pf-wide-left \.pf-who-add \{\n    width: 2\.75rem;\n    height: 2\.75rem;/);
   });
 });

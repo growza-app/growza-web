@@ -224,8 +224,10 @@
   color: var(--muted);
 }
 
+/* QA Q2b (Jira GRW-806) — the till's switch too: at a desk the till is drawn for a booking's bill or products only, with no Simple walk-in to go to. */
 @media (min-width: 861px) {
-  .sheet-head .pf-modes {
+  .sheet-head .pf-modes,
+  .pf-head .pf-modes {
     display: none;
   }
 }

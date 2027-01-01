@@ -3,13 +3,13 @@
 import { deletedCustomer, type RefusedNumber } from '../../lib/deleted-customer';
 import { RestoreCustomer } from '../../components/RestoreCustomer';
 import Link from '../../../shared/AppLink';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { largeAmountCeiling, MONEY_RULES_VERSION } from '../../lib/money';
 import { api, ApiError, formatMoney } from '../../lib/api';
-import { carryLeftHref, fixVisitHref, nextCustomerHref, visitQuery } from '../../lib/pay-token';
+import { carryLeftHref, fixVisitHref, nextCustomerHref } from '../../lib/pay-token';
 import type { AddonGroup, Appointment, Offer, PaymentMode, Product, ProductCategory, Provider, Service, TillSize } from '../../lib/api-types';
 import type { QueueEntry } from '../../lib/home-types';
 import { receiptRows, splitSized, type ReceiptRow } from '../../lib/receipt-text';
@@ -698,7 +698,6 @@ export function PayFlow({
   /** QA 2026-12-29 — a payment that failed may be somebody else's, or one's own: who is still to pay is read again. */
   const [unpaidRead, setUnpaidRead] = useState(0);
   const online = useOnline();
-  const address = useSearchParams();
   /**
    * Jira GRW-804 — a shop's till with no internet: from its copy, or with the page open and the line gone. Its counts are its own (FR-1), a
    * tile at 0 says "as of" and may still be sold after one question (FR-2), and a code it does not know may be a quick item (FR-5).
@@ -3284,11 +3283,9 @@ export function PayFlow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answered, savedAs]);
   const payToken = token ? `&token=${encodeURIComponent(token.id)}${token.locationId ? `&location=${encodeURIComponent(token.locationId)}` : ''}` : '';
-  // QA Q2 (FR-4, BR-1) — a booking being paid stays the booking being paid across Simple and Full, both ways: its visit and day ride along.
-  const payVisit = visitQuery(address);
   // Round 4 (Q1) — opened for products from the one-page form (`?tab=products`): between 861 and 1100px only that address draws this screen.
-  const simpleForm = `/appointments/new?purpose=payment${initialTab === 'products' ? '&tab=products' : ''}${payToken}${payVisit}`;
-  const fullForm = `/appointments/new?purpose=payment&full=1${payToken}${payVisit}`;
+  const simpleForm = `/appointments/new?purpose=payment${initialTab === 'products' ? '&tab=products' : ''}${payToken}`;
+  const fullForm = `/appointments/new?purpose=payment&full=1${payToken}`;
 
   /* ---------- ③ Done ---------- */
   // The same screen the one-page form ends on (owner, 2026-10-10): `PaymentDone`, sound, Next customer and all.
@@ -4879,7 +4876,10 @@ export function PayFlow({
           </span>
           {/* The ☰ that used to live here was the way to the full form: an icon that looked like a menu, did
               something else, and had no way back. The labelled switch takes its corner. */}
-          <FormModeSwitch now="simple" simpleHref={simpleForm} advancedHref={fullForm} />
+          {/* QA Q2b (Jira GRW-806) — not on a booking's bill: a booking is settled on this screen at every width (owner, 2026-10-11), and the
+              one-page form writes a counter sale beside it, so Full could only be the same screen under another name. At a desk it is hidden
+              too (CSS), as the one-page form's is: 861–1100px has no three-tap walk-in screen to come back to. */}
+          {visit || visitGone ? null : <FormModeSwitch now="simple" simpleHref={simpleForm} advancedHref={fullForm} />}
         </header>
       )}
       {waitingGone ? (
