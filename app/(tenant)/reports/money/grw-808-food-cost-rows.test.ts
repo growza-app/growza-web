@@ -137,3 +137,23 @@ describe('round 6 — the before-price line promises only what is true', () => {
     expect(said).toContain('Filter Coffee QA · 4 plates · ₹480 not counted');
   });
 });
+
+describe('QA round 6 — each line lists only the dishes it is about', () => {
+  it('the pizza left out for archived Oregano is under the Oregano line, the coffee under the Decoction line', () => {
+    const noPrice = {
+      ...report.noPrice, dishes: 2, items: [], fixableDishes: 0, stuckDishes: 1, soldUnpriced: [{ materialId: 'm5', name: 'Decoction' }],
+      archivedDishes: 1, archivedUnpriced: [{ materialId: 'm6', name: 'Oregano' }],
+      left: [
+        { name: 'Farmhouse Pizza', qty: 1, salesMinor: 30000, fixable: false, stuck: false, archived: true },
+        { name: 'Cold Coffee', qty: 1, salesMinor: 15000, fixable: false, stuck: true, archived: false },
+      ],
+    };
+    const rows = findAll(findAll(page({ ...report, noPrice }).tree, classed('fc2-attention'))[0], (n) => n.type === 'li').map((li) => words(li));
+    const decoction = rows.find((w) => w.includes('before Decoction had a price'))!;
+    const oregano = rows.find((w) => w.includes('used Oregano, archived'))!;
+    expect(decoction).toContain('Cold Coffee · 1 plate · ₹150 not counted');
+    expect(decoction).not.toContain('Farmhouse Pizza');
+    expect(oregano).toContain('Farmhouse Pizza · 1 plate · ₹300 not counted');
+    expect(oregano).not.toContain('Cold Coffee');
+  });
+});

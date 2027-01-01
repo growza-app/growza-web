@@ -3668,7 +3668,7 @@ export interface FoodCostReportPage {
   /** `items` (QA 2026-11-19) — the items that still have no price, to open and give one. Absent from an older API. */
   /** `fixableDishes` come back in when `items` are priced; `stuckDishes` were sold before `soldUnpriced` had a price, and never will. */
   noPrice: {
-    dishes: number; salesMinor: number; names: string[]; items?: Array<{ materialId: string; name: string }>; left?: Array<{ name: string; qty: number; salesMinor: number }>;
+    dishes: number; salesMinor: number; names: string[]; items?: Array<{ materialId: string; name: string }>; left?: Array<{ name: string; qty: number; salesMinor: number; fixable?: boolean; stuck?: boolean; archived?: boolean }>;
     fixableDishes?: number; stuckDishes?: number; soldUnpriced?: Array<{ materialId: string; name: string }>;
     archivedDishes?: number; archivedUnpriced?: Array<{ materialId: string; name: string }>;
   };

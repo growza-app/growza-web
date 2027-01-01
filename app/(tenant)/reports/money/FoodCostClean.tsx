@@ -82,14 +82,19 @@ export function FoodCostClean({
   const spentMinor = loss.used ? loss.used.reduce((n, u) => n + u.valueMinor, 0) : r.totals.foodMinor;
   const differs = r.totals.costedSalesMinor > 0 && (salesNote !== null || spentMinor !== r.totals.foodMinor);
   const leftOut = r.noPrice.left ?? [];
-  const leftOutList =
-    leftOut.length > 0 ? (
+  type LeftDish = (typeof leftOut)[number];
+  const listOf = (dishes: LeftDish[]) =>
+    dishes.length > 0 ? (
       <span className="fc2-left">
-        {leftOut.map((d) => (
+        {dishes.map((d) => (
           <span key={d.name}>{tc('leftOutDish', { name: d.name, plates: d.qty, value: f.money(d.salesMinor) })}</span>
         ))}
       </span>
     ) : null;
+  const leftOutList = listOf(leftOut);
+  // Jira GRW-808, QA round 6 — each dish says why it is out, so each line lists only its own dishes. An older API says nothing: one list, as before.
+  const saysWhy = leftOut.some((d) => d.fixable !== undefined);
+  const leftFor = (why: 'fixable' | 'stuck' | 'archived') => listOf(leftOut.filter((d) => d[why] === true));
   const people = new Set(loss.entries.map((e) => e.by ?? '')).size;
   /*
    * Owner, 2026-11-21 ("can a common man understand this?") — a percentage is said as rupees out of ₹100 sold: 24.8% is
@@ -131,7 +136,7 @@ export function FoodCostClean({
               </AppLink>
             ))}
           </span>
-          {leftOutList}
+          {saysWhy ? leftFor('fixable') : leftOutList}
         </>
       ),
     });
@@ -140,11 +145,11 @@ export function FoodCostClean({
   }
   if (stuck > 0) {
     const names = (r.noPrice.soldUnpriced ?? []).map((i) => i.name).join(', ');
-    attention.push({ key: 'before-price', text: tc('soldBeforePrice', { count: stuck, names }), detail: pricing ? undefined : leftOutList });
+    attention.push({ key: 'before-price', text: tc('soldBeforePrice', { count: stuck, names }), detail: saysWhy ? leftFor('stuck') : pricing ? undefined : leftOutList });
   }
   if (archived > 0) {
     const names = (r.noPrice.archivedUnpriced ?? []).map((i) => i.name).join(', ');
-    attention.push({ key: 'archived-price', text: tc('archivedNoPrice', { count: archived, names }), detail: pricing || stuck > 0 ? undefined : leftOutList });
+    attention.push({ key: 'archived-price', text: tc('archivedNoPrice', { count: archived, names }), detail: saysWhy ? leftFor('archived') : pricing || stuck > 0 ? undefined : leftOutList });
   }
   if (r.noRecipe.dishes > 0 && missing.length > 0) {
     attention.push({
