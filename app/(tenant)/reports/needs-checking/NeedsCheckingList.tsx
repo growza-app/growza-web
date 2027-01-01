@@ -1,6 +1,7 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
+import { reasonWords } from '../../lib/built-in-words';
 import type { BillToCheck, FlagToCheck, NeedsChecking } from '../../lib/api-types';
 import { formatMoney, intlLocale } from '../../lib/format';
 import AppLink from '../../../shared/AppLink';
@@ -45,6 +46,8 @@ export function NeedsCheckingList({
   onDecide?: (paymentId: string, decision: 'refund' | 'advance') => void;
 }) {
   const t = useTranslations('needsChecking');
+  // Jira GRW-807 (blind QA) — a dish's reason from the chips, in the reader's words.
+  const tables = useTranslations('posTables');
   const locale = useLocale();
   const money = (minor: number) => formatMoney(minor, 'INR', locale);
   const clock = new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: timezone });
@@ -79,7 +82,7 @@ export function NeedsCheckingList({
   // Jira GRW-806 — "Neha's visit may be paid twice: ₹1,200 UPI and ₹1,200 cash": the guest, read now, and each way in plain words.
   const way = (mode: unknown) => (mode === 'cash' || mode === 'card' || mode === 'upi' || mode === 'other' ? t(`way.${mode}`) : '');
   const wordsOf = (guest: string | null | undefined, f: Parameters<typeof flagWords>[0]): FlagWords => {
-    const words = flagWords(f, { money, when, month, day });
+    const words = flagWords(f, { money, when, month, day, reason: (r) => reasonWords(r, tables) });
     // Review R1-PII — a booking moved to a later day names the guest as read now, never from the flag.
     if (words.key === 'booking_moved_later_nameless' || words.key === 'booking_moved_later_part_nameless') {
       return guest ? { ...words, key: words.key === 'booking_moved_later_nameless' ? 'booking_moved_later' : 'booking_moved_later_part', values: { ...words.values, guest } } : words;

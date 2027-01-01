@@ -15,6 +15,8 @@ import { keepTableAction, roomBillOf } from '../lib/room-store';
  * The bill printed here says the till's token and "GST bill number follows"; printed again after a change, UPDATED.
  */
 const MODES = ['cash', 'upi', 'card'] as const satisfies readonly PaymentModeWord[];
+/** Blind QA 2027-01-01 — the same reasons as the bill online (`TableBillSheet`): one tap, kept in words; the keyboard only for "Something else". */
+const OFF_REASONS = ['changed_mind', 'wrong_dish', 'too_late', 'not_good', 'other'] as const;
 
 export function OfflineTableSheet({
   branch,
@@ -40,11 +42,12 @@ export function OfflineTableSheet({
   onDone: (said?: string) => void;
 }) {
   const t = useTranslations('posTables.room');
+  const tables = useTranslations('posTables');
   const ref = useRef<HTMLDivElement>(null);
   useDialog(ref, { onClose: () => onDone(), initialFocus: 'container' });
   const scrimDismiss = useScrimDismiss(() => onDone());
   const [bill, setBill] = useState<CopyBill | null>(() => roomBillOf(branch, table.id));
-  const [off, setOff] = useState<{ lineId: string; reason: string; cooked: boolean | null } | null>(null);
+  const [off, setOff] = useState<{ lineId: string; pick: (typeof OFF_REASONS)[number] | null; reason: string; cooked: boolean | null } | null>(null);
   const [freeing, setFreeing] = useState<{ reason: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -113,7 +116,7 @@ export function OfflineTableSheet({
                     </span>
                     <span>{money(l.paidMinor)}</span>
                     {canManage && !l.cancelled ? (
-                      <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setOff({ lineId: l.id, reason: '', cooked: null })}>
+                      <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setOff({ lineId: l.id, pick: null, reason: '', cooked: null })}>
                         {t('takeOff')}
                       </button>
                     ) : null}
@@ -122,10 +125,28 @@ export function OfflineTableSheet({
             </ul>
             {off ? (
               <div className="rk-sheet-actions">
-                <label className="field">
-                  <span>{t('whyOff')}</span>
-                  <input className="input" value={off.reason} maxLength={200} onChange={(e) => setOff({ ...off, reason: e.target.value })} />
-                </label>
+                <fieldset className="tb-off-reasons">
+                  <legend className="field-hint">{t('whyOff')}</legend>
+                  <div className="tb-off-chips">
+                    {OFF_REASONS.map((k) => (
+                      <button
+                        key={k}
+                        type="button"
+                        className={`tb-off-chip${off.pick === k ? ' is-on' : ''}`}
+                        aria-pressed={off.pick === k}
+                        onClick={() => setOff({ ...off, pick: k, reason: k === 'other' ? '' : tables(`offReasons.${k}`) })}
+                      >
+                        {tables(`offReasons.${k}`)}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+                {off.pick === 'other' ? (
+                  <label className="field">
+                    <span>{tables('whyOffOther')}</span>
+                    <input className="input" value={off.reason} maxLength={200} onChange={(e) => setOff({ ...off, reason: e.target.value })} />
+                  </label>
+                ) : null}
                 <fieldset className="field">
                   <legend>{t('cookedAsk')}</legend>
                   <button type="button" className={`btn${off.cooked === true ? '' : ' btn-ghost'}`} aria-pressed={off.cooked === true} onClick={() => setOff({ ...off, cooked: true })}>

@@ -19,4 +19,9 @@ describe('Jira GRW-807 review', () => {
     expect(sheet).toContain('keepTableAction(branch, table.id, action, userId, tenantId)');
     expect(flow).toMatch(/session\?\.userId \?\? null,\s*session\?\.tenantId \?\? null,\s*\);/);
   });
+
+  it('blind QA — a dish taken off with no internet is given a reason by the same chips as online, kept in words', () => {
+    expect(sheet).toContain("const OFF_REASONS = ['changed_mind', 'wrong_dish', 'too_late', 'not_good', 'other'] as const;");
+    expect(sheet).toContain("reason: k === 'other' ? '' : tables(`offReasons.${k}`)");
+  });
 });

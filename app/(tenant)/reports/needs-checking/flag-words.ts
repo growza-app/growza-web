@@ -8,7 +8,7 @@ export interface FlagWords {
     // Jira GRW-806 — a booking paid offline, and what had become of it by the time the payment came.
     | 'booking_moved' | 'booking_moved_later' | 'booking_moved_later_nameless' | 'booking_moved_later_part' | 'booking_moved_later_part_nameless' | 'booking_moved_time' | 'booking_moved_stylist' | 'booking_was_cancelled' | 'booking_was_cancelled_guest' | 'booking_was_no_show' | 'booking_was_closed_known' | 'booking_was_cancelled_unproven' | 'booking_was_reclaimed' | 'cancel_apart' | 'booking_prepaid_cancelled' | 'prepaid_short' | 'prepaid_over' | 'booking_credited' | 'paid_twice' | 'paid_twice_nameless' | 'paid_twice_elsewhere' | 'paid_twice_elsewhere_nameless' | 'booking_removed'
     // Jira GRW-807 — a restaurant's table run from one till with no internet.
-    | 'both_changed' | 'second_bill' | 'taken_off_after_paid' | 'paid_twice_table' | 'unknown';
+    | 'both_changed' | 'second_bill' | 'taken_off_after_paid' | 'paid_twice_table' | 'right_take_off' | 'right_free_table' | 'right_below_price' | 'unknown';
   values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
@@ -31,6 +31,8 @@ type Say = {
   /** Jira GRW-802 — "March 2026" from "2026-03", and "1 Apr 2026" from "2026-04-01". Absent: as the flag has them. */
   month?: (yearMonth: string) => string;
   day?: (isoDate: string) => string;
+  /** Jira GRW-807 (blind QA) — a dish's reason picked from the chips, in the reader's words; typed words as typed. Absent: as kept. */
+  reason?: (reason: string) => string;
 };
 
 export function flagWords(flag: Pick<FlagToCheck, 'code' | 'detail'>, say: Say): FlagWords {
@@ -58,8 +60,15 @@ function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say:
       const key = ITEM[[...whys][0] ?? ''] ?? code;
       return { key, names, ...(key === 'item_no_size' ? { count: { name: names[0]! } } : {}) };
     }
-    case 'price_differs':
+    case 'price_differs': {
+      // Jira GRW-807 — a table's round: each dish at the till's price and at today's (`lines`), not one product's pair.
+      const lines = list(d.lines);
+      if (lines.length > 0) {
+        const sum = (k: string) => lines.reduce((n, l) => n + (Number(l[k]) || 0), 0);
+        return { key: code, names: lines.map((l) => text(l.name)).filter(Boolean), values: { sold: money(sum('tillMinor')), list: money(sum('serverMinor')) } };
+      }
       return { key: code, names, values: { sold: money(d.soldMinor), list: money(d.listMinor) } };
+    }
     case 'tax_differs':
       if (d.inPriceNow === true) return { key: 'tax_in_price', names: [] };
       // Security review of GRW-801 (#1) — the till's paper said "GST included" from its copy; our settings of then say no GST in the prices.
@@ -84,8 +93,10 @@ function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say:
       return { key: d.confirmed === true ? 'large_amount_confirmed' : code, names: [] };
     case 'total_differs': {
       // Security review of GRW-801 (#2) — the whole bill by our rules of then: what was taken, ours, and the gap either way.
-      const gap = Number(d.gapMinor) || 0;
-      return { key: gap < 0 ? 'total_differs_less' : 'total_differs_more', names: [], values: { took: money(d.tookMinor), server: money(d.serverMinor), gap: money(Math.abs(gap)) } };
+      // Jira GRW-807 — a table's payment says what was taken (`takenMinor`) against the bill's total; the gap is worked out here.
+      const took = d.takenMinor !== undefined ? Number(d.takenMinor) || 0 : Number(d.tookMinor) || 0;
+      const gap = d.takenMinor !== undefined ? took - (Number(d.serverMinor) || 0) : Number(d.gapMinor) || 0;
+      return { key: gap < 0 ? 'total_differs_less' : 'total_differs_more', names: [], values: { took: money(took), server: money(d.serverMinor), gap: money(Math.abs(gap)) } };
     }
     case 'branch_closed':
     case 'customer_missing':
@@ -251,7 +262,8 @@ function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say:
     case 'second_bill':
       return { key: code, names: [], values: { table: text(d.table) } };
     case 'taken_off_after_paid':
-      return { key: code, names: text(d.name) ? [text(d.name)] : [], values: { name: text(d.name), qty: typeof d.qty === 'number' ? d.qty : 1, reason: text(d.reason) } };
+      // Blind QA — the sentence names the dish itself (never a second time before it), and a picked reason in the reader's words.
+      return { key: code, names: [], values: { name: text(d.name), qty: typeof d.qty === 'number' ? d.qty : 1, reason: say.reason ? say.reason(text(d.reason)) : text(d.reason) } };
     default:
       // A newer server knows a flag this screen does not: the bill is still shown, and still looked at.
       return { key: 'unknown', names: [] };

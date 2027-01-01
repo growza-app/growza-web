@@ -29,4 +29,24 @@ describe('Jira GRW-807 — table flags in Needs checking', () => {
     }
     expect(flagWords({ code: 'right_missing', detail: { rights: ['free_bill'] } }, say)).toMatchObject({ key: 'right_free_bill' });
   });
+
+  /* Blind QA 2027-01-01 — "Masala Chaas 807. Masala Chaas 807 ×1 was taken off after the guest paid (bad)": the dish twice, the reason raw. */
+  it('taken_off_after_paid names the dish once and says a picked reason in the reader’s words', () => {
+    const reason = (r: string) => (r === 'not_good' || r === 'Not good' || r === 'अच्छी नहीं थी' ? 'Not good' : r);
+    const w = flagWords({ code: 'taken_off_after_paid', detail: { name: 'Masala Chaas', qty: 1, reason: 'अच्छी नहीं थी' } }, { ...say, reason });
+    expect(w.names).toEqual([]);
+    expect(w.values).toMatchObject({ name: 'Masala Chaas', qty: 1, reason: 'Not good' });
+    // Typed words stay as typed.
+    expect(flagWords({ code: 'taken_off_after_paid', detail: { name: 'Dal', qty: 2, reason: 'Spilt on the floor' } }, { ...say, reason }).values).toMatchObject({ reason: 'Spilt on the floor' });
+  });
+
+  it('a table bill’s price_differs and total_differs read the table’s own details; both_changed and second_bill name no dish', () => {
+    const price = flagWords({ code: 'price_differs', detail: { lines: [{ name: 'Paneer Tikka', tillMinor: 0, serverMinor: 24_000 }] } }, say);
+    expect(price).toMatchObject({ key: 'price_differs', names: ['Paneer Tikka'], values: { sold: '₹0', list: '₹240' } });
+    const short = flagWords({ code: 'total_differs', detail: { expectedMinor: 0, serverMinor: 36_000, takenMinor: 0 } }, say);
+    expect(short).toMatchObject({ key: 'total_differs_less', values: { took: '₹0', server: '₹360', gap: '₹360' } });
+    const over = flagWords({ code: 'total_differs', detail: { expectedMinor: 30_000, serverMinor: 28_000, takenMinor: 30_000 } }, say);
+    expect(over).toMatchObject({ key: 'total_differs_more', values: { took: '₹300', server: '₹280', gap: '₹20' } });
+    for (const code of ['both_changed', 'second_bill', 'customer_missing']) expect(flagWords({ code, detail: { table: 'T5' } }, say).names).toEqual([]);
+  });
 });
