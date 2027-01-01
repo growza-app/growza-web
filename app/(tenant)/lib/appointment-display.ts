@@ -135,6 +135,8 @@ export interface BookingGroup {
   movedTo: string | null;
   /** QA 2026-11-06 — another booking this client has at the same time, from whichever leg overlaps it. */
   alsoBooked: { startAt: string; staffName: string | null } | null;
+  /** Jira GRW-805 (round 4, Q3) — a leg of it went on a stylist's chair at a time they already had someone. */
+  overlaps?: boolean;
   /** Jira GRW-581 — products sold on this visit (`visit_product`). */
   products?: VisitProductLine[];
   /** Jira GRW-581 — split payment lines (`visit_payment`). */
@@ -210,6 +212,7 @@ export function groupBookings(appointments: Appointment[]): BookingGroup[] {
       // The legs move together, so the first leg's new start is the visit's.
       movedTo: sorted.every((a) => a.status === 'cancelled' && a.movedTo) ? first.movedTo! : null,
       alsoBooked: sorted.find((a) => a.clientAlsoBooked)?.clientAlsoBooked ?? null,
+      ...(sorted.some((a) => a.overlapsAnother) ? { overlaps: true } : {}),
       ...(products !== undefined ? { products } : {}),
       ...(payments !== undefined ? { payments } : {}),
       ...(refunds !== undefined ? { refunds } : {}),

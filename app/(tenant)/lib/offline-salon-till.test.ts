@@ -178,3 +178,48 @@ describe('review of GRW-805 — PayFlow', () => {
     expect(src).toContain('const offersHere = Boolean(productsOnly && ');
   });
 });
+
+describe('review round 4 of GRW-805', () => {
+  const read = (p: string) => readFileSync(resolve(__dirname, p), 'utf8');
+  const pay = read('../appointments/new/PayFlow.tsx');
+  const menu = read('../components/ServiceSheet.tsx');
+  const form = read('../components/NewVisitSheet.tsx');
+  const client = read('../appointments/new/NewBookingClient.tsx');
+  const list = read('../appointments/BookingsList.tsx');
+  const display = read('./appointment-display.ts');
+  const sheet = read('../components/BookingSheet.tsx');
+  const summary = read('../components/BookingSummary.tsx');
+  const payCss = read('../styles/73-pay-flow.css');
+  const formCss = read('../styles/72-walk-in-sheet.css');
+  it('Q1 — a salon’s phone till has a Products row that opens the menu on the products, and the services’ search finds products too', () => {
+    expect(pay).toContain("{!productsOnly && services && products.length > 0 ? (");
+    expect(pay).toMatch(/setMenuKind\('products'\);\s*setMenuOpen\(true\);/);
+    expect(pay).toContain("initialKind={productsOnly ? 'products' : menuKind}");
+    // Products next to All, not after every kind of service.
+    expect(menu).toContain("{['', ...(shelf.length > 0 || initialKind === 'products' ? [PRODUCTS] : []), ...kinds, ...(offers.length > 0 ? [PACKAGES] : [])]");
+    expect(menu).toContain('shown.length === 0 && productsToo.length === 0 ? (');
+    expect(en.payFlow.searchNoun).toBe('Search {noun}');
+    expect(hi.payFlow.searchNoun).toBeTruthy();
+  });
+  it('Q1 — the one-page form says where products go, and that address is the till between 861 and 1100px too', () => {
+    expect(form).toContain("href={`/appointments/new?purpose=payment&tab=products");
+    expect(form).toContain('forPayment && onPage && sellsProducts && picked.length === 0');
+    expect(client).toContain("if (quick && layout === 'desk' && !wide && initialTab === 'products') {");
+    expect(en.payFlow.productsRoute).toBe('Add {noun} to this bill');
+    expect(hi.payFlow.productsRoute).not.toMatch(/till|टिल/i);
+    expect(formCss).toMatch(/\.wi-products-route a \{[^}]*min-height: 2\.75rem;/);
+  });
+  it('Q3 — an overlapping visit says so on the list, the timeline, its sheet and its summary', () => {
+    expect(display).toContain('...(sorted.some((a) => a.overlapsAnother) ? { overlaps: true } : {}),');
+    expect(list.match(/\{b\.overlaps \? <div className="bk-card-also bk-overlaps">\{tsh\('overlapsAnother'\)\}<\/div> : null\}/g)).toHaveLength(2);
+    expect(sheet).toContain("{appointment.overlapsAnother ? <div className=\"sheet-sub bk-card-also bk-overlaps\">{tsh('overlapsAnother')}</div> : null}");
+    expect(summary).toContain("booking.appointments.some((a) => a.overlapsAnother) ?");
+    expect(en.chrome.sheet.overlapsAnother).toBe('Overlaps another visit');
+    expect(hi.chrome.sheet.overlapsAnother).toBeTruthy();
+  });
+  it('Q9 — the Simple/Full switch and the one-page menu’s ‹ › are drawn at 44px', () => {
+    expect(payCss).toMatch(/\.pf-mode \{[^}]*min-height: 2\.75rem;/);
+    expect(formCss).toMatch(/\.wi-service-pager \.pagination-btn \{[^}]*min-width: 2\.75rem;[^}]*height: 2\.75rem;/);
+    expect(form).toContain('<div className="wi-service-pager">');
+  });
+});

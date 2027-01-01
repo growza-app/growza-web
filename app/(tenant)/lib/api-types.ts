@@ -1175,6 +1175,8 @@ export interface Appointment {
   offlineToken?: string | null;
   /** Jira GRW-805 — a salon's walk-in billed with no internet: when it was paid. Null for any other visit; absent from an older API. */
   takenOfflineAt?: string | null;
+  /** Jira GRW-805 (round 4, Q3 — FR-5) — put on a stylist at a time they already had someone: the diary shows both, this one marked. Absent from an older API. */
+  overlapsAnother?: boolean;
   providerId: string | null;
   providerName: string | null;
   reminderSent: boolean;

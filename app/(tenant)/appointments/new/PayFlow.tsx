@@ -392,6 +392,8 @@ export function PayFlow({
   // The person paying, in the vertical's own word — Guest at a restaurant, Customer at a shop.
   const clientNoun = pickNoun(locale, useLabel('customer', 'Client'), tNouns('customer'));
   const productsNoun = useLabel('products', 'Products');
+  // Round 4 (Q1) — the vertical's word in English, the language's own otherwise (`pickNoun`).
+  const productsWord = pickNoun(locale, productsNoun, tNouns('products'));
   // Restaurant QA 2026-10-24 — one of what the till sells, in the business's word: "Tap a dish", "Sell dish".
   const nouns = useNouns();
   const { guard, dialog } = useLargeAmountGuard();
@@ -603,6 +605,8 @@ export function PayFlow({
     setWhoOpen('add');
   };
   const [menuOpen, setMenuOpen] = useState(initialTab === 'products' && !wide && !productsOnly);
+  /** Jira GRW-805 (round 4, Q1) — the menu opened from the Products row opens on the products. */
+  const [menuKind, setMenuKind] = useState<'products' | undefined>(initialTab);
   const [billOpen, setBillOpen] = useState(false);
   const [saving, setSaving] = useState<PaymentMode | null>(null);
   /*
@@ -693,6 +697,12 @@ export function PayFlow({
   useEffect(() => {
     whoChips.current?.querySelector('.pf-chip-on')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
   }, [client]);
+
+  // Round 4 of GRW-805 — the lit stylist stays in view too: a remembered one may sit past the edge of the row at 344px.
+  const stylistChips = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    stylistChips.current?.querySelector('.pf-chip-on')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
+  }, [stylistId, providersKnown]);
 
   // Refresh shelf stock counts in place when a return or exchange is recorded in the POS sheet above this till.
   useEffect(() => {
@@ -3038,7 +3048,8 @@ export function PayFlow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answered, savedAs]);
   const payToken = token ? `&token=${encodeURIComponent(token.id)}${token.locationId ? `&location=${encodeURIComponent(token.locationId)}` : ''}` : '';
-  const simpleForm = `/appointments/new?purpose=payment${payToken}`;
+  // Round 4 (Q1) — opened for products from the one-page form (`?tab=products`): between 861 and 1100px only that address draws this screen.
+  const simpleForm = `/appointments/new?purpose=payment${initialTab === 'products' ? '&tab=products' : ''}${payToken}`;
   const fullForm = `/appointments/new?purpose=payment&full=1${payToken}`;
 
   /* ---------- ③ Done ---------- */
@@ -3969,7 +3980,7 @@ export function PayFlow({
     shownProviders.length > 0 ? (
       <div className="pf-row" role="group" aria-label={providerNoun}>
         <span className="pf-row-label">{providerNoun}</span>
-        <div className="pf-chips">
+        <div className="pf-chips" ref={stylistChips}>
           {shownProviders.map((p) => {
             const on = stylistId === p.id;
             return (
@@ -4713,9 +4724,39 @@ export function PayFlow({
         <div className="pf-row" role="group" aria-label={t('services')}>
           <span className="pf-row-label">{t('services')}</span>
           <div className="pf-who-bar">
-            <button type="button" className="pf-who-search pf-find-service" onClick={() => setMenuOpen(true)}>
+            <button
+              type="button"
+              className="pf-who-search pf-find-service"
+              onClick={() => {
+                setMenuKind(undefined);
+                setMenuOpen(true);
+              }}
+            >
               <IconSearch />
               <span className="pf-who-search-text">{t('searchCount')}</span>
+            </button>
+            <span className="pf-who-add pf-who-gap" aria-hidden="true" />
+          </div>
+        </div>
+      ) : null}
+      {/*
+        Jira GRW-805 (round 4, Q1 — AC-4, "344px first") — a salon's products on the same bill, one row under the services: at 344px the
+        Products chip sat past the kinds of service, off the edge, and the desk never found it. Online and offline alike (the copy's shelf).
+      */}
+      {!productsOnly && services && products.length > 0 ? (
+        <div className="pf-row" role="group" aria-label={productsWord}>
+          <span className="pf-row-label">{productsWord}</span>
+          <div className="pf-who-bar">
+            <button
+              type="button"
+              className="pf-who-search pf-find-service pf-find-product"
+              onClick={() => {
+                setMenuKind('products');
+                setMenuOpen(true);
+              }}
+            >
+              <IconSearch />
+              <span className="pf-who-search-text">{t('searchNoun', { noun: nounInSentence(productsWord) })}</span>
             </button>
             <span className="pf-who-add pf-who-gap" aria-hidden="true" />
           </div>
@@ -4855,6 +4896,15 @@ export function PayFlow({
         </div>
       ) : null}
 
+      {/*
+        Round 4 of GRW-805 — with no internet the visit goes on the stylist lit above, and at 344px that chip can be past the edge of its
+        row (the phone's last answer is lit on the next bill). Said by the total, where the money is taken: who it goes on, or nobody.
+      */}
+      {diaryUnknown && lines.some((l) => !l.product) ? (
+        <p className="pf-diary-note pf-offline-who" aria-live="polite">
+          {stylistId ? t('offline.goesOn', { name: shownProviders.find((p) => p.id === stylistId)?.displayName ?? '' }) : t('offline.goesOnNobody', { noun: nounInSentence(pickNoun(locale, providerNoun, tNouns('staff'))) })}
+        </p>
+      ) : null}
       <div className="pf-tray">
         {/*
           Two rows, not two columns: the label spans the width and the figure sits BESIDE the button, so the two
@@ -4989,7 +5039,7 @@ export function PayFlow({
           }}
           packageCountOf={packageCountOf}
           onLessPackage={oneLessPackage}
-          initialKind={productsOnly ? 'products' : initialTab}
+          initialKind={productsOnly ? 'products' : menuKind}
           productsOnly={productsOnly}
           initialTerm={searchSeed?.text ?? ''}
         />

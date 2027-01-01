@@ -139,6 +139,14 @@ export function NewBookingClient({
   if (settlingBooking || (quick && layout === 'phone')) {
     return <PayFlow key={billKey} token={token} tokenGone={tokenGone} visit={visit} visitGone={visitGone} providerId={providerId} timezone={timezone} backTo={backTo} wide={wide && layout === 'desk'} initialTab={initialTab} />;
   }
+  /*
+   * Jira GRW-805 (round 4, Q1) — the one-page form has no products: its "Add products to this bill" opens this till, with the menu on the
+   * products, at every width. Between 861 and 1100px the one-page form stays the default (owner, 2026-10-09); this address is the way to
+   * products there, as the Sell product screen is a till at that width too.
+   */
+  if (quick && layout === 'desk' && !wide && initialTab === 'products') {
+    return <PayFlow key={billKey} token={token} tokenGone={tokenGone} providerId={providerId} timezone={timezone} backTo={backTo} initialTab={initialTab} />;
+  }
   if (quick && layout === 'desk' && wide) {
     return <PayFlow key={billKey} token={token} tokenGone={tokenGone} providerId={providerId} timezone={timezone} backTo={backTo} initialTab={initialTab} wide />;
   }

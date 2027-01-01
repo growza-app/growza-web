@@ -129,7 +129,10 @@ describe('Record payment fits one phone screen', () => {
 
   it('pages the menu three rows at a time instead of scrolling it', () => {
     expect(sheet).toMatch(/const SERVICES_PER_PAGE = 3;/);
-    expect(sheet).toMatch(/shownServices\.slice\(\(serviceAt - 1\) \* SERVICES_PER_PAGE, serviceAt \* SERVICES_PER_PAGE\)/);
+    // Round 4 of GRW-805 (Q9) — four on a screen 860px tall and more, followed as the height changes.
+    expect(sheet).toMatch(/const SERVICES_PER_TALL_PAGE = 4;/);
+    expect(sheet).toMatch(/window\.matchMedia\('\(min-height: 860px\)'\)/);
+    expect(sheet).toMatch(/shownServices\.slice\(\(serviceAt - 1\) \* servicesPerPage, serviceAt \* servicesPerPage\)/);
     expect(sheet).toMatch(/\{pagedServices\.map\(\(s\) => \{/);
     // The one shared control, not a second pager; and narrowing starts again at page one.
     expect(sheet).toMatch(/<Pagination\s+page=\{serviceAt\}/);

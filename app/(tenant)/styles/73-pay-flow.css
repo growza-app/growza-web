@@ -151,7 +151,8 @@
 .pf-mode {
   position: relative;
   flex: 1 1 0;
-  min-height: 1.75rem;
+  /* Jira GRW-805 (round 4, Q9) — 44px drawn, not 28px of paint with a 44px ring: the switch is pressed on every bill. */
+  min-height: 2.75rem;
   border-radius: 999px;
   /* 0.75rem was the smallest type on the screen and the only thing left shouting at weight 700. */
   font-size: 0.8125rem;
@@ -163,7 +164,7 @@
   justify-content: center;
 }
 
-/* The knob is 28px of paint; the thumb that hits it gets the header row's full 44px. */
+/* The knob is 44px now (round 4, Q9); the ring stays, so a thumb a little off it still lands. */
 .pf-mode::after {
   content: '';
   position: absolute;
@@ -204,6 +205,14 @@
 
 .sheet-head .pf-mode {
   font-size: 0.75rem;
+}
+
+/* Jira GRW-805 (round 4, Q1) — "Products", over the products a services' search also found. */
+.pf-menu-also {
+  margin: var(--sp-3) 0 var(--sp-1);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
 }
 
 @media (min-width: 861px) {

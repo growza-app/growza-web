@@ -25,6 +25,8 @@ import { lostAfter, noAnswer, type LostSend } from '../lib/offline-till';
 import { changedWords } from '../lib/sent-again';
 import { useSalesMenu } from '../lib/use-sales-menu';
 import Link from '../../shared/AppLink';
+import { copyForTill } from '../lib/till-copy';
+import { nounInSentence, pickNoun } from '../lib/nouns';
 import { useNewVisitCopy } from '../lib/use-copy';
 import { useLocale, useTranslations } from 'next-intl';
 import { formatDate, formatDateWithWeekday } from '../lib/format';
@@ -244,6 +246,12 @@ const PAY_ICONS: Record<string, ReactNode> = {
  * screen. What matters is that it is bounded: three rows and a pager, never a list as long as the menu.
  */
 const SERVICES_PER_PAGE = 3;
+/**
+ * Jira GRW-805 (round 4, Q9) — from 860px tall (the CSS's own height breakpoint; a Galaxy Z Fold closed is 344×882) four rows and the
+ * pager end above the tray (382px of form, 4 × 61px, a 54px pager: 681px, the tray from ~710px), so fifty-four services are fourteen pages
+ * and not eighteen. A fifth row would put the pager under the tray. Shorter screens keep three.
+ */
+const SERVICES_PER_TALL_PAGE = 4;
 /** The most lines one sale may carry — `POST /api/v1/counter-sales` takes 1–12, so + stops there. */
 const BILL_MAX_LINES = 30;
 /** Up to this many people, Record payment shows them as a row of names; more, and it keeps the dropdown. */
@@ -478,6 +486,8 @@ export function NewVisitSheet({
   const clientNoun = useLabel('customer', 'Client');
   const providerNoun = useLabel('provider', 'Staff member');
   const servicesNoun = useLabel('services', 'Services');
+  const productsLabel = useLabel('products', 'Products');
+  const tNounsAll = useTranslations('nouns');
 
   const [stage, setStage] = useState<Stage>(() => (token && forPayment ? { step: 'details', client: clientOfToken(token) } : { step: 'client' }));
   /** The deleted customer whose number the save refused, for a login that may restore them. */
@@ -807,6 +817,37 @@ export function NewVisitSheet({
     };
   }, []);
 
+  /*
+   * Jira GRW-805 (round 4, Q1) — this form bills services alone. Where the branch sells products, Record payment says where they go on
+   * the bill: the till (`?tab=products`), at every width. Its copy's shelf with no internet. Nothing said when there are none.
+   */
+  const [sellsProducts, setSellsProducts] = useState(false);
+  // Round 4 (Q9) — rows per page by the screen's height, followed as it changes (a phone turned, a window resized).
+  const [servicesPerPage, setServicesPerPage] = useState(SERVICES_PER_PAGE);
+  useEffect(() => {
+    const tall = window.matchMedia('(min-height: 860px)');
+    const update = () => setServicesPerPage(tall.matches ? SERVICES_PER_TALL_PAGE : SERVICES_PER_PAGE);
+    update();
+    tall.addEventListener('change', update);
+    return () => tall.removeEventListener('change', update);
+  }, []);
+  useEffect(() => {
+    if (!forPayment || !onPage || !branchContext.ready) return;
+    let cancelled = false;
+    void api
+      .products(listBranch ?? undefined)
+      .then((rows) => {
+        if (!cancelled) setSellsProducts(rows.length > 0);
+      })
+      .catch(async () => {
+        const copy = listBranch ? await copyForTill(listBranch).catch(() => null) : null;
+        if (!cancelled) setSellsProducts((copy?.products.length ?? 0) > 0);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [forPayment, onPage, listBranch, branchContext.ready]);
+
   // Jira GRW-379 — the branch's own menu, read again whenever the branch changes. Not before the remembered
   // branch has arrived (`ready`), or an Indiranagar desk would be shown MG Road's menu for a moment.
   useEffect(() => {
@@ -974,12 +1015,12 @@ export function NewVisitSheet({
    */
   const shownPackages = packageMode ? (serviceTerm.trim().length >= MIN_CHARS ? matchingCombos : combos) : [];
   const shownCount = packageMode ? shownPackages.length : shownServices.length;
-  const serviceLastPage = Math.max(1, Math.ceil(shownCount / SERVICES_PER_PAGE));
+  const serviceLastPage = Math.max(1, Math.ceil(shownCount / servicesPerPage));
   const serviceAt = Math.min(servicePage, serviceLastPage);
   const pagedServices = onPage
-    ? shownServices.slice((serviceAt - 1) * SERVICES_PER_PAGE, serviceAt * SERVICES_PER_PAGE)
+    ? shownServices.slice((serviceAt - 1) * servicesPerPage, serviceAt * servicesPerPage)
     : shownServices;
-  const pagedPackages = shownPackages.slice((serviceAt - 1) * SERVICES_PER_PAGE, serviceAt * SERVICES_PER_PAGE);
+  const pagedPackages = shownPackages.slice((serviceAt - 1) * servicesPerPage, serviceAt * servicesPerPage);
   useEffect(() => setServicePage(1), [serviceCategory, serviceTerm]);
 
   /*
@@ -2229,6 +2270,14 @@ export function NewVisitSheet({
                 {picked.length > 0 ? nv.addMore : nv.whichService}
               </h2>
             )}
+            {/* Round 4 (Q1) — before anything is picked: the till it opens starts its own bill. */}
+            {forPayment && onPage && sellsProducts && picked.length === 0 && extras.length === 0 && !linesLocked ? (
+              <p className="wi-products-route">
+                <Link href={`/appointments/new?purpose=payment&tab=products${token ? `&token=${encodeURIComponent(token.id)}${token.locationId ? `&location=${encodeURIComponent(token.locationId)}` : ''}` : ''}`}>
+                  {tPay('productsRoute', { noun: nounInSentence(pickNoun(locale, productsLabel, tNounsAll('products'))) })}
+                </Link>
+              </p>
+            ) : null}
             <div id="wi-services" className="picker-search">
               <input
                 type="search"
@@ -2467,13 +2516,16 @@ export function NewVisitSheet({
               );
             })()}
             {onPage ? (
-              <Pagination
-                page={serviceAt}
-                total={shownCount}
-                pageSize={SERVICES_PER_PAGE}
-                noun={servicesNoun.toLowerCase()}
-                onChange={setServicePage}
-              />
+              // Round 4 (Q9) — its ‹ › are 44px here, drawn that size: the page's one way through the menu.
+              <div className="wi-service-pager">
+                <Pagination
+                  page={serviceAt}
+                  total={shownCount}
+                  pageSize={servicesPerPage}
+                  noun={servicesNoun.toLowerCase()}
+                  onChange={setServicePage}
+                />
+              </div>
             ) : null}
 
     </>

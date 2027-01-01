@@ -2306,7 +2306,8 @@
     "sheet": {
       "loadServicesFailed": "Could not load services. Check the connection and try again.",
       "saveFailed": "That did not save. Check the connection and try again.",
-      "takenOffline": "Walk-in, taken offline"
+      "takenOffline": "Walk-in, taken offline",
+      "overlapsAnother": "Overlaps another visit"
     },
     "payNow": {
       "pay": "Pay now",
@@ -4046,6 +4047,8 @@
       "rulesMissing": "Connect to the internet once so this till can work out GST.",
       "nameMissing": "Add the client’s name to finish this bill.",
       "visitOffers": "Offers and GST on top are worked out online for a bill with services. Connect to the internet to finish this bill.",
+      "goesOn": "Goes on {name}",
+      "goesOnNobody": "No {noun} on this visit",
       "servicesMissing": "Open the till once with the internet on to load your services.",
       "diaryChanged": "Diary may have changed",
       "noCopy": "Open the till once with the internet on. After that it also works without it.",
@@ -4197,6 +4200,8 @@
     "allServices": "All {count} services",
     "searchServices": "Search services",
     "searchCount": "Search services",
+    "searchNoun": "Search {noun}",
+    "productsRoute": "Add {noun} to this bill",
     "addTyped": "Add “{what}”",
     "viewDetails": "View details",
     "billTitle": "What they are paying for",

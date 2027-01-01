@@ -222,6 +222,8 @@ export function BookingSummary({
                 {offlineToken ? ` · ${offlineToken}` : ''}
               </div>
             ) : null}
+            {/* Round 4 (Q3 — FR-5) — a leg of it was saved over another visit on the same chair. */}
+            {booking.appointments.some((a) => a.overlapsAnother) ? <div className="summary-sub bk-card-also bk-overlaps">{tc('sheet.overlapsAnother')}</div> : null}
             {/* QA, 2026-12-29 — a bill may carry more than one package (owner, 2026-10-15): each is named. */}
             {packagesOf(booking.appointments).map((title) => (
               <div className="summary-combo" key={title}>
