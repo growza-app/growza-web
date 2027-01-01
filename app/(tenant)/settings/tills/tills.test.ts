@@ -102,7 +102,7 @@ const row = (more: Partial<TillRow> = {}): TillRow => ({
   waiting: { count: 0, amountMinor: 0, oldestAt: null }, refused: 0, damaged: 0, appVersion: '1.9.0', freeBytes: 9e9, online: false, lost: null, gaps: [], ...more,
 });
 const list = (rows: TillRow[], lang: Lang = 'en', { owner = true, several = false } = {}) =>
-  page(createElement(TillsList, { tills: rows, several, owner, onRename: () => undefined, onLost: () => undefined, onFound: () => undefined }), lang);
+  page(createElement(TillsList, { tills: rows, several, owner, onRename: () => undefined, onLost: () => undefined, onFound: () => undefined, onReset: () => undefined }), lang);
 
 describe('FR-3 — Settings › Tills', () => {
   it('AC-2: "Last seen 4:10 pm", and never "no bills" of a till that is away', () => {
@@ -149,13 +149,24 @@ describe('FR-3 — Settings › Tills', () => {
     expect(words(list([row({ gaps: [{ ...gap, missing: 12 }] })]))).toContain('B04, B09, B10 and 9 more');
     expect(words(list([row({ gaps: [gap] })], 'hi'))).toContain('Till B ने 14 टोकन दिए, 11 पहुँचे।');
   });
+  const buttons = (h: string) => [...h.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => words(m[1]!));
   it('FR-8: lost is the owner’s to say, with a note; a manager renames only', () => {
-    const buttons = (h: string) => [...h.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => words(m[1]!));
-    expect(buttons(list([row()]))).toEqual(['Change name', 'Mark as lost']);
-    expect(buttons(list([row()], 'en', { owner: false }))).toEqual(['Change name']);
+    expect(buttons(list([row()]))).toEqual(['Change name', 'Mark as lost', 'Start its check again']);
+    expect(buttons(list([row()], 'en', { owner: false }))).toEqual(['Change name', 'Start its check again']);
     const lost = row({ lost: { at: AT_410, note: 'Left in an auto', by: 'Kapil' } });
     expect(buttons(list([lost]))).toEqual(['Change name', 'It is found']);
     expect(words(list([lost]))).toContain('Marked as lost by Kapil, 29 Dec Left in an auto');
+  });
+  /* Re-review 2 (C2, GRW-807) — the owner or a manager starts a till's check again, after a plain question, in both languages. */
+  it('C2: "Start its check again" asks first, in plain words, and sends resetCheck', () => {
+    const client = read('./TillsClient.tsx');
+    expect(client).toContain("onConfirm={() => void change(asking.till, { resetCheck: true })}");
+    expect(client).toContain("body={t('resetBody')}");
+    for (const lang of ['en', 'hi'] as const) {
+      for (const k of ['resetCheck', 'resetTitle', 'resetBody', 'resetConfirm']) expect(messages[lang].tills[k], `${lang} ${k}`).toBeTruthy();
+    }
+    expect(messages.en.tills.resetBody).toContain('within one day, open Growza on this till and sign in');
+    expect(buttons(list([row()], 'hi'))).toContain('इसकी जाँच फिर से शुरू करें');
   });
   it('no till yet', () => expect(words(list([]))).toContain('No tills yet.'));
   it('a name of 1 to 30 letters; none takes the name off', () => {

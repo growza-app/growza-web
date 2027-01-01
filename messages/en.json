@@ -9669,7 +9669,11 @@
     "found": "It is found",
     "lost": "Marked as lost, {day}",
     "lostBy": "Marked as lost by {name}, {day}",
-    "failed": "That was not saved. Check the internet, then try again."
+    "failed": "That was not saved. Check the internet, then try again.",
+    "resetCheck": "Start its check again",
+    "resetTitle": "Start {till}’s check again?",
+    "resetBody": "Do this if this till’s check was set up from another browser, or the till lost it. Then, within one day, open Growza on this till and sign in: it gets a new check. Until then, changes it kept with no internet wait on it.",
+    "resetConfirm": "Start again"
   },
   "tillPerson": {
     "cashier": "Cashier: {name}",

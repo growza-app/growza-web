@@ -425,6 +425,13 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+/** Re-review 2 (C2, GRW-807) — a read that says which till asks in a header, never in the URL: URLs are written to logs. */
+async function getWithHeaders<T>(path: string, extra: Record<string, string>): Promise<T> {
+  const res = await apiFetch(`${API_URL}${path}`, { cache: 'no-store', headers: { ...(await authHeaders()), ...extra } });
+  if (!res.ok) throw await apiError(res, path);
+  return res.json() as Promise<T>;
+}
+
 /** Jira GRW-797 — asked by itself while somebody works: signed out takes nobody away from their page. */
 const getInTime = <T>(path: string): Promise<T> =>
   withinAnswerLimit(async (signal) => {
@@ -1073,7 +1080,7 @@ export const api = {
   /** Jira GRW-807 (FR-3) — the room's open bills with their dishes, for every device to keep. No guest's phone or name. */
   /** Security re-probe N2 — `deviceKey`: this till's, while nothing of it waits; the server keeps the copy's time as the till's. */
   tableOpenBills: (location: string, deviceKey: string | null = null) =>
-    get<TableOpenBills>(`/api/v1/tables/open-bills?location=${encodeURIComponent(location)}${deviceKey ? `&deviceKey=${encodeURIComponent(deviceKey)}` : ''}`),
+    getWithHeaders<TableOpenBills>(`/api/v1/tables/open-bills?location=${encodeURIComponent(location)}`, deviceKey ? { 'x-till-device': deviceKey } : {}),
   /** Jira GRW-807 (FR-4, FR-10) — this till runs the room with no internet, or gives it back. Never a waiter's. */
   roomKeeper: (location: string, deviceKey: string, state: 'took' | 'seen' | 'gave_back') =>
     post<{ letter: string; keeping: boolean; alsoKeeping: string[] }>('/api/v1/tables/room-keeper', { location, deviceKey, state }),
@@ -2308,7 +2315,7 @@ export const api = {
   /** Jira GRW-799 (FR-3) — the tills of the branches this sign-in sees. */
   tills: () => get<{ tills: TillRow[] }>('/api/v1/till-devices'),
   /** The owner's or that branch's manager's; `lost` the owner's alone. `name` null: it goes by its letter again. */
-  changeTill: (id: string, change: { name?: string | null; lost?: boolean; note?: string }) => patch<{ id: string }>(`/api/v1/till-devices/${id}`, change),
+  changeTill: (id: string, change: { name?: string | null; lost?: boolean; note?: string; resetCheck?: true }) => patch<{ id: string }>(`/api/v1/till-devices/${id}`, change),
   /**
    * Settle a counter order that was sent to the kitchen queue with payment pending (`paymentMode = null`).
    * Uses `POST /api/v1/counter-sales` with `settleSaleId` so anyone who may ring up a counter sale (including front desk)

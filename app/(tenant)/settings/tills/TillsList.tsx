@@ -22,6 +22,7 @@ export function TillsList({
   onRename,
   onLost,
   onFound,
+  onReset,
 }: {
   tills: TillRow[];
   /** More than one branch: each card names its own. */
@@ -31,6 +32,8 @@ export function TillsList({
   onRename: (till: TillRow) => void;
   onLost: (till: TillRow) => void;
   onFound: (till: TillRow) => void;
+  /** Re-review 2 (C2, GRW-807) — the owner or a manager (the only ones on this page) starts a till's check again. */
+  onReset?: (till: TillRow) => void;
 }) {
   const t = useTranslations('tills');
   const locale = useLocale();
@@ -103,6 +106,11 @@ export function TillsList({
               {owner ? (
                 <button type="button" className="btn btn-ghost nc-btn" onClick={() => (x.lost ? onFound(x) : onLost(x))}>
                   {t(x.lost ? 'found' : 'markLost')}
+                </button>
+              ) : null}
+              {onReset && !x.lost ? (
+                <button type="button" className="btn btn-ghost nc-btn" onClick={() => onReset(x)}>
+                  {t('resetCheck')}
                 </button>
               ) : null}
             </div>
