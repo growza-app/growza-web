@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { api, ApiError, formatMoney } from '../lib/api';
+import { tableOnce } from '../lib/sent-again';
 import { IconMinus, IconPlus } from '../components/icons';
 import type { PosDailyToken, PosTokenItem } from './pos-helpers';
 
@@ -117,7 +118,7 @@ export default function PickupCardEdit({
         for (const line of [...(i.lines ?? [])].reverse()) {
           if (off <= 0) break;
           const take = Math.min(off, line.qty);
-          await api.cancelBillItems(token.id, [line.id], reason, cookedOf[keyOf(i)], { qty: take, seenQty: line.qty });
+          await tableOnce(`off:${token.id}:${line.id}:${take}:${reason}`, token.id, (keys) => api.cancelBillItems(token.id, [line.id], reason, cookedOf[keyOf(i)], { qty: take, seenQty: line.qty }, keys));
           wrote = true;
           off -= take;
           after[keyOf(i)] = (after[keyOf(i)] ?? i.qty) - take;
@@ -131,7 +132,7 @@ export default function PickupCardEdit({
         });
       let total = nowMinor;
       if (more.length > 0) {
-        total = (await api.addToPendingCounterSale(token.id, more)).totalMinor;
+        total = (await tableOnce(`add:${token.id}:${JSON.stringify(more)}`, token.id, (keys) => api.addToPendingCounterSale(token.id, more, keys))).totalMinor;
         for (const i of rows) if (touched(i) && countOf(i) > i.qty) after[keyOf(i)] = countOf(i);
       }
       onSaved(t('editSaved', { token: token.tokenLabel, amount: formatMoney(String(total)) }));

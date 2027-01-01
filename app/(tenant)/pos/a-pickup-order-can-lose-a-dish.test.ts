@@ -35,8 +35,8 @@ describe('Edit an unpaid Pickup order on its own card', () => {
   });
 
   it('fewer is taken off line by line with the qty it saw; more is added; no reason is asked', () => {
-    expect(edit).toContain("await api.cancelBillItems(token.id, [line.id], reason, cookedOf[keyOf(i)], { qty: take, seenQty: line.qty });");
-    expect(edit).toContain('(await api.addToPendingCounterSale(token.id, more)).totalMinor');
+    expect(edit).toContain("api.cancelBillItems(token.id, [line.id], reason, cookedOf[keyOf(i)], { qty: take, seenQty: line.qty }, keys)");
+    expect(edit).toContain('api.addToPendingCounterSale(token.id, more, keys))).totalMinor');
     expect(edit).toContain("const reason = t('editReason');");
     expect(api).toContain('...(some ? { qty: some.qty, seenQty: some.seenQty } : {})');
   });

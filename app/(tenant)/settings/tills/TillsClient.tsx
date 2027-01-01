@@ -10,7 +10,7 @@ import { useKeptSent } from '../../lib/use-kept-sent';
 import { NAME_MAX, nameOk, TillsList, useTillName } from './TillsList';
 
 const NOTE_MAX = 200;
-type Asking = { what: 'name' | 'lost'; till: TillRow; text: string };
+type Asking = { what: 'name' | 'lost' | 'reset'; till: TillRow; text: string };
 
 export function TillsClient() {
   const t = useTranslations('tills');
@@ -89,8 +89,22 @@ export function TillsClient() {
         onRename={(x) => ask('name', x)}
         onLost={(x) => ask('lost', x)}
         onFound={(x) => void change(x, { lost: false })}
+        onReset={(x) => ask('reset', x)}
       />
-      {asking ? (
+      {asking?.what === 'reset' ? (
+        <ConfirmDialog
+          title={t('resetTitle', { till: called(asking.till) })}
+          body={t('resetBody')}
+          confirmLabel={t('resetConfirm')}
+          cancelLabel={t('cancel')}
+          // Blind QA re-test (Q2) — it opens on Cancel: Enter must not start the check again.
+          tone="danger"
+          busy={busy}
+          error={error}
+          onConfirm={() => void change(asking.till, { resetCheck: true })}
+          onCancel={() => setAsking(null)}
+        />
+      ) : asking ? (
         <ConfirmDialog
           title={t(naming ? 'renameTitle' : 'lostTitle', { till: called(asking.till) })}
           body={t(naming ? 'renameBody' : 'lostBody')}

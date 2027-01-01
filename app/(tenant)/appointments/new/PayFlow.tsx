@@ -78,6 +78,9 @@ import { nextSeedN, seedAfterScans, type SearchSeed } from './scan-seed';
 import { PaymentDone } from '../../components/PaymentDone';
 import { PrintStatusLine, TillPrintActions, useTicketPrinter } from '../../components/TicketPrinter';
 import { TableMap } from '../../pos/TableMap';
+import { RoomKeeperBar } from '../../pos/RoomKeeperBar';
+import { OfflineTableSheet } from '../../pos/OfflineTableSheet';
+import { keepTableRound, roomIsKept, roomIsOffline, useRoom } from '../../lib/room-store';
 import { TableBillSheet } from '../../pos/TableBillSheet';
 import type { BillShown } from '../../pos/pos-helpers';
 import { useWaiter } from '../../pos/waiter';
@@ -86,7 +89,7 @@ import type { CheckoutResponse, KitchenSlips, KitchenTicketDto, VisitRewards } f
 import { receiptRewardsFrom } from '../../lib/receipt-rewards';
 import { guestName, slipsOf } from '../../lib/print/from-api';
 import type { BillData } from '../../lib/print/ticket';
-import { changedWords } from '../../lib/sent-again';
+import { changedWords, tableMovedOn, tableOnce } from '../../lib/sent-again';
 import { useSalesMenu } from '../../lib/use-sales-menu';
 import { hasOrderQueue } from '../../lib/areas';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -425,6 +428,8 @@ export function PayFlow({
   const location = token?.locationId ?? visit?.appointment.locationId ?? carryBranch ?? branch.choice ?? branch.one ?? session?.branches?.[0]?.id ?? null;
   // Jira GRW-720 — after `location`, which it reads (it sat above it once, and the till did not open: caught by the e2e run).
   const tablesHere = productsOnly && Boolean(session?.branches?.find((b) => b.id === location)?.tableOrders);
+  // Jira GRW-807 — the room kept on this device, and whether this till runs it with no internet (never a waiter's, BR-5).
+  const room = useRoom(tablesHere && location ? location : null, { mayRun: !waiter, tenantId: session?.tenantId, userId: session?.userId, name: session?.name });
   /*
    * Owner, 2026-11-23 — "when we switch off the table, it moves to the old design: only remove the dine-in tab and keep the
    * takeaway tab as it is". A restaurant (`areas.tables`: one that may seat guests) keeps the order-type switch, Pickup and
@@ -660,6 +665,18 @@ export function PayFlow({
   const [selectedMode, setSelectedMode] = useState<PaymentMode | null>(null);
   const [badMode, setBadMode] = useState(false);
   const [reason, setError] = useState<string | null>(null);
+  /*
+   * Jira GRW-807 (blind QA) — the table a refusal of the table was about ("This table's bill has moved…"): said there only. Another table
+   * opened, the words go; the bill's lines stay as they always have.
+   */
+  const tableRefusedAt = useRef<string | null>(null);
+  const openTableId = atTable?.id ?? null;
+  useEffect(() => {
+    if (tableRefusedAt.current && tableRefusedAt.current !== openTableId) {
+      tableRefusedAt.current = null;
+      setError(null);
+    }
+  }, [openTableId]);
   /** What Next asked for and did not get. Null until Next is tapped; each half clears itself once answered. */
   const [missing, setMissing] = useState<{ client: boolean; service: boolean } | null>(null);
   const [sale, setSale] = useState<Sale | null>(null);
@@ -676,6 +693,15 @@ export function PayFlow({
   }, [reportAside, aside, addingTo, token]);
   const [sound, setSound] = useState(true);
   const [attemptKey, setAttemptKey] = useState(newAttemptKey);
+  /*
+   * Review 2027-01-01 (#2) — when this try of the form was first sent: a retry after a lost answer sends the same time with the same key, so
+   * a table round stays one change (the server's words of an action leave the time out too).
+   */
+  const attemptAt = useRef<{ key: string; at: string } | null>(null);
+  const takenAtOf = (key: string): string => {
+    if (attemptAt.current?.key !== key) attemptAt.current = { key, at: new Date().toISOString() };
+    return attemptAt.current.at;
+  };
   /*
    * Review 2026-12-29 — a new bill has a new key: Clear all, Back out of the bill, the next customer, and (here) another branch,
    * once no send is on its way. Editing the bill keeps it, its last line taken off included.
@@ -2234,6 +2260,39 @@ export function PayFlow({
         paidBy: t('offline.paidBy', { ways: paidWords }),
       };
     };
+    /*
+     * Jira GRW-807 (FR-6) — the room is run from this till with no internet: the round is kept as the table's change, at the prices shown
+     * (BR-1), and sent with the rest of the table when the internet is back. The kitchen slip waits for the server.
+     */
+    // Review #3 — the same offline signal as the takeover and the sheet: the room's own (no copy fetched), not only the browser's.
+    if (pending && atTable && location && roomIsKept(location) && roomIsOffline(location)) {
+      const kept = await keepTableRound(
+        location,
+        atTable.id,
+        productLines.map((p) => ({
+          productId: p.productId,
+          ...(p.variantId ? { variantId: p.variantId } : {}),
+          qty: p.qty,
+          paidMinor: p.paidMinor,
+          ...(p.addons && p.addons.length > 0 ? { addons: p.addons } : {}),
+          name: lines.find((l) => lineKey(l) === productLineKey(p.productId, p.variantId, p.addons))?.name ?? '',
+          // Review #4 — the dish's GST rate, so the till's total has the GST the server adds on top.
+          gstRateBp: products.find((x) => x.id === p.productId)?.gstRateBp ?? null,
+        })),
+        guests,
+        session?.userId ?? null,
+        session?.tenantId ?? null,
+      );
+      setSaving(null);
+      if (kept) {
+        nextCustomer();
+        setTableSent(tTables('room.sentOffline', { table: atTable.label }));
+        setAtTable(null);
+        setGuests(null);
+        setMapKey((k) => k + 1);
+      } else setTableSent(tTables('room.notKept'));
+      return;
+    }
     paying.current = true;
     try {
       /*
@@ -2404,7 +2463,16 @@ export function PayFlow({
               ...(token || !location ? {} : { location }),
               // Jira GRW-720 — how it is eaten; an app's order is a delivery by where it came from and names none.
               ...(atTable
-                ? { tableId: atTable.id, ...(atTable.billId ? { tableBillId: atTable.billId } : {}), ...(atTable.seated ? { tableSeated: true } : {}), ...(guests ? { guests } : {}) }
+                ? {
+                    tableId: atTable.id,
+                    // Jira GRW-807 (FR-1, FR-2) — the round's own action id (its try's key), and the bill it is for: the open one, or the new
+                    // bill's id made here. Sent again after a lost answer, it is one round; a table opened by somebody else since is refused.
+                    tableBillId: atTable.billId ?? attemptKey,
+                    actionId: attemptKey,
+                    takenAt: takenAtOf(attemptKey),
+                    ...(atTable.seated ? { tableSeated: true } : {}),
+                    ...(guests ? { guests } : {}),
+                  }
                 : tablesHere && !fromApp
                   ? { orderType: orderTab === 'dine_in' ? ('dine_in' as const) : ('takeaway' as const) }
                   : {}),
@@ -2591,6 +2659,8 @@ export function PayFlow({
       printer.autoKot(result.kot, { tokenNo, offlineToken, channel, orderType, ...(atTable ? { tableName: atTable.label } : {}) });
       // Jira GRW-721 — sent to a table: back to the map, which reads again and shows the table busy.
       if (pending && atTable) {
+        // Review #5 — the table and its bill moved on: keys kept for their earlier unanswered changes go.
+        tableMovedOn(atTable.id, atTable.billId, result.appointmentId);
         nextCustomer();
         setTableSent(tTables('sent', { table: atTable.label }));
         setAtTable(null);
@@ -2804,6 +2874,7 @@ export function PayFlow({
         // Review 2026-12-29 — only when the till knew it before it sent. A send with no answer may be saved: `lost` says so.
         setError(expired ? t(expired.held ? 'expiry.atSaveHeld' : 'expiry.atSave') : sizeRefused ? (refusedLine ? ts('refused', { name: refusedLine }) : ts('changed')) : e instanceof BillNotKept ? t(`offline.${e.words}`, { n: e.days }) : knownOffline && e instanceof TypeError ? notKept : e instanceof ApiError && !noAnswer(e) && !refusal ? e.message : null);
         if (e instanceof ApiError && e.field === 'products') void api.products(location).then(productsFor(location)).catch(() => {});
+        tableRefusedAt.current = atTable && e instanceof ApiError && (e.code === 'table_changed' || e.code === 'table_unavailable') ? atTable.id : null;
       }
     } finally {
       paying.current = false;
@@ -4298,7 +4369,8 @@ export function PayFlow({
     if (!atTable) return;
     setSeating(true);
     try {
-      await api.seatTable(atTable.id, guests);
+      // Jira GRW-807 (FR-1) — seated once, whatever is tapped again after a lost answer.
+      await tableOnce(`seat:${atTable.id}:${guests ?? ''}`, null, (keys) => api.seatTable(atTable.id, guests, keys), { scope: atTable.id });
       setTableSent(tTables('seatedOk', { table: atTable.label }));
     } catch (e) {
       // AC-02 — "T3 was just taken": the room is read again and shows who has it.
@@ -4381,8 +4453,11 @@ export function PayFlow({
         ) : null}
         {/* Jira GRW-733 AC-02 — a station's slip that did not print is said over the room, with Print again for it alone. */}
         <PrintStatusLine printer={printer} />
+        <RoomKeeperBar branch={location} room={room} />
         <TableMap
           location={location}
+          offlineMap={room?.map ?? null}
+          toSend={room?.toSend}
           canSetUp={role === 'owner' || role === 'manager'}
           refreshKey={mapKey}
           onFree={(table, area) => {
@@ -4394,7 +4469,26 @@ export function PayFlow({
             setBillOf({ table, area: area.name, ...(area.pricing ? { pricing: area.pricing } : {}) });
           }}
         />
-        {billOf ? (
+        {billOf && room && room.row.keeping && room.row.offlineSince !== null ? (
+          <OfflineTableSheet
+            branch={location}
+            table={billOf.table}
+            areaName={billOf.area}
+            canManage={role === 'owner' || role === 'manager'}
+            userId={session?.userId ?? null}
+            tenantId={session?.tenantId ?? null}
+            serviceChargeBp={session?.branches?.find((b) => b.id === location)?.serviceChargeBp ?? null}
+            onAddDishes={() => {
+              setAtTable({ id: billOf.table.id, label: `${billOf.table.name} · ${billOf.area}`, ...(billOf.pricing ? { pricing: billOf.pricing } : {}), ...(billOf.table.openBill ? { billId: billOf.table.openBill.saleId } : {}) });
+              setBillOf(null);
+            }}
+            onDone={(said) => {
+              setBillOf(null);
+              setMapKey((k) => k + 1);
+              if (said) setTableSent(said);
+            }}
+          />
+        ) : billOf ? (
           <TableBillSheet
             table={billOf.table}
             areaName={billOf.area}

@@ -371,6 +371,28 @@ describe('round 4 — L1 and the first enrolment of a new till', () => {
     expect(device.idb.rows('active', 'growza-till-people')).toEqual([]);
   });
 
+  it('GRW-807 re-review 2 (C1) — a key given before the till had its secret goes again with it, once the secret is in', async () => {
+    const people = await import('./till-people');
+    const bills = await import('./offline-bills');
+    const who = { tenantId: 'biz', userId: 'asha', name: 'Asha' };
+    await people.enrolOnce(who, 'dev');
+    expect(tillKey).toHaveBeenCalledTimes(1);
+    expect(tillKey.mock.calls[0]![3]).toBeFalsy();
+    // Re-review 3 (D1) — meanwhile the room's sync got 403 for her and held the room.
+    const held = await import('./room-held');
+    held.holdRoom('biz|asha|mg');
+    // The letter's answer comes back with the till's secret.
+    bills.keepDeviceProof('the-tills-secret');
+    await people.enrolAgain({ proofNew: true });
+    expect(tillKey).toHaveBeenCalledTimes(2);
+    expect(tillKey.mock.calls[1]![3]).toBe('the-tills-secret');
+    // D1 — her key is on the server with the secret: the held room goes at once.
+    expect(held.isRoomHeld('biz|asha|mg')).toBe(false);
+    // Nothing new: nothing goes again.
+    await people.enrolAgain();
+    expect(tillKey).toHaveBeenCalledTimes(2);
+  });
+
   it('spec 76 flake — the key reached the server before the till had its letter (409 not_a_till): it goes again once the letter is in', async () => {
     const { ApiError } = await import('./api');
     let fail!: (e: unknown) => void;

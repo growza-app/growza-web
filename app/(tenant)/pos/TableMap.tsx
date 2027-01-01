@@ -46,6 +46,8 @@ export function TableMap({
   onFree,
   onBusy,
   refreshKey,
+  offlineMap,
+  toSend,
 }: {
   location: string;
   /** The owner and a manager are offered the way to Settings › Tables from an empty room. */
@@ -54,6 +56,13 @@ export function TableMap({
   onBusy: (table: DiningTable, area: DiningArea) => void;
   /** Bumped by the till after it sends, pays or closes, so the map reads again at once. */
   refreshKey: number;
+  /**
+   * Jira GRW-807 (AC-7) — the room as this device keeps it (`room-store.ts`), drawn when the server cannot be asked: every open table, with
+   * no internet, after a reload too. The map keeps its look.
+   */
+  offlineMap?: DiningArea[] | null;
+  /** Jira GRW-807 — tables with a change this till still has to send: a small mark on the tile. */
+  toSend?: ReadonlySet<string>;
 }) {
   const t = useTranslations('posTables');
   const [areas, setAreas] = useState<DiningArea[] | null>(null);
@@ -83,7 +92,9 @@ export function TableMap({
     };
   }, [load, refreshKey]);
 
-  if (areas === null && !failed) {
+  // Jira GRW-807 — no answer from the server: the room as this device keeps it, if it keeps one.
+  const drawn = failed && offlineMap ? offlineMap : areas;
+  if (drawn === null && !failed) {
     return (
       <div className="tm-map" aria-busy="true" aria-label={t('loading')}>
         <div className="tm-grid">
@@ -96,7 +107,7 @@ export function TableMap({
   }
 
   const money = (minor: number) => formatMoney(String(minor));
-  const tables = (areas ?? []).reduce((n, a) => n + a.tables.length, 0);
+  const tables = (drawn ?? []).reduce((n, a) => n + a.tables.length, 0);
 
   return (
     <div className="tm-map">
@@ -111,7 +122,7 @@ export function TableMap({
           ))}
         </ul>
       ) : null}
-      {failed ? (
+      {failed && !offlineMap ? (
         <div className="tm-failed" role="alert">
           <span>{areas ? t('staleMap') : t('loadFailed')}</span>
           <button type="button" className="btn btn-ghost" onClick={() => void load()}>
@@ -120,7 +131,7 @@ export function TableMap({
         </div>
       ) : null}
 
-      {areas && tables === 0 ? (
+      {drawn && tables === 0 ? (
         <div className="tm-empty">
           <p className="tm-empty-title">{t('emptyTitle')}</p>
           {canSetUp ? (
@@ -133,7 +144,7 @@ export function TableMap({
         </div>
       ) : null}
 
-      {(areas ?? []).map((area) =>
+      {(drawn ?? []).map((area) =>
         area.tables.length === 0 ? null : (
           <section key={area.id} className="tm-area" aria-labelledby={`tm-area-${area.id}`}>
             <h2 id={`tm-area-${area.id}`} className="tm-area-name">
@@ -146,15 +157,20 @@ export function TableMap({
                 // Jira GRW-732 — Seated: the minutes since they sat, and after an hour with no order, "Still seated?".
                 const seatedMin = !bill && table.seated ? minutesSeated(table.seated.at, now) : null;
                 const stale = seatedMin !== null && seatedMin >= STILL_SEATED_MIN;
+                const waiting = toSend?.has(table.id) ?? false;
                 return (
                   <button
                     key={table.id}
                     type="button"
                     className={`tm-tile is-${state}${stale ? ' is-stale' : ''}`}
-                    aria-label={`${table.name}, ${t(`state.${state}`)}${bill ? `, ${money(bill.totalMinor)}` : ''}`}
+                    aria-label={`${table.name}, ${t(`state.${state}`)}${bill ? `, ${money(bill.totalMinor)}` : ''}${waiting ? `, ${t('room.toSendAria')}` : ''}`}
                     onClick={() => (state === 'free' ? onFree(table, area) : onBusy(table, area))}
                   >
-                    <span className="tm-name">{table.name}</span>
+                    <span className="tm-name">
+                      {table.name}
+                      {/* Jira GRW-807 — a change of this table is still on this till; the words are in the tile's label for a screen reader. */}
+                      {waiting ? <span className="tm-to-send" aria-hidden="true" /> : null}
+                    </span>
                     <span className="tm-state">{t(`state.${state}`)}</span>
                     {bill ? (
                       <span className="tm-detail">

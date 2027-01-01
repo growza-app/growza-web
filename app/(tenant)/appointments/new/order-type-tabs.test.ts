@@ -39,7 +39,8 @@ describe('what is chosen and sent (AC-01 · BR-04)', () => {
     expect(flow).toContain("? { orderType: orderTab === 'dine_in' ? ('dine_in' as const) : ('takeaway' as const) }");
     expect(flow).toContain('tablesHere && !fromApp');
     // Jira GRW-721 — an order for a table names the table instead: the server makes it dine-in.
-    expect(flow).toContain('? { tableId: atTable.id, ...(atTable.billId ? { tableBillId: atTable.billId } : {}), ...(atTable.seated ? { tableSeated: true } : {}), ...(guests ? { guests } : {}) }');
+    // Jira GRW-807 (FR-1, FR-2) — with the round's action id and the bill's id, made here for a new bill.
+    expect(flow).toContain('tableId: atTable.id,'); expect(flow).toContain('tableBillId: atTable.billId ?? attemptKey,'); expect(flow).toContain('...(atTable.seated ? { tableSeated: true } : {}),');
   });
 
   it('the kitchen slip is told the same type the server stored', () => {

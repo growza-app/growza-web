@@ -29,7 +29,7 @@ describe('the unpaid order card', () => {
   it('asks before cancelling, says what is not collected, and keeps the order on Keep', () => {
     expect(client).toContain('<ConfirmDialog\n          tone="danger"');
     expect(client).toContain("t(qk('cancelOrderBody'), { amount: formatMoney(String(cancelTarget.totalMinor)) })");
-    expect(client).toContain('api.cancelPendingCounterSale(tk.id, cancelAskCooked ? cancelCooked : undefined)');
+    expect(client).toContain('api.cancelPendingCounterSale(tk.id, cancelAskCooked ? cancelCooked : undefined, keys)');
   });
 
   it('never lets the card grow wider than the phone', () => {
@@ -44,7 +44,7 @@ describe('the unpaid order card', () => {
 describe('Add items', () => {
   it('opens the Sell tab on a fresh cart that adds to the order, with no guest or payment step', () => {
     expect(client).toContain('key={`add-${addingToToken.id}`}');
-    expect(client).toContain('api.addToPendingCounterSale(addingToToken.id, products)');
+    expect(client).toContain('api.addToPendingCounterSale(addingToToken.id, products, keys)');
     expect(payFlow).toMatch(/const onNext = \(\) => \{\s*if \(addingTo\) \{\s*void addToOrder\(\);/);
     expect(payFlow).toMatch(/const completePosSale = \(\) => \{\s*if \(addingTo\) \{\s*void addToOrder\(\);/);
     expect(payFlow).toContain('if (addingTo || saving !== null || lines.length === 0 || fromApp) return;');

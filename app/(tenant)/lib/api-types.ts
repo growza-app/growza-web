@@ -4303,6 +4303,12 @@ export interface NeedsChecking {
     own: boolean;
     reason: string;
     lines: Array<{ name: string; qty: number }>;
+    /** Security re-probe N3 (GRW-807) — the money the till took for it (a stopped table with a kept payment). Absent from a server before. */
+    taken?: Array<{ mode: string; amountMinor: number }>;
+    /** Re-review 4 (E3, GRW-807) — the till says more was taken than the server can show: said with no amount. */
+    takenClaimedMore?: true;
+    /** Blind QA re-test (Q1, GRW-807) — a stopped table, as the server read it: its name, every line on its bill, and their total: each at its price × qty, no GST added on top. */
+    table?: { name: string; lines: Array<{ name: string; qty: number; amountMinor: number }>; totalMinor: number };
     /** Its number is saved with another total or other goods: the owner sees both, and marks it. */
     saved?: { totalMinor: number; lines: Array<{ name: string; qty: number }> } | null;
   }>;

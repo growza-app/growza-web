@@ -71,6 +71,16 @@ export function deviceKey(): string | null {
   return made;
 }
 
+/**
+ * Jira GRW-807 (security re-probe N4) — the secret the server gave this browser, the till, once, with its letter. A key given with it is
+ * made on the till itself: only such a key makes a login one of this till's own for the room. Kept beside the till's id.
+ */
+const DEVICE_PROOF = 'growza.till.proof';
+export const deviceProof = (): string | null => readLocal(DEVICE_PROOF);
+export const keepDeviceProof = (proof: string | undefined): void => {
+  if (proof) writeLocal(DEVICE_PROOF, proof);
+};
+
 /** Jira GRW-799 — the id of a browser that is a till already, or null. A page that is no till must not make one: a copied session would share it. */
 export const madeDeviceKey = (): string | null => readLocal(DEVICE_KEY);
 

@@ -6,7 +6,9 @@ export interface FlagWords {
     // Jira GRW-805 — a salon's visit kept offline.
     | 'item_service_removed' | 'item_service_deleted' | 'package_ended' | 'staff_off' | 'staff_other_branch' | 'staff_not_here' | 'staff_unknown' | 'closed_day' | 'booking_same_time'
     // Jira GRW-806 — a booking paid offline, and what had become of it by the time the payment came.
-    | 'booking_moved' | 'booking_moved_later' | 'booking_moved_later_nameless' | 'booking_moved_later_part' | 'booking_moved_later_part_nameless' | 'booking_moved_time' | 'booking_moved_stylist' | 'booking_was_cancelled' | 'booking_was_cancelled_guest' | 'booking_was_no_show' | 'booking_was_closed_known' | 'booking_was_cancelled_unproven' | 'booking_was_reclaimed' | 'cancel_apart' | 'booking_prepaid_cancelled' | 'prepaid_short' | 'prepaid_over' | 'booking_credited' | 'paid_twice' | 'paid_twice_nameless' | 'paid_twice_elsewhere' | 'paid_twice_elsewhere_nameless' | 'booking_removed' | 'unknown';
+    | 'booking_moved' | 'booking_moved_later' | 'booking_moved_later_nameless' | 'booking_moved_later_part' | 'booking_moved_later_part_nameless' | 'booking_moved_time' | 'booking_moved_stylist' | 'booking_was_cancelled' | 'booking_was_cancelled_guest' | 'booking_was_no_show' | 'booking_was_closed_known' | 'booking_was_cancelled_unproven' | 'booking_was_reclaimed' | 'cancel_apart' | 'booking_prepaid_cancelled' | 'prepaid_short' | 'prepaid_over' | 'booking_credited' | 'paid_twice' | 'paid_twice_nameless' | 'paid_twice_elsewhere' | 'paid_twice_elsewhere_nameless' | 'booking_removed'
+    // Jira GRW-807 — a restaurant's table run from one till with no internet.
+    | 'both_changed' | 'second_bill' | 'taken_off_after_paid' | 'paid_twice_table' | 'right_take_off' | 'right_free_table' | 'right_below_price' | 'unknown';
   values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
@@ -29,6 +31,8 @@ type Say = {
   /** Jira GRW-802 — "March 2026" from "2026-03", and "1 Apr 2026" from "2026-04-01". Absent: as the flag has them. */
   month?: (yearMonth: string) => string;
   day?: (isoDate: string) => string;
+  /** Jira GRW-807 (blind QA) — a dish's reason picked from the chips, in the reader's words; typed words as typed. Absent: as kept. */
+  reason?: (reason: string) => string;
 };
 
 export function flagWords(flag: Pick<FlagToCheck, 'code' | 'detail'>, say: Say): FlagWords {
@@ -56,8 +60,15 @@ function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say:
       const key = ITEM[[...whys][0] ?? ''] ?? code;
       return { key, names, ...(key === 'item_no_size' ? { count: { name: names[0]! } } : {}) };
     }
-    case 'price_differs':
+    case 'price_differs': {
+      // Jira GRW-807 — a table's round: each dish at the till's price and at today's (`lines`), not one product's pair.
+      const lines = list(d.lines);
+      if (lines.length > 0) {
+        const sum = (k: string) => lines.reduce((n, l) => n + (Number(l[k]) || 0), 0);
+        return { key: code, names: lines.map((l) => text(l.name)).filter(Boolean), values: { sold: money(sum('tillMinor')), list: money(sum('serverMinor')) } };
+      }
       return { key: code, names, values: { sold: money(d.soldMinor), list: money(d.listMinor) } };
+    }
     case 'tax_differs':
       if (d.inPriceNow === true) return { key: 'tax_in_price', names: [] };
       // Security review of GRW-801 (#1) — the till's paper said "GST included" from its copy; our settings of then say no GST in the prices.
@@ -82,8 +93,10 @@ function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say:
       return { key: d.confirmed === true ? 'large_amount_confirmed' : code, names: [] };
     case 'total_differs': {
       // Security review of GRW-801 (#2) — the whole bill by our rules of then: what was taken, ours, and the gap either way.
-      const gap = Number(d.gapMinor) || 0;
-      return { key: gap < 0 ? 'total_differs_less' : 'total_differs_more', names: [], values: { took: money(d.tookMinor), server: money(d.serverMinor), gap: money(Math.abs(gap)) } };
+      // Jira GRW-807 — a table's payment says what was taken (`takenMinor`) against the bill's total; the gap is worked out here.
+      const took = d.takenMinor !== undefined ? Number(d.takenMinor) || 0 : Number(d.tookMinor) || 0;
+      const gap = d.takenMinor !== undefined ? took - (Number(d.serverMinor) || 0) : Number(d.gapMinor) || 0;
+      return { key: gap < 0 ? 'total_differs_less' : 'total_differs_more', names: [], values: { took: money(took), server: money(d.serverMinor), gap: money(Math.abs(gap)) } };
     }
     case 'branch_closed':
     case 'customer_missing':
@@ -130,6 +143,10 @@ function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say:
       return { key: d.why === 'cannot_bill' ? 'seller_cannot_bill' : d.why === 'other_branch' ? 'seller_other_branch' : 'seller_not_on_team', names: [] };
     case 'right_missing': {
       const rights = Array.isArray(d.rights) ? d.rights : [];
+      // Jira GRW-807 review (#6, S1) — a table's dish taken off, a table freed, or dishes below the menu price, by somebody who may not.
+      const table = { take_off: 'right_take_off', free: 'right_free_table', below_price: 'right_below_price' } as const;
+      const first = rights[0] as keyof typeof table;
+      if (rights.length === 1 && first in table) return { key: table[first], names: [] };
       return { key: rights.length > 1 ? 'right_both' : rights[0] === 'sell_expired' ? 'right_sell_expired' : 'right_free_bill', names: [] };
     }
     // Jira GRW-804 (FR-2) — "Is the piece in your hand?" answered yes at 0 left: the count is to be checked.
@@ -228,6 +245,8 @@ function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say:
     }
     // AC-4 — paid already on another device: this payment is not on the booking. Both, for the owner to give back or keep.
     case 'paid_twice': {
+      // Jira GRW-807 — a table's bill paid on another device first: this payment is on a second bill of its own.
+      if (typeof d.of === 'string') return { key: 'paid_twice_table', names: [], values: { table: text(d.table), again: money(d.takenMinor) } };
       const first = (typeof d.first === 'object' && d.first !== null ? d.first : {}) as Record<string, unknown>;
       const again = list(d.again)[0] ?? {};
       // Security F1 — paid first at another branch: that bill is that branch's, so only this payment is said; never a ₹0 first payment.
@@ -237,6 +256,14 @@ function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say:
     // The booking was gone: the payment is a walk-in visit with the same services.
     case 'booking_removed':
       return { key: code, names: [], values: { at: text(d.startAt) ? say.when(text(d.startAt)) : '' } };
+    // Jira GRW-807 (FR-5, FR-9, M7) — the table, by its name; never a guest's.
+    case 'both_changed':
+      return { key: code, names: [], values: { table: text(d.table) } };
+    case 'second_bill':
+      return { key: code, names: [], values: { table: text(d.table) } };
+    case 'taken_off_after_paid':
+      // Blind QA — the sentence names the dish itself (never a second time before it), and a picked reason in the reader's words.
+      return { key: code, names: [], values: { name: text(d.name), qty: typeof d.qty === 'number' ? d.qty : 1, reason: say.reason ? say.reason(text(d.reason)) : text(d.reason) } };
     default:
       // A newer server knows a flag this screen does not: the bill is still shown, and still looked at.
       return { key: 'unknown', names: [] };

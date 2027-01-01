@@ -48,6 +48,32 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+/* Blind QA re-test (Q1, GRW-807) — a stopped table: which table, and each dish on its bill with its price. */
+.nc-table {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.nc-dishes {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nc-dishes li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  overflow-wrap: anywhere;
+}
+.nc-dish-amount {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.nc-dish-total {
+  font-weight: 600;
+}
 .nc-actions,
 .nc-foot {
   display: flex;

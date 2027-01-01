@@ -1,7 +1,8 @@
 import { api, ApiError, type TillKeyAnswer, type TillPinCheck } from './api';
-import { oldestWaiting, rewriteBills, tenantsOfBills } from './offline-bills';
+import { deviceProof, oldestWaiting, rewriteBills, tenantsOfBills } from './offline-bills';
 import type { KeptBill } from './offline-bill-check';
 import { pickHolds } from './at-till';
+import { releaseHeldRooms } from './room-held';
 
 /*
  * COPY, in part — `signedText`, `contentHash`, `customerHash`, `CUSTOMER_REMOVED`, `pinMatches` and `wrapKeyOf` are the API's
@@ -185,7 +186,7 @@ export async function enrolHere(who: { tenantId: string; userId: string; name: s
     let wrapped = had?.wrapped ?? null;
     const since = await waitingSince(who.tenantId);
     if (!fresh && had?.publicKey && (had.wrapped || had.session)) {
-      answer = await api.tillKey(deviceKey, had.publicKey, since).catch((e: unknown) => (e instanceof ApiError && e.code === 'key_revoked' ? null : Promise.reject(e)));
+      answer = await api.tillKey(deviceKey, had.publicKey, since, deviceProof()).catch((e: unknown) => (e instanceof ApiError && e.code === 'key_revoked' ? null : Promise.reject(e)));
       if (answer && had.wrapped) session = answer.wrapKey ? await unwrapWith(answer.wrapKey, had.wrapped).catch(() => null) : null;
       // No PIN, then or now: the key open for this session is still theirs.
       else if (answer && !answer.wrapKey && had.session) session = had.session;
@@ -194,7 +195,7 @@ export async function enrolHere(who: { tenantId: string; userId: string; name: s
       const pair = await crypto.subtle.generateKey(ECDSA, true, ['sign', 'verify']);
       const jwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
       publicKey = { kty: 'EC', crv: 'P-256', x: jwk.x!, y: jwk.y! };
-      answer = await api.tillKey(deviceKey, publicKey, since);
+      answer = await api.tillKey(deviceKey, publicKey, since, deviceProof());
       wrapped = answer.wrapKey ? await wrapWith(answer.wrapKey, pair.privateKey) : null;
       session = wrapped && answer.wrapKey ? await unwrapWith(answer.wrapKey, wrapped) : await sessionCopy(pair.privateKey);
     }
@@ -372,14 +373,29 @@ export const signedText = async (at: SignedBill): Promise<string> =>
  * FR-1, FR-3 — the bill's seller and their signature with their key on this device: of the one picked with their PIN, or of the one signed
  * in. No signature when no key of theirs is open here.
  */
+/** The key `soldBy` signs with here: of the one picked with their PIN (while the pick holds), or of the one signed in. */
+async function signingKeyOf(tenantId: string, soldBy: string): Promise<CryptoKey | undefined> {
+  const picked = await getOne<{ userId: string; key?: CryptoKey; at?: number }>('active', tenantId);
+  const p = await getOne<TillPerson>('people', idOf(tenantId, soldBy));
+  // Round 4 (Medium) — a pick past its time signs nothing: the PIN is typed again (`pickHolds`). L1: and its row, with its open key, goes now.
+  const holds = picked ? pickHolds(picked.at) : false;
+  if (picked && !holds) await clearActive(tenantId);
+  return picked?.userId === soldBy && picked.key && holds ? picked.key : p?.session;
+}
+
+/** Jira GRW-807 (security re-probe N1) — a table change's own text (`tableChangeText`), signed as a bill is. Null: no key of theirs here. */
+export async function signTextFor(tenantId: string, soldBy: string, text: string): Promise<string | null> {
+  try {
+    const key = await signingKeyOf(tenantId, soldBy);
+    return key ? b64(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(text))) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function signFor(at: SignedBill): Promise<{ soldBy: string; signature?: string; bareSignature?: string }> {
   try {
-    const picked = await getOne<{ userId: string; key?: CryptoKey; at?: number }>('active', at.tenantId);
-    const p = await getOne<TillPerson>('people', idOf(at.tenantId, at.soldBy));
-    // Round 4 (Medium) — a pick past its time signs nothing: the PIN is typed again (`pickHolds`). L1: and its row, with its open key, goes now.
-    const holds = picked ? pickHolds(picked.at) : false;
-    if (picked && !holds) await clearActive(at.tenantId);
-    const key = picked?.userId === at.soldBy && picked.key && holds ? picked.key : p?.session;
+    const key = await signingKeyOf(at.tenantId, at.soldBy);
     if (!key) return { soldBy: at.soldBy };
     const signOf = async (bill: SignedBill) => b64(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(await signedText(bill))));
     const signature = await signOf(at);
@@ -529,8 +545,11 @@ let enrolled: string | null = null;
 let failed: { who: Parameters<typeof enrolHere>[0]; device: string } | null = null;
 /** The one being given now, if any. */
 let giving: Promise<void> | null = null;
+/** The last person and till given (or tried), for a key given again with the till's secret (C1). */
+let lastGiven: { who: Parameters<typeof enrolHere>[0]; device: string } | null = null;
 export async function enrolOnce(who: Parameters<typeof enrolHere>[0], device: string): Promise<void> {
   const id = `${idOf(who.tenantId, who.userId)}:${device}`;
+  lastGiven = { who, device };
   if (enrolled === id) return;
   enrolled = id;
   failed = null;
@@ -538,7 +557,7 @@ export async function enrolOnce(who: Parameters<typeof enrolHere>[0], device: st
     if (!(await enrolHere(who, device))) {
       enrolled = null;
       failed = { who, device };
-    }
+    } else releaseHeldRooms(); // D1 — this person's key is on the server now: changes held for them are tried again at once.
   })();
   giving = run;
   await run;
@@ -551,8 +570,16 @@ export async function enrolOnce(who: Parameters<typeof enrolHere>[0], device: st
  * first (409 `not_a_till`) while the letter's answer came back before it failed, and nothing went again until the next page load. The one
  * still being given is waited for first.
  */
-export async function enrolAgain(): Promise<void> {
+export async function enrolAgain(opts: { proofNew?: boolean } = {}): Promise<void> {
   if (giving) await giving;
+  /*
+   * Re-review 2 (C1) — the till was given its secret just now (GRW-807 N4): the key given before it (a first load after the deploy, the
+   * key's answer first) went without it, and would make this person none of this till's until a later sign-in. It goes again, with it.
+   */
+  if (opts.proofNew && !failed && lastGiven) {
+    enrolled = null;
+    failed = lastGiven;
+  }
   if (failed) await enrolOnce(failed.who, failed.device);
 }
 /**

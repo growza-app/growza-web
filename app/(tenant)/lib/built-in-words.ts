@@ -17,6 +17,11 @@ const OFF_REASON: Record<string, OffReason> = {
   'बहुत देर हुई': 'too_late',
   'Not good': 'not_good',
   'अच्छी नहीं थी': 'not_good',
+  // Jira GRW-807 (blind QA) — the chips' own keys, as a till or a script may send them.
+  changed_mind: 'changed_mind',
+  wrong_dish: 'wrong_dish',
+  too_late: 'too_late',
+  not_good: 'not_good',
 };
 
 /** `t` is `posTables`. */

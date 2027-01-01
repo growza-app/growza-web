@@ -6513,7 +6513,53 @@
       "other": "Something else"
     },
     "whyOffOther": "Say why",
-    "takeOffPick": "Choose {name} to take off"
+    "takeOffPick": "Choose {name} to take off",
+    "room": {
+      "ask": "No internet. Run the tables from this till? Other phones will only look.",
+      "take": "Run tables here",
+      "notHere": "Not on this till",
+      "lookOnly": "Tables are run from the counter until the internet is back.",
+      "keeping": "No internet. This till runs the tables. {n, plural, =0 {Nothing to send yet.} one {# table to send.} other {# tables to send.}}",
+      "sending": "Internet back. Sending {n, plural, one {# table} other {# tables}}…",
+      "stopped": "{n, plural, one {# table} other {# tables}} could not be sent. The owner sees {n, plural, one {it} other {them}} in Needs checking.",
+      "toSendAria": "changes still to send",
+      "noInternet": "No internet",
+      "close": "Close",
+      "notKept": "This change could not be kept on this till. Try again.",
+      "takeOrder": "Take order",
+      "freeAgain": "Free again",
+      "guestsLeft": "Guests left before ordering",
+      "freedOk": "{table} is free.",
+      "dish": "Dish",
+      "takeOff": "Take off",
+      "whyOff": "Why is it coming off?",
+      "cookedAsk": "Was it already cooked?",
+      "yes": "Yes",
+      "no": "No",
+      "takeOffNow": "Take it off",
+      "scOn": "Add {rate}% service charge",
+      "scOff": "Remove service charge",
+      "total": "Total",
+      "addDishes": "Add dishes",
+      "printBill": "Print bill",
+      "pay": {
+        "cash": "Paid cash",
+        "upi": "Paid UPI",
+        "card": "Paid card"
+      },
+      "paidOk": "{table} paid {amount}. It is sent when the internet is back.",
+      "whyFree": "Why free it with dishes on the bill?",
+      "freeNow": "Free the table",
+      "freeWithDishes": "Free table with dishes on it",
+      "printToken": "Token {token}",
+      "gstFollows": "GST bill number follows",
+      "updated": "UPDATED",
+      "sentOffline": "{table}: order kept on this till. It is sent when the internet is back.",
+      "waitsHere": "{n, plural, one {# change waits} other {# changes wait}} on this till to be sent: {who}.",
+      "waitsOf": "{name} {n}",
+      "someone": "Not known",
+      "mustSignIn": "A manager, or this till’s own staff, must sign in here to send {n, plural, one {this change} other {these # changes}}. {n, plural, one {It waits} other {They wait}} on this till."
+    }
   },
   "pos": {
     "kitchenScreen": "Kitchen",
@@ -9462,6 +9508,9 @@
       "right_free_bill": "This bill was free, and only the owner may give a free bill.",
       "right_sell_expired": "Expired stock was sold anyway by somebody who may not do that.",
       "right_both": "This bill was free and sold expired stock anyway. The person who took it, or who sent it, may not do either.",
+      "right_take_off": "A dish was taken off by somebody who may not do that. The dish is still on the bill.",
+      "right_free_table": "Somebody who may not do that tried to free this table while its bill had dishes. The bill is still open.",
+      "right_below_price": "Dishes were put on at less than the menu price by somebody who does not set prices. The money is as it was taken.",
       "hand_counted": "{n, plural, one {# piece was sold when Growza showed none left. The cashier said it was in their hand. Count it.} other {# pieces were sold when Growza showed none left. The cashier said they were in their hand. Count them.}}",
       "unknown_product": "Sold as a quick item, with a barcode the till did not know: {items}. Add the product, or give the barcode to one.",
       "late_counted_none": "The stock was counted after this sale and before the bill came. The count already had it gone, so it was not taken again.",
@@ -9501,7 +9550,11 @@
       "booking_prepaid_cancelled": "{gone} was paid for on this bill ({paid}), and its booking was {goneAs, select, no_show {marked no-show} other {cancelled}} since. Refund it, or keep it as an advance.",
       "prepaid_over": "{overPaid} more was paid for {overService} here than it costs now. Refund it, or keep it as an advance.",
       "booking_credited": "Credited to {creditedTo}; the booking was with {creditedFrom}.",
-      "prepaid_short": "{shortService} was paid {shortPaid} here, less than it was booked at. The rest, {shortLeft}, is taken on its day."
+      "prepaid_short": "{shortService} was paid {shortPaid} here, less than it was booked at. The rest, {shortLeft}, is taken on its day.",
+      "both_changed": "{table} was changed on two devices. Check this bill.",
+      "second_bill": "Dishes for {table} came after its bill was paid, or were not on the bill the guest paid. They are on this second bill.",
+      "taken_off_after_paid": "{name} ×{qty} was taken off after the guest paid ({reason}). The money was not changed.",
+      "paid_twice_table": "{table}’s bill was already paid on another device. This payment of {again} is kept on this second bill. Refund it, or keep it."
     },
     "way": {
       "cash": "cash",
@@ -9556,7 +9609,14 @@
     "byHandNobody": "Not known",
     "byHandHint": "Each time Growza showed none left with no internet, and the cashier said the piece was in their hand.",
     "byHandUnasked": " · {pieces, plural, one {# piece} other {# pieces}} past the count on {bills, plural, one {# bill} other {# bills}} that did not ask",
-    "byHandQuick": " · {pieces, plural, one {# quick item} other {# quick items}} on {bills, plural, one {# bill} other {# bills}}"
+    "byHandQuick": " · {pieces, plural, one {# quick item} other {# quick items}} on {bills, plural, one {# bill} other {# bills}}",
+    "moneyTaken": "The till says {paid} was taken for this bill. Check the cash before you charge the guest again.",
+    "moneyTakenUnsure": "The till says money was taken for this bill. Check the cash before you charge the guest again.",
+    "tableName": "Table {table}",
+    "tableDishes": "Dishes on this table",
+    "tableDish": "{name} × {qty}",
+    "tableNoDishes": "No dishes on this table.",
+    "tableTotal": "Lines: {total}, each at its price × quantity. GST added on top is not in this."
   },
   "tills": {
     "till": "Till {letter}",
@@ -9615,7 +9675,12 @@
     "found": "It is found",
     "lost": "Marked as lost, {day}",
     "lostBy": "Marked as lost by {name}, {day}",
-    "failed": "That was not saved. Check the internet, then try again."
+    "failed": "That was not saved. Check the internet, then try again.",
+    "resetCheck": "Start its check again",
+    "resetTitle": "Start {till}’s check again?",
+    "resetBody": "Do this if this till’s check was set up from another browser, or the till lost it. Then, within one day, open Growza on this till and sign in: it gets a new check. Until then, changes it kept with no internet wait on it.",
+    "resetConfirm": "Start again",
+    "resetDone": "Check started again. Open Growza on this till and sign in by {when}."
   },
   "tillPerson": {
     "cashier": "Cashier: {name}",

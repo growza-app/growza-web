@@ -14,7 +14,7 @@ describe('Cancel the whole order, on a table’s bill', () => {
   });
 
   it('cancels with the Pickup’s own call, asks "already cooked?" when the server does, and frees the table', () => {
-    expect(sheet).toContain('await api.cancelPendingCounterSale(saleId, cancelling.askCooked ? cancelling.cooked : undefined);');
+    expect(sheet).toContain('api.cancelPendingCounterSale(saleId, cancelling.askCooked ? cancelling.cooked : undefined, keys)');
     expect(sheet).toContain("if (e instanceof ApiError && e.code === 'cooked_unknown') setCancelling({ askCooked: true });");
     expect(sheet).toContain("onDone(t('cancelledOk', { table: table.name }));");
     // Nothing is sent until the cooked question is answered.

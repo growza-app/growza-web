@@ -222,7 +222,10 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
     // Jira GRW-798 — and gives the server a kept bill that can never be saved.
     'POST /api/v1/offline/not-saved',
     // Jira GRW-732 — Seat guests on the till's table strip, and Free again on a Seated table's sheet.
-    'POST /api/v1/tables/:id/seat', 'DELETE /api/v1/tables/:id/seat'],
+    'POST /api/v1/tables/:id/seat', 'DELETE /api/v1/tables/:id/seat',
+    // Jira GRW-807 — the till that runs the room with no internet says so, and sends the tables' changes when it is back (`room-store.ts`):
+    // drawn for the counter, a manager and the owner, never a waiter (the API's handler and role grid say the same).
+    'POST /api/v1/tables/room-keeper', 'POST /api/v1/tables/offline-actions'],
   /*
    * Jira GRW-647 — a switch and a device registration, both the signed-in person's own.
    *

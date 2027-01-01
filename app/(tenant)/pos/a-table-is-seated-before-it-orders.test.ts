@@ -55,8 +55,9 @@ describe('AC-01 — Seated, then Food cooking', () => {
 
   it('Seat guests: on a Free table with nothing on the order, with the guest count the strip already asks', () => {
     expect(flow).toContain('{!atTable.billId && !atTable.seated && lines.length === 0 ? (');
-    expect(flow).toContain('await api.seatTable(atTable.id, guests);');
-    expect(api).toContain('seatTable: (tableId: string, guests: number | null) => post<{ areas: DiningArea[] }>(`/api/v1/tables/${encodeURIComponent(tableId)}/seat`, { guests }),');
+    expect(flow).toContain('api.seatTable(atTable.id, guests, keys)');
+    // Jira GRW-807 (FR-1) — with the change's keys.
+    expect(api).toContain('seatTable: (tableId: string, guests: number | null, keys?: TableKeys) => post<{ areas: DiningArea[] }>(`/api/v1/tables/${encodeURIComponent(tableId)}/seat`, { guests, ...keys }),');
   });
 });
 
@@ -69,8 +70,9 @@ describe('AC-02 — two staff at once', () => {
 
 describe('AC-03 — guests leave', () => {
   it('Free again on a Seated table’s sheet, and the map says so', () => {
-    expect(sheet).toContain("api.freeTable(table.id), 'done', t('freedOk', { table: table.name })");
-    expect(api).toContain('freeTable: (tableId: string) => del<{ areas: DiningArea[] }>(`/api/v1/tables/${encodeURIComponent(tableId)}/seat`),');
+    expect(sheet).toContain("api.freeTable(table.id, keys), { scope: table.id }), 'done', t('freedOk', { table: table.name })");
+    expect(api).toContain('freeTable: (tableId: string, keys?: TableKeys) =>');
+    expect(api).toContain('del<{ areas: DiningArea[] }>(`/api/v1/tables/${encodeURIComponent(tableId)}/seat${keys ?');
   });
 
   it('a Seated sheet reads no bill and offers no payment, print or take-off', () => {

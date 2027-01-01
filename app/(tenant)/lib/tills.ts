@@ -157,6 +157,8 @@ export interface TillRow {
   online: boolean;
   lost: { at: string; note: string | null; by: string | null } | null;
   gaps: TokenGap[];
+  /** Blind QA re-test (Q2, GRW-807) — its check was started again and it has not taken it yet: until when it may. Absent from a server before. */
+  checkOpenUntil?: string | null;
 }
 
 /** Seen later than this after its last word: it is there, and does not say what it holds. */
