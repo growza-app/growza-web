@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { newAttemptKey } from '../../admin/lib/attempt-key';
 import { api, ApiError } from './api';
 import { deviceKey } from './offline-bills';
@@ -73,22 +73,39 @@ async function writeRow(row: RoomRow): Promise<boolean> {
 
 const rows = new Map<string, RoomRow>();
 const listeners = new Set<() => void>();
-const loaded = new Set<string>();
+const loaded = new Map<string, Promise<void>>();
 const tell = () => listeners.forEach((l) => l());
-const rowOf = (branch: string): RoomRow => rows.get(branch) ?? EMPTY(branch);
+/** The rows made up before the device's own was read: the stored row replaces them. */
+const blank = new WeakSet<RoomRow>();
+/** The same object until the row changes: `useSyncExternalStore` loops for ever on a new object per read. */
+const rowOf = (branch: string): RoomRow => {
+  const had = rows.get(branch);
+  if (had) return had;
+  const empty = EMPTY(branch);
+  rows.set(branch, empty);
+  blank.add(empty);
+  return empty;
+};
 async function put(row: RoomRow): Promise<boolean> {
+  await load(row.branch);
   rows.set(row.branch, row);
   tell();
   return writeRow(row);
 }
-async function load(branch: string): Promise<void> {
-  if (loaded.has(branch)) return;
-  loaded.add(branch);
-  const stored = await readRow(branch);
-  if (stored && !rows.has(branch)) {
-    rows.set(branch, { ...stored, syncing: false });
-    tell();
-  }
+/** The device's own row, read once per branch; every write waits for it, so a row kept before a reload is never written over. */
+function load(branch: string): Promise<void> {
+  const had = loaded.get(branch);
+  if (had) return had;
+  const reading = (async () => {
+    const stored = await readRow(branch);
+    const now = rows.get(branch);
+    if (stored && (!now || blank.has(now))) {
+      rows.set(branch, { ...stored, syncing: false });
+      tell();
+    }
+  })();
+  loaded.set(branch, reading);
+  return reading;
 }
 
 /** Does this till run the room at `branch` now? Read by the order screen before it sends a round. */
@@ -96,6 +113,7 @@ export const roomIsKept = (branch: string): boolean => rowOf(branch).keeping;
 
 /** FR-6 — one change of a table, kept on this till (the room keeper's) until it is sent. */
 export async function keepTableAction(branch: string, tableId: string, action: RoomAction, takenBy: string | null): Promise<ActionBody | null> {
+  await load(branch);
   const row = rowOf(branch);
   const device = deviceKey();
   if (!row.keeping || !row.copy || !device) return null;
@@ -115,11 +133,13 @@ export const keepTableRound = (branch: string, tableId: string, lines: Array<Omi
 
 /** FR-4 — this till takes the room; FR-10 — it gives it back. Told to the server when it can be; this device's word stands meanwhile. */
 export async function takeRoom(branch: string): Promise<void> {
+  await load(branch);
   await put({ ...rowOf(branch), keeping: true, declined: false });
   const device = deviceKey();
   if (device) void api.roomKeeper(branch, device, 'took').catch(() => undefined);
 }
 export async function declineRoom(branch: string): Promise<void> {
+  await load(branch);
   await put({ ...rowOf(branch), declined: true });
 }
 
@@ -160,6 +180,7 @@ async function giveOver(branch: string, tableId: string, why: string, rest: Acti
 
 /** FR-7 — sends what this till kept, per table in order; gives the room back when nothing waits (FR-10). */
 export async function syncBranch(branch: string): Promise<void> {
+  await load(branch);
   const row = rowOf(branch);
   if (row.syncing || row.queue.every((q) => q.state !== 'waiting')) return;
   rows.set(branch, { ...row, syncing: true });
@@ -182,6 +203,7 @@ export async function syncBranch(branch: string): Promise<void> {
 
 /** FR-3 — the copy, renewed every 5 s while online: the map and every open bill with its dishes. */
 async function renewCopy(branch: string): Promise<'online' | 'offline'> {
+  await load(branch);
   try {
     const [map, bills] = await Promise.all([api.diningTables(branch), api.tableOpenBills(branch)]);
     const copy = keepable({ at: bills.at, branch, areas: map.areas, bills: bills.bills, roomKeepers: bills.roomKeepers });
@@ -192,8 +214,12 @@ async function renewCopy(branch: string): Promise<'online' | 'offline'> {
     if (e instanceof ApiError && !noAnswer(e)) return 'online';
     const row = rowOf(branch);
     if (row.offlineSince === null) await put({ ...row, offlineSince: Date.now() });
-    // The screen looks again: "Run the tables from this till?" comes at 20 s with no internet.
-    else tell();
+    else {
+      // The screen looks again: "Run the tables from this till?" comes at 20 s with no internet. A new object, so React draws again
+      // (the same row is no change to it); held in memory only, nothing in it changed.
+      rows.set(branch, { ...row });
+      tell();
+    }
     return 'offline';
   }
 }
@@ -224,6 +250,7 @@ export function useRoom(branch: string | null, me: { mayRun: boolean }): RoomVie
     void load(branch);
     let live = true;
     const tick = async () => {
+      await load(branch);
       if (!live) return;
       const was = rowOf(branch);
       const state = await renewCopy(branch);
@@ -250,12 +277,16 @@ export function useRoom(branch: string | null, me: { mayRun: boolean }): RoomVie
       window.removeEventListener('offline', back);
     };
   }, [branch]);
-  if (!branch || !row) return null;
-  const room = row.copy ? roomNow(row.copy, row.queue) : null;
+  const drawn = useMemo(() => {
+    if (!row) return null;
+    const room = row.copy ? roomNow(row.copy, row.queue) : null;
+    return { map: room ? mapOf(room) : null, toSend: tablesToSend(row.queue) };
+  }, [row]);
+  if (!branch || !row || !drawn) return null;
   return {
     row,
-    map: room ? mapOf(room) : null,
-    toSend: tablesToSend(row.queue),
+    map: drawn.map,
+    toSend: drawn.toSend,
     askTakeover: offerTakeover({ offlineSince: row.offlineSince, now: Date.now(), mayRun: me.mayRun, keeping: row.keeping, declined: row.declined }),
     lookOnly: row.offlineSince !== null && !row.keeping,
   };
