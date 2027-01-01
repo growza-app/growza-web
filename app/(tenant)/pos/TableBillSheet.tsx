@@ -3,7 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, formatMoney, type DiningArea, type DiningTable, type OrderDetail } from '../lib/api';
-import { refusedForNow, settleOnce, whyNotSettled } from '../lib/sent-again';
+import { refusedForNow, settleOnce, tableOnce, whyNotSettled } from '../lib/sent-again';
 import { useDialog } from '../../shared/a11y/useDialog';
 import { useBackCloses } from '../lib/back-closes';
 import { useScrimDismiss } from '../../shared/a11y/scrim-dismiss';
@@ -163,7 +163,8 @@ export function TableBillSheet({
     setBusy(true);
     setError(null);
     try {
-      await api.cancelBillItems(saleId, [takingOff.lineId], takingOff.reason, takingOff.askCooked ? takingOff.cooked : undefined);
+      // Jira GRW-807 (FR-1) — the same dish off, tapped again after a lost answer, comes off once.
+      await tableOnce(`off:${saleId}:${takingOff.lineId}:${takingOff.reason}`, saleId, (keys) => api.cancelBillItems(saleId, [takingOff.lineId], takingOff.reason, takingOff.askCooked ? takingOff.cooked : undefined, undefined, keys));
       setTakingOff(null);
       setEditing(false);
       await read();
@@ -184,7 +185,7 @@ export function TableBillSheet({
     setBusy(true);
     setError(null);
     try {
-      const res = await api.cancelPendingCounterSale(saleId, cancelling.askCooked ? cancelling.cooked : undefined);
+      const res = await tableOnce(`close:${saleId}`, saleId, (keys) => api.cancelPendingCounterSale(saleId, cancelling.askCooked ? cancelling.cooked : undefined, keys));
       // The kitchen is told to stop: one cancel slip per station that had the table's dishes.
       const slips = slipsOf(res);
       if (slips) printer.autoKot(slips, { tokenNo: null, channel: 'counter', orderType: 'dine_in', tableName: `${table.name} · ${areaName}` });
@@ -333,7 +334,7 @@ export function TableBillSheet({
                 <button type="button" className="btn btn-ghost" disabled={busy} onClick={openMove}>
                   {t('moveTable')}
                 </button>
-                <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void run(() => api.freeTable(table.id), 'done', t('freedOk', { table: table.name }))}>
+                <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void run(() => tableOnce(`free:${table.id}`, null, (keys) => api.freeTable(table.id, keys)), 'done', t('freedOk', { table: table.name }))}>
                   {t('freeAgain')}
                 </button>
               </div>
@@ -444,7 +445,7 @@ export function TableBillSheet({
               <div className="tb-sc">
                 <span className="tb-line-name">{chargeName(charge.name, t)}</span>
                 <span className="tb-line-amount">{money(Number(charge.paidMinor ?? 0))}</span>
-                <button type="button" className="btn btn-ghost" disabled={busy || takingOff !== null} onClick={() => void run(() => api.setBillServiceCharge(saleId, false))}>
+                <button type="button" className="btn btn-ghost" disabled={busy || takingOff !== null} onClick={() => void run(() => tableOnce(`sc:${saleId}:off`, saleId, (keys) => api.setBillServiceCharge(saleId, false, keys)))}>
                   {t('serviceChargeRemove')}
                 </button>
               </div>
@@ -459,7 +460,7 @@ export function TableBillSheet({
                   className="btn btn-ghost"
                   aria-label={t('serviceChargeAdd', { rate: offerBp / 100 })}
                   disabled={busy || takingOff !== null}
-                  onClick={() => void run(() => api.setBillServiceCharge(saleId, true))}
+                  onClick={() => void run(() => tableOnce(`sc:${saleId}:on`, saleId, (keys) => api.setBillServiceCharge(saleId, true, keys)))}
                 >
                   {t('serviceChargeAddShort')}
                 </button>
@@ -544,7 +545,7 @@ export function TableBillSheet({
               ) : moving ? null : live.length === 0 ? (
                 <div className="tb-actions">
                   <p className="field-hint">{t('nothingLeft')}</p>
-                  <button type="button" className="btn" disabled={busy} onClick={() => void run(() => api.cancelPendingCounterSale(saleId), 'done', t('closedOk', { table: table.name }))}>
+                  <button type="button" className="btn" disabled={busy} onClick={() => void run(() => tableOnce(`close:${saleId}`, saleId, (keys) => api.cancelPendingCounterSale(saleId, undefined, keys)), 'done', t('closedOk', { table: table.name }))}>
                     {t('closeTable')}
                   </button>
                 </div>

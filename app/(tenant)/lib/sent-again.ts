@@ -1,5 +1,5 @@
 import { newAttemptKey } from '../../admin/lib/attempt-key';
-import { api, ApiError } from './api';
+import { api, ApiError, type TableKeys } from './api';
 import { hasLastWord, lostAfter, noAnswer, type LostSend } from './offline-till';
 
 type Sent = 'bill' | 'visit' | 'table_order';
@@ -22,6 +22,26 @@ export async function settleOnce(saleId: string, input: Omit<Parameters<typeof a
   } catch (e) {
     // A bill refused as changed is still to be paid: no earlier try of this payment was saved.
     sent.lost = billChanged(e) ? null : lostAfter(sent.lost, { key: sent.key, words: 'noAnswerPayment' }, e, sent.offline);
+    throw e;
+  }
+}
+
+/*
+ * Jira GRW-807 (FR-1, AC-5) — every change of a table's bill carries its own keys, kept until the server answers. Tapped again after an
+ * answer was lost ("Add items" with no reply), the same change goes with the same keys, and the server adds the dishes once. `what`
+ * names the change by its words: another change is another action.
+ */
+const changing = new Map<string, TableKeys>();
+export async function tableOnce<T>(what: string, tableBillId: string | null, run: (keys: TableKeys) => Promise<T>): Promise<T> {
+  const keys = changing.get(what) ?? { actionId: newAttemptKey(), ...(tableBillId ? { tableBillId } : {}), takenAt: new Date().toISOString() };
+  changing.set(what, keys);
+  try {
+    const out = await run(keys);
+    changing.delete(what);
+    return out;
+  } catch (e) {
+    // The server answered (a refusal): nothing was kept under these keys. No answer: keep them for the next tap.
+    if (!noAnswer(e)) changing.delete(what);
     throw e;
   }
 }

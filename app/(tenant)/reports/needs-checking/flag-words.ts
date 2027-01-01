@@ -6,7 +6,9 @@ export interface FlagWords {
     // Jira GRW-805 — a salon's visit kept offline.
     | 'item_service_removed' | 'item_service_deleted' | 'package_ended' | 'staff_off' | 'staff_other_branch' | 'staff_not_here' | 'staff_unknown' | 'closed_day' | 'booking_same_time'
     // Jira GRW-806 — a booking paid offline, and what had become of it by the time the payment came.
-    | 'booking_moved' | 'booking_moved_later' | 'booking_moved_later_nameless' | 'booking_moved_later_part' | 'booking_moved_later_part_nameless' | 'booking_moved_time' | 'booking_moved_stylist' | 'booking_was_cancelled' | 'booking_was_cancelled_guest' | 'booking_was_no_show' | 'booking_was_closed_known' | 'booking_was_cancelled_unproven' | 'booking_was_reclaimed' | 'cancel_apart' | 'booking_prepaid_cancelled' | 'prepaid_short' | 'prepaid_over' | 'booking_credited' | 'paid_twice' | 'paid_twice_nameless' | 'paid_twice_elsewhere' | 'paid_twice_elsewhere_nameless' | 'booking_removed' | 'unknown';
+    | 'booking_moved' | 'booking_moved_later' | 'booking_moved_later_nameless' | 'booking_moved_later_part' | 'booking_moved_later_part_nameless' | 'booking_moved_time' | 'booking_moved_stylist' | 'booking_was_cancelled' | 'booking_was_cancelled_guest' | 'booking_was_no_show' | 'booking_was_closed_known' | 'booking_was_cancelled_unproven' | 'booking_was_reclaimed' | 'cancel_apart' | 'booking_prepaid_cancelled' | 'prepaid_short' | 'prepaid_over' | 'booking_credited' | 'paid_twice' | 'paid_twice_nameless' | 'paid_twice_elsewhere' | 'paid_twice_elsewhere_nameless' | 'booking_removed'
+    // Jira GRW-807 — a restaurant's table run from one till with no internet.
+    | 'both_changed' | 'second_bill' | 'taken_off_after_paid' | 'paid_twice_table' | 'unknown';
   values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
@@ -228,6 +230,8 @@ function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say:
     }
     // AC-4 — paid already on another device: this payment is not on the booking. Both, for the owner to give back or keep.
     case 'paid_twice': {
+      // Jira GRW-807 — a table's bill paid on another device first: this payment is on a second bill of its own.
+      if (typeof d.of === 'string') return { key: 'paid_twice_table', names: [], values: { table: text(d.table), again: money(d.takenMinor) } };
       const first = (typeof d.first === 'object' && d.first !== null ? d.first : {}) as Record<string, unknown>;
       const again = list(d.again)[0] ?? {};
       // Security F1 — paid first at another branch: that bill is that branch's, so only this payment is said; never a ₹0 first payment.
@@ -237,6 +241,13 @@ function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say:
     // The booking was gone: the payment is a walk-in visit with the same services.
     case 'booking_removed':
       return { key: code, names: [], values: { at: text(d.startAt) ? say.when(text(d.startAt)) : '' } };
+    // Jira GRW-807 (FR-5, FR-9, M7) — the table, by its name; never a guest's.
+    case 'both_changed':
+      return { key: code, names: [], values: { table: text(d.table) } };
+    case 'second_bill':
+      return { key: code, names: [], values: { table: text(d.table) } };
+    case 'taken_off_after_paid':
+      return { key: code, names: text(d.name) ? [text(d.name)] : [], values: { name: text(d.name), qty: typeof d.qty === 'number' ? d.qty : 1, reason: text(d.reason) } };
     default:
       // A newer server knows a flag this screen does not: the bill is still shown, and still looked at.
       return { key: 'unknown', names: [] };

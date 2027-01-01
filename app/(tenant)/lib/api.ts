@@ -674,6 +674,23 @@ const patch = <T>(path: string, body: unknown) => send<T>('PATCH', path, body);
 // same request twice has to mean the same thing (GRW-170).
 const put = <T>(path: string, body: unknown, keepalive = false) => send<T>('PUT', path, body, { keepalive });
 const del = <T>(path: string) => send<T>('DELETE', path);
+
+/** Jira GRW-807 (FR-1) — what every change of a table's bill carries, online too: made once per change, kept until it is answered. */
+export interface TableKeys {
+  actionId: string;
+  tableBillId?: string;
+  takenAt: string;
+}
+/** Jira GRW-807 (FR-3) — `GET /api/v1/tables/open-bills`. */
+export interface TableOpenBills {
+  at: string;
+  tables: Array<{ id: string; name: string; area: string; areaId: string; seatedAt: string | null; seatedGuests: number | null }>;
+  bills: Array<{
+    id: string; tableId: string | null; tableName: string | null; guests: number | null; soldAt: string; serviceChargeBp: number | null; totalMinor: number;
+    lines: Array<{ id: string; productId: string | null; variantId: string | null; name: string; kind: string; qty: number; priceMinor: number; paidMinor: number; cancelled: boolean; sent: boolean; takenFromId: string | null }>;
+  }>;
+  roomKeepers: string[];
+}
 /** Jira GRW-647 — a DELETE that names what to forget in its body: a push endpoint is too long for a query string. */
 const delWith = <T>(path: string, body: unknown) => send<T>('DELETE', path, body);
 /** The most products a category delete may name (the API's own limit); a larger category is deleted as before, unnamed. */
@@ -1028,8 +1045,10 @@ export const api = {
   setServiceChargeOffer: (branchId: string, on: boolean, ratePercent: number) =>
     put<{ branches: BranchTableOrders[] }>(`/api/v1/settings/service-charge/${branchId}`, { on, ratePercent }),
   /** Jira GRW-724 — add the branch's service charge to a table's bill (the guest agreed), or take it off (they said no). */
-  setBillServiceCharge: (saleId: string, on: boolean) =>
-    post<{ saleId: string; serviceChargeBp: number | null; serviceChargeMinor: number; totalMinor: number }>(`/api/v1/counter-sales/${encodeURIComponent(saleId)}/service-charge`, { on }),
+  // Jira GRW-807 (FR-1) — `keys`: the change's own action id, the bill it is of and when it was taken. Sent again with the same keys it
+  // happens once; the server answers the first answer.
+  setBillServiceCharge: (saleId: string, on: boolean, keys?: TableKeys) =>
+    post<{ saleId: string; serviceChargeBp: number | null; serviceChargeMinor: number; totalMinor: number }>(`/api/v1/counter-sales/${encodeURIComponent(saleId)}/service-charge`, { on, ...keys }),
   /** Jira GRW-719 — a branch's areas and tables. 403 `tables_off` where the branch has Table orders off. */
   diningTables: (location: string) => get<{ areas: DiningArea[] }>(`/api/v1/tables?location=${encodeURIComponent(location)}`),
   /** Jira GRW-722 — a party to a free table; nothing goes to the kitchen again. */
@@ -1040,9 +1059,18 @@ export const api = {
   joinTable: (tableId: string, into: string) =>
     post<{ saleId: string; from: string; to: string; totalMinor: number }>(`/api/v1/tables/${encodeURIComponent(tableId)}/join`, { into }),
   /** Jira GRW-732 — guests sit at a free table before ordering (409 `table_taken` when somebody just did). */
-  seatTable: (tableId: string, guests: number | null) => post<{ areas: DiningArea[] }>(`/api/v1/tables/${encodeURIComponent(tableId)}/seat`, { guests }),
+  seatTable: (tableId: string, guests: number | null, keys?: TableKeys) => post<{ areas: DiningArea[] }>(`/api/v1/tables/${encodeURIComponent(tableId)}/seat`, { guests, ...keys }),
   /** Jira GRW-732 — Free again: the seated guests left before ordering. Nothing was a sale. */
-  freeTable: (tableId: string) => del<{ areas: DiningArea[] }>(`/api/v1/tables/${encodeURIComponent(tableId)}/seat`),
+  // A DELETE carries no body: its keys go in the address (no guest's data is in them).
+  freeTable: (tableId: string, keys?: TableKeys) =>
+    del<{ areas: DiningArea[] }>(`/api/v1/tables/${encodeURIComponent(tableId)}/seat${keys ? `?${new URLSearchParams({ actionId: keys.actionId, takenAt: keys.takenAt, ...(keys.tableBillId ? { tableBillId: keys.tableBillId } : {}) })}` : ''}`),
+  /** Jira GRW-807 (FR-3) — the room's open bills with their dishes, for every device to keep. No guest's phone or name. */
+  tableOpenBills: (location: string) => get<TableOpenBills>(`/api/v1/tables/open-bills?location=${encodeURIComponent(location)}`),
+  /** Jira GRW-807 (FR-4, FR-10) — this till runs the room with no internet, or gives it back. Never a waiter's. */
+  roomKeeper: (location: string, deviceKey: string, state: 'took' | 'seen' | 'gave_back') =>
+    post<{ letter: string; keeping: boolean; alsoKeeping: string[] }>('/api/v1/tables/room-keeper', { location, deviceKey, state }),
+  /** Jira GRW-807 (FR-6..FR-9) — one change the room keeper took with no internet, in its table's order. */
+  offlineTableAction: (body: unknown) => post<{ saleId?: string; replayed?: boolean; secondBill?: boolean; flags?: string[] }>('/api/v1/tables/offline-actions', body),
   addDiningArea: (location: string, name: string) => post<{ id: string; areas: DiningArea[] }>('/api/v1/tables/areas', { location, name }),
   renameDiningArea: (areaId: string, name: string) => patch<{ areas: DiningArea[] }>(`/api/v1/tables/areas/${areaId}`, { name }),
   removeDiningArea: (areaId: string) => del<{ areas: DiningArea[] }>(`/api/v1/tables/areas/${areaId}`),
@@ -1380,7 +1408,7 @@ export const api = {
   order: (id: string) => get<OrderDetail>(`/api/v1/orders/${encodeURIComponent(id)}`),
   /** Jira GRW-721 — take dishes off a table's unpaid bill: owner or manager, with a reason; the kitchen gets a cancel slip. */
   // Jira GRW-737 — `cooked`: asked only when the server answers `cooked_unknown` (a dish the kitchen was sent and never ticked Done).
-  cancelBillItems: (saleId: string, lineIds: string[], reason: string, cooked?: boolean, some?: { qty: number; seenQty: number }) =>
+  cancelBillItems: (saleId: string, lineIds: string[], reason: string, cooked?: boolean, some?: { qty: number; seenQty: number }, keys?: TableKeys) =>
     // Jira GRW-733 — `cancelSlips`: one per station a dish taken off went to (BR-03); `cancelSlip` is the first.
     // Jira GRW-747 — `some`: only this many of the ONE line come off, the line's qty as the screen saw it (a stale one is refused).
     post<{ saleId: string; totalMinor: number; cancelSlip: KitchenTicketDto | null; cancelSlips?: KitchenTicketDto[] }>(`/api/v1/counter-sales/${encodeURIComponent(saleId)}/cancel-items`, {
@@ -1388,6 +1416,7 @@ export const api = {
       reason,
       ...(cooked === undefined ? {} : { cooked }),
       ...(some ? { qty: some.qty, seenQty: some.seenQty } : {}),
+      ...keys,
     }),
   /** Jira GRW-720 — Dine-in to Takeaway or back after the order was taken: owner or manager, until the bill prints. */
   changeOrderType: (saleId: string, orderType: 'dine_in' | 'takeaway') =>
@@ -2150,8 +2179,11 @@ export const api = {
       orderType?: 'dine_in' | 'takeaway';
       /** Jira GRW-721 — the table: a new bill on a free table, or a round onto its open one. */
       tableId?: string;
-      /** QA 2026-11-16 — the bill a round is for; refused if the table no longer has it. */
+      /** QA 2026-11-16 — the bill a round is for; refused if the table no longer has it. Jira GRW-807 (FR-2) — a new bill's own id. */
       tableBillId?: string;
+      /** Jira GRW-807 (FR-1) — the round's own action id and when it was taken: sent again, it is one round. */
+      actionId?: string;
+      takenAt?: string;
       /** Jira GRW-732 — the till opened this table as Seated; an order at a table seated since it looked is refused. */
       tableSeated?: boolean;
       guests?: number;
@@ -2322,14 +2354,15 @@ export const api = {
    * Owner, 9 Nov 2026 — cancel an order still waiting in the Queue for payment. It stays in Orders as Cancelled, and
    * where the business counts stock its units go back on the shelf. A paid order is refused (409): that is a return.
    */
-  cancelPendingCounterSale: (saleId: string, cooked?: boolean) =>
+  cancelPendingCounterSale: (saleId: string, cooked?: boolean, keys?: TableKeys) =>
     post<{ saleId: string; status: string; totalMinor: number; kot?: KitchenTicketDto; kots?: KitchenTicketDto[] }>('/api/v1/counter-sales', {
       cancelSaleId: saleId,
       ...(cooked === undefined ? {} : { cooked }),
+      ...keys,
     }),
   /** Owner, 9 Nov 2026 — add more to an order still waiting for payment; it keeps its token and is paid for once. */
-  addToPendingCounterSale: (saleId: string, products: Array<{ productId: string; variantId?: string; qty: number; paidMinor: number; sellExpired?: true }>) =>
-    post<{ saleId: string; status: string; totalMinor: number; kot?: KitchenTicketDto; kots?: KitchenTicketDto[] }>('/api/v1/counter-sales', { addToSaleId: saleId, products }),
+  addToPendingCounterSale: (saleId: string, products: Array<{ productId: string; variantId?: string; qty: number; paidMinor: number; sellExpired?: true }>, keys?: TableKeys) =>
+    post<{ saleId: string; status: string; totalMinor: number; kot?: KitchenTicketDto; kots?: KitchenTicketDto[] }>('/api/v1/counter-sales', { addToSaleId: saleId, products, ...keys }),
   /** Jira GRW-713 — every KOT an order has had, oldest first, to print one again. */
   saleKots: (saleId: string) => get<OrderKitchenTickets>(`/api/v1/counter-sales/${encodeURIComponent(saleId)}/kots`),
   /** Jira GRW-713 — an issued document's own figures, laid out by the till for a thermal roll. */

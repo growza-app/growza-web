@@ -67,11 +67,12 @@ describe('a table’s bill on the till', () => {
   });
 
   it('a table with nothing left closes without a bill', () => {
-    expect(sheet).toContain('api.cancelPendingCounterSale(saleId)');
+    expect(sheet).toContain('api.cancelPendingCounterSale(saleId, undefined, keys)');
   });
 
   it('the till sends a table’s order with the table, and says “Send to kitchen”', () => {
-    expect(flow).toContain('? { tableId: atTable.id, ...(atTable.billId ? { tableBillId: atTable.billId } : {}), ...(atTable.seated ? { tableSeated: true } : {}), ...(guests ? { guests } : {}) }');
+    // Jira GRW-807 (FR-1, FR-2) — with the round's action id and the bill's id, made here for a new bill.
+    expect(flow).toContain('tableId: atTable.id,'); expect(flow).toContain('tableBillId: atTable.billId ?? attemptKey,'); expect(flow).toContain('...(atTable.seated ? { tableSeated: true } : {}),');
     expect(flow).toContain("atTable ? tTables('sendToKitchen') : t(qk('desk.keepPendingInQueue'))");
   });
 
@@ -142,12 +143,12 @@ const tablesForm = readFileSync(join(__dirname, '../settings/tables/TablesForm.t
 describe('Jira GRW-724 — a service charge the guest can say no to', () => {
   it('BR-01 — never on a bill by itself: an Add button, shown only where the branch offers it, and never to a waiter', () => {
     expect(sheet).toContain(') : offerBp !== null && !waiter && live.length > 0 ? (');
-    expect(sheet).toContain("api.setBillServiceCharge(saleId, true)");
+    expect(sheet).toContain("api.setBillServiceCharge(saleId, true, keys)");
   });
 
   it('BR-02 — its own named line, removable by anyone at the till (the guest’s right)', () => {
     expect(sheet).toContain('{charge ? (');
-    expect(sheet).toContain("api.setBillServiceCharge(saleId, false)");
+    expect(sheet).toContain("api.setBillServiceCharge(saleId, false, keys)");
     // Not a dish: it is never offered "Take off", and it is never a dish to bring back.
     // QA of GRW-741 — and the GST added on top (`tax`) is no dish either.
     expect(sheet).toContain("const dishes = (order?.lines ?? []).filter((l) => l.kind !== 'service_charge' && l.kind !== 'tax');");

@@ -6513,7 +6513,49 @@
       "other": "Something else"
     },
     "whyOffOther": "Say why",
-    "takeOffPick": "Choose {name} to take off"
+    "takeOffPick": "Choose {name} to take off",
+    "room": {
+      "ask": "No internet. Run the tables from this till? Other phones will only look.",
+      "take": "Run tables here",
+      "notHere": "Not on this till",
+      "lookOnly": "Tables are run from the counter until the internet is back.",
+      "keeping": "No internet. This till runs the tables. {n, plural, =0 {Nothing to send yet.} one {# table to send.} other {# tables to send.}}",
+      "sending": "Internet back. Sending {n, plural, one {# table} other {# tables}}…",
+      "stopped": "{n, plural, one {# table} other {# tables}} could not be sent. The owner sees {n, plural, one {it} other {them}} in Needs checking.",
+      "toSendAria": "changes still to send",
+      "noInternet": "No internet",
+      "close": "Close",
+      "notKept": "This change could not be kept on this till. Try again.",
+      "takeOrder": "Take order",
+      "freeAgain": "Free again",
+      "guestsLeft": "Guests left before ordering",
+      "freedOk": "{table} is free.",
+      "dish": "Dish",
+      "takeOff": "Take off",
+      "whyOff": "Why is it coming off?",
+      "cookedAsk": "Was it already cooked?",
+      "yes": "Yes",
+      "no": "No",
+      "takeOffNow": "Take it off",
+      "scOn": "Add {rate}% service charge",
+      "scOff": "Remove service charge",
+      "total": "Total",
+      "addDishes": "Add dishes",
+      "printBill": "Print bill",
+      "pay": {
+        "cash": "Paid cash",
+        "upi": "Paid UPI",
+        "card": "Paid card"
+      },
+      "paidOk": "{table} paid {amount}. It is sent when the internet is back.",
+      "whyFree": "Why free it with dishes on the bill?",
+      "freeNow": "Free the table",
+      "freeWithDishes": "Free table with dishes on it",
+      "printToken": "Token {token}",
+      "gstFollows": "GST bill number follows",
+      "updated": "UPDATED",
+      "sentOffline": "{table}: order kept on this till. It is sent when the internet is back."
+    }
   },
   "pos": {
     "kitchenScreen": "Kitchen",
@@ -9501,7 +9543,11 @@
       "booking_prepaid_cancelled": "{gone} was paid for on this bill ({paid}), and its booking was {goneAs, select, no_show {marked no-show} other {cancelled}} since. Refund it, or keep it as an advance.",
       "prepaid_over": "{overPaid} more was paid for {overService} here than it costs now. Refund it, or keep it as an advance.",
       "booking_credited": "Credited to {creditedTo}; the booking was with {creditedFrom}.",
-      "prepaid_short": "{shortService} was paid {shortPaid} here, less than it was booked at. The rest, {shortLeft}, is taken on its day."
+      "prepaid_short": "{shortService} was paid {shortPaid} here, less than it was booked at. The rest, {shortLeft}, is taken on its day.",
+      "both_changed": "{table} was changed on two devices. Check this bill.",
+      "second_bill": "Dishes for {table} came after its bill was paid, or were not on the bill the guest paid. They are on this second bill.",
+      "taken_off_after_paid": "{name} ×{qty} was taken off after the guest paid ({reason}). The money was not changed.",
+      "paid_twice_table": "{table}’s bill was already paid on another device. This payment of {again} is kept on this second bill. Refund it, or keep it."
     },
     "way": {
       "cash": "cash",

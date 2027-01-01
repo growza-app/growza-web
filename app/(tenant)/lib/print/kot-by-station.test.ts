@@ -124,7 +124,8 @@ describe('AC-02 — a station printer is not reachable', () => {
     expect(en.print.printAgain).toBe('Print again');
     expect(hi.print.stationFailed).toContain('{station}');
     // A table's order goes back to the room: the line is said there, over the map.
-    expect(payFlow).toContain('<PrintStatusLine printer={printer} />\n        <TableMap');
+    // Jira GRW-807 — with who runs the room between them, when the internet is down.
+    expect(payFlow).toContain('<PrintStatusLine printer={printer} />\n        <RoomKeeperBar branch={location} room={room} />\n        <TableMap');
   });
 });
 

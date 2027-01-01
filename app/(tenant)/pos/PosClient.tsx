@@ -43,7 +43,7 @@ import { thankYouFrom } from '../lib/social-links';
 import { ANSWER_LIMIT_MS } from '../lib/answer-limit';
 import { billGoesByNumber, billNumberWithin, tokenOnBill } from '../lib/bill-number';
 import { useOnline } from '../lib/offline-till';
-import { billChanged, refusedForNow, settleOnce, whyNotSettled } from '../lib/sent-again';
+import { billChanged, refusedForNow, settleOnce, tableOnce, whyNotSettled } from '../lib/sent-again';
 import { useNewVisitCopy } from '../lib/use-copy';
 import { useRewardQuote } from '../lib/use-reward-quote';
 import { useBillOffers } from '../lib/use-bill-offers';
@@ -1136,7 +1136,7 @@ export function PosClient({
         setCancelError(tTables('cookedNeeded'));
         return;
       }
-      const res = await api.cancelPendingCounterSale(tk.id, cancelAskCooked ? cancelCooked : undefined);
+      const res = await tableOnce(`close:${tk.id}`, tk.id, (keys) => api.cancelPendingCounterSale(tk.id, cancelAskCooked ? cancelCooked : undefined, keys));
       // Jira GRW-713 — the kitchen is told to stop: printed now where this till prints by itself, a tap away otherwise.
       // Jira GRW-733 — one cancel slip per station that had the order.
       const cancelled = slipsOf(res);
@@ -2103,7 +2103,8 @@ export function PosClient({
             addingTo={{
               tokenLabel: addingToToken.tokenLabel,
               onAdd: async (products) => {
-                const res = await api.addToPendingCounterSale(addingToToken.id, products);
+                // Jira GRW-807 (FR-1, AC-5) — "Add items" tapped again after a lost answer adds the dishes once.
+                const res = await tableOnce(`add:${addingToToken.id}:${JSON.stringify(products)}`, addingToToken.id, (keys) => api.addToPendingCounterSale(addingToToken.id, products, keys));
                 const tk = addingToToken;
                 // Jira GRW-713 — a KOT for what was just added, and nothing the kitchen already has.
                 // Jira GRW-733 — one slip per station the new dishes go to.

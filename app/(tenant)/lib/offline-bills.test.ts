@@ -556,8 +556,9 @@ it('no other file opens the store of bills, and none writes bills to localStorag
   const files = (text: string) => execSync(`grep -rlE "${text}" . --include=*.ts --include=*.tsx --exclude=*.test.ts --exclude-dir=test-support || true`, { cwd: app, encoding: 'utf8' }).trim().split('\n');
   // Jira GRW-800 — and the till's copy of products, in a database of its own, with no bill in it.
   // Jira GRW-803 — and the till's people (keys, PIN checks, the seal key), in one more of its own: it changes bills only through `rewriteBills`.
-  expect(files('indexedDB').sort()).toEqual(['./(tenant)/lib/offline-bills.ts', './(tenant)/lib/till-copy.ts', './(tenant)/lib/till-people.ts']);
-  expect(files('indexedDB\\.open\\(DB, VERSION\\)').sort()).toEqual(['./(tenant)/lib/till-copy.ts', './(tenant)/lib/till-people.ts']);
+  // Jira GRW-807 — and the room the till runs with no internet (the tables' copy and their changes), in one more of its own, with no bill in it.
+  expect(files('indexedDB').sort()).toEqual(['./(tenant)/lib/offline-bills.ts', './(tenant)/lib/room-store.ts', './(tenant)/lib/till-copy.ts', './(tenant)/lib/till-people.ts']);
+  expect(files('indexedDB\\.open\\(DB, VERSION\\)').sort()).toEqual(['./(tenant)/lib/room-store.ts', './(tenant)/lib/till-copy.ts', './(tenant)/lib/till-people.ts']);
   expect(files('growza\\.till\\.offline')).toEqual(['./(tenant)/lib/offline-bills.ts']);
 });
 
