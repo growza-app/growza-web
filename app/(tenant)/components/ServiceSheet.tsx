@@ -183,14 +183,43 @@ export function ServiceSheet({
     () => (productMode ? extraSuggestions(shownProducts, remote, term, (id) => productById.get(id)) : []),
     [productMode, shownProducts, remote, term, productById],
   );
+  /*
+   * Jira GRW-805 (round 4, Q1) — a salon's desk types "Shampoo" in the services' search: the products that match are listed under the
+   * services, so a product is found where it was looked for. "No service matches that." only when nothing at all does.
+   */
+  const productsToo = useMemo(() => {
+    const q = term.trim();
+    return !productMode && !packageMode && !productsOnly && q && onPickProduct ? matchItems(productPool.map(productMatchable), q) : [];
+  }, [productMode, packageMode, productsOnly, term, onPickProduct, productPool]);
   const alsoTryServices = useMemo(
     () => (!productMode && !packageMode ? extraSuggestions(shown, remote, term, (id) => serviceById.get(id)) : []),
     [productMode, packageMode, shown, remote, term, serviceById],
   );
 
+  const productRow = (p: Product) => {
+    const n = productCounts?.get(p.id) ?? 0;
+    return (
+      <li key={p.id}>
+        <button type="button" className={`pf-client-match pf-menu-row ${n > 0 ? 'pf-menu-row-on' : ''}`} onClick={() => onPickProduct?.(p)}>
+          <ProductPhoto className="pf-menu-photo" product={p} />
+          <span className="pf-client-match-name">{p.name}</span>
+          <span className="pf-client-match-sub">
+            {formatMoney(p.priceMinor)}
+            {counted ? <> · {p.stock <= 0 ? t('outOfStock') : t('left', { n: leftToSell(p) })}</> : null}
+          </span>
+          {n > 0 ? (
+            <span className="pf-menu-count" aria-label={t('onBill', { count: n })}>
+              {n}
+            </span>
+          ) : null}
+        </button>
+      </li>
+    );
+  };
   // A tap on the dimmed area closes it, as every other sheet in the app does (`sheet-backdrop`).
-  const sheetTitle = productsOnly ? t(counted ? 'desk.products' : 'desk.menu') : t('allServices', { count: services.length });
-  const searchLabel = productsOnly
+  // Round 6 of GRW-805 — with the Products chip on, the sheet says products, not "All 52 services".
+  const sheetTitle = productsOnly || productMode ? t(counted ? 'desk.products' : 'desk.menu') : t('allServices', { count: services.length });
+  const searchLabel = productsOnly || productMode
     ? t(counted ? 'desk.searchProducts' : 'desk.searchDishes', { count: shelf.length })
     : t('searchServices');
   // A tap beside the card closes it and presses nothing underneath (owner, 2026-10-28).
@@ -257,7 +286,8 @@ export function ServiceSheet({
         */}
         {!productsOnly && (kinds.length > 1 || offers.length > 0 || shelf.length > 0 || initialKind === 'products') ? (
           <div className="pf-chips pf-menu-kinds" role="group" aria-label={nv.serviceKinds}>
-            {['', ...kinds, ...(offers.length > 0 ? [PACKAGES] : []), ...(shelf.length > 0 || initialKind === 'products' ? [PRODUCTS] : [])].map((k) => (
+            {/* Round 4 (Q1) — Products next to All: at 344px the chips after the kinds of service were off the edge, and nobody found it. */}
+            {['', ...(shelf.length > 0 || initialKind === 'products' ? [PRODUCTS] : []), ...kinds, ...(offers.length > 0 ? [PACKAGES] : [])].map((k) => (
               <button key={k || 'all'} type="button" className={`pf-chip ${kind === k ? 'pf-chip-on' : ''}`} aria-pressed={kind === k} onClick={() => setKind(k)}>
                 {k === PACKAGES ? nv.packagesChip : k === PRODUCTS ? t('productsChip') : k || nv.allServices}
               </button>
@@ -295,26 +325,7 @@ export function ServiceSheet({
             /* A product reads like a service: its picture, its name, its price, and how many are left — the count
                only where there is one, so a kitchen's dish reads as its name and its price. */
             <ul className="pf-client-matches pf-menu-list">
-              {shownProducts.map((p) => {
-                const n = productCounts?.get(p.id) ?? 0;
-                return (
-                  <li key={p.id}>
-                    <button type="button" className={`pf-client-match pf-menu-row ${n > 0 ? 'pf-menu-row-on' : ''}`} onClick={() => onPickProduct?.(p)}>
-                      <ProductPhoto className="pf-menu-photo" product={p} />
-                      <span className="pf-client-match-name">{p.name}</span>
-                      <span className="pf-client-match-sub">
-                        {formatMoney(p.priceMinor)}
-                        {counted ? <> · {p.stock <= 0 ? t('outOfStock') : t('left', { n: leftToSell(p) })}</> : null}
-                      </span>
-                      {n > 0 ? (
-                        <span className="pf-menu-count" aria-label={t('onBill', { count: n })}>
-                          {n}
-                        </span>
-                      ) : null}
-                    </button>
-                  </li>
-                );
-              })}
+              {shownProducts.map(productRow)}
             </ul>
           )
         ) : packageMode ? (
@@ -339,9 +350,11 @@ export function ServiceSheet({
               );
             })}
           </ul>
-        ) : shown.length === 0 ? (
+        ) : shown.length === 0 && productsToo.length === 0 ? (
           <p className="pf-client-note">{nv.noServiceMatch}</p>
         ) : (
+          <>
+          {shown.length > 0 ? (
           <ul className="pf-client-matches pf-menu-list">
             {shown.map((s) => {
               const n = counts.get(s.id) ?? 0;
@@ -361,6 +374,16 @@ export function ServiceSheet({
               );
             })}
           </ul>
+          ) : null}
+          {productsToo.length > 0 ? (
+            <>
+              <p className="pf-menu-also">{t('productsChip')}</p>
+              <ul className="pf-client-matches pf-menu-list" aria-label={t('productsChip')}>
+                {productsToo.map(productRow)}
+              </ul>
+            </>
+          ) : null}
+          </>
         )}
       </div>
       {viewing ? <PackageSheet offer={viewing} services={services} countOf={packageCountOf} onPick={(o) => onPickPackage?.(o)} onLess={onLessPackage} onClose={() => setViewing(null)} /> : null}

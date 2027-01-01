@@ -13,7 +13,8 @@ describe('release review, 2026-10-16 — the till', () => {
     expect(client).toMatch(/const billKey = billKeyOf\(searchParams\);/);
     // Not the resolved token: paying refreshes the route, the token is gone, and a key built from it remounts the Paid screen away.
     expect(client).not.toMatch(/const billKey = token\?\./);
-    expect((client.match(/<PayFlow key=\{billKey\}/g) ?? []).length).toBe(2);
+    // Round 4 of GRW-805 (Q1) — a third: the till opened for products between 861 and 1100px.
+    expect((client.match(/<PayFlow key=\{billKey\}/g) ?? []).length).toBe(3);
   });
   it('Next customer drops the paid bill\'s address even though the refresh already cleared the token', () => {
     const next = flow.slice(flow.indexOf('const nextCustomer = () => {'), flow.indexOf('A sale needs somebody'));

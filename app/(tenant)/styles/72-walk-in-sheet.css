@@ -2606,3 +2606,22 @@ input.wi-search-input-plain {
   color: var(--amber);
   font-size: 0.9375rem;
 }
+
+/* Jira GRW-805 (round 4, Q1) — "Add products to this bill": the way from this form to the till that takes them. A 44px target. */
+.wi-products-route {
+  margin: var(--sp-2) 0 0;
+}
+
+.wi-products-route a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 600;
+  color: var(--accent-deep);
+}
+
+/* Round 4 (Q9) — the menu's ‹ › drawn at 44px on this page, not 32px with an invisible ring. */
+.wi-service-pager .pagination-btn {
+  min-width: 2.75rem;
+  height: 2.75rem;
+}

@@ -22,6 +22,19 @@ export interface TillPack {
   money?: TillMoneyRules;
   /** Jira GRW-802 (FR-1) — what heads the receipt printed with no internet. Sent whole each time. Absent: a server from before 802. */
   paper?: ReceiptHead;
+  /** Jira GRW-805 (FR-1) — a business that sells services: the branch's services, packages and staff. Absent: as they were, or none. */
+  salon?: TillSalon;
+}
+
+/**
+ * Jira GRW-805 (FR-1) — what a salon's till bills a walk-in's services with when there is no internet. No customer, no booking (D3): the
+ * diary is not on the device, so the till cannot say who is free.
+ */
+export interface TillSalon {
+  services: Array<{ id: string; name: string; categoryName: string | null; durationMin: number; priceMinor: string | null; imageUrl: string | null; catalogKey: string | null; locationId: string }>;
+  packages: Array<{ id: string; title: string; serviceIds: string[]; comboPriceMinor: string; visibleWeekdays: number[] | null; visibleFrom: string | null; visibleUntil: string | null }>;
+  /** Hours: 0 = Sunday, the branch's wall time. */
+  staff: Array<{ id: string; displayName: string; title: string | null; photoUrl: string | null; sortOrder: number | null; hours: Array<{ weekday: number; start: string; end: string }> }>;
 }
 
 /**

@@ -292,6 +292,9 @@ export interface SignedContent {
   paymentMode?: string | null;
   payments?: ReadonlyArray<{ mode: string; amountMinor: number }> | null;
   products?: ReadonlyArray<{ productId: string; variantId?: string | null; qty: number; paidMinor: number }> | null;
+  /** Jira GRW-805 — a salon's bill: its services in order and who did them. Left out with none, so a shop's text is as before. */
+  services?: ReadonlyArray<{ serviceId: string; paidAmountMinor: number; offerId?: string | null }> | null;
+  schedulableId?: string | null;
 }
 /** SHA-256, hex, of the content written field by field in this order; ids in lower case. */
 export async function contentHash(c: SignedContent): Promise<string> {
@@ -301,6 +304,12 @@ export async function contentHash(c: SignedContent): Promise<string> {
     paymentMode: c.paymentMode ?? null,
     payments: (c.payments ?? []).map((p) => ({ mode: p.mode, amountMinor: p.amountMinor })),
     products: (c.products ?? []).map((p) => ({ productId: p.productId.toLowerCase(), variantId: p.variantId ? p.variantId.toLowerCase() : null, qty: p.qty, paidMinor: p.paidMinor })),
+    ...(c.services?.length
+      ? {
+          services: c.services.map((x) => ({ serviceId: x.serviceId.toLowerCase(), paidAmountMinor: x.paidAmountMinor, offerId: x.offerId ? x.offerId.toLowerCase() : null })),
+          schedulableId: c.schedulableId ? c.schedulableId.toLowerCase() : null,
+        }
+      : {}),
   });
   return sha256Hex(canonical);
 }

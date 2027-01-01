@@ -202,6 +202,7 @@ export function BookingsList({
   const now = useMemo(() => new Date(nowISO), [nowISO]);
   const t = useTranslations('bookings');
   const ts = useTranslations('status');
+  const tsh = useTranslations('chrome.sheet');
   const te = useTranslations('errors');
   const [page, setPage] = useState(1);
   const [view, setView] = useState<'table' | 'timeline' | 'list'>('timeline');
@@ -821,6 +822,8 @@ export function BookingsList({
           <div className="bk-card-services">{summarizeServices(b.serviceNames, locale)}</div>
           {b.movedTo ? <div className="bk-card-moved">{movedLine(b.movedTo, b.startAt)}</div> : null}
           {b.alsoBooked ? <div className="bk-card-also">{alsoLine(b.alsoBooked)}</div> : null}
+          {/* Jira GRW-805 (round 4, Q3 — FR-5) — saved over another visit on the same chair: both show, this one says so. */}
+          {b.overlaps ? <div className="bk-card-also bk-overlaps">{tsh('overlapsAnother')}</div> : null}
           {b.customerPhone ? (
             <div className="bk-card-phone">
               <IconPhone />
@@ -1380,6 +1383,7 @@ export function BookingsList({
                         <span>{formatDuration(b.totalMin, locale)}</span>
                         {b.movedTo ? <div className="bk-card-moved">{movedLine(b.movedTo, b.startAt)}</div> : null}
                         {b.alsoBooked ? <div className="bk-card-also">{alsoLine(b.alsoBooked)}</div> : null}
+                        {b.overlaps ? <div className="bk-card-also bk-overlaps">{tsh('overlapsAnother')}</div> : null}
                       </td>
                       <td className="hm-v3-td-staff">
                         <div className="hm-v3-staff-cell">{staffName}</div>

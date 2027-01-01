@@ -117,7 +117,8 @@ describe('a size sold out or retired meanwhile (AC-02)', () => {
   });
 
   it('a refusal on products reads the shelf again, so the sizes shown are the ones there', () => {
-    expect(payFlow).toMatch(/e\.field === 'products'\) void api\.products\(location\)\.then\(setProducts\)/);
+    // GRW-805 round 11 — put only while the till is still at that branch.
+    expect(payFlow).toMatch(/e\.field === 'products'\) void api\.products\(location\)\.then\(productsFor\(location\)\)/);
   });
 });
 

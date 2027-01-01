@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { largeAmountCeiling, MONEY_RULES_VERSION } from '../../lib/money';
 import { api, ApiError, formatMoney } from '../../lib/api';
-import { fixVisitHref, nextCustomerHref } from '../../lib/pay-token';
+import { carryLeftHref, fixVisitHref, nextCustomerHref } from '../../lib/pay-token';
 import type { AddonGroup, Appointment, Offer, PaymentMode, Product, ProductCategory, Provider, Service, TillSize } from '../../lib/api-types';
 import type { QueueEntry } from '../../lib/home-types';
 import { receiptRows, splitSized, type ReceiptRow } from '../../lib/receipt-text';
@@ -72,6 +72,8 @@ import { AppOrderNoSheet } from './AppOrderNoSheet';
 import { queueScan, takeScans } from '../../lib/scan-queue';
 import { countsReadAt, draftKeyOf, freshHeld, HELD_BILLS_MAX, heldBillsKey, heldStamp, loadHeldBills, saveHeldBills } from '../../lib/held-bills';
 import { BUZZ, buzz, remember, remembered, setSoundOn, SOUND_EVENT, SOUND_KEY } from '../../lib/pay-feedback';
+import { dropCarry, takeCarry } from '../../lib/till-carry';
+import { whileStillAt } from '../../lib/branch-answer';
 import { nextSeedN, seedAfterScans, type SearchSeed } from './scan-seed';
 import { PaymentDone } from '../../components/PaymentDone';
 import { PrintStatusLine, TillPrintActions, useTicketPrinter } from '../../components/TicketPrinter';
@@ -131,7 +133,8 @@ const inWholeView = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: 'n
  * that led here is: whether the bill may be saved already is judged by that (`lostAfter`).
  */
 class BillNotKept extends TypeError {
-  constructor(readonly words: 'writeFailed' | 'keepFailed' | 'pricesOver' | 'rulesMissing', readonly days = 0) {
+  /** Jira GRW-805 — `nameMissing`: a salon's bill of services names the guest (FR-8). */
+  constructor(readonly words: 'writeFailed' | 'keepFailed' | 'pricesOver' | 'rulesMissing' | 'nameMissing' | 'visitOffers', readonly days = 0) {
     super(words);
   }
 }
@@ -226,6 +229,8 @@ export function PayFlow({
   backTo,
   wide = false,
   initialTab,
+  carry: carryAsked = false,
+  carryAt = null,
   productsOnly = false,
   heading,
   nextTokenNo,
@@ -266,6 +271,10 @@ export function PayFlow({
   wide?: boolean;
   /** Open directly on the Products tab (desk) or Products sheet chip (phone), e.g. from Home's Sell product button. */
   initialTab?: 'products';
+  /** GRW-805 round 7 (C4) — opened by the one-page form's "Add products to this bill" (`carry=1`): its bill is in `till-carry.ts`. */
+  carry?: boolean;
+  /** Round 8 — the form's branch, from the link's `location=`: the till opens there for the carry. */
+  carryAt?: string | null;
   /** Retail / Sell product page (`/products/sell`): client + product categories on the left, product shelf in the middle, bill + payment on the right. */
   productsOnly?: boolean;
   /**
@@ -391,6 +400,8 @@ export function PayFlow({
   // The person paying, in the vertical's own word — Guest at a restaurant, Customer at a shop.
   const clientNoun = pickNoun(locale, useLabel('customer', 'Client'), tNouns('customer'));
   const productsNoun = useLabel('products', 'Products');
+  // Round 4 (Q1) — the vertical's word in English, the language's own otherwise (`pickNoun`).
+  const productsWord = pickNoun(locale, productsNoun, tNouns('products'));
   // Restaurant QA 2026-10-24 — one of what the till sells, in the business's word: "Tap a dish", "Sell dish".
   const nouns = useNouns();
   const { guard, dialog } = useLargeAmountGuard();
@@ -403,7 +414,12 @@ export function PayFlow({
    * branch was missing from this chain when bookings started settling here (owner, 2026-10-10): a desk with
    * the header on MG Road, settling an Indiranagar booking, would have added extras from the wrong menu.
    */
-  const location = token?.locationId ?? visit?.appointment.locationId ?? branch.choice ?? branch.one ?? session?.branches?.[0]?.id ?? null;
+  /*
+   * GRW-805 round 9 (2) — the one-page form's branch, for its bill (`carry=1&location=`): this page's only, like a token's. The header's
+   * remembered branch is not changed (GRW-377: the form's branch is for this visit), so a link cannot move the dashboard.
+   */
+  const carryBranch = carryAsked && carryAt && session?.branches?.some((b) => b.id === carryAt) ? carryAt : null;
+  const location = token?.locationId ?? visit?.appointment.locationId ?? carryBranch ?? branch.choice ?? branch.one ?? session?.branches?.[0]?.id ?? null;
   // Jira GRW-720 — after `location`, which it reads (it sat above it once, and the till did not open: caught by the e2e run).
   const tablesHere = productsOnly && Boolean(session?.branches?.find((b) => b.id === location)?.tableOrders);
   /*
@@ -424,7 +440,8 @@ export function PayFlow({
   }, [branchKnown, typesHere, tablesHere, orderTab]);
   // Jira GRW-716 — this till's letter while online. What it kept offline is sent by the shell (Jira GRW-797).
   const tillBranches = useMemo(() => (session?.branches ?? []).map((b) => b.id), [session?.branches]);
-  useOfflineTill(productsOnly ? location : null, session?.branches?.find((b) => b.id === location)?.name ?? null);
+  // Jira GRW-805 — a salon's walk-in till keeps bills offline too: it has its letter as a shop's till does.
+  useOfflineTill(productsOnly || (!visit && !token) ? location : null, session?.branches?.find((b) => b.id === location)?.name ?? null);
   const branchName = (session?.branches?.length ?? 0) > 1 ? (session?.branches?.find((b) => b.id === location)?.name ?? null) : null;
   /*
    * The QR to hold up here, if the owner has uploaded one (owner, 2026-10-11).
@@ -452,7 +469,25 @@ export function PayFlow({
    */
   const [qrBroken, setQrBroken] = useState(false);
   const [step, setStep] = useState<'what' | 'how' | 'qr' | 'done'>('what');
-  const [services, setServices] = useState<Service[] | null>(productsOnly ? [] : null);
+  const [services, setServicesNow] = useState<Service[] | null>(productsOnly ? [] : null);
+  /**
+   * GRW-805 round 9 (1) — the branch the services on screen are the menu of. The list is not emptied when the branch changes, so the
+   * form's bill is read only against its own branch's menu, not the one before it (every line "not on this menu").
+   */
+  const [servicesAt, setServicesAt] = useState<string | null>(null);
+  /*
+   * GRW-805 round 11 — a shelf read again after a sale or a refusal is the branch's it was asked for. Answered after the till has moved
+   * (Next customer leaving the form's branch, a token from another branch), it is not put on the branch now on screen.
+   */
+  const locationNow = useRef(location);
+  useEffect(() => {
+    locationNow.current = location;
+  }, [location]);
+  const productsFor = (at: string | null) => whileStillAt<Product[]>(at, () => locationNow.current, setProducts);
+  const setServicesFor = (at: string | null, rows: Service[] | null) => {
+    setServicesNow(rows);
+    setServicesAt(at);
+  };
   const [ranked, setRanked] = useState<string[] | null>(null);
   const [providers, setProviders] = useState<Provider[]>([]);
   /** Whether the branch's people have come back yet — an empty list means nothing until they have. */
@@ -506,6 +541,13 @@ export function PayFlow({
   const [addonGroups, setAddonGroups] = useState<{ groups: AddonGroup[]; products: Record<string, string[]> } | null>(null);
   /** Jira GRW-800 — the products on screen are the ones this device keeps. */
   const [sellsFromCopy, setSellsFromCopy] = useState(false);
+  /**
+   * Jira GRW-805 — a salon's walk-in billed at the counter: with no internet, its services, packages and staff come from the copy too. Not a
+   * booking or a token being paid: those need the server.
+   */
+  const walkInTill = !productsOnly && !visit && !token;
+  /** Jira GRW-805 — no internet, and no services in this device's copy: the till was never opened online since it sold services. */
+  const [servicesMissing, setServicesMissing] = useState(false);
   const [productCategories, setProductCategories] = useState<ProductCategory[]>([]);
   const [productCategory, setProductCategory] = useState<string>(ALL_CATEGORIES);
   const [client, setClient] = useState<Client>({ kind: 'none' });
@@ -594,6 +636,8 @@ export function PayFlow({
     setWhoOpen('add');
   };
   const [menuOpen, setMenuOpen] = useState(initialTab === 'products' && !wide && !productsOnly);
+  /** Jira GRW-805 (round 4, Q1) — the menu opened from the Products row opens on the products. */
+  const [menuKind, setMenuKind] = useState<'products' | undefined>(initialTab);
   const [billOpen, setBillOpen] = useState(false);
   const [saving, setSaving] = useState<PaymentMode | null>(null);
   /*
@@ -656,6 +700,8 @@ export function PayFlow({
    * tile at 0 says "as of" and may still be sold after one question (FR-2), and a code it does not know may be a quick item (FR-5).
    */
   const offlineNow = productsOnly && counted && (sellsFromCopy || !online);
+  /** Jira GRW-805 — a salon's walk-in till with no internet: who is free is not known here. */
+  const diaryUnknown = walkInTill && (sellsFromCopy || !online);
   // "9:10 am"; with its day when that was not today ("29 Dec, 9:10 am").
   const asOfWords =
     stockAsOf === null
@@ -682,6 +728,12 @@ export function PayFlow({
   useEffect(() => {
     whoChips.current?.querySelector('.pf-chip-on')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
   }, [client]);
+
+  // Round 4 of GRW-805 — the lit stylist stays in view too: a remembered one may sit past the edge of the row at 344px.
+  const stylistChips = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    stylistChips.current?.querySelector('.pf-chip-on')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
+  }, [stylistId, providersKnown]);
 
   // Refresh shelf stock counts in place when a return or exchange is recorded in the POS sheet above this till.
   useEffect(() => {
@@ -711,12 +763,40 @@ export function PayFlow({
      * new. The server's answer, whenever it comes, takes its place.
      */
     let arrived = false;
+    /*
+     * Jira GRW-805 (FR-1) — a salon's walk-in: the services, packages and staff of the copy. No diary is on the device (D3), so nobody is
+     * shown as free or busy. A copy with none: the till says to open it once online.
+     */
+    // Review of GRW-805 (CR7) — each from the server by itself: staff that came never stops the copy's services standing in for ones that did not.
+    let servicesArrived = false;
+    let staffArrived = false;
+    // Review round 2 (R2) — the copy's staff alone: the staff request can fail while the services came.
+    const staffFromCopy = (copy: NonNullable<Awaited<ReturnType<typeof copyForTill>>>) => {
+      if (!walkInTill || gone || staffArrived) return;
+      const salon = copy.salon;
+      setProviders(salon ? salon.staff.map((p) => ({ id: p.id, displayName: p.displayName, photoUrl: p.photoUrl, locationId: location ?? undefined, title: p.title, sortOrder: p.sortOrder })) : []);
+      setProvidersKnown(true);
+    };
+    const salonFromCopy = (copy: NonNullable<Awaited<ReturnType<typeof copyForTill>>>) => {
+      if (!walkInTill || gone) return;
+      const salon = copy.salon;
+      if (!servicesArrived) {
+        setServicesMissing(!salon);
+        setServicesFor(location, salon ? salon.services.map((x) => ({ ...x, bufferBeforeMin: 0, bufferAfterMin: 0, currency: 'INR' })) : []);
+        if (salon && wide) {
+          setOffers(salon.packages.map((o) => ({ ...o, locationId: location ?? undefined, description: null, active: true, sortOrder: null, updatedAt: '', bookingsCount: 0, revenueMinor: '0' })));
+        }
+      }
+      staffFromCopy(copy);
+    };
     const fromCopy = async (): Promise<boolean> => {
-      const copy = productsOnly && location ? await copyForTill(location) : null;
-      if (!copy || gone || arrived) return Boolean(copy);
+      const copy = (productsOnly || walkInTill) && location ? await copyForTill(location) : null;
+      if (!copy || gone) return Boolean(copy);
+      salonFromCopy(copy);
+      if (arrived) return true;
       setProducts(copy.products);
       setStockAsOf(copy.at);
-      setProductCategories(copy.categories);
+      if (productsOnly) setProductCategories(copy.categories);
       if (addonsOn) setAddonGroups(copy.addons);
       setProductsLoaded(true);
       setSellsFromCopy(true);
@@ -759,7 +839,7 @@ export function PayFlow({
       setProductCategories([]);
     }
     if (productsOnly) {
-      setServices([]);
+      setServicesFor(location, []);
       setProvidersKnown(true);
       return () => {
         gone = true;
@@ -769,10 +849,20 @@ export function PayFlow({
     void api
       .services(location ?? undefined)
       .then((rows) => {
-        if (!gone) setServices(rows);
+        servicesArrived = true;
+        if (!gone) {
+          setServicesFor(location, rows);
+          setServicesMissing(false);
+        }
       })
-      .catch(() => {
-        if (!gone) setServices([]);
+      .catch(async (e: unknown) => {
+        // Jira GRW-805 — no internet: the copy's services, or the words that say how to get them.
+        if (walkInTill && neverArrived(e)) {
+          const copy = location ? await copyForTill(location) : null;
+          if (copy) return salonFromCopy(copy);
+          if (!gone) setServicesMissing(true);
+        }
+        if (!gone) setServicesFor(location, []);
       });
     if (wide) {
       void api
@@ -798,19 +888,23 @@ export function PayFlow({
       .providers({ location })
       .then((rows) => {
         if (gone) return;
+        staffArrived = true;
         setProviders(rows);
         setProvidersKnown(true);
       })
       // A failed read leaves no chips on screen, so there is no stylist to hold either: the reconcile below
       // needs to run for that case too, or the screen keeps one it is not showing.
-      .catch(() => {
+      .catch(async (e: unknown) => {
+        // Review round 2 (R2) — no internet: the copy's staff, whatever the other requests did.
+        const copy = walkInTill && neverArrived(e) && location ? await copyForTill(location) : null;
+        if (copy) return staffFromCopy(copy);
         if (!gone) setProvidersKnown(true);
       });
     return () => {
       gone = true;
       clearTimeout(slow);
     };
-  }, [location, token, wide, visit, productsOnly, addonsOn]);
+  }, [location, token, wide, visit, productsOnly, addonsOn, walkInTill]);
 
   // Jira GRW-800 (FR-9) — sold from the copy, the till asks again: the internet is back, and it is the normal till, its bill as it was.
   useEffect(() => {
@@ -818,14 +912,25 @@ export function PayFlow({
     if (!sellsFromCopy || !location) return;
     let gone = false;
     const again = () => {
-      void Promise.all([api.products(location), api.productCategories(location), addonsOn ? api.addonGroups() : null])
+      // Jira GRW-805 — and a salon's services and staff: the diary's, once the server answers.
+      if (walkInTill) {
+        void Promise.all([api.services(location), api.providers({ location })])
+          .then(([rows, people]) => {
+            if (gone) return;
+            setServicesFor(location, rows);
+            setProviders(people);
+            setServicesMissing(false);
+          })
+          .catch(() => undefined);
+      }
+      void Promise.all([api.products(location), productsOnly ? api.productCategories(location) : Promise.resolve(null), addonsOn ? api.addonGroups() : null])
         .then(async ([rows, categories, addons]) => {
           const shelf = await lessWaiting(location, rows);
           if (gone) return;
           pricesRead(location);
           setProducts(shelf);
           setStockAsOf(countsReadAt());
-          setProductCategories(categories);
+          if (categories) setProductCategories(categories);
           if (addons) setAddonGroups(addons);
           setSellsFromCopy(false);
         })
@@ -839,7 +944,7 @@ export function PayFlow({
       window.removeEventListener('online', again);
       setNoAnswer(false);
     };
-  }, [sellsFromCopy, location, addonsOn]);
+  }, [sellsFromCopy, location, addonsOn, walkInTill, productsOnly]);
 
   /*
    * Who did it: the booking's own stylist, else the phone's last answer, else the signed-in person's chair.
@@ -2012,18 +2117,24 @@ export function PayFlow({
     const offlineReceipt = (offlineToken: string, paidWords: string, paidTotal: number, atISO: string, head: ReceiptHead | null): BillData => {
       const figure = (minor: number) => new Intl.NumberFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(minor / 100);
       // QA, 2026-12-29 — as the receipt on the screen: each line as it was drawn, the bill's discount on a line of its own.
-      const rung = rungUpLines(productLines);
-      const sums = slipSums(rung, offersTaken, paidTotal);
+      // Jira GRW-805 — a salon's services first, one row each, as they were rung up.
+      const serviceRows = lines.flatMap((l, i) => (l.product ? [] : [{ name: l.name, sold: { productId: '', qty: 1, paidMinor: amounts[i]!, drawnMinor: baseAmounts[i] } }]));
+      const rungAll = rungUpLines([...serviceRows.map((r) => r.sold), ...productLines]);
+      const rung = { ...rungAll, lines: rungAll.lines.slice(serviceRows.length) };
+      const sums = slipSums(rungAll, offersTaken, paidTotal);
       // Merge review #2 — GST rows by the money copy's registration, as the WhatsApp bill and gstShown (one source).
       const top = receiptHeadOf(head, session?.businessName ?? '', billOffers.registered);
       // AC-1 — each line by its own key, so two sizes of one shirt are two lines, each with its size.
       const items = receiptItems(
-        productLines.map((p, i) => {
+        [
+          ...serviceRows.map((r, i) => ({ name: r.name, size: null, hsn: null, qty: 1, eachMinor: rungAll.lines[i]!.eachMinor, amountMinor: rungAll.lines[i]!.amountMinor })),
+          ...productLines.map((p, i) => {
           const key = productLineKey(p.productId, p.variantId, p.addons);
           // Jira GRW-804 (FR-5) — a quick item is said by what was typed.
           const { name, size } = p.quick ? { name: p.quick.name, size: null } : splitSized(lines.find((l) => lineKey(l) === key)?.name ?? '', Boolean(p.variantId));
-          return { name, size, hsn: products.find((x) => x.id === p.productId)?.hsn ?? null, qty: p.qty, eachMinor: rung.lines[i]!.eachMinor, amountMinor: rung.lines[i]!.amountMinor };
-        }),
+            return { name, size, hsn: products.find((x) => x.id === p.productId)?.hsn ?? null, qty: p.qty, eachMinor: rung.lines[i]!.eachMinor, amountMinor: rung.lines[i]!.amountMinor };
+          }),
+        ],
         figure,
       );
       const lineGst = ownMoney && !billOffers.quoted ? billOffers.lineGst : undefined;
@@ -2042,7 +2153,7 @@ export function PayFlow({
         // FR-2 — "Receipt. Your GST bill number follows." Never "Tax invoice".
         numberLater: t('offline.numberLater'),
         items,
-        totalQty: productLines.reduce((n, p) => n + p.qty, 0),
+        totalQty: serviceRows.length + productLines.reduce((n, p) => n + p.qty, 0),
         subTotal: figure(sums.subTotalMinor),
         adjustments: [
           ...(rung.offMinor > 0 ? [{ label: t('billOff'), amount: `-${figure(rung.offMinor)}` }] : []),
@@ -2157,7 +2268,8 @@ export function PayFlow({
              * token ("A12") and sent when the connection is back. Only when the request never reached us (or the browser
              * already knows it is offline): a refusal from the server is the server's answer, never taken offline.
              */
-            const tillAt = location && !token && !atTable && !pending && !fromApp && legs.length === 0 && redeemPoints === 0 ? location : null;
+            // Jira GRW-805 — and a salon's walk-in with its services, paid in full: the visit is saved in the diary when it is sent.
+            const tillAt = location && !token && !atTable && !pending && !fromApp && (legs.length === 0 || walkInTill) && redeemPoints === 0 ? location : null;
             const letter = tillAt ? tillLetter(tillAt) : null;
             // Jira GRW-796 — null: not a bill this till can keep. A bill it can, and could not store, stays open (`BillNotKept`).
             const keepOffline = async (largeConfirmed = false) => {
@@ -2170,9 +2282,28 @@ export function PayFlow({
               if (offersHere && !ownMoney && !gstKnownInside) throw new BillNotKept('rulesMissing');
               // FR-8 — far more than the catalogue prices (`worth`, as the server's `listPriceOf`; a typed row price is not one): asked here, as
               // online, and the yes goes with the bill.
-              const paidHere = productLines.reduce((n, p) => n + p.paidMinor, 0);
+              // Review of GRW-805 (CR6) — the services too: a haircut typed as ₹50,000 is asked about offline, as online.
+              const paidHere = productLines.reduce((n, p) => n + p.paidMinor, 0) + legs.reduce((n, l) => n + l.paidAmountMinor, 0);
               if (!largeConfirmed && paidHere > largeAmountCeiling(worth)) throw new ApiError(409, 'That amount is far more than this visit usually costs.', 'amount_unusually_large');
+              // Jira GRW-805 (FR-8) — a salon's bill names the guest; a phone number is not needed.
+              if (legs.length > 0 && !(client.kind !== 'none' && client.name?.trim())) throw new BillNotKept('nameMissing');
+              /*
+               * Review of GRW-805 (CR2) — a bill with services takes no offer and adds no GST on top, online or offline (the server refuses
+               * one that does: `assertVisitAddsUp`). Said here, before the money is taken, in words that say why: never "could not keep".
+               */
+              if (legs.length > 0 && (totalMinor !== afterOffersMinor || billOffers.taxMinor !== 0)) throw new BillNotKept('visitOffers');
               const takenAt = new Date();
+              // Jira GRW-805 (FR-2) — who did it: the stylist, or nobody (no diary slot).
+              const doneBy = legs.length > 0 && stylistId ? { schedulableId: stylistId } : { noStylist: true as const };
+              // Each service as the till's copy had it, in the order it was rung up (BR-1): the visit ends when it was paid (FR-4).
+              const serviceLines = lines.filter((l) => !l.product);
+              const soldServices = legs.map((leg, i) => {
+                const listed = services?.find((x) => x.id === leg.serviceId);
+                return {
+                  serviceId: leg.serviceId, name: serviceLines[i]?.name ?? listed?.name ?? '', minutes: listed?.durationMin ?? 0,
+                  listMinor: Number(listed?.priceMinor ?? 0), paidMinor: leg.paidAmountMinor, ...(leg.offerId ? { offerId: leg.offerId } : {}),
+                };
+              });
               const lineGst = ownMoney && !billOffers.quoted ? billOffers.lineGst : undefined;
               // Jira GRW-803 (FR-1, FR-3) — the one at the till takes the money: named on the bill, and signed with their key on this device.
               // Review S9 — the signature covers how it was paid, what was sold and to whom, as this body sends them.
@@ -2181,6 +2312,8 @@ export function PayFlow({
                 customerId: 'customerId' in who ? who.customerId : null,
                 customer: await customerHash(attemptKey, 'customerName' in who ? who.customerName : null, 'customerPhone' in who ? who.customerPhone : null),
                 paymentMode: howPaid.paymentMode, payments: 'payments' in howPaid ? howPaid.payments : null, products: productLines,
+                // Jira GRW-805 — a salon's bill: its services and who did them, as the body sends them.
+                ...(legs.length > 0 ? { services: legs, schedulableId: 'schedulableId' in doneBy ? doneBy.schedulableId : null } : {}),
               };
               const seller = session?.tenantId && tillPerson.userId ? await signFor({ tenantId: session.tenantId, branch: tillAt, deviceKey: device, key: attemptKey, takenAt: takenAt.toISOString(), soldBy: tillPerson.userId, totalMinor: dueMinor, content }) : null;
               const kept = await keep({
@@ -2197,6 +2330,7 @@ export function PayFlow({
                     ...(lineGst?.[i] ? { gst: lineGst[i] } : {}),
                   };
                 }),
+                ...(soldServices.length > 0 ? { services: soldServices } : {}),
                 ...(lineGst && billOffers.rulesVersion ? { rulesVersion: billOffers.rulesVersion } : {}),
                 // Security review of GRW-801 (#1) — the paper says "GST included" from this device's copy: said with the bill, for the server to judge.
                 ...(!taxOnTopNow && taxInsideOfLines(lineGst, billOffers.registered) ? { gstShown: true } : {}),
@@ -2207,7 +2341,7 @@ export function PayFlow({
                 payments: ways,
                 // Security 2026-12-29 — a customer on file is their id: no name or phone is left on the device.
                 customer: client.kind === 'none' ? {} : client.kind === 'existing' ? { id: client.id } : { ...(client.name ? { name: client.name } : {}), ...(client.phone ? { phone: client.phone } : {}) },
-                bodyFor: (tokenNo) => ({ ...common, noStylist: true, location: tillAt, idempotencyKey: attemptKey, ...(largeConfirmed ? { confirmLargeAmount: true } : {}), offline: { deviceKey: device, tokenNo, takenAt: takenAt.toISOString(), ...(session?.userId ? { takenBy: session.userId } : {}), ...(seller ?? {}) } }),
+                bodyFor: (tokenNo) => ({ ...common, ...doneBy, location: tillAt, idempotencyKey: attemptKey, ...(largeConfirmed ? { confirmLargeAmount: true } : {}), offline: { deviceKey: device, tokenNo, takenAt: takenAt.toISOString(), ...(session?.userId ? { takenBy: session.userId } : {}), ...(seller ?? {}) } }),
               });
               // Kept before as another bill (on Hold, opened in two tabs): refused, as the server would, in words of its own. It is not in
               // the menu yet, and rung up again it is sold twice. The way on, a new bill, is beside it.
@@ -2221,7 +2355,11 @@ export function PayFlow({
               const kot: KitchenTicketDto | undefined = hasOrderQueue(areas)
                 ? { id: attemptKey, number: 0, kind: 'new', createdAt: takenAt.toISOString(), items: productLines.map((p) => ({ name: lines.find((l) => l.product?.id === p.productId)?.name ?? '', qty: p.qty })), takenBy: tillPerson.name?.trim() || null }
                 : undefined;
-              return { appointmentId: attemptKey, tokenNo: null, offlineToken, legs: [], schedulableId: null, startAt: takenAt.toISOString(), rewards: undefined, kot };
+              const at = takenAt.toISOString();
+              return {
+                appointmentId: attemptKey, tokenNo: null, offlineToken, schedulableId: 'schedulableId' in doneBy ? doneBy.schedulableId : null, startAt: at, rewards: undefined, kot,
+                legs: legs.map((l) => ({ appointmentId: attemptKey, serviceId: l.serviceId, paidAmountMinor: l.paidAmountMinor, startAt: at, endAt: at })),
+              };
             };
             /*
              * FR-8 — offered again today at this till with no internet; the list goes at sign-out. Review of GRW-803 (C6): "today's customers of
@@ -2509,7 +2647,7 @@ export function PayFlow({
         // said plainly, so the counter knows to take it as a paid counter order or wait for the connection.
         // Review 2026-12-29 — only when the till knew it before it sent. A send with no answer may be saved: `lost` says so.
         setError(expired ? t(expired.held ? 'expiry.atSaveHeld' : 'expiry.atSave') : sizeRefused ? (refusedLine ? ts('refused', { name: refusedLine }) : ts('changed')) : e instanceof BillNotKept ? t(`offline.${e.words}`, { n: e.days }) : knownOffline && e instanceof TypeError ? notKept : e instanceof ApiError && !noAnswer(e) && !refusal ? e.message : null);
-        if (e instanceof ApiError && e.field === 'products') void api.products(location).then(setProducts).catch(() => {});
+        if (e instanceof ApiError && e.field === 'products') void api.products(location).then(productsFor(location)).catch(() => {});
       }
     } finally {
       paying.current = false;
@@ -2561,12 +2699,14 @@ export function PayFlow({
     setAttemptKey(newAttemptKey());
     dropCoupon();
     clearSplit();
-    void api.products(location).then(setProducts).catch(() => {});
+    void api.products(location).then(productsFor(location)).catch(() => {});
     if (productsOnly && location) void api.productCategories(location).then(setProductCategories).catch(() => {});
     tokenFilled.current = true; // a token has been paid: a second sale from this page is a plain one
     // The address names the bill being left. After a payment the refresh has already dropped `token` / `visit`, so the
     // "gone" flags are what say the address still carries one: without them the banner stays up over a fresh till.
     if (token || tokenGone || visit || visitGone) router.replace(nextCustomerHref({ from: backTo ? 'bookings' : undefined }));
+    // GRW-805 round 10 — and the one-page form's hand-over and branch: the next guest is the header's branch's.
+    else if (carryAsked) router.replace(carryLeftHref(window.location.search));
     setVisit(undefined);
     setToken(undefined);
     setStep('what');
@@ -2607,6 +2747,79 @@ export function PayFlow({
     // Only a new branch empties the bill: the rest is this render's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location, token]);
+
+  /*
+   * Jira GRW-805 (round 6, F1) — opened from the one-page form's "Add products to this bill": its bill comes with it (`till-carry.ts`),
+   * once the menu is here to name the services. It replaces the token's own fill: they are the same visit, and the form's lines are
+   * what the desk last saw.
+   * Round 7 — only by the link's own address, for this tenant, person and branch (S1). A service this menu does not have is left off, and
+   * said; a package that lost one that way goes at each one's own price, and that is said too (C3). The carry stays until this bill is sent
+   * or cleared, so a reload puts the same bill back; taken once per open (C4).
+   * Round 8 — at the form's branch (`carryAt`, the link's `location=`; round 9: this page's branch, `carryBranch`), taken after the effect
+   * above has emptied the bill for a change of branch (so it is declared after it), and only against that branch's own menu. If it still
+   * is for another branch, that is said, and it is forgotten, as it is when nothing on it is on this menu.
+   */
+  const carried = useRef<'no' | 'taken' | 'on'>('no');
+  const [carryNote, setCarryNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (carried.current !== 'no' || !carryAsked || initialTab !== 'products' || !services || !location || !session || !branch.ready) return;
+    // Round 9 (1) — this branch's menu, not the one on screen before it.
+    if (servicesAt !== location) return;
+    const got = takeCarry({ tenantId: session.tenantId, userId: session.userId, branch: location });
+    carried.current = 'taken';
+    if (!got) return;
+    if ('elsewhere' in got) {
+      const name = session.branches?.find((b) => b.id === got.elsewhere)?.name;
+      setCarryNote(name ? t('carry.elsewhere', { branch: name }) : t('carry.elsewhereUnnamed'));
+      return;
+    }
+    const carry = got.carry;
+    const byId = new Map(services.map((s) => [s.id, s]));
+    const missing = carry.lines.filter((c) => !byId.has(c.serviceId));
+    const broken = new Set(missing.flatMap((c) => (c.pkg ? [c.pkg.n] : [])));
+    const keys = new Map<number, string>();
+    const taken: Line[] = carry.lines.flatMap((c) => {
+      const s = byId.get(c.serviceId);
+      if (!s) return [];
+      if (c.pkg && !broken.has(c.pkg.n)) {
+        if (!keys.has(c.pkg.n)) keys.set(c.pkg.n, `${c.pkg.id}#${++packageSeq.current}`);
+        return [{ ...toLine(s), pkg: { id: c.pkg.id, key: keys.get(c.pkg.n)!, title: c.pkg.title, priceMinor: c.pkg.priceMinor } }];
+      }
+      if (c.pkg) return [toLine(s)];
+      return [{ ...toLine(s), ...(c.paidMinor !== undefined ? { paidMinor: c.paidMinor } : {}) }];
+    });
+    if (missing.length > 0) {
+      const names = [...new Set(missing.map((c) => c.name || c.serviceId))];
+      const titles = [...new Set(carry.lines.flatMap((c) => (c.pkg && broken.has(c.pkg.n) ? [c.pkg.title] : [])))];
+      setCarryNote([t('carry.leftOff', { names: names.join(', ') }), ...titles.map((title) => t('carry.ownPrices', { title }))].join(' '));
+    }
+    // Round 8 (2) — nothing on it is on this menu: said above, and not taken again on the next open.
+    if (carry.lines.length > 0 && taken.length === 0) dropCarry();
+    if (taken.length > 0) {
+      tokenFilled.current = true;
+      setLines(taken);
+      setOverride(null);
+    }
+    stylistHeld.current = false;
+    pickStylist(carry.stylist);
+    if (carry.client) setClient(carry.client.kind === 'existing' ? carry.client : { kind: 'named', name: carry.client.name, phone: carry.client.phone });
+    // Once, when the menu and the branch are here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [services, servicesAt, location, session, branch.ready]);
+  // Round 7 (C4) — on the bill, then sent (it may be saved) or cleared (Clear, Hold, the last line out, another branch): not carried again.
+  useEffect(() => {
+    if (carried.current !== 'taken' && carried.current !== 'on') return;
+    if (carried.current === 'taken') {
+      if (lines.length > 0 && saving === null) carried.current = 'on';
+      return;
+    }
+    if (saving !== null || lines.length === 0) {
+      // Back to 'taken', not 'no': not taken again in this open, though the address still says `carry=1`.
+      carried.current = 'taken';
+      dropCarry();
+      setCarryNote(null);
+    }
+  }, [saving, lines.length]);
   /*
    * Jira GRW-800 (FR-7) — the bill on this till now, kept on every change: the next load of a till in this tab shows it as it was, under
    * its key, so that one sent before the load is one sale. Not one that waits on Hold already (`parkLost`). Leaving the till, paying,
@@ -2765,7 +2978,7 @@ export function PayFlow({
       const expired = e instanceof ApiError ? expiredRefusal(e.body) : null;
       if (expired) {
         askExpiry(expired.productId, expired.variantId);
-        void api.products(location).then(setProducts).catch(() => {});
+        void api.products(location).then(productsFor(location)).catch(() => {});
       }
       setError(expired ? t(expired.held ? 'expiry.atSaveHeld' : 'expiry.atSave') : e instanceof Error && e.message ? e.message : t('desk.addToOrderFailed'));
     } finally {
@@ -2941,7 +3154,8 @@ export function PayFlow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answered, savedAs]);
   const payToken = token ? `&token=${encodeURIComponent(token.id)}${token.locationId ? `&location=${encodeURIComponent(token.locationId)}` : ''}` : '';
-  const simpleForm = `/appointments/new?purpose=payment${payToken}`;
+  // Round 4 (Q1) — opened for products from the one-page form (`?tab=products`): between 861 and 1100px only that address draws this screen.
+  const simpleForm = `/appointments/new?purpose=payment${initialTab === 'products' ? '&tab=products' : ''}${payToken}`;
   const fullForm = `/appointments/new?purpose=payment&full=1${payToken}`;
 
   /* ---------- ③ Done ---------- */
@@ -3161,7 +3375,8 @@ export function PayFlow({
     return (
       <PaymentDone
         appointmentId={sale.appointmentId}
-        fixHref={sale.productOnly ? null : fixVisitHref(sale.appointmentId, sale.day)}
+        // Jira GRW-805 — a visit kept on this device is not in the diary yet: it can be put right once it is sent.
+        fixHref={sale.productOnly || sale.savedAs ? null : fixVisitHref(sale.appointmentId, sale.day)}
         totalMinor={sale.totalMinor}
         mode={sale.mode}
         modeLabel={sale.paidBy}
@@ -3871,7 +4086,7 @@ export function PayFlow({
     shownProviders.length > 0 ? (
       <div className="pf-row" role="group" aria-label={providerNoun}>
         <span className="pf-row-label">{providerNoun}</span>
-        <div className="pf-chips">
+        <div className="pf-chips" ref={stylistChips}>
           {shownProviders.map((p) => {
             const on = stylistId === p.id;
             return (
@@ -3888,6 +4103,8 @@ export function PayFlow({
             );
           })}
         </div>
+        {/* Jira GRW-805 — no internet: nobody is shown as free or busy, since the diary is not on this device (D3). */}
+        {diaryUnknown ? <p className="pf-diary-note">{t('offline.diaryChanged')}</p> : null}
       </div>
     ) : null;
 
@@ -4047,7 +4264,7 @@ export function PayFlow({
             </button>
             <span className="pf-head-stack">
               <h1 className="pf-title">{productsOnly ? (heading ?? t('sellTitle', { product: nouns.product })) : t('whatTitle')}</h1>
-              {token ? (
+              {token || carryBranch ? (
                 branchName ? <span className="pf-at">{t('at', { branch: branchName })}</span> : null
               ) : (
                 <HeaderBranchPicker variant="line" />
@@ -4142,7 +4359,7 @@ export function PayFlow({
             </section>
           ) : !productsOnly && services!.length === 0 && initialTab !== 'products' ? (
             <section className="pf-wide-mid">
-              <div className="empty">{nv.noServicesYet}</div>
+              <div className="empty" role={servicesMissing ? 'alert' : undefined}>{servicesMissing ? t('offline.servicesMissing') : nv.noServicesYet}</div>
             </section>
           ) : (
             <DeskServiceGrid
@@ -4262,6 +4479,11 @@ export function PayFlow({
               <div role="alert" className="pf-error">
                 {nv.billFull(MAX_LINES)}
               </div>
+            ) : null}
+            {carryNote ? (
+              <p role="status" className="pf-error pf-left-off">
+                {carryNote}
+              </p>
             ) : null}
             {errorBox()}
             {addingTo ? (
@@ -4496,7 +4718,7 @@ export function PayFlow({
           </button>
           <span className="pf-head-stack">
             <h1 className="pf-title">{t('whatTitle')}</h1>
-            {token ? (
+            {token || carryBranch ? (
               branchName ? <span className="pf-at">{t('at', { branch: branchName })}</span> : null
             ) : (
               <HeaderBranchPicker variant="line" />
@@ -4613,9 +4835,39 @@ export function PayFlow({
         <div className="pf-row" role="group" aria-label={t('services')}>
           <span className="pf-row-label">{t('services')}</span>
           <div className="pf-who-bar">
-            <button type="button" className="pf-who-search pf-find-service" onClick={() => setMenuOpen(true)}>
+            <button
+              type="button"
+              className="pf-who-search pf-find-service"
+              onClick={() => {
+                setMenuKind(undefined);
+                setMenuOpen(true);
+              }}
+            >
               <IconSearch />
               <span className="pf-who-search-text">{t('searchCount')}</span>
+            </button>
+            <span className="pf-who-add pf-who-gap" aria-hidden="true" />
+          </div>
+        </div>
+      ) : null}
+      {/*
+        Jira GRW-805 (round 4, Q1 — AC-4, "344px first") — a salon's products on the same bill, one row under the services: at 344px the
+        Products chip sat past the kinds of service, off the edge, and the desk never found it. Online and offline alike (the copy's shelf).
+      */}
+      {!productsOnly && services && products.length > 0 ? (
+        <div className="pf-row" role="group" aria-label={productsWord}>
+          <span className="pf-row-label">{productsWord}</span>
+          <div className="pf-who-bar">
+            <button
+              type="button"
+              className="pf-who-search pf-find-service pf-find-product"
+              onClick={() => {
+                setMenuKind('products');
+                setMenuOpen(true);
+              }}
+            >
+              <IconSearch />
+              <span className="pf-who-search-text">{t('searchNoun', { noun: nounInSentence(productsWord) })}</span>
             </button>
             <span className="pf-who-add pf-who-gap" aria-hidden="true" />
           </div>
@@ -4707,7 +4959,7 @@ export function PayFlow({
           ))}
         </div>
       ) : services.length === 0 ? (
-        <div className="empty">{nv.noServicesYet}</div>
+        <div className="empty" role={servicesMissing ? 'alert' : undefined}>{servicesMissing ? t('offline.servicesMissing') : nv.noServicesYet}</div>
       ) : (
         <div className="pf-tiles">
           {tiles!.map((s) => {
@@ -4754,7 +5006,21 @@ export function PayFlow({
           {nv.billFull(MAX_LINES)}
         </div>
       ) : null}
+      {carryNote ? (
+        <p role="status" className="pf-error pf-left-off">
+          {carryNote}
+        </p>
+      ) : null}
 
+      {/*
+        Round 4 of GRW-805 — with no internet the visit goes on the stylist lit above, and at 344px that chip can be past the edge of its
+        row (the phone's last answer is lit on the next bill). Said by the total, where the money is taken: who it goes on, or nobody.
+      */}
+      {diaryUnknown && lines.some((l) => !l.product) ? (
+        <p className="pf-diary-note pf-offline-who" aria-live="polite">
+          {stylistId ? t('offline.goesOn', { name: shownProviders.find((p) => p.id === stylistId)?.displayName ?? '' }) : t('offline.goesOnNobody', { noun: nounInSentence(pickNoun(locale, providerNoun, tNouns('staff'))) })}
+        </p>
+      ) : null}
       <div className="pf-tray">
         {/*
           Two rows, not two columns: the label spans the width and the figure sits BESIDE the button, so the two
@@ -4889,7 +5155,7 @@ export function PayFlow({
           }}
           packageCountOf={packageCountOf}
           onLessPackage={oneLessPackage}
-          initialKind={productsOnly ? 'products' : initialTab}
+          initialKind={productsOnly ? 'products' : menuKind}
           productsOnly={productsOnly}
           initialTerm={searchSeed?.text ?? ''}
         />

@@ -134,7 +134,8 @@ describe('one till settles a booking too', () => {
     // The day goes too: a visit settled just after midnight is not in today's list.
     expect(lib).toMatch(/q\.set\('date', day\);\s*\n\s*q\.set\('to', day\);/);
     // Both done screens name the visit; neither is left on the bare list.
-    expect(flow).toMatch(/fixHref=\{sale\.productOnly \? null : fixVisitHref\(sale\.appointmentId, sale\.day\)\}/);
+    // Jira GRW-805 — not while the visit is kept on this device (`savedAs`): it is not in the diary until it is sent.
+    expect(flow).toMatch(/fixHref=\{sale\.productOnly \|\| sale\.savedAs \? null : fixVisitHref\(sale\.appointmentId, sale\.day\)\}/);
     expect(sheet).toMatch(/fixHref=\{fixVisitHref\(stage\.result\.appointmentId,/);
   });
 
@@ -145,7 +146,8 @@ describe('one till settles a booking too', () => {
      * header on MG Road, settling an Indiranagar booking, must not be adding extras from the wrong menu.
      * The booking's branch was missing from this chain when bookings first started settling here.
      */
-    expect(flow).toMatch(/const location = token\?\.locationId \?\? visit\?\.appointment\.locationId \?\? branch\.choice/);
+    // GRW-805 round 9 — the one-page form's branch for its bill (this page's only) comes before the header's too.
+    expect(flow).toMatch(/const location = token\?\.locationId \?\? visit\?\.appointment\.locationId \?\? carryBranch \?\? branch\.choice/);
     // And everything the screen loads is keyed on it.
     expect(flow).toMatch(/api\s*\.services\(location \?\? undefined\)/);
     expect(flow).toMatch(/api\s*\.providers\(\{ location \}\)/);

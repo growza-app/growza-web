@@ -138,7 +138,9 @@ describe('the receipt a till prints with no internet (QA, 2026-12-29)', () => {
   });
   it('is what the offline receipt prints, with one Discount line', () => {
     const flow = readFileSync(new URL('../appointments/new/PayFlow.tsx', import.meta.url), 'utf8');
-    expect(flow).toContain('const rung = rungUpLines(productLines);');
+    // Jira GRW-805 — a salon's services are lines of the slip too, before its products.
+    expect(flow).toContain('const rungAll = rungUpLines([...serviceRows.map((r) => r.sold), ...productLines]);');
+    expect(flow).toContain('const sums = slipSums(rungAll, offersTaken, paidTotal);');
     expect(flow).toContain("...(rung.offMinor > 0 ? [{ label: t('billOff'), amount: `-${figure(rung.offMinor)}` }] : []),");
     expect(flow).toContain('subTotal: figure(sums.subTotalMinor),');
     // And each offer by its name, then the GST added on top: by rate where it adds up, else one line of it (Jira GRW-802, gstAdjustments).

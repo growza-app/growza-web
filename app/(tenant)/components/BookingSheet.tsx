@@ -202,6 +202,15 @@ export function BookingSheet({
                 : `${appointment.serviceName}${appointment.providerName ? ` · ${appointment.providerName}` : ''}`}{' '}
               · {formatTime(appointment.startAt, timezone)}
             </div>
+            {/* Jira GRW-805 (FR-4) — billed at the counter with no internet: at the time it was paid, with its till's token. */}
+            {appointment.takenOfflineAt ? (
+              <div className="sheet-sub bk-taken-offline">
+                {tsh('takenOffline')}
+                {appointment.offlineToken ? ` · ${appointment.offlineToken}` : ''}
+              </div>
+            ) : null}
+            {/* Round 4 (Q3 — FR-5) — saved over another visit on the same chair. */}
+            {appointment.overlapsAnother ? <div className="sheet-sub bk-card-also bk-overlaps">{tsh('overlapsAnother')}</div> : null}
           </div>
           <span className="ref">{bookingRef(appointment.id)}</span>
           {inline && (

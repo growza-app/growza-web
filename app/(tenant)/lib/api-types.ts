@@ -1173,6 +1173,10 @@ export interface Appointment {
   billNo?: string | null;
   /** Jira GRW-716 — an order taken while the till was offline: "A12". Never numbered as a plain token (it would clash). */
   offlineToken?: string | null;
+  /** Jira GRW-805 — a salon's walk-in billed with no internet: when it was paid. Null for any other visit; absent from an older API. */
+  takenOfflineAt?: string | null;
+  /** Jira GRW-805 (round 4, Q3 — FR-5) — put on a stylist at a time they already had someone: the diary shows both, this one marked. Absent from an older API. */
+  overlapsAnother?: boolean;
   providerId: string | null;
   providerName: string | null;
   reminderSent: boolean;
@@ -4242,6 +4246,8 @@ export interface BillToCheck {
   own: boolean;
   /** Something of it has not come back yet; absent from an older API. */
   returnable?: boolean;
+  /** Jira GRW-805 — a salon's visit kept offline (its id is the visit's); absent from an older API. */
+  visit?: boolean;
   flags: FlagToCheck[];
 }
 /** `count` is of all of them; each list is one page, and `more` is what to ask the next one with. */

@@ -6,7 +6,7 @@ import { useBranch } from '../../components/BranchProvider';
 import { NewVisitSheet, type VisitMode, type VisitPurpose } from '../../components/NewVisitSheet';
 import { tillOpen } from '../../lib/till-copy';
 import type { QueueEntry } from '../../lib/home-types';
-import { billKeyOf, nextCustomerHref } from '../../lib/pay-token';
+import { billKeyOf, carryLeftHref, nextCustomerHref } from '../../lib/pay-token';
 import type { Appointment } from '../../lib/api-types';
 import { PayFlow } from './PayFlow';
 
@@ -62,7 +62,12 @@ export function NewBookingClient({
    * money rules is made when it opens and renewed while it is open (`KeepTillCopy`). A new booking takes no money: no copy.
    */
   const branch = useBranch();
-  const tillBranch = purpose === 'payment' && branch.ready ? (token?.locationId ?? visit?.appointment.locationId ?? branch.choice ?? branch.one ?? null) : null;
+  // GRW-805 round 7 (C4) — the one-page form's bill goes with this address (`till-carry.ts`).
+  const carry = searchParams.get('carry') === '1';
+  // Round 8 — and the form's branch, which the till opens at for it. Round 9 — this page's only: the copy kept is that branch's too.
+  const carryAt = carry ? searchParams.get('location') : null;
+  const carryBranch = carryAt && branch.branches.some((b) => b.id === carryAt) ? carryAt : null;
+  const tillBranch = purpose === 'payment' && branch.ready ? (token?.locationId ?? visit?.appointment.locationId ?? carryBranch ?? branch.choice ?? branch.one ?? null) : null;
   useEffect(() => (tillBranch ? tillOpen(tillBranch) : undefined), [tillBranch]);
   useEffect(() => {
     // Both in one effect, so React paints them together: no one-page form flashing up before the wide till.
@@ -131,16 +136,26 @@ export function NewBookingClient({
     setRun((n) => n + 1);
     // `tokenGone` too: the refresh after a payment has already dropped `token`, but the address still names it.
     if (token || tokenGone) router.replace(nextCustomerHref({ full, from: backTo ? 'bookings' : undefined }));
+    // GRW-805 round 10 — nor the one-page form's hand-over and branch (the till's own Next customer does the same).
+    else if (carry) router.replace(carryLeftHref(searchParams.toString()));
   };
 
   if (quick && !settlingBooking && layout === 'unknown') return <div className="pf" aria-busy="true" />;
   // Jira GRW-572 — New booking waits the same one frame, so a desk never sees the column before the panels.
   if (!quick && purpose !== 'payment' && layout === 'unknown') return <div className="walk-in-page" aria-busy="true" />;
   if (settlingBooking || (quick && layout === 'phone')) {
-    return <PayFlow key={billKey} token={token} tokenGone={tokenGone} visit={visit} visitGone={visitGone} providerId={providerId} timezone={timezone} backTo={backTo} wide={wide && layout === 'desk'} initialTab={initialTab} />;
+    return <PayFlow key={billKey} token={token} tokenGone={tokenGone} visit={visit} visitGone={visitGone} providerId={providerId} timezone={timezone} backTo={backTo} wide={wide && layout === 'desk'} initialTab={initialTab} carry={carry} carryAt={carryAt} />;
+  }
+  /*
+   * Jira GRW-805 (round 4, Q1) — the one-page form has no products: its "Add products to this bill" opens this till, with the menu on the
+   * products, at every width. Between 861 and 1100px the one-page form stays the default (owner, 2026-10-09); this address is the way to
+   * products there, as the Sell product screen is a till at that width too.
+   */
+  if (quick && layout === 'desk' && !wide && initialTab === 'products') {
+    return <PayFlow key={billKey} token={token} tokenGone={tokenGone} providerId={providerId} timezone={timezone} backTo={backTo} initialTab={initialTab} carry={carry} carryAt={carryAt} />;
   }
   if (quick && layout === 'desk' && wide) {
-    return <PayFlow key={billKey} token={token} tokenGone={tokenGone} providerId={providerId} timezone={timezone} backTo={backTo} initialTab={initialTab} wide />;
+    return <PayFlow key={billKey} token={token} tokenGone={tokenGone} providerId={providerId} timezone={timezone} backTo={backTo} initialTab={initialTab} carry={carry} carryAt={carryAt} wide />;
   }
   return (
     <NewVisitSheet

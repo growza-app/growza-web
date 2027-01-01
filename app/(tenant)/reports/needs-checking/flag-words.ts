@@ -2,7 +2,9 @@ import type { FlagToCheck } from '../../lib/api-types';
 
 /** What a flag says, as a message and its figures. Plain, so it is tested without a screen. */
 export interface FlagWords {
-  key: 'item_removed' | 'item_removed_other' | 'item_size_removed' | 'item_no_size' | 'item_off_sale' | 'item_other_branch' | 'item_addon' | 'items_changed' | 'tax_in_price' | 'offer_unknown' | 'offer_moved' | 'price_differs' | 'tax_differs' | 'offer_ended' | 'offer_ended_none' | 'coupon_over_limit' | 'large_amount' | 'large_amount_confirmed' | 'branch_closed' | 'free_bill' | 'late' | 'late_counted' | 'clock_wrong' | 'clock_before_till' | 'customer_missing' | 'short_stock' | 'expired_sold' | 'expired_held' | 'expired_or_held' | 'till_lost' | 'tax_shown_unregistered' | 'total_differs_less' | 'total_differs_more' | 'month_closed' | 'month_closed_saved' | 'month_closed_year' | 'month_closed_year_numbered' | 'month_closed_held' | 'month_closed_kept' | 'month_closed_kept_numbered' | 'month_closed_today' | 'month_closed_today_numbered' | 'clock_before_seen' | 'seller_unproven' | 'seller_unproven_named' | 'seller_changed' | 'seller_changed_named' | 'seller_not_on_team' | 'seller_cannot_bill' | 'seller_other_branch' | 'right_free_bill' | 'right_sell_expired' | 'right_both' | 'hand_counted' | 'unknown_product' | 'unknown_product_known' | 'unknown_product_odd_note' | 'late_counted_none' | 'late_count_unclear' | 'expired_on_arrival' | 'time_unproven' | 'unknown';
+  key: 'item_removed' | 'item_removed_other' | 'item_size_removed' | 'item_no_size' | 'item_off_sale' | 'item_other_branch' | 'item_addon' | 'items_changed' | 'tax_in_price' | 'offer_unknown' | 'offer_moved' | 'price_differs' | 'tax_differs' | 'offer_ended' | 'offer_ended_none' | 'coupon_over_limit' | 'large_amount' | 'large_amount_confirmed' | 'branch_closed' | 'free_bill' | 'late' | 'late_counted' | 'clock_wrong' | 'clock_before_till' | 'customer_missing' | 'short_stock' | 'expired_sold' | 'expired_held' | 'expired_or_held' | 'till_lost' | 'tax_shown_unregistered' | 'total_differs_less' | 'total_differs_more' | 'month_closed' | 'month_closed_saved' | 'month_closed_year' | 'month_closed_year_numbered' | 'month_closed_held' | 'month_closed_kept' | 'month_closed_kept_numbered' | 'month_closed_today' | 'month_closed_today_numbered' | 'clock_before_seen' | 'seller_unproven' | 'seller_unproven_named' | 'seller_changed' | 'seller_changed_named' | 'seller_not_on_team' | 'seller_cannot_bill' | 'seller_other_branch' | 'right_free_bill' | 'right_sell_expired' | 'right_both' | 'hand_counted' | 'unknown_product' | 'unknown_product_known' | 'unknown_product_odd_note' | 'late_counted_none' | 'late_count_unclear' | 'expired_on_arrival' | 'time_unproven'
+    // Jira GRW-805 — a salon's visit kept offline.
+    | 'item_service_removed' | 'item_service_deleted' | 'package_ended' | 'staff_off' | 'staff_other_branch' | 'staff_not_here' | 'staff_unknown' | 'closed_day' | 'booking_same_time' | 'unknown';
   values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
@@ -14,7 +16,7 @@ export interface FlagWords {
 
 const list = (v: unknown): Array<Record<string, unknown>> => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null) : []);
 /** Why a line did not fit; the flag's own words are for a product that was deleted. */
-const ITEM: Record<string, FlagWords['key']> = { size_removed: 'item_size_removed', no_size: 'item_no_size', off_sale: 'item_off_sale', other_branch: 'item_other_branch', addon: 'item_addon' };
+const ITEM: Record<string, FlagWords['key']> = { size_removed: 'item_size_removed', no_size: 'item_no_size', off_sale: 'item_off_sale', other_branch: 'item_other_branch', addon: 'item_addon', service_removed: 'item_service_removed', service_deleted: 'item_service_deleted' };
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say: {
@@ -30,7 +32,8 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
   switch (code) {
     case 'item_removed': {
       const items = list(d.items);
-      const whys = new Set(items.map((i) => text(i.why) || 'removed'));
+      // Review of GRW-805 (CR1) — a service deleted outright since, not only switched off: saved from the till's line.
+      const whys = new Set(items.map((i) => (text(i.why) === 'service_removed' && i.deleted === true ? 'service_deleted' : text(i.why) || 'removed')));
       if (whys.size > 1) return { key: 'items_changed', names };
       const was = items.length === 1 ? text(items[0]!.was) : '';
       if (was) return { key: 'item_removed_other', names, values: { was } };
@@ -46,6 +49,8 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
       // Security review of Jira GRW-801 (#5b) — the lines whose GST is not ours are named.
       return { key: code, names: [...list(d.lines), ...list(d.rates)].map((l) => text(l.name)).filter((n, i, all) => n && all.indexOf(n) === i), values: { took: money(d.tookMinor), now: money(d.serverMinor) } };
     case 'offer_ended':
+      // Jira GRW-805 — a salon's package that ended before the bill came: saved at what was paid.
+      if (typeof d.packages === 'number') return { key: 'package_ended', names: [] };
       if (d.unknown === true || d.moved === true) return { key: d.unknown === true ? 'offer_unknown' : 'offer_moved', names: [], values: { off: money(d.offMinor) } };
       return text(d.code) ? { key: code, names: [], values: { code: text(d.code), off: money(d.offMinor) } } : { key: 'offer_ended_none', names: [], values: { off: money(d.offMinor) } };
     case 'coupon_over_limit':
@@ -137,6 +142,18 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
       const at = list(d.items).map((i) => text(i.countedAt)).filter(Boolean).sort()[0] ?? '';
       return { key: code, names, values: { n: pieces('qty'), counted: at ? say.when(at) : '' }, ...(names[0] ? { count: { name: names[0] } } : {}) };
     }
+    // Jira GRW-805 (BR-2) — the stylist was switched off before the sale, or works at another branch now: the visit stays on their name.
+    // Review S2 — or was not at this branch when it was sold: saved with nobody.
+    case 'staff_off': {
+      const key = d.why === 'other_branch' ? 'staff_other_branch' : d.why === 'not_here' ? 'staff_not_here' : d.why === 'unknown' ? 'staff_unknown' : 'staff_off';
+      return { key, names: [], values: { name: text(d.name) } };
+    }
+    // BR-6 — the branch was marked closed that day.
+    case 'closed_day':
+      return { key: code, names: [] };
+    // FR-7 — the guest had a booking at that time: it may be this visit.
+    case 'booking_same_time':
+      return { key: code, names: [], values: { at: text(d.startAt) ? say.when(text(d.startAt)) : '' } };
     default:
       // A newer server knows a flag this screen does not: the bill is still shown, and still looked at.
       return { key: 'unknown', names: [] };

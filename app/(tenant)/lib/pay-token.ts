@@ -79,3 +79,15 @@ export function nextCustomerHref(keep: { from?: 'bookings'; full?: boolean } = {
   if (keep.from) q.set('from', keep.from);
   return `/appointments/new?${q.toString()}`;
 }
+
+/**
+ * GRW-805 round 10 — Next customer after the one-page form's bill: the same screen (`tab=products` stays), without the hand-over
+ * (`carry=1`) and the form's branch (`location=`), so the next guest is billed at the header's branch. Only for an address with no token.
+ */
+export function carryLeftHref(search: string): string {
+  const q = new URLSearchParams(search);
+  q.delete('carry');
+  q.delete('location');
+  return `/appointments/new?${q.toString()}`;
+}
+

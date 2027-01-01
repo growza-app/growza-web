@@ -151,7 +151,8 @@
 .pf-mode {
   position: relative;
   flex: 1 1 0;
-  min-height: 1.75rem;
+  /* Jira GRW-805 (round 4, Q9) — 44px drawn, not 28px of paint with a 44px ring: the switch is pressed on every bill. */
+  min-height: 2.75rem;
   border-radius: 999px;
   /* 0.75rem was the smallest type on the screen and the only thing left shouting at weight 700. */
   font-size: 0.8125rem;
@@ -163,7 +164,7 @@
   justify-content: center;
 }
 
-/* The knob is 28px of paint; the thumb that hits it gets the header row's full 44px. */
+/* The knob is 44px now (round 4, Q9); the ring stays, so a thumb a little off it still lands. */
 .pf-mode::after {
   content: '';
   position: absolute;
@@ -198,12 +199,29 @@
  * before, so the title keeps one line — the switch is the same control, just not the same width.
  */
 .sheet-head .pf-modes {
-  --pf-modes-w: 5.5rem;
+  /* Round 6 of GRW-805 (F2) — 5.5rem left each half 41px wide inside the 3px track: two 44px halves and the track, and no wider. */
+  --pf-modes-w: calc(2 * 2.75rem + 6px);
   justify-self: end;
 }
 
 .sheet-head .pf-mode {
   font-size: 0.75rem;
+}
+
+/*
+ * Round 7 of GRW-805 (F2b) — with two 44px halves the switch is 94px, and at 344px "Record payment" broke onto two lines (116px left
+ * of the 119px it needs). The halves stay 44px: the head's gaps give the room instead, 12px → 8px each side of the title.
+ */
+.sheet-head:has(> .pf-modes) {
+  column-gap: var(--sp-2);
+}
+
+/* Jira GRW-805 (round 4, Q1) — "Products", over the products a services' search also found. */
+.pf-menu-also {
+  margin: var(--sp-3) 0 var(--sp-1);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
 }
 
 @media (min-width: 861px) {
@@ -263,6 +281,14 @@
   font-size: 1rem;
   font-weight: 500;
   color: var(--muted);
+}
+
+/* Jira GRW-805 — with no internet the diary is not on the till: said under the staff, quietly. */
+.pf-diary-note {
+  grid-column: 2;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
 }
 
 .pf-chips {
