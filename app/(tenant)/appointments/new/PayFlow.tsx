@@ -98,7 +98,7 @@ import { keep } from '../../lib/offline-bills';
 import { leaveTill, setNoAnswer } from '../../lib/no-internet';
 import { refreshWhenFree, markBillOnTill } from '../../lib/open-bill';
 import { ASK_AGAIN_MS, claimHeldBill, copyForTill, daysOver, dropHeldBill, expiredOnDay, hasCopy, heldKept, keepHeldBill, lessSold, lessWaiting, onCopy, pricesRead, readBookings, SLOW_MS, tillOpen } from '../../lib/till-copy';
-import { bookedToday, bookingZone, paidHere, sameVisitAs, type DayVisit } from '../../lib/till-bookings';
+import { bookedToday, bookingZone, paidHere, readDayList, sameVisitAs, type DayListRead, type DayVisit } from '../../lib/till-bookings';
 import { QuickItemSheet, type QuickItemTyped } from './QuickItemSheet';
 import { heldFirst, HeldBillsSheet } from './HeldBillsSheet';
 import { OfflineTillBar, RefusedBillDialog } from '../../components/OfflineTillBar';
@@ -2084,6 +2084,15 @@ export function PayFlow({
    */
   const [sameVisit, setSameVisit] = useState<{ visit: DayVisit; day: string; mode: PaymentMode } | null>(null);
   const notSameVisit = useRef<string | null>(null);
+  /** Review W3 — today's list from the server for this bill, read once its guest is picked (online only), never waited for by Pay. */
+  const dayList = useRef<{ key: string; read: DayListRead } | null>(null);
+  const guestPicked = client.kind !== 'none';
+  useEffect(() => {
+    if (!walkInTill || !location || !guestPicked || diaryUnknown) return;
+    const key = `${location}|${attemptKey}`;
+    if (dayList.current?.key === key) return;
+    dayList.current = { key, read: readDayList(() => api.tillBookings(location)) };
+  }, [walkInTill, location, guestPicked, diaryUnknown, attemptKey]);
   const tb = useTranslations('tillBookings');
   /** The save itself, once what is owed is known. */
   const completePay = async (mode: PaymentMode, pending: boolean) => {
@@ -2100,9 +2109,9 @@ export function PayFlow({
      * the day while online (its kept copy when that cannot be read), and the kept copy with no internet.
      */
     if (walkInTill && location && !pending && client.kind !== 'none' && notSameVisit.current !== attemptKey) {
-      const kept = () => readBookings(location).catch(() => null);
-      const listed = diaryUnknown ? null : await api.tillBookings(location).catch(() => null);
-      const day = listed?.shown && listed.day ? { day: listed.day, bookings: listed.bookings } : await kept();
+      // Review W3 — Pay never waits on the server's list: read when the guest was picked, it is used if it is back; else the kept copy.
+      const listed = diaryUnknown || dayList.current?.key !== `${location}|${attemptKey}` ? null : dayList.current.read.now();
+      const day = listed ?? (await readBookings(location).catch(() => null));
       const same = day ? sameVisitAs(day.bookings, { id: client.kind === 'existing' ? client.id : null, name: client.name }, paidHere(keptHere)) : null;
       if (same && day) {
         setSameVisit({ visit: same, day: day.day, mode });

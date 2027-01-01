@@ -181,7 +181,7 @@ export function BillRows({
                   </span>
                 ) : null}
               </span>
-              {onPrice && !r.first.prepaid ? (
+              {onPrice && !(r.first.prepaid && r.first.priceMinor === 0) ? (
                 <button type="button" className="pf-bill-amount pf-bill-amount-tap" aria-label={t(r.count > 1 && (r.even || r.first.product) ? 'desk.priceForOne' : 'desk.priceFor', { name: r.name })} onClick={() => onPrice(r.key)}>
                   {r.minor !== r.list ? <s className="pf-bill-was">{money(r.list)}</s> : null}
                   {money(r.minor)}

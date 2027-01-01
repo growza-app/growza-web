@@ -66,12 +66,13 @@ export interface DayVisit {
 export function visitTotal(legs: readonly TillBookingLeg[]): number {
   const packages = new Map<string, number>();
   let rest = 0;
+  // Review F2, W2, P1 — what was paid ahead for a leg is not owed again, in a package too: only what is left of it.
   for (const l of legs) {
     if (l.offerId && l.comboPriceMinor !== null && l.comboPriceMinor !== undefined) packages.set(l.offerId, Number(l.comboPriceMinor));
-    // Review F2 — a leg paid for ahead is not owed again.
-    else if (!l.prepaidAt) rest += Number(l.priceMinor ?? 0);
+    else rest += l.prepaidAt ? Math.max(0, Number(l.priceMinor ?? 0) - Number(l.prepaidMinor ?? 0)) : Number(l.priceMinor ?? 0);
   }
-  return rest + [...packages.values()].reduce((n, p) => n + p, 0);
+  const packaged = legs.filter((l) => l.prepaidAt && l.offerId && l.comboPriceMinor != null).reduce((n, l) => n + Number(l.prepaidMinor ?? 0), 0);
+  return rest + Math.max(0, [...packages.values()].reduce((n, p) => n + p, 0) - packaged);
 }
 
 /**
@@ -139,4 +140,24 @@ export function sameVisitAs(bookings: readonly TillBookingLeg[], guest: { id?: s
     const theirs = plain(v.guest);
     return theirs !== '' && (theirs === name || (!name.includes(' ') && theirs.split(' ')[0] === first));
   }) ?? null;
+}
+
+/**
+ * Review W3 (Jira GRW-806, QA Q1) — today's list from the server, read when a walk-in's bill gets its guest, for "Is this the same visit?".
+ * Pay never waits for it: `now()` is the list if it is back, else null (the caller uses the kept copy, or asks nothing). Given up after `ms`.
+ */
+export interface DayListRead {
+  now(): { day: string; bookings: TillBookingLeg[] } | null;
+}
+export function readDayList(read: () => Promise<{ day: string | null; shown: boolean; bookings: TillBookingLeg[] }>, ms = 1500): DayListRead {
+  let value: { day: string; bookings: TillBookingLeg[] } | null = null;
+  let over = false;
+  const timer = setTimeout(() => (over = true), ms);
+  read()
+    .then((d) => {
+      if (!over && d.shown && d.day) value = { day: d.day, bookings: d.bookings };
+    })
+    .catch(() => undefined)
+    .finally(() => clearTimeout(timer));
+  return { now: () => value };
 }

@@ -4,14 +4,14 @@ import { fileURLToPath } from 'node:url';
 import { NextIntlClientProvider } from 'next-intl';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import en from '../../../messages/en.json';
 import hi from '../../../messages/hi.json';
 import type { Appointment } from './api-types';
 import { bookedLines } from '../appointments/new/booked-lines';
 import { OfflineMoneyLines } from '../components/OfflineMoneyLines';
 import { visitQuery } from './pay-token';
-import { asAppointment, visitTotal } from './till-bookings';
+import { asAppointment, readDayList, visitTotal } from './till-bookings';
 import type { TillBookingLeg } from './tills';
 
 /** Jira GRW-806 — review round 5 (F2, F5) and QA Q1, Q2, Q4, Q5, Q6 on the booking's screens. */
@@ -33,7 +33,7 @@ describe('F2 — a service paid for ahead is not charged again', () => {
     expect(line).toMatchObject({ priceMinor: 0, prepaid: { minor: 120_000, at: '2027-01-01T07:40:00Z' } });
     expect(visitTotal([leg(paidAhead), leg({ id: 'a2', serviceName: 'Beard trim', priceMinor: '20000' })])).toBe(20_000);
     // Its price is not typed: the row has no price button.
-    expect(code('../appointments/new/BillCard.tsx')).toMatch(/onPrice && !r\.first\.prepaid/);
+    expect(code('../appointments/new/BillCard.tsx')).toMatch(/onPrice && !\(r\.first\.prepaid && r\.first\.priceMinor === 0\)/);
   });
 
   it('the booking sheet and the diary say it, text and icon, in en and hi', () => {
@@ -63,8 +63,10 @@ describe('QA Q1 — a walk-in bill for a guest with a booking open today asks "I
   it('online it reads the server’s list of the day, the kept copy when that cannot be read; with no internet the kept copy', () => {
     const flow = code('../appointments/new/PayFlow.tsx');
     expect(flow).toMatch(/if \(walkInTill && location && !pending && client\.kind !== 'none' && notSameVisit\.current !== attemptKey\)/);
-    expect(flow).toMatch(/const listed = diaryUnknown \? null : await api\.tillBookings\(location\)/);
-    expect(flow).toMatch(/listed\?\.shown && listed\.day \? \{ day: listed\.day, bookings: listed\.bookings \} : await kept\(\)/);
+    // Review W3 — read when the guest is picked; Pay takes it only if it is back, else the kept copy.
+    expect(flow).toMatch(/dayList\.current = \{ key, read: readDayList\(\(\) => api\.tillBookings\(location\)\) \}/);
+    expect(flow).toMatch(/: dayList\.current\.read\.now\(\);\n\s*const day = listed \?\? \(await readBookings\(location\)\.catch\(\(\) => null\)\);/);
+    expect(flow).not.toMatch(/await api\.tillBookings\(/);
   });
 });
 
@@ -102,5 +104,40 @@ describe('QA Q6 — the client’s clear × is a 44px target', () => {
     const css = code('../styles/73-pay-flow.css');
     expect(css).toMatch(/\.pf-who-clear \{[^}]*width: 2\.75rem;[^}]*height: 2\.75rem;/);
     expect(code('../styles/99-pos.css')).toMatch(/\.pos-bill-client \.pf-who-clear::before \{[^}]*inset: -0\.5rem;/);
+  });
+});
+
+describe('round 6', () => {
+  it('W2 — a package leg paid for ahead takes its prepaid part off the package', () => {
+    const pkg = { offerId: 'o1', offerTitle: 'Glow', comboPriceMinor: '180000' };
+    expect(visitTotal([leg({ ...pkg, ...paidAhead, priceMinor: '120000' }), leg({ id: 'a2', ...pkg, serviceName: 'Cut', priceMinor: '90000' })])).toBe(60_000);
+  });
+
+  it('P1 — paid for in part ahead: the rest is on the bill, its price can be typed, and the total owes only the rest', () => {
+    const part = { prepaidMinor: '100', prepaidAt: '2027-01-01T07:40:00Z' };
+    const [line] = bookedLines([asAppointment(leg(part))], 'Package');
+    expect(line).toMatchObject({ priceMinor: 119_900, prepaid: { minor: 100 } });
+    expect(visitTotal([leg(part)])).toBe(119_900);
+  });
+
+  it('W3 — Pay never waits on a slow list: until it is back, there is none (the kept copy is used); late, it is given up', async () => {
+    vi.useFakeTimers();
+    try {
+      let answer: (v: { day: string; shown: boolean; bookings: TillBookingLeg[] }) => void = () => undefined;
+      const slow = readDayList(() => new Promise((r) => (answer = r)), 1500);
+      expect(slow.now()).toBeNull();
+      await vi.advanceTimersByTimeAsync(1600);
+      answer({ day: '2027-01-01', shown: true, bookings: [leg()] });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(slow.now()).toBeNull();
+      const quick = readDayList(async () => ({ day: '2027-01-01', shown: true, bookings: [leg()] }), 1500);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(quick.now()?.bookings).toHaveLength(1);
+      const hidden = readDayList(async () => ({ day: null, shown: false, bookings: [] }), 1500);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(hidden.now()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
