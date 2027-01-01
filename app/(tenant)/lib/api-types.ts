@@ -2129,6 +2129,11 @@ export interface OrderDetail {
     swappable: boolean;
     /** Jira GRW-721 — taken off an unpaid table bill, and why; charged nothing. Absent from an older API. */
     cancelReason?: string | null;
+    /**
+     * Jira GRW-808 (FR-3) — the line's kitchen slip when the till printed it with no internet (and when, and its number "A-K12"), when the
+     * till said the kitchen did not get it (and who said so), or when it reached us too late to cook from the screen. Absent otherwise.
+     */
+    kitchenSlip?: { printedOfflineAt: string | null; tillSlip: string | null; notGotSaidBy: string | null; checkWithCounter: boolean };
     /** Jira GRW-723 — who put the line on the bill ("Ravi"). */
     addedBy?: string | null;
     /** Jira GRW-724 — `service_charge`: the bill's service charge line, never a dish to return or take off. */
@@ -3080,6 +3085,8 @@ export interface KitchenCard {
   /** `size` (owner, 2026-11-17): the portion it was sold in, set in bold on the card; null with no sizes or on an older API. */
   /** Jira GRW-733 — `station`: the station the dish's slip went to, where the branch has stations (null otherwise, or on an older API). */
   dishes: Array<{ id: string; name: string; qty: number; done: boolean; isNew: boolean; cancelled: boolean; size?: string | null; station?: string | null }>;
+  /** Jira GRW-808 (FR-5) — reached us over an hour late, or on a later day, with no slip: the kitchen may have cooked it from paper. No chime. */
+  checkWithCounter?: boolean;
 }
 
 /** Jira GRW-737 — kitchen stock. Every quantity is a whole number of THOUSANDTHS of the item's unit (0.25 kg arrives as 250). */

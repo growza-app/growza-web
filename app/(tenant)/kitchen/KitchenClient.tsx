@@ -1,12 +1,14 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, type KitchenCard } from '../lib/api';
 import { useBranch } from '../components/BranchProvider';
 import AppLink from '../../shared/AppLink';
 import { useMayOpen, useRecipesOn, useSession } from '../components/SessionProvider';
 import { HeaderBranchPicker } from '../components/HeaderBranchPicker';
+import { flushQueue, queueAction, queueKey, readQueue, withQueued, type KitchenAction, type SendOutcome } from '../lib/kitchen-queue';
+import { noAnswer } from '../lib/offline-till';
 import { SignOutButton } from '../components/SignOutButton';
 
 /**
@@ -60,8 +62,21 @@ const TYPE_ICON: Record<'dine_in' | 'takeaway' | 'delivery', string> = {
   delivery: 'M5 17a2 2 0 1 0 4 0 2 2 0 0 0-4 0m10 0a2 2 0 1 0 4 0 2 2 0 0 0-4 0M9 17h6l2-6h-4l-1-3H8M17 11l2 6',
 };
 
+/** Jira GRW-808 (FR-6) — one kept press, sent. No answer, a server error or a lapsed sign-in: it waits. Any other refusal: let go (the server's word stands). */
+async function sendKept(a: KitchenAction): Promise<SendOutcome> {
+  const kept = { actionId: a.actionId, at: a.at };
+  try {
+    if (a.kind === 'ready' || a.kind === 'undo') await api.kitchenReady(a.saleId ?? '', a.kind === 'ready', a.station ?? null, kept);
+    else await api.kitchenDishDone(a.lineId ?? '', a.kind === 'done', kept);
+    return 'sent';
+  } catch (e) {
+    return noAnswer(e) || (e instanceof ApiError && (e.status >= 500 || e.status === 401)) ? 'wait' : 'refused';
+  }
+}
+
 export function KitchenClient() {
   const t = useTranslations('kitchen');
+  const locale = useLocale();
   const tks = useTranslations('kitchenStock');
   // Jira GRW-737 — the cook reads what the kitchen has left (amounts only), from the kitchen screen they live on. Jira GRW-741 — Inventory.
   const mayOpen = useMayOpen();
@@ -73,7 +88,12 @@ export function KitchenClient() {
   const [failed, setFailed] = useState(false);
   const [off, setOff] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const [undo, setUndo] = useState<{ saleId: string; label: string; until: number; station?: string | null } | null>(null);
+  const [undo, setUndo] = useState<{ saleId: string; label: string; until: number; station?: string | null; card: KitchenCard } | null>(null);
+  /** Jira GRW-808 (FR-7) — when the server last answered, once it stops: "No internet since 7:40 pm". */
+  const [offlineSince, setOfflineSince] = useState<number | null>(null);
+  const lastOk = useRef<number | null>(null);
+  /** Jira GRW-808 (FR-6) — presses kept on this tablet, waiting for the internet. */
+  const [queued, setQueued] = useState(0);
   const [chime, setChime] = useState(false);
   /** Owner, 2026-11-17 — one kind of order at a time in a rush; on this tablet only, never saved. */
   const [only, setOnly] = useState<'all' | 'dine_in' | 'takeaway' | 'delivery'>('all');
@@ -92,16 +112,33 @@ export function KitchenClient() {
     }
   }, []);
 
+  const qKey = location ? queueKey(session?.tenantId, location) : null;
+  /** Keep a press the server did not hear (no internet): sent with its own id and when it was pressed (FR-6). */
+  const keepPress = (a: Omit<KitchenAction, 'actionId' | 'at'>, at: Date): boolean => {
+    if (!qKey) return false;
+    const kept = queueAction(qKey, { ...a, actionId: crypto.randomUUID(), at: at.toISOString() });
+    setQueued(readQueue(qKey).length);
+    setFailed(true);
+    setOfflineSince((was) => was ?? lastOk.current ?? Date.now());
+    return kept;
+  };
   const load = useCallback(async () => {
     if (!location) return;
+    const key = queueKey(session?.tenantId, location);
     try {
+      // Jira GRW-808 (FR-6) — what was pressed with no internet goes first, once and in order; then the screen is read as the server has it.
+      if (readQueue(key).length > 0) setQueued(await flushQueue(key, sendKept));
       const answer = await api.kitchen(location, station);
-      setCards(answer.cards);
+      const shown = withQueued(answer.cards, readQueue(key), station);
+      setCards(shown);
       setStations(answer.stations ?? []);
       setFailed(false);
+      setOfflineSince(null);
+      lastOk.current = Date.now();
       setNow(Date.now());
-      const ids = new Set(answer.cards.map((c) => c.saleId));
-      if (seen.current && chime && answer.cards.some((c) => !seen.current!.has(c.saleId))) {
+      const ids = new Set(shown.map((c) => c.saleId));
+      // Jira GRW-808 (FR-4, FR-5) — an order the kitchen had on paper makes no sound: one that came too late is "check with the counter".
+      if (seen.current && chime && shown.some((c) => !seen.current!.has(c.saleId) && !c.checkWithCounter)) {
         try {
           const ctx = new AudioContext();
           const o = ctx.createOscillator();
@@ -116,9 +153,12 @@ export function KitchenClient() {
       seen.current = ids;
     } catch (e) {
       if (e instanceof ApiError && e.status === 403) setOff(e.message);
-      else setFailed(true);
+      else {
+        setFailed(true);
+        setOfflineSince((was) => was ?? lastOk.current ?? Date.now());
+      }
     }
-  }, [location, chime, station]);
+  }, [location, chime, station, session?.tenantId]);
 
   useEffect(() => {
     void load();
@@ -139,32 +179,43 @@ export function KitchenClient() {
   /** Jira GRW-733 — the station this screen marks Ready for, by name; null on an all-stations screen. */
   const stationName = station === null ? null : station === 'kitchen' ? t('kitchenStation') : (stations.find((s) => s.id === station)?.name ?? null);
   const ready = async (c: KitchenCard) => {
+    const at = new Date();
     setCards((prev) => (prev ?? []).filter((x) => x.saleId !== c.saleId));
+    const said = { saleId: c.saleId, label: stationName ? t('stationReadyDone', { label: labelOf(c), station: stationName }) : labelOf(c), until: Date.now() + UNDO_MS, station, card: c };
     try {
       await api.kitchenReady(c.saleId, true, station);
-      setUndo({ saleId: c.saleId, label: stationName ? t('stationReadyDone', { label: labelOf(c), station: stationName }) : labelOf(c), until: Date.now() + UNDO_MS, station });
-    } catch {
-      void load();
+      setUndo(said);
+    } catch (e) {
+      // Jira GRW-808 (FR-6) — no internet: kept here, and the card stays off the screen.
+      if (noAnswer(e) && keepPress({ kind: 'ready', saleId: c.saleId, station }, at)) setUndo(said);
+      else void load();
     }
   };
   const doUndo = async () => {
     if (!undo) return;
     const u = undo;
     setUndo(null);
+    const at = new Date();
     try {
       await api.kitchenReady(u.saleId, false, u.station ?? null);
-    } finally {
-      void load();
+    } catch (e) {
+      if (noAnswer(e) && keepPress({ kind: 'undo', saleId: u.saleId, station: u.station ?? null }, at)) {
+        setCards((prev) => [u.card, ...(prev ?? []).filter((x) => x.saleId !== u.saleId)]);
+        return;
+      }
     }
+    void load();
   };
   const tick = async (c: KitchenCard, dishId: string, done: boolean) => {
+    const at = new Date();
     setCards((prev) => (prev ?? []).map((x) => (x.saleId === c.saleId ? { ...x, dishes: x.dishes.map((d) => (d.id === dishId ? { ...d, done } : d)) } : x)));
     try {
       await api.kitchenDishDone(dishId, done);
-    } catch {
-      void load();
+    } catch (e) {
+      if (!(noAnswer(e) && keepPress({ kind: done ? 'done' : 'undone', lineId: dishId }, at))) void load();
     }
   };
+  const sinceWords = offlineSince === null ? null : new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', { hour: 'numeric', minute: '2-digit', ...(session?.timezone ? { timeZone: session.timezone } : {}) }).format(new Date(offlineSince));
   const pickStation = (next: string | null) => {
     setStation(next);
     setCards(null);
@@ -244,7 +295,9 @@ export function KitchenClient() {
 
       {failed ? (
         <p className="kd-offline" role="alert">
-          {t('offline')}
+          {/* Jira GRW-808 (FR-7) — since when, and that new orders now come on paper. */}
+          {sinceWords ? t('offlineSince', { time: sinceWords }) : t('offline')}
+          {queued > 0 ? <span className="kd-offline-kept"> {t('keptOffline', { count: queued })}</span> : null}
         </p>
       ) : null}
 
@@ -288,6 +341,12 @@ export function KitchenClient() {
               <li key={c.saleId} className={`kd-card${c.late ? ' is-late' : ''}`} aria-label={labelOf(c)}>
                 <div className="kd-card-head">
                   <span className="kd-card-label">{labelOf(c)}</span>
+                  {/* Jira GRW-808 (FR-5) — came too late to cook from the screen: the words, never the colour alone. */}
+                  {c.checkWithCounter ? (
+                    <span className="kd-check" title={t('checkWithCounterHint')}>
+                      {t('checkWithCounter')}
+                    </span>
+                  ) : null}
                   {/* Laptop sweep 2026-11-22 — who and how long travel as one piece: beside the table when there is room, on
                       their own line under it when not ("T10 · T… Arj…" at 1366), so the table is never the part that is cut. */}
                   <span className="kd-card-when">
