@@ -56,6 +56,30 @@ export interface DayVisit {
   totalMinor: number;
 }
 
+/**
+ * Review CR4 — what a visit's legs come to: a package at its own price, once (₹1,500, not its services' ₹1,800), as the online bill charges it;
+ * a leg outside a package at its own price.
+ */
+export function visitTotal(legs: readonly TillBookingLeg[]): number {
+  const packages = new Map<string, number>();
+  let rest = 0;
+  for (const l of legs) {
+    if (l.offerId && l.comboPriceMinor !== null && l.comboPriceMinor !== undefined) packages.set(l.offerId, Number(l.comboPriceMinor));
+    else rest += Number(l.priceMinor ?? 0);
+  }
+  return rest + [...packages.values()].reduce((n, p) => n + p, 0);
+}
+
+/**
+ * Review CR2 — a booking is paid with no internet on its own day only, by the branch's clock, as the server saves it (BR-2): every leg of the
+ * visit on today's date. Before its day the online rule says no (GRW-169); after it, the server would not take it.
+ */
+export function bookedToday(legs: ReadonlyArray<{ startAt: string }>, timezone: string, now = new Date()): boolean {
+  const day = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(d);
+  const today = day(now);
+  return legs.length > 0 && legs.every((l) => day(new Date(l.startAt)) === today);
+}
+
 /** The list as visits, in time order: a booking of three services is one row. A visit is open while any of its legs is. */
 export function visitsOf(bookings: readonly TillBookingLeg[]): DayVisit[] {
   const groups = new Map<string, TillBookingLeg[]>();
@@ -70,7 +94,7 @@ export function visitsOf(bookings: readonly TillBookingLeg[]): DayVisit[] {
     const services = shown.map((l) => ({ name: l.serviceName, priceMinor: Number(l.priceMinor ?? 0) }));
     return {
       id: head.id, key, startAt: legs[0]!.startAt, endAt: legs[legs.length - 1]!.endAt, status: head.status, guest: head.customerName, stylist: head.providerName,
-      services, totalMinor: services.reduce((n, s) => n + s.priceMinor, 0),
+      services, totalMinor: visitTotal(shown),
     };
   });
 }

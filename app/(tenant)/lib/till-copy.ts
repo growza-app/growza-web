@@ -5,7 +5,7 @@ import type { AddonGroup, ExpiredOnShelf, Me, Product, ProductCategory, TillBatc
 import type { ReceiptHead, TillBookingLeg, TillBookings, TillSalon } from './tills';
 import { areasOf } from './areas';
 import type { StoredBill } from './offline-bill-check';
-import { dropBranchNames, list, readLocal, sentSince, writeLocal } from './offline-bills';
+import { dropBranchNames, list, madeDeviceKey, readLocal, sentSince, writeLocal } from './offline-bills';
 import { isWritable } from './read-only';
 import { signOutOwed } from './sign-out-owed';
 import { HELD_BILLS_MAX, HELD_BILLS_TTL_MS } from './held-bills';
@@ -688,6 +688,22 @@ export async function readBookings(branch: string): Promise<BookingsCopy | null>
 }
 
 /**
+ * Security review S6 — the lists that are nobody's to read any more go: a day that is over, a branch this login no longer has, another
+ * sign-in's. Run as the till starts and at every renewal, not only when a list is read: a branch never opened again keeps nothing.
+ */
+export async function sweepBookings(): Promise<void> {
+  const signIn = readLocal(SIGN_IN);
+  const at = Math.max(Date.now(), newestTime());
+  await run('readwrite', async (store) => {
+    const login = await done<LoginRow | undefined>(store('login').get('now'));
+    const s = login?.signIn === signIn ? login?.session : undefined;
+    const mine = new Set([...(s?.branches ?? []).map((b) => b.id), ...(s?.heldTo ? [s.heldTo] : [])]);
+    const rows = await done<BookingsRow[]>(store('bookings').getAll());
+    for (const r of rows) if (!signIn || r.signIn !== signIn || r.endsAt <= at || !mine.has(r.branch)) await done(store('bookings').delete(r.branch));
+  }).catch(() => undefined);
+}
+
+/**
  * Asks for the day's bookings and keeps them, for the sign-in whose copy this is. A login the server does not show them to keeps none.
  * Never throws: with no answer the list before stays, with its own time.
  */
@@ -696,9 +712,11 @@ export async function renewBookings(branch: string): Promise<'kept' | 'none' | '
   const before = readLocal(SIGN_IN);
   if (!before) return 'later';
   bookingsAsked.set(branch, Date.now());
+  await sweepBookings();
   let list: TillBookings;
   try {
-    list = await api.tillBookings(branch);
+    // Security S2 — which till read it: a booking closed before this read is not reopened by a payment this till takes after it.
+    list = await api.tillBookings(branch, madeDeviceKey() ?? undefined);
   } catch {
     return 'later';
   }

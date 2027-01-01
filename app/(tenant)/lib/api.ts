@@ -2258,7 +2258,8 @@ export const api = {
   /** Jira GRW-799 (FR-1) — what this till still holds. By itself, so signed out takes nobody away. `last`: the page is being closed. */
   /** Jira GRW-800 — what a till keeps to sell with no internet: everything, or what changed after the `version` it has. */
   /** Jira GRW-806 (FR-2) — today's bookings of the branch, for the till to take their payment with no internet. */
-  tillBookings: (location: string) => getQuietly<TillBookings>(`/api/v1/till-pack/bookings?locationId=${encodeURIComponent(location)}`),
+  tillBookings: (location: string, deviceKey?: string) =>
+    getQuietly<TillBookings>(`/api/v1/till-pack/bookings?locationId=${encodeURIComponent(location)}${deviceKey ? `&deviceKey=${encodeURIComponent(deviceKey)}` : ''}`),
   tillPack: (location: string, since?: string) => getQuietly<TillPack>(`/api/v1/till-pack?locationId=${encodeURIComponent(location)}${since ? `&since=${encodeURIComponent(since)}` : ''}`),
   tillPhotos: (location: string, products: readonly string[]) =>
     getQuietly<{ photos: Record<string, string> }>(`/api/v1/till-pack/photos?locationId=${encodeURIComponent(location)}&products=${products.join(',')}`),

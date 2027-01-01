@@ -105,4 +105,12 @@ describe('the till and the device’s answer', () => {
       expect(save).toContain(figure);
     }
   });
+
+  it('Jira GRW-806 review CR2 — a booking of another day is not kept with no internet: said before the prices are read, and before any money', () => {
+    const booking = save.slice(save.indexOf('const keepBooking = async'), save.indexOf('const keepOffline = async'));
+    const refused = booking.indexOf("if (!bookedToday([visit.appointment, ...visit.legs], timezone)) throw new BillNotKept('bookingDay');");
+    expect(refused).toBeGreaterThan(0);
+    expect(booking.indexOf('await daysOver(bookingTill)')).toBeGreaterThan(refused);
+    expect(booking.indexOf('await keep({')).toBeGreaterThan(refused);
+  });
 });

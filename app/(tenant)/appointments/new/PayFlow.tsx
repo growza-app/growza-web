@@ -98,7 +98,7 @@ import { keep } from '../../lib/offline-bills';
 import { leaveTill, setNoAnswer } from '../../lib/no-internet';
 import { refreshWhenFree, markBillOnTill } from '../../lib/open-bill';
 import { ASK_AGAIN_MS, claimHeldBill, copyForTill, daysOver, dropHeldBill, expiredOnDay, hasCopy, heldKept, keepHeldBill, lessSold, lessWaiting, onCopy, pricesRead, readBookings, SLOW_MS, tillOpen } from '../../lib/till-copy';
-import { paidHere, sameVisitAs, type DayVisit } from '../../lib/till-bookings';
+import { bookedToday, paidHere, sameVisitAs, type DayVisit } from '../../lib/till-bookings';
 import { QuickItemSheet, type QuickItemTyped } from './QuickItemSheet';
 import { heldFirst, HeldBillsSheet } from './HeldBillsSheet';
 import { OfflineTillBar, RefusedBillDialog } from '../../components/OfflineTillBar';
@@ -135,7 +135,7 @@ const inWholeView = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: 'n
  */
 class BillNotKept extends TypeError {
   /** Jira GRW-805 — `nameMissing`: a salon's bill of services names the guest (FR-8). Jira GRW-806 — `bookingChanged`: a booking's service taken off offline. */
-  constructor(readonly words: 'writeFailed' | 'keepFailed' | 'pricesOver' | 'rulesMissing' | 'nameMissing' | 'visitOffers' | 'bookingChanged', readonly days = 0) {
+  constructor(readonly words: 'writeFailed' | 'keepFailed' | 'pricesOver' | 'rulesMissing' | 'nameMissing' | 'visitOffers' | 'bookingChanged' | 'bookingDay', readonly days = 0) {
     super(words);
   }
 }
@@ -2230,6 +2230,8 @@ export function PayFlow({
               const device = deviceKey();
               const letter = bookingTill ? tillLetter(bookingTill) : null;
               if (!bookingTill || !letter || !device || redeemPoints > 0) return null;
+              // Review CR2 — on the booking's own day only, before any money is taken: the server would refuse any other day at sync.
+              if (!bookedToday([visit.appointment, ...visit.legs], timezone)) throw new BillNotKept('bookingDay');
               const days = await daysOver(bookingTill);
               if (days !== null) throw new BillNotKept('pricesOver', days);
               const booked = [visit.appointment, ...visit.legs];

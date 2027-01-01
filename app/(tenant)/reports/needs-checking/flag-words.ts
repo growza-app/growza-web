@@ -6,7 +6,7 @@ export interface FlagWords {
     // Jira GRW-805 — a salon's visit kept offline.
     | 'item_service_removed' | 'item_service_deleted' | 'package_ended' | 'staff_off' | 'staff_other_branch' | 'staff_not_here' | 'staff_unknown' | 'closed_day' | 'booking_same_time'
     // Jira GRW-806 — a booking paid offline, and what had become of it by the time the payment came.
-    | 'booking_moved' | 'booking_moved_time' | 'booking_moved_stylist' | 'booking_was_cancelled' | 'booking_was_cancelled_guest' | 'booking_was_no_show' | 'paid_twice' | 'paid_twice_nameless' | 'booking_removed' | 'unknown';
+    | 'booking_moved' | 'booking_moved_time' | 'booking_moved_stylist' | 'booking_was_cancelled' | 'booking_was_cancelled_guest' | 'booking_was_no_show' | 'booking_was_closed_known' | 'paid_twice' | 'paid_twice_nameless' | 'booking_removed' | 'unknown';
   values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
@@ -166,6 +166,8 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
     // Cancelled or a no-show meanwhile: done and paid now. Who closed it, and when; the bill says who took the money.
     case 'booking_was_cancelled': {
       const at = text(d.at) ? say.when(text(d.at)) : '';
+      // Security S2 — closed before this till last read the list, so it was not reopened: the money is a new walk-in visit.
+      if (d.known === true) return { key: 'booking_was_closed_known', names: [], values: { at, by: text(d.by) || '—' } };
       if (d.status === 'no_show') return { key: 'booking_was_no_show', names: [], values: { at, by: text(d.by) } };
       return { key: d.byGuest === true ? 'booking_was_cancelled_guest' : 'booking_was_cancelled', names: [], values: { at, by: text(d.by) } };
     }

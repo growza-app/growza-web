@@ -7,7 +7,7 @@ import { madeDeviceKey, watch } from '../lib/offline-bills';
 import { whenNoBill } from '../lib/open-bill';
 import { PRODUCTS_CHANGED_EVENT } from '../lib/products-changed';
 import { sendOwedSignOut, signOutOwed } from '../lib/sign-out-owed';
-import { askedTills, bookingsDue, copyIsDue, endCopy, forgetCopy, hasCopy, isStale, keptOpenHeld, markStale, onTillOpened, openTills, renewBookings, renewCopy, type TillLogin } from '../lib/till-copy';
+import { askedTills, bookingsDue, copyIsDue, endCopy, forgetCopy, hasCopy, isStale, keptOpenHeld, markStale, onTillOpened, openTills, renewBookings, renewCopy, sweepBookings, type TillLogin } from '../lib/till-copy';
 import { tillLetter } from '../lib/till-report';
 import { useMayBill, useSession } from './SessionProvider';
 
@@ -75,6 +75,8 @@ export function KeepTillCopy({ login }: { login?: Omit<TillLogin, 'session'> }) 
       looking = true;
       try {
         keepShell();
+        // Security S6 — a day's list that is over, or of a branch this login no longer has, goes as the till starts.
+        await sweepBookings();
         const stale = isStale();
         for (const b of tills) {
           const now = asked.delete(b) || stale;

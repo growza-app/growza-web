@@ -8,8 +8,9 @@ import type { TillBookings } from './tills';
 /** Jira GRW-800 — what a till keeps to open with no internet: whole or not at all, for one sign-in, and gone with it. */
 const DB = 'growza-till-copy';
 const tillPack = vi.fn<(branch: string, since?: string) => Promise<TillPack>>();
-const tillBookings = vi.fn<(branch: string) => Promise<TillBookings>>();
-vi.mock('./api', async (real) => ({ ...(await real<object>()), api: { tillPack: (b: string, s?: string) => tillPack(b, s), tillBookings: (b: string) => tillBookings(b) } }));
+const tillBookings = vi.fn<(branch: string, deviceKey?: string) => Promise<TillBookings>>();
+const tillBookingsArgs = () => tillBookings.mock.calls;
+vi.mock('./api', async (real) => ({ ...(await real<object>()), api: { tillPack: (b: string, s?: string) => tillPack(b, s), tillBookings: (b: string, d?: string) => tillBookings(b, d) } }));
 
 let device: ReturnType<typeof offlineDevice>;
 /** A page opened on this device. */
@@ -603,6 +604,21 @@ describe('Jira GRW-806 — today’s bookings of the branch (FR-2, BR-5, AC-5)',
     tillBookings.mockResolvedValue(list({ shown: false, bookings: [] }));
     expect(await till.renewBookings('mg')).toBe('none');
     expect(device.idb.rows('bookings', DB)).toEqual([]);
+  });
+
+  it('S2 — the read names this till, by its key; S6 — a day that is over and another branch’s list go at every renewal, not only when read', async () => {
+    const till = await signedIn();
+    device.storage.setItem('growza.till.device', '00000000-0000-4000-8000-000000000806');
+    tillBookings.mockResolvedValue(list());
+    await till.renewBookings('mg');
+    expect(tillBookingsArgs().at(-1)).toEqual(['mg', '00000000-0000-4000-8000-000000000806']);
+    // Left from before: another branch's list, and yesterday's.
+    const put = (row: Record<string, unknown>) => device.idb.poke('bookings', row, DB);
+    const signIn = device.storage.getItem('growza.till.copy');
+    put({ branch: 'wf', day: '2027-01-01', endsAt: Date.now() + 3_600_000, at: Date.now(), bookings: [], signIn });
+    put({ branch: 'old', day: '2026-12-31', endsAt: Date.now() - 1, at: Date.now() - 86_400_000, bookings: [], signIn });
+    await till.sweepBookings();
+    expect(device.idb.rows<{ branch: string }>('bookings', DB).map((r) => r.branch)).toEqual(['mg']);
   });
 
   it('with no answer the list before stays', async () => {

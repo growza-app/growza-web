@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StoredBill } from './offline-bill-check';
-import { asAppointment, paidHere, sameVisitAs, visitOf, visitsOf } from './till-bookings';
+import { asAppointment, bookedToday, paidHere, sameVisitAs, visitOf, visitsOf, visitTotal } from './till-bookings';
 import type { TillBookingLeg } from './tills';
 
 /** Jira GRW-806 — today's bookings as the till keeps them, read as bookings. */
@@ -51,3 +51,26 @@ describe('till-bookings', () => {
     expect(sameVisitAs(neha.map((l) => ({ ...l, status: 'cancelled' as const })), { name: 'Neha' })).toBeNull();
   });
 });
+
+describe('Jira GRW-806 — review', () => {
+  it('CR4 — a package is its own price, once: ₹1,500, not its services’ ₹1,800; a leg outside it adds its own', () => {
+    const pkg = [
+      leg({ id: 'p1', bookingGroupId: 'g2', offerId: 'o1', comboPriceMinor: '150000', priceMinor: '100000' }),
+      leg({ id: 'p2', bookingGroupId: 'g2', offerId: 'o1', comboPriceMinor: '150000', priceMinor: '80000', serviceName: 'Hair spa' }),
+    ];
+    expect(visitTotal(pkg)).toBe(150_000);
+    expect(visitsOf(pkg)[0]!.totalMinor).toBe(150_000);
+    expect(visitTotal([...pkg, leg({ id: 'p3', bookingGroupId: 'g2', priceMinor: '20000' })])).toBe(170_000);
+  });
+
+  it('CR2 — paid with no internet on the booking’s own day only, by the branch’s clock: every leg today', () => {
+    const now = new Date('2027-01-01T06:30:00.000Z'); // 12:00 in Kolkata
+    expect(bookedToday([{ startAt: '2027-01-01T04:00:00.000Z' }], 'Asia/Kolkata', now)).toBe(true);
+    // 11:00 pm on 31 Dec in Kolkata is yesterday there, though the same UTC day.
+    expect(bookedToday([{ startAt: '2026-12-31T17:30:00.000Z' }], 'Asia/Kolkata', now)).toBe(false);
+    expect(bookedToday([{ startAt: '2027-01-02T04:00:00.000Z' }], 'Asia/Kolkata', now)).toBe(false);
+    expect(bookedToday([{ startAt: '2027-01-01T04:00:00.000Z' }, { startAt: '2027-01-01T19:00:00.000Z' }], 'Asia/Kolkata', now)).toBe(false);
+    expect(bookedToday([], 'Asia/Kolkata', now)).toBe(false);
+  });
+});
+

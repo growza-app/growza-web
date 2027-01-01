@@ -350,5 +350,7 @@ describe('Jira GRW-806 — what a booking paid offline is flagged for', () => {
       key: 'paid_twice', values: { first: '₹1200', firstWay: 'upi', again: '₹1200', againWay: 'cash', n: 1 },
     });
     expect(flagWords({ code: 'booking_removed', detail: { startAt: '2027-01-01T10:30:00Z' } }, say)).toMatchObject({ key: 'booking_removed', values: { at: '10:30' } });
+    // Security S2 — closed before the phone read the list: not reopened, a new walk-in.
+    expect(flagWords({ code: 'booking_was_cancelled', detail: { status: 'cancelled', at: '2027-01-01T07:40:00Z', by: 'Anita', known: true } }, say)).toMatchObject({ key: 'booking_was_closed_known', values: { at: '07:40', by: 'Anita' } });
   });
 });
