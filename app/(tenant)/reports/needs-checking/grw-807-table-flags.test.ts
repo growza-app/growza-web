@@ -21,4 +21,12 @@ describe('Jira GRW-807 — table flags in Needs checking', () => {
       for (const key of ['both_changed', 'second_bill', 'taken_off_after_paid', 'paid_twice_table']) expect(messages(lang).needsChecking.flag[key], `${lang} ${key}`).toBeTruthy();
     }
   });
+
+  it('review #6 / S1 — a table’s right the taker did not have: a dish taken off, a table freed, dishes below the menu price', () => {
+    for (const [right, key] of [['take_off', 'right_take_off'], ['free', 'right_free_table'], ['below_price', 'right_below_price']] as const) {
+      expect(flagWords({ code: 'right_missing', detail: { rights: [right] } }, say)).toMatchObject({ key });
+      for (const lang of ['en', 'hi'] as const) expect(messages(lang).needsChecking.flag[key], `${lang} ${key}`).toBeTruthy();
+    }
+    expect(flagWords({ code: 'right_missing', detail: { rights: ['free_bill'] } }, say)).toMatchObject({ key: 'right_free_bill' });
+  });
 });

@@ -132,6 +132,10 @@ function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say:
       return { key: d.why === 'cannot_bill' ? 'seller_cannot_bill' : d.why === 'other_branch' ? 'seller_other_branch' : 'seller_not_on_team', names: [] };
     case 'right_missing': {
       const rights = Array.isArray(d.rights) ? d.rights : [];
+      // Jira GRW-807 review (#6, S1) — a table's dish taken off, a table freed, or dishes below the menu price, by somebody who may not.
+      const table = { take_off: 'right_take_off', free: 'right_free_table', below_price: 'right_below_price' } as const;
+      const first = rights[0] as keyof typeof table;
+      if (rights.length === 1 && first in table) return { key: table[first], names: [] };
       return { key: rights.length > 1 ? 'right_both' : rights[0] === 'sell_expired' ? 'right_sell_expired' : 'right_free_bill', names: [] };
     }
     // Jira GRW-804 (FR-2) — "Is the piece in your hand?" answered yes at 0 left: the count is to be checked.
