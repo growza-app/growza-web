@@ -94,6 +94,8 @@ export function NeedsCheckingList({
     return { ...words, key: guest ? 'paid_twice' : 'paid_twice_nameless', values: { ...words.values, guest: guest ?? '', firstWay: way(words.values?.firstWay), againWay: way(words.values?.againWay) } };
   };
   /** The second payments of a visit, each with the owner's two ways on, or what the owner chose. */
+  // Money kept beside the sale: its flag is closed by the owner's choice of each payment, never by "Looks right".
+  const isTwice = (f: FlagToCheck) => f.code === 'paid_twice' || f.code === 'paid_when_cancelled';
   const paidTwice = (b: BillToCheck) =>
     (b.paidTwice ?? []).map((p) =>
       p.decision ? (
@@ -302,7 +304,7 @@ export function NeedsCheckingList({
             {data.bills.map((b) => {
               // Each flag has its own people (Jira GRW-809). An older API says it of the bill only.
               const ownFlag = (f: FlagToCheck) => f.own ?? b.own;
-              const open = b.flags.filter((f) => !f.checkedAt && f.code !== 'paid_twice');
+              const open = b.flags.filter((f) => !f.checkedAt && !isTwice(f));
               const allOwn = open.length > 0 ? open.every(ownFlag) : b.own;
               return (
               <li key={billKeyOf(b)} className="srp-card nc-card">
@@ -314,12 +316,13 @@ export function NeedsCheckingList({
                 <ul className="nc-flags">
                   {b.flags.map((f) => {
                     const words = wordsOf(b.guest, f);
-                    const twice = f.code === 'paid_twice';
+                    const twice = isTwice(f);
                     const own = ownFlag(f);
                     return (
                       <li key={f.id} className={`nc-flag${f.checkedAt ? ' is-checked' : ''}`}>
                         <p className="nc-what">{flagSays(words)}</p>
-                        {twice ? paidTwice(b) : null}
+                        {/* One list of payments a card, under the first flag that has money waiting. */}
+                        {f === b.flags.find(isTwice) ? paidTwice(b) : null}
                         {twice && !f.checkedAt ? null : f.checkedAt ? (
                           <p className="srp-hint">{markedBy(f.checkedBy, f.checkedAt)}</p>
                         ) : own && !words.count ? null : (

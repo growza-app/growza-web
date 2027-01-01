@@ -414,3 +414,30 @@ describe('own, flag by flag', () => {
     expect(all).toContain('You took or sent this bill, so the owner must check it.');
   });
 });
+
+/* Jira GRW-809 — money taken for a cancelled order waits for Refund or Keep as advance, as a second payment does. */
+describe('paid when cancelled', () => {
+  const payment = (decision: 'refund' | null) => ({ id: 'p1', amountMinor: 70_000, paymentMode: 'cash' as const, payments: null, soldAt: '2027-01-01T06:00:00.000Z', token: 'A05', decision });
+  const owner = (flags: FlagToCheck[], decision: 'refund' | null) =>
+    words(renderToStaticMarkup(createElement(NextIntlClientProvider, {
+      locale: 'en', messages: messages.en, timeZone: 'Asia/Kolkata',
+      children: createElement(NeedsCheckingList, { data: of([], { bills: [{ ...bill(flags), paidTwice: [payment(decision)] }] }), timezone: 'Asia/Kolkata', several: false, shop: false, busy: new Set<string>(), onMark: () => undefined, onSeen: () => undefined, loadingMore: null, onMore: () => undefined, onRemove: () => undefined, isOwner: true, onDecide: () => undefined }),
+    })));
+  const cancelled = flag('paid_when_cancelled', { takenMinor: 70_000 });
+
+  it('shows Refund and Keep as advance, and no Looks right, until it is decided', () => {
+    const h = owner([cancelled], null);
+    expect(h).toContain(messages.en.needsChecking.twice.advance);
+    expect(h).toContain(messages.en.needsChecking.twice.refund.replace('{amount}', '₹700'));
+    expect(h).not.toContain('Looks right');
+    const done = owner([{ ...cancelled, checkedAt: '2027-01-01T07:00:00.000Z', checkedBy: 'Farah' }], 'refund');
+    expect(done).not.toContain(messages.en.needsChecking.twice.advance);
+    expect(done).toContain(messages.en.needsChecking.twice.refunded.replace('{amount}', '₹700'));
+  });
+
+  it('shows the payments once when the card also has a second payment', () => {
+    const h = owner([flag('paid_twice', { takenMinor: 70_000 }), cancelled], null);
+    expect(h.split(messages.en.needsChecking.twice.advance)).toHaveLength(2);
+  });
+});
+
