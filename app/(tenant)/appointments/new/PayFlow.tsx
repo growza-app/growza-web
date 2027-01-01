@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { largeAmountCeiling, MONEY_RULES_VERSION } from '../../lib/money';
 import { api, ApiError, formatMoney } from '../../lib/api';
-import { fixVisitHref, nextCustomerHref } from '../../lib/pay-token';
+import { carryLeftHref, fixVisitHref, nextCustomerHref } from '../../lib/pay-token';
 import type { AddonGroup, Appointment, Offer, PaymentMode, Product, ProductCategory, Provider, Service, TillSize } from '../../lib/api-types';
 import type { QueueEntry } from '../../lib/home-types';
 import { receiptRows, splitSized, type ReceiptRow } from '../../lib/receipt-text';
@@ -2695,6 +2695,8 @@ export function PayFlow({
     // The address names the bill being left. After a payment the refresh has already dropped `token` / `visit`, so the
     // "gone" flags are what say the address still carries one: without them the banner stays up over a fresh till.
     if (token || tokenGone || visit || visitGone) router.replace(nextCustomerHref({ from: backTo ? 'bookings' : undefined }));
+    // GRW-805 round 10 — and the one-page form's hand-over and branch: the next guest is the header's branch's.
+    else if (carryAsked) router.replace(carryLeftHref(window.location.search));
     setVisit(undefined);
     setToken(undefined);
     setStep('what');

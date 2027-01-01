@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { carryLeftHref } from './pay-token';
 import { carriedLines, carryToTill, dropCarry, takeCarry, TILL_CARRY_KEY } from './till-carry';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -429,6 +430,18 @@ describe('GRW-805 round 9 — the form’s branch is this page’s, and its bill
     expect(pay).toContain("const carryBranch = carryAsked && carryAt && session?.branches?.some((b) => b.id === carryAt) ? carryAt : null;");
     expect(pay.match(/\{token \|\| carryBranch \? \(/g)).toHaveLength(2);
     expect(client).toContain('?? carryBranch ?? branch.choice ?? branch.one ?? null');
+  });
+});
+
+describe('GRW-805 round 10 — Next customer after the form’s bill is billed at the header’s branch', () => {
+  const read = (p: string) => readFileSync(resolve(__dirname, p), 'utf8');
+  const pay = read('../appointments/new/PayFlow.tsx');
+  const client = read('../appointments/new/NewBookingClient.tsx');
+  it('drops the hand-over and the form’s branch, and keeps the screen', () => {
+    expect(carryLeftHref('?purpose=payment&tab=products&carry=1&location=b2')).toBe('/appointments/new?purpose=payment&tab=products');
+    expect(carryLeftHref('purpose=payment&tab=products')).toBe('/appointments/new?purpose=payment&tab=products');
+    expect(pay).toContain('else if (carryAsked) router.replace(carryLeftHref(window.location.search));');
+    expect(client).toContain('else if (carry) router.replace(carryLeftHref(searchParams.toString()));');
   });
 });
 

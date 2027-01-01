@@ -6,7 +6,7 @@ import { useBranch } from '../../components/BranchProvider';
 import { NewVisitSheet, type VisitMode, type VisitPurpose } from '../../components/NewVisitSheet';
 import { tillOpen } from '../../lib/till-copy';
 import type { QueueEntry } from '../../lib/home-types';
-import { billKeyOf, nextCustomerHref } from '../../lib/pay-token';
+import { billKeyOf, carryLeftHref, nextCustomerHref } from '../../lib/pay-token';
 import type { Appointment } from '../../lib/api-types';
 import { PayFlow } from './PayFlow';
 
@@ -62,6 +62,7 @@ export function NewBookingClient({
    * money rules is made when it opens and renewed while it is open (`KeepTillCopy`). A new booking takes no money: no copy.
    */
   const branch = useBranch();
+  // GRW-805 round 7 (C4) — the one-page form's bill goes with this address (`till-carry.ts`).
   const carry = searchParams.get('carry') === '1';
   // Round 8 — and the form's branch, which the till opens at for it. Round 9 — this page's only: the copy kept is that branch's too.
   const carryAt = carry ? searchParams.get('location') : null;
@@ -131,11 +132,12 @@ export function NewBookingClient({
    */
   const billKey = billKeyOf(searchParams);
   const initialTab = searchParams.get('tab') === 'products' ? 'products' : undefined;
-  // GRW-805 round 7 (C4) — the one-page form's bill goes with this address (`till-carry.ts`).
   const another = () => {
     setRun((n) => n + 1);
     // `tokenGone` too: the refresh after a payment has already dropped `token`, but the address still names it.
     if (token || tokenGone) router.replace(nextCustomerHref({ full, from: backTo ? 'bookings' : undefined }));
+    // GRW-805 round 10 — nor the one-page form's hand-over and branch (the till's own Next customer does the same).
+    else if (carry) router.replace(carryLeftHref(searchParams.toString()));
   };
 
   if (quick && !settlingBooking && layout === 'unknown') return <div className="pf" aria-busy="true" />;
