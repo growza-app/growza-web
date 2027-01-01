@@ -28,9 +28,10 @@ import Link from '../../shared/AppLink';
 import { copyForTill } from '../lib/till-copy';
 import { carriedLines, carryToTill, dropCarry } from '../lib/till-carry';
 import { readBookings } from '../lib/till-copy';
-import { paidHere, readDayList, sameVisitAs, type DayListRead, type DayVisit } from '../lib/till-bookings';
+import { clockWords, paidHere, readDayList, sameVisitAs, type DayListRead, type DayVisit } from '../lib/till-bookings';
 import { useOfflineOrders } from '../lib/offline-till';
-import { ConfirmDialog } from './ConfirmDialog';
+import { SameVisitDialog } from './SameVisitDialog';
+import { keepForBooking } from '../lib/same-visit-carry';
 import { nounInSentence, pickNoun } from '../lib/nouns';
 import { useNewVisitCopy } from '../lib/use-copy';
 import { useLocale, useTranslations } from 'next-intl';
@@ -1936,26 +1937,31 @@ export function NewVisitSheet({
     return same && day ? { visit: same, day: day.day } : null;
   };
   const tb = useTranslations('tillBookings');
-  const visitTime = (iso: string) =>
-    new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', { timeZone: timezone, hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(iso));
+  const visitTime = (iso: string) => clockWords(iso, locale, timezone);
   // On the way out by default: the booking — one visit is never billed twice.
+  // QA-B1 — the booking is the main answer, with the focus; "No" is pressed twice. QA-A — Yes takes the form's services with it, as extras.
   const sameVisitDialog = sameVisit ? (
-    <ConfirmDialog
+    <SameVisitDialog
       title={tb('sameTitle')}
       body={tb('sameBody', { name: sameVisit.visit.guest ?? '', time: visitTime(sameVisit.visit.startAt), services: sameVisit.visit.services.map((x) => x.name).join(', ') })}
-      confirmLabel={tb('sameNo')}
-      cancelLabel={tb('sameYes')}
-      onConfirm={() => {
+      onNo={() => {
         notSameVisit.current = true;
         const { client } = sameVisit;
         setSameVisit(null);
         void submit(client);
       }}
-      onCancel={() => {
+      onYes={() => {
         const { visit: booked, day } = sameVisit;
         setSameVisit(null);
+        const formLines = [...picked, ...extras].map((x) => {
+          const paid = rupeesToMinor(x.paidRupees);
+          const list = Number(x.priceMinor ?? 0);
+          return { serviceId: x.serviceId, name: x.name, priceMinor: list, ...(paid !== null && paid !== undefined && paid !== list ? { paidMinor: paid } : {}) };
+        });
+        keepForBooking(booked.id, formLines, { tenantId: session?.tenantId, userId: session?.userId });
         router.push(`/appointments/new?purpose=payment&visit=${encodeURIComponent(booked.id)}&on=${day}`);
       }}
+      onClose={() => setSameVisit(null)}
     />
   ) : null;
 

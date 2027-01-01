@@ -161,3 +161,13 @@ export function readDayList(read: () => Promise<{ day: string | null; shown: boo
     .finally(() => clearTimeout(timer));
   return { now: () => value };
 }
+
+/**
+ * QA-B2a (Jira GRW-806) — a time of day as this story's lines say it: "5:15 pm" in English; in Hindi "5:15", as "5:15 बजे" already says the
+ * hour, and "5:15 pm बजे" says it twice.
+ */
+export function clockWords(at: string | number | Date, locale: string, timeZone?: string): string {
+  const parts = new Intl.DateTimeFormat(`${locale}-IN`, { hour: 'numeric', minute: '2-digit', hour12: true, ...(timeZone ? { timeZone } : {}) }).formatToParts(new Date(at));
+  if (locale !== 'hi') return parts.map((p) => p.value).join('');
+  return parts.filter((p) => p.type !== 'dayPeriod').map((p) => p.value).join('').trim();
+}

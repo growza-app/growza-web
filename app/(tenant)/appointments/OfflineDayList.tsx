@@ -8,7 +8,7 @@ import { formatMoney, intlLocale } from '../lib/format';
 import { list, watch } from '../lib/offline-bills';
 import { ofBusiness } from '../lib/offline-bill-check';
 import { readBookings, type BookingsCopy } from '../lib/till-copy';
-import { paidHere, visitsOf } from '../lib/till-bookings';
+import { clockWords, paidHere, visitsOf } from '../lib/till-bookings';
 
 /**
  * Jira GRW-806 (FR-2, FR-3, FR-5) — today's bookings with no internet: the same day list, from what this phone kept, without what needs the
@@ -71,7 +71,7 @@ export function OfflineDayList({ timezone }: { timezone: string }) {
         <svg className="tb-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
           <path d="M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-        <span>{t('asOf', { time: clock.format(new Date(copy.at)) })}</span>
+        <span>{t('asOf', { time: clockWords(copy.at, locale, timezone) })}</span>
       </p>
       {visits.length === 0 ? (
         <p className="tb-none">{t('none')}</p>

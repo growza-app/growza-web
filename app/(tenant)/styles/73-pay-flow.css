@@ -1988,6 +1988,14 @@
   margin-top: 0.125rem;
 }
 
+/* QA-A (Jira GRW-806) — "Haircut ₹300 added to the booking.": news, not an error. */
+.pf-added {
+  margin: var(--sp-2) 0 0;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text);
+}
+
 /* QA, 2026-12-29 — "₹100 × 3" under the name: what one piece costs, and how many. */
 .pf-bill-each {
   display: block;

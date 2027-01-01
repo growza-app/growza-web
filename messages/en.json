@@ -9681,6 +9681,9 @@
     "sameTitle": "Is this the same visit?",
     "sameBody": "{name} has a booking at {time}: {services}.",
     "sameYes": "Yes, take the booking’s payment",
-    "sameNo": "No, this is a new visit"
+    "sameNo": "No, this is a new visit",
+    "sameNoAgain": "Press again to save a new visit",
+    "sameNoAgainSaid": "Pressed once. Press “Press again to save a new visit” to bill this as a second visit.",
+    "sameAdded": "{items} added to the booking."
   }
 }

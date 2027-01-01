@@ -90,6 +90,8 @@ import { changedWords } from '../../lib/sent-again';
 import { useSalesMenu } from '../../lib/use-sales-menu';
 import { hasOrderQueue } from '../../lib/areas';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { SameVisitDialog } from '../../components/SameVisitDialog';
+import { addedWords, extrasFor, keepForBooking, takeForBooking } from '../../lib/same-visit-carry';
 import { useBackCloses } from '../../lib/back-closes';
 import { twinWords, waitingTwin } from '../../lib/same-sale';
 import type { StoredBill } from '../../lib/offline-bill-check';
@@ -98,7 +100,7 @@ import { keep } from '../../lib/offline-bills';
 import { leaveTill, setNoAnswer } from '../../lib/no-internet';
 import { refreshWhenFree, markBillOnTill } from '../../lib/open-bill';
 import { ASK_AGAIN_MS, claimHeldBill, copyForTill, daysOver, dropHeldBill, expiredOnDay, hasCopy, heldKept, keepHeldBill, lessSold, lessWaiting, onCopy, pricesRead, readBookings, SLOW_MS, tillOpen } from '../../lib/till-copy';
-import { bookedToday, bookingZone, paidHere, readDayList, sameVisitAs, type DayListRead, type DayVisit } from '../../lib/till-bookings';
+import { bookedToday, bookingZone, clockWords, paidHere, readDayList, sameVisitAs, type DayListRead, type DayVisit } from '../../lib/till-bookings';
 import { QuickItemSheet, type QuickItemTyped } from './QuickItemSheet';
 import { heldFirst, HeldBillsSheet } from './HeldBillsSheet';
 import { OfflineTillBar, RefusedBillDialog } from '../../components/OfflineTillBar';
@@ -1042,6 +1044,23 @@ export function PayFlow({
     // Review, 2026-12-29 — a client who is a number alone is shown by it, on a login that may open Clients. Shown, never sent.
     setClient({ kind: 'named', name: visit.appointment.customerName ?? '', phone: seesClients ? (visit.appointment.customerPhone ?? null) : null });
   }, [visit, seesClients]);
+  /*
+   * QA-A (Jira GRW-806, BR-3, FR-4) — opened by "Yes, take the booking's payment": what the walk-in bill held comes along as extras, each
+   * service the booking has already left off, and the bill says what was added. Once, when the booking and the session are here.
+   */
+  const sameTaken = useRef(false);
+  const [addedNote, setAddedNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!visit || !visitFilled.current || sameTaken.current || !session) return;
+    sameTaken.current = true;
+    const walkIn = takeForBooking([visit.appointment.id, ...visit.legs.map((l) => l.id)], { tenantId: session.tenantId, userId: session.userId });
+    if (!walkIn) return;
+    const extras = extrasFor(bookedLines([visit.appointment, ...visit.legs], nv.combo), walkIn);
+    if (extras.length === 0) return;
+    setLines((was) => [...was, ...extras]);
+    setAddedNote(tb('sameAdded', { items: addedWords(extras, (minor) => formatMoney(String(minor), 'INR', locale)) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visit, session]);
 
 
   /*
@@ -3451,24 +3470,25 @@ export function PayFlow({
   ) : null;
   // On the way out by default: Enter, or a tap beside it, takes no money twice.
   // Jira GRW-806 (AC-6) — by default, the booking: one visit is never billed twice.
+  // QA-B1 — the booking is the main answer, with the focus; "No" is pressed twice. QA-A — Yes takes this bill's lines with it, as extras.
   const sameVisitDialog = sameVisit ? (
-    <ConfirmDialog
+    <SameVisitDialog
       title={tb('sameTitle')}
-      body={tb('sameBody', { name: sameVisit.visit.guest ?? '', time: savedAtWords(sameVisit.visit.startAt), services: sameVisit.visit.services.map((x) => x.name).join(', ') })}
-      confirmLabel={tb('sameNo')}
-      cancelLabel={tb('sameYes')}
-      onConfirm={() => {
+      body={tb('sameBody', { name: sameVisit.visit.guest ?? '', time: clockWords(sameVisit.visit.startAt, locale, timezone), services: sameVisit.visit.services.map((x) => x.name).join(', ') })}
+      onNo={() => {
         notSameVisit.current = attemptKey;
         const { mode } = sameVisit;
         setSameVisit(null);
         setSaving(mode);
         void completePay(mode, false);
       }}
-      onCancel={() => {
+      onYes={() => {
         const { visit: booked, day } = sameVisit;
         setSameVisit(null);
+        keepForBooking(booked.id, lines, { tenantId: session?.tenantId, userId: session?.userId });
         router.push(`/appointments/new?purpose=payment&visit=${encodeURIComponent(booked.id)}&on=${day}`);
       }}
+      onClose={() => setSameVisit(null)}
     />
   ) : null;
   const twinDialog = sameVisitDialog ?? (twin ? (
@@ -4635,6 +4655,11 @@ export function PayFlow({
                 {carryNote}
               </p>
             ) : null}
+            {addedNote ? (
+              <p role="status" className="pf-added">
+                {addedNote}
+              </p>
+            ) : null}
             {errorBox()}
             {addingTo ? (
               <>
@@ -5162,6 +5187,11 @@ export function PayFlow({
       {carryNote ? (
         <p role="status" className="pf-error pf-left-off">
           {carryNote}
+        </p>
+      ) : null}
+      {addedNote ? (
+        <p role="status" className="pf-added">
+          {addedNote}
         </p>
       ) : null}
 
