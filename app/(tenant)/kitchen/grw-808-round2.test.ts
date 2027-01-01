@@ -167,6 +167,8 @@ describe('round 6 review — a slow read for the branch before, answered after t
     at.branch = 'air';
     await press(buttons(screen!.tree, en.kitchen.soundOff)[0]!);
     expect(cardsShown()).toEqual(['#04']);
+    // And nothing of branch A is said on branch B.
+    expect(words(screen!.tree)).not.toContain('was removed');
   });
 });
 

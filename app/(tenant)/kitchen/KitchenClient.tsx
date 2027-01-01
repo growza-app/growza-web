@@ -143,6 +143,9 @@ export function KitchenClient() {
   const station = known ? saved.station : null;
   const [stations, setStations] = useState<Array<{ id: string; name: string }>>([]);
   const seen = useRef<Set<string> | null>(null);
+  /** The branch on screen now: a read that comes back for the branch before is dropped. */
+  const onScreen = useRef(location);
+  onScreen.current = location;
   const mayLeave = session?.role === 'owner' || session?.role === 'manager';
 
   useEffect(() => {
@@ -198,6 +201,7 @@ export function KitchenClient() {
       // Jira GRW-808 (FR-6) — what was pressed with no internet goes first, once and in order; then the screen is read as the server has it.
       if (readQueue(key).length > 0) setQueued(await flushQueue(key, send));
       const answer = await api.kitchen(location, station);
+      if (onScreen.current !== location) return;
       // QA round 2 — the remembered station was removed (or the branch has none now): its empty list is never shown. All stations, and say so.
       const named = answer.stations;
       if (station !== null && named && (station === 'kitchen' ? named.length === 0 : !named.some((s) => s.id === station))) {
