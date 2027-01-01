@@ -6557,7 +6557,8 @@
       "sentOffline": "{table}: order kept on this till. It is sent when the internet is back.",
       "waitsHere": "{n, plural, one {# change waits} other {# changes wait}} on this till to be sent: {who}.",
       "waitsOf": "{name} {n}",
-      "someone": "Not known"
+      "someone": "Not known",
+      "mustSignIn": "A manager, or this till’s own staff, must sign in here to send {n, plural, one {this change} other {these # changes}}. {n, plural, one {It waits} other {They wait}} on this till."
     }
   },
   "pos": {

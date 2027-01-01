@@ -6557,7 +6557,8 @@
       "sentOffline": "{table}: ऑर्डर इस till पर रखा गया। इंटरनेट आने पर भेजा जाएगा।",
       "waitsHere": "इस till पर {n, plural, one {# बदलाव भेजा जाना बाकी है} other {# बदलाव भेजे जाने बाकी हैं}}: {who}।",
       "waitsOf": "{name} {n}",
-      "someone": "पता नहीं"
+      "someone": "पता नहीं",
+      "mustSignIn": "{n, plural, one {यह बदलाव} other {ये # बदलाव}} भेजने के लिए कोई मैनेजर, या इसी till का स्टाफ़, यहाँ साइन इन करे। तब तक {n, plural, one {यह} other {ये}} इसी till पर रखे हैं।"
     }
   },
   "pos": {

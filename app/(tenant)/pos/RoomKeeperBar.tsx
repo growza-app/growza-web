@@ -18,7 +18,11 @@ export function RoomKeeperBar({ branch, room }: { branch: string; room: RoomView
   const whose = waitingBy(room.row.queue);
   const waits =
     waiting > 0 ? (
-      <p className="rk-whose">{t('waitsHere', { n: waiting, who: whose.map((w) => t('waitsOf', { name: w.name ?? t('someone'), n: w.n })).join(', ') })}</p>
+      <>
+        <p className="rk-whose">{t('waitsHere', { n: waiting, who: whose.map((w) => t('waitsOf', { name: w.name ?? t('someone'), n: w.n })).join(', ') })}</p>
+        {/* Re-review 2 (C3) — this login may not send them: they wait, and the bar says who may. */}
+        {room.mustSignIn ? <p className="rk-whose" role="alert">{t('mustSignIn', { n: waiting })}</p> : null}
+      </>
     ) : null;
   if (room.askTakeover) {
     return (

@@ -268,7 +268,15 @@ export async function declineRoom(branch: string): Promise<void> {
   await put({ ...rowOf(branch), declined: true });
 }
 
-async function send(body: ActionBody): Promise<SendAnswer> {
+/**
+ * Re-review 2 (C3) — a login that may not send this till's changes (403: not one of this till's own, another branch's): they are not
+ * refused, they wait for one who may. Held in memory for this login and branch; the bar says who must sign in. Whoever signs in next tries.
+ */
+let heldFor: string | null = null;
+const heldKey = (branch: string) => `${who?.tenantId ?? ''}|${who?.userId ?? ''}|${branch}`;
+export const roomHeld = (branch: string): boolean => heldFor === heldKey(branch);
+
+async function send(body: ActionBody, onForbidden: () => void = () => undefined): Promise<SendAnswer> {
   try {
     // The round's dish names go too: the server keeps one only for a dish since removed from the menu (D1).
     await api.offlineTableAction(body);
@@ -276,6 +284,11 @@ async function send(body: ActionBody): Promise<SendAnswer> {
   } catch (e) {
     // Review 2027-01-01 (#1) — an error of the server's own is an answer: three on one action and its table goes to Needs checking.
     if (e instanceof ApiError && e.status >= 500) return { ok: false, refused: false, answered: true };
+    // C3 — not this login's to send: it waits, never to Needs checking.
+    if (e instanceof ApiError && e.status === 403) {
+      onForbidden();
+      return { ok: false, refused: false };
+    }
     if (noAnswer(e)) return { ok: false, refused: false };
     const err = e as ApiError;
     return { ok: false, refused: true, error: err.code ?? String(err.status), detail: err.message };
@@ -310,11 +323,13 @@ async function giveOver(branch: string, tableId: string, why: string, rest: Acti
 export async function syncBranch(branch: string): Promise<void> {
   await load(branch);
   const row = rowOf(branch);
-  if (row.syncing || row.queue.every((q) => q.state !== 'waiting')) return;
+  if (row.syncing || roomHeld(branch) || row.queue.every((q) => q.state !== 'waiting')) return;
   rows.set(row.key, { ...row, syncing: true });
   tell();
+  let forbidden = false;
   try {
-    const r = await syncRoom(row.queue, { send, giveOver: (tableId, why, rest) => giveOver(branch, tableId, why, rest) });
+    const r = await syncRoom(row.queue, { send: (b) => send(b, () => (forbidden = true)), giveOver: (tableId, why, rest) => giveOver(branch, tableId, why, rest) });
+    if (forbidden) heldFor = heldKey(branch);
     const now = rowOf(branch);
     // Actions kept while this sync ran stay, after the ones it answered.
     const added = now.queue.filter((q) => !row.queue.some((o) => o.body.actionId === q.body.actionId));
@@ -364,6 +379,8 @@ export interface RoomView {
   askTakeover: boolean;
   /** FR-5 — another till runs the room: this device only looks. */
   lookOnly: boolean;
+  /** C3 — the one signed in may not send what waits here: a manager, or the till's own staff, must sign in. */
+  mustSignIn: boolean;
 }
 
 /** The room of `branch` on this device; keeps its copy fresh, and sends what waits when the internet is back. */
@@ -422,6 +439,7 @@ export function useRoom(branch: string | null, me: { mayRun: boolean; tenantId?:
     toSend: drawn.toSend,
     askTakeover: offerTakeover({ offlineSince: row.offlineSince, now: Date.now(), mayRun: me.mayRun, keeping: row.keeping, declined: row.declined }),
     lookOnly: row.offlineSince !== null && !row.keeping,
+    mustSignIn: roomHeld(branch) && row.queue.some((q) => q.state === 'waiting'),
   };
 }
 

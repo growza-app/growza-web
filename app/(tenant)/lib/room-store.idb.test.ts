@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Queued, RoomCopy } from './room-keeper';
+import { api, ApiError } from './api';
 
 /**
  * Jira GRW-807 re-review — the room store on a strict in-memory IndexedDB, with two tabs of the same till at once.
@@ -141,7 +142,13 @@ function fakeIndexedDb() {
 const sent: Array<{ actionId: string; takenBy: string | null }> = [];
 vi.mock('./api', () => ({
   ApiError: class ApiError extends Error {
-    status = 0;
+    constructor(
+      public status: number,
+      message: string,
+      public code?: string,
+    ) {
+      super(message);
+    }
   },
   api: {
     offlineTableAction: vi.fn(async (b: { actionId: string; takenBy: string | null }) => {
@@ -154,7 +161,11 @@ vi.mock('./api', () => ({
   },
 }));
 vi.mock('./offline-bills', () => ({ deviceKey: () => 'till-a' }));
-vi.mock('./offline-till', () => ({ noAnswer: () => true }));
+// As the real one: no answer is a network error, a 5xx or a 408; a 4xx is an answer.
+vi.mock('./offline-till', async () => {
+  const { ApiError: Err } = await import('./api');
+  return { noAnswer: (e: unknown) => !(e instanceof Err) || (e as unknown as { status: number }).status >= 500 || (e as unknown as { status: number }).status === 408 };
+});
 vi.mock('./till-people', () => ({ signTextFor: async () => null }));
 vi.mock('./sign-out', () => ({ beforeSignOut: new Set() }));
 
@@ -238,5 +249,20 @@ describe('Jira GRW-807 re-review — the room store on IndexedDB', () => {
     // Tables go side by side; T4's two changes go in the order taken.
     expect(sent.map((s) => s.takenBy ?? 'nobody').sort()).toEqual(['anita', 'meena', 'nobody']);
     expect(sent.map((s) => s.actionId).filter((id) => id === 'x0' || id === 'm1')).toEqual(['x0', 'm1']);
+  });
+
+  it('C3 — a login the server says may not send for this till (403): every change keeps waiting, none goes to Needs checking, the bar says so', async () => {
+    const a = await tab();
+    vi.mocked(api.offlineTableAction).mockRejectedValue(new (ApiError as unknown as new (s: number, m: string, c: string) => Error)(403, 'You are not signed in on that till.', 'not_this_till'));
+    await a.syncBranch('mg');
+    expect(api.offlineNotSaved).not.toHaveBeenCalled();
+    const room = idb.dbs.get('growza-room')!.stores.get('rooms')!.rows.get('spice|mg') as { queue: Queued[] };
+    expect(room.queue.map((q) => q.state)).toEqual(['waiting', 'waiting']);
+    expect(a.roomHeld('mg')).toBe(true);
+    // Held: this login does not try again and again.
+    const calls = vi.mocked(api.offlineTableAction).mock.calls.length;
+    await a.syncBranch('mg');
+    expect(vi.mocked(api.offlineTableAction).mock.calls.length).toBe(calls);
+    vi.mocked(api.offlineTableAction).mockReset();
   });
 });
