@@ -656,7 +656,9 @@ describe('the stylist the screen is holding is one it is showing', () => {
   });
 
   it('judges a failed read too — no chips on screen is no stylist either', () => {
-    expect(flow).toMatch(/\.catch\(\(\) => \{\s*\n\s*if \(!gone\) setProvidersKnown\(true\);/);
+    // Review round 2 of GRW-805 (R2): with no internet a walk-in till shows the copy's staff first, and says it knows them either way.
+    expect(flow).toMatch(/\.catch\(async \(e: unknown\) => \{[^}]*?if \(copy\) return staffFromCopy\(copy\);\s*\n\s*if \(!gone\) setProvidersKnown\(true\);/);
+    expect(flow).toMatch(/const staffFromCopy = [\s\S]*?setProvidersKnown\(true\);\s*\n\s*\};/);
   });
 
   it('keeps a BOOKING’s own stylist by showing them, because they may have moved branch since', () => {
