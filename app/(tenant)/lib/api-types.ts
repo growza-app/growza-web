@@ -1163,6 +1163,12 @@ export interface Appointment {
   handedOverAt?: string | null;
   /** Jira GRW-714 — the kitchen marked the order ready; null while it is cooking. */
   kitchenReadyAt?: string | null;
+  /** Jira GRW-809 — the server keeps this order's handover: no device's own mark counts. Absent from an older API. */
+  handoverKept?: boolean;
+  /** Jira GRW-809 — when it was last handed over or brought back. */
+  handoverActionAt?: string | null;
+  /** Jira GRW-809 — the till an unpaid order stays on. */
+  heldByLetter?: string | null;
   /**
    * Owner, 9 Nov 2026 — the token this visit or order was given (#01, #02 …), stored when it was issued (API 0174).
    * Absent from an older API, and null for a visit that never had one; then the screens number it as before.
@@ -2041,6 +2047,8 @@ export interface OrderListRow {
   timeDoubt?: 'ahead' | 'before_till' | null;
   /** QA 2026-11-14 — when it was handed over the counter; null while it waits. Absent from an older API. */
   handedOverAt?: string | null;
+  /** Jira GRW-809 — the server keeps this order's handover. Absent from an older API. */
+  handoverKept?: boolean;
 }
 
 export interface OrdersPage {
@@ -4289,6 +4297,8 @@ export interface BillToCheck {
 }
 /** `count` is of all of them; each list is one page, and `more` is what to ask the next one with. */
 export interface NeedsChecking {
+  /** Jira GRW-809 (FR-8) — counter orders of past days still waiting for their money. Absent from an older API. */
+  notPaid?: Array<{ saleId: string; token: string | number | null; branch: string; soldAt: string; totalMinor: number }>;
   count: number;
   bills: BillToCheck[];
   more: { bills: string | null; notSaved: string | null; removed?: string | null; checked?: string | null };

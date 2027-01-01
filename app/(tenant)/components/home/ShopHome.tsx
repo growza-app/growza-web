@@ -1219,12 +1219,12 @@ export function ShopHome({
       const soldMs = Date.parse(o.soldAt) || now;
       const ov = overrides[o.id];
       const recalledMs =
-        typeof ov === 'string' && ov.startsWith('preparing:') ? Number(ov.slice(10)) : NaN;
+        !o.handoverKept && typeof ov === 'string' && ov.startsWith('preparing:') ? Number(ov.slice(10)) : NaN;
       const effectiveStartMs = Number.isFinite(recalledMs) && recalledMs > 0 ? recalledMs : soldMs;
       const elapsedMin = Math.max(0, Math.round((now - effectiveStartMs) / 60_000));
       // The till's own rule, so the two never disagree: a handover on any device takes it off this card at once.
       const isPreparing =
-        queueStateOf({ handedOverAt: o.handedOverAt, paymentPending: o.paymentPending === true, override: ov, elapsedMin }) === 'preparing';
+        queueStateOf({ handedOverAt: o.handedOverAt, paymentPending: o.paymentPending === true, override: ov, elapsedMin, handoverKept: o.handoverKept }) === 'preparing';
       if (isPreparing) {
         tokens.push({
           id: o.id,

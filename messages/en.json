@@ -4076,7 +4076,10 @@
       "taxAt": "{tax} @{rate}%",
       "taxAtIncluded": "{tax} @{rate}% (incl.)",
       "numberNotReady": "The bill is saved. Its number is not ready yet.",
-      "numberNeedsDetails": "The bill is saved, with no GST bill number: your GST details are not filled in. Fill them in under Settings, then tap Print bill."
+      "numberNeedsDetails": "The bill is saved, with no GST bill number: your GST details are not filled in. Fill them in under Settings, then tap Print bill.",
+      "laterCoupon": "A coupon is taken at payment. Remove it to send this order with no internet.",
+      "appNumber": "Enter the {app} order number (letters and digits, up to 40).",
+      "appKept": "{app} order {no} is already on this till."
     },
     "choices": {
       "close": "Close",
@@ -6678,7 +6681,16 @@
     "takeawayViews": "New takeaway or Pickup",
     "sound": "Sound",
     "soundOnTip": "Sound is on: a beep on each scan, a chime when paid",
-    "soundOffTip": "Sound is off"
+    "soundOffTip": "Sound is off",
+    "otherTill": "This order is on another till. Take payment there, or wait for the internet.",
+    "laterNoDiscount": "A discount, coupon or points need the internet. Take them off, or wait for the internet.",
+    "paidKept": "{token}: {amount} taken. Kept on this till.",
+    "cancelKept": "{token}: cancelled. Kept on this till.",
+    "addedKept": "{token}: items added. Kept on this till.",
+    "unpaidOrders": "{count, plural, one {# order not paid} other {# orders not paid}}, {amount}",
+    "onThisTill": "On this till only. It goes to the server when the internet is back.",
+    "stepRefused": "{token}: a change could not be saved. {reason}",
+    "handoverNotSaved": "The handover could not be saved. Tap it again."
   },
   "sales": {
     "scanUnknown": "No product has the code {code}. Check the bottle.",
@@ -9593,7 +9605,11 @@
       "both_changed": "{table} was changed on two devices. Check this bill.",
       "second_bill": "Dishes for {table} came after its bill was paid, or were not on the bill the guest paid. They are on this second bill.",
       "taken_off_after_paid": "{name} ×{qty} was taken off after the guest paid ({reason}). The money was not changed.",
-      "paid_twice_table": "{table}’s bill was already paid on another device. This payment of {again} is kept on this second bill. Refund it, or keep it."
+      "paid_twice_table": "{table}’s bill was already paid on another device. This payment of {again} is kept on this second bill. Refund it, or keep it.",
+      "app_order_twice": "Same delivery order twice? Number {ref} was rung up again (till number {token}, {again}). Only the first is saved. Check that the food went once.",
+      "paid_twice_order": "Paid twice? {again} more was taken for this order with no internet. Give it back or keep it.",
+      "paid_when_cancelled": "{again} was taken for a cancelled order. Give it back or keep it.",
+      "right_cancel_cooked": "A cooked order was cancelled by someone who may not cancel it."
     },
     "way": {
       "cash": "cash",
@@ -9655,7 +9671,9 @@
     "tableDishes": "Dishes on this table",
     "tableDish": "{name} × {qty}",
     "tableNoDishes": "No dishes on this table.",
-    "tableTotal": "Lines: {total}, each at its price × quantity. GST added on top is not in this."
+    "tableTotal": "Lines: {total}, each at its price × quantity. GST added on top is not in this.",
+    "notPaidTitle": "Not paid",
+    "openOrder": "Open the order"
   },
   "tills": {
     "till": "Till {letter}",

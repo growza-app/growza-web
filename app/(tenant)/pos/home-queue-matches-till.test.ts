@@ -31,11 +31,17 @@ describe('one queue rule for the till and Home', () => {
     expect(state({ override: `preparing:${Date.now()}`, elapsedMin: 45 })).toBe('preparing');
   });
 
+  it('Jira GRW-809 — where the server keeps the handover, no clock and no mark of this device counts', () => {
+    expect(state({ handoverKept: true, elapsedMin: 500 })).toBe('preparing');
+    expect(state({ handoverKept: true, override: 'completed' })).toBe('preparing');
+    expect(state({ handoverKept: true, handedOverAt: '2026-11-14T05:30:00.000Z' })).toBe('completed');
+  });
+
   it('Home and the till both call it, and Home reads the handover from the order row', () => {
     const home = readFileSync(new URL('../components/home/ShopHome.tsx', import.meta.url), 'utf8');
     const till = readFileSync(new URL('./pos-helpers.ts', import.meta.url), 'utf8');
-    expect(home).toContain('queueStateOf({ handedOverAt: o.handedOverAt, paymentPending: o.paymentPending === true, override: ov, elapsedMin })');
+    expect(home).toContain('queueStateOf({ handedOverAt: o.handedOverAt, paymentPending: o.paymentPending === true, override: ov, elapsedMin, handoverKept: o.handoverKept })');
     expect(home).not.toMatch(/elapsedMin <= 30/);
-    expect(till).toContain('const state = queueStateOf({ handedOverAt, paymentPending, override: rawOverride, elapsedMin });');
+    expect(till).toContain('const state = queueStateOf({ handedOverAt, paymentPending, override: rawOverride, elapsedMin, handoverKept: first.handoverKept });');
   });
 });

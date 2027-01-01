@@ -42,8 +42,14 @@ import { receiptRows, type ReceiptRow } from '../lib/receipt-text';
 import { thankYouFrom } from '../lib/social-links';
 import { ANSWER_LIMIT_MS } from '../lib/answer-limit';
 import { billGoesByNumber, billNumberWithin, tokenOnBill } from '../lib/bill-number';
-import { useOnline } from '../lib/offline-till';
-import { billChanged, refusedForNow, settleOnce, tableOnce, whyNotSettled } from '../lib/sent-again';
+import { deviceKey, neverArrived, tillLetter, useOfflineOrders, useOnline } from '../lib/offline-till';
+import { newAttemptKey } from '../../admin/lib/attempt-key';
+import { useTillPerson } from '../components/TillPerson';
+import { KEPT_SENT_EVENT } from '../lib/orders-changed';
+import { moveOldQueueMarks } from '../lib/old-queue-marks';
+import { applySteps, keepCopy, keepStep, pickupRows, syncPickups, usePickup, type PickupStep } from '../lib/pickup-store';
+import { addedDishes, type AddedDish } from './pickup-offline';
+import { billChanged, refusedForNow, settleKept, settleKeys, settleOnce, tableOnce, whyNotSettled } from '../lib/sent-again';
 import { useNewVisitCopy } from '../lib/use-copy';
 import { useRewardQuote } from '../lib/use-reward-quote';
 import { useBillOffers } from '../lib/use-bill-offers';
@@ -68,7 +74,6 @@ import {
   mayChangeGuest,
   namedAtTable,
   nameOnBill,
-  posQueueStorageKey,
   returnLookbackFrom,
   type BillShown,
   type PosDailyToken,
@@ -79,7 +84,8 @@ import {
   rungUpItems,
   saysDrawn,
   settledOff,
-  type PosTokenOverride,
+  handsOverOnPayment,
+  unpaidSummary,
   type PosTokenState,
 } from './pos-helpers';
 import { useNouns } from '../lib/use-nouns';
@@ -750,6 +756,7 @@ export function PosClient({
 }) {
   const t = useTranslations('pos');
   const tPay = useTranslations('payFlow');
+  const tPrint = useTranslations('print');
   const tNouns = useTranslations('nouns');
   const tc = useTranslations('chrome');
   const tTables = useTranslations('posTables');
@@ -794,7 +801,6 @@ export function PosClient({
   const [loading, setLoading] = useState(false);
   /** Today's raw appointments/sales for daily token generation and live queue tracking. */
   const [todayRows, setTodayRows] = useState<Appointment[]>([]);
-  const [tokenOverrides, setTokenOverrides] = useState<Record<string, PosTokenOverride>>({});
   const [payingToken, setPayingToken] = useState<PosDailyToken | null>(null);
   /** Owner, 17 Nov 2026 — the table being paid on this payment screen (its name), or null for a Pickup order. */
   const [payingTable, setPayingTable] = useState<string | null>(null);
@@ -886,24 +892,37 @@ export function PosClient({
     else leaveTill(() => router.push('/'));
   };
 
-  const storageKey = posQueueStorageKey(location, todayISO);
+  /*
+   * Jira GRW-809 — this device's part of the queue: what it keeps for a reload with no internet, the orders taken with none, and the
+   * steps on them not sent yet.
+   */
+  const tenantId = session?.tenantId ?? null;
+  const pickup = usePickup(tenantId, location);
+  const keptBills = useOfflineOrders();
+  const tillPerson = useTillPerson();
+  const [wasRead, setWasRead] = useState(false);
+  const heldTo = session?.heldTo ?? null;
 
-  // Load persisted token state overrides for today and this branch
-  useEffect(() => {
-    try {
-      const raw = typeof window !== 'undefined' ? window.localStorage.getItem(storageKey) : null;
-      if (raw) {
-        const parsed = JSON.parse(raw) as Record<string, PosTokenOverride>;
-        if (parsed && typeof parsed === 'object') {
-          setTokenOverrides(parsed);
-          return;
-        }
-      }
-    } catch {
-      // Ignore storage errors
-    }
-    setTokenOverrides({});
-  }, [storageKey]);
+  /** What was taken here with no internet, or whose answer never came: kept under its action id, and shown as done. */
+  const keepOnTill = useCallback(
+    async (step: Omit<PickupStep, 'state' | 'branch' | 'tenantId' | 'soldBy' | 'takenBy'>): Promise<boolean> => {
+      if (!location || !deviceKey()) return false;
+      const whole = {
+        ...step,
+        branch: location,
+        tenantId,
+        ...(tillPerson.userId && tillPerson.userId !== session?.userId ? { soldBy: tillPerson.userId } : {}),
+        ...(session?.userId ? { takenBy: session.userId } : {}),
+      };
+      if (!(await keepStep(whole))) return false;
+      setTodayRows((prev) => applySteps(prev, [{ ...whole, state: 'waiting' }]));
+      setNowMs(Date.now());
+      return true;
+    },
+    [location, tenantId, tillPerson.userId, session?.userId],
+  );
+  // With no internet, only the till an unpaid order stays on takes its money or changes it (FR-6).
+  const otherTill = useCallback((tk: PosDailyToken) => !online && (!location || tk.heldByLetter !== tillLetter(location)), [online, location]);
 
   const loadTodayTokens = useCallback(async () => {
     try {
@@ -913,11 +932,23 @@ export function PosClient({
         includeSales: 'queue',
       });
       setTodayRows(rows);
+      setWasRead(true);
       setNowMs(Date.now());
+      if (location) {
+        // Once: a handover an older till marked in this browser only is told to the server.
+        void moveOldQueueMarks(tenantId, location, todayISO, rows);
+        void keepCopy(tenantId, location, rows);
+      }
     } catch {
       // Keep last known rows on transient error
     }
-  }, [todayISO]);
+  }, [todayISO, location, tenantId]);
+
+  useEffect(() => {
+    const sent = () => void loadTodayTokens();
+    window.addEventListener(KEPT_SENT_EVENT, sent);
+    return () => window.removeEventListener(KEPT_SENT_EVENT, sent);
+  }, [loadTodayTokens]);
 
   useEffect(() => {
     void loadTodayTokens();
@@ -926,51 +957,42 @@ export function PosClient({
   /*
    * Owner, 4 Nov 2026 — a handover is told to the server, so every device on the account agrees.
    *
-   * It used to be written ONLY here, into this browser's `localStorage`: the desk that tapped "Mark completed"
-   * cleared the token from its own screen and the kitchen's phone kept showing it for ever. The local write stays
-   * as the optimistic layer — the tap should feel instant, and an offline tap should not be lost — but the server
-   * is the truth, and `buildDailyTokens` lets its answer win on the next read.
+   * Jira GRW-809 — kept on this device under an action id first, then sent: with no internet it waits and goes once. The server's
+   * answer is the truth on the next read.
    */
   const setTokenState = useCallback(
-    (visitId: string, state: PosTokenState, recalled = false) => {
-      const now = Date.now();
+    (visitId: string, state: PosTokenState) => {
+      const step = { actionId: newAttemptKey(), takenAt: new Date().toISOString(), saleId: visitId, kind: 'handover' as const, body: { handedOver: state === 'completed' } };
       void (async () => {
         try {
-          await api.setSaleHandover(visitId, state === 'completed');
+          // A device that can keep nothing (a blocked store) tells the server now or not at all.
+          if (!(await keepOnTill(step))) await api.handOver(visitId, { handedOver: step.body.handedOver, actionId: step.actionId, takenAt: step.takenAt });
+          else if (navigator.onLine) await syncPickups({ tenantId, heldTo });
           await loadTodayTokens();
         } catch {
-          // The local flag above still holds this device's view; the next read reconciles it with the shop's.
+          setQueueNote(t('handoverNotSaved'));
         }
       })();
-      const val: PosTokenOverride = recalled && state === 'preparing' ? `preparing:${now}` : state;
-      if (recalled && state === 'preparing') setNowMs(now);
-      setTokenOverrides((prev) => {
-        const next = { ...prev, [visitId]: val };
-        try {
-          window.localStorage.setItem(storageKey, JSON.stringify(next));
-        } catch {
-          // Ignore storage quota errors
-        }
-        return next;
-      });
     },
-    [storageKey, loadTodayTokens],
+    [keepOnTill, loadTodayTokens, tenantId, heldTo, t],
   );
 
   const handleSaleCompleted = useCallback(
     (saleId: string) => {
       setLastKot(null);
       lastQueuedIdRef.current = saleId;
-      setTokenState(saleId, 'preparing');
       void loadTodayTokens();
     },
-    [setTokenState, loadTodayTokens],
+    [loadTodayTokens],
   );
 
-  const dailyTokens = useMemo(
-    () => buildDailyTokens(todayRows, location, tokenOverrides, nowMs),
-    [todayRows, location, tokenOverrides, nowMs],
+  const queueRows = useMemo(
+    () => (location ? pickupRows(wasRead ? todayRows : null, pickup.copy, keptBills, pickup.steps, location) : todayRows),
+    [todayRows, wasRead, pickup, keptBills, location],
   );
+  const dailyTokens = useMemo(() => buildDailyTokens(queueRows, location, {}, nowMs), [queueRows, location, nowMs]);
+  const unpaid = useMemo(() => unpaidSummary(dailyTokens), [dailyTokens]);
+  const refusedSteps = pickup.steps.filter((s) => s.state === 'refused');
   const preparingTokens = useMemo(
     () =>
       [...tokensStillOnTheBoard(dailyTokens).filter((tk) => tk.state === 'preparing')].sort(
@@ -1014,7 +1036,8 @@ export function PosClient({
     const refresh = () => {
       if (document.visibilityState === 'visible') void loadTodayTokens();
     };
-    const timer = window.setInterval(refresh, 20_000);
+    // Jira GRW-809 (AC-6) — 8 s: a handover on another phone is seen within 10.
+    const timer = window.setInterval(refresh, 8_000);
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('focus', refresh);
     return () => {
@@ -1136,7 +1159,35 @@ export function PosClient({
         setCancelError(tTables('cookedNeeded'));
         return;
       }
-      const res = await tableOnce(`close:${tk.id}`, tk.id, (keys) => api.cancelPendingCounterSale(tk.id, cancelAskCooked ? cancelCooked : undefined, keys));
+      if (otherTill(tk)) {
+        setCancelError(t('otherTill'));
+        return;
+      }
+      // Jira GRW-809 — with no internet a kitchen is always asked: its slip may be on the pass.
+      if (!online && orderQueue && cancelCooked === undefined) {
+        setCancelAskCooked(true);
+        return;
+      }
+      let lastKeys: { actionId: string; takenAt: string } = { actionId: newAttemptKey(), takenAt: new Date().toISOString() };
+      const keptCancel = async () => {
+        const body = { cancelSaleId: tk.id, ...(cancelCooked === undefined ? {} : { cooked: cancelCooked }) };
+        if (!(await keepOnTill({ actionId: lastKeys.actionId, takenAt: lastKeys.takenAt, saleId: tk.id, kind: 'cancel_bill', body, totalMinor: tk.totalMinor, token: tk.tokenLabel }))) return false;
+        setCancelTarget(null);
+        setQueueNote(t('cancelKept', { token: tk.tokenLabel }));
+        return true;
+      };
+      if (!online) {
+        if (!(await keptCancel())) setCancelError(t('cancelFailed'));
+        return;
+      }
+      const res = await tableOnce(`close:${tk.id}`, tk.id, (keys) => {
+        lastKeys = keys;
+        return api.cancelPendingCounterSale(tk.id, cancelAskCooked ? cancelCooked : undefined, keys);
+      }).catch(async (e: unknown) => {
+        if (neverArrived(e) && (await keptCancel())) return null;
+        throw e;
+      });
+      if (!res) return;
       // Jira GRW-713 — the kitchen is told to stop: printed now where this till prints by itself, a tap away otherwise.
       // Jira GRW-733 — one cancel slip per station that had the order.
       const cancelled = slipsOf(res);
@@ -1161,15 +1212,45 @@ export function PosClient({
     } finally {
       setCancelBusy(false);
     }
-  }, [cancelTarget, cancelBusy, loadTodayTokens, t, tTables, printer, cancelAskCooked, cancelCooked]);
+  }, [cancelTarget, cancelBusy, loadTodayTokens, t, tTables, printer, cancelAskCooked, cancelCooked, otherTill, online, orderQueue, keepOnTill]);
 
   const startAddingTo = useCallback((tk: PosDailyToken) => {
+    if (otherTill(tk)) {
+      setQueueNote(t('otherTill'));
+      return;
+    }
     setQueueNote(null);
     // Review finding 9 — the last KOT's Print button belongs to that moment, not to the rest of the shift.
     setLastKot(null);
     setAddingToToken(tk);
     setMode('sell');
-  }, []);
+  }, [otherTill, t]);
+
+  /** Jira GRW-809 — dishes added with no internet: kept here with the kitchen's slips, and sent when it is back. */
+  const keepAdded = useCallback(
+    async (tk: PosDailyToken, products: AddedDish[], actionId: string, takenAt: string): Promise<boolean> => {
+      const letter = location ? tillLetter(location) : null;
+      if (!location || !letter) return false;
+      const when = new Date(takenAt);
+      const { added, slips, jobs } = await addedDishes(location, products, {
+        letter,
+        day: new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(when),
+        when: new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', { timeZone: timezone, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(when),
+        destination: tPrint('typeTakeaway').toLocaleUpperCase(),
+        token: tk.offlineToken ?? tk.tokenLabel,
+        takenBy: tillPerson.name?.trim() || null,
+        tenantId,
+        actionId,
+      });
+      const totalMinor = products.reduce((n, p) => n + p.paidMinor, 0);
+      const kept = await keepOnTill({ actionId, takenAt, saleId: tk.id, kind: 'add_items', body: { addToSaleId: tk.id, products }, added, slips, totalMinor, token: tk.tokenLabel });
+      if (!kept) return false;
+      if (orderQueue && jobs.length > 0) void printer.printOfflineSlips(jobs);
+      setQueueNote(t('addedKept', { token: tk.tokenLabel }));
+      return true;
+    },
+    [location, timezone, locale, tPrint, tillPerson.name, tenantId, keepOnTill, orderQueue, printer, t],
+  );
 
   /** An unpaid order's bill as it is now, or null when it could not be read (`payTable` reads a table's the same two ways). */
   const billNow = useCallback(
@@ -1199,9 +1280,15 @@ export function PosClient({
         setTokenState(tk.id, 'completed');
         return;
       }
+      if (otherTill(tk)) {
+        setQueueNote(t('otherTill'));
+        return;
+      }
       if (!ways || ways.length === 0) {
         setSettleError(null);
         setPayingToken(tk);
+        // Naming the guest needs the server.
+        if (!online) return;
         if (isWalkInToken(tk) && tk.channel === 'counter' && !waiter) {
           setClientSheetTarget({ token: tk, startAdding: false });
         }
@@ -1211,7 +1298,31 @@ export function PosClient({
       const chosen = ways.reduce((best, w) => (w.amountMinor > best.amountMinor ? w : best), ways[0]!).mode;
       setSettlingMode(chosen);
       setSettleError(null);
+      // Jira GRW-809 (M11) — paid is not handed over: a kitchen's order goes only once the kitchen has said it is ready.
+      const handsOver = handsOverOnPayment(orderQueue, Boolean(tk.kitchenReady));
+      /** No internet: the money is taken and kept here, at the total shown, to be sent under this tap's action id. */
+      const keptPayment = async () => {
+        if (billOff.offMinor > 0 || billOff.couponCode || redeemPoints > 0) {
+          setSettleError(t('laterNoDiscount'));
+          return;
+        }
+        const dueMinor = ways.reduce((n, w) => n + w.amountMinor, 0);
+        const body = { settleSaleId: tk.id, paymentMode: chosen, ...(ways.length > 1 ? { payments: ways } : {}), dueMinor, expectedTotalMinor: dueMinor };
+        if (!(await keepOnTill({ ...settleKeys(tk.id), saleId: tk.id, kind: 'settle', body, totalMinor: dueMinor, token: tk.tokenLabel }))) {
+          setSettleError(tPay('offline.notKept'));
+          return;
+        }
+        settleKept(tk.id);
+        if (handsOver) setTokenState(tk.id, 'completed');
+        setPayingToken(null);
+        setLastKot(null);
+        setQueueNote(t('paidKept', { token: tk.tokenLabel, amount: formatMoney(String(dueMinor)) }));
+      };
       try {
+        if (!online) {
+          await keptPayment();
+          return;
+        }
         // QA 2026-12-29 — its answer lost, the same payment again is answered as taken: the paid screen and the receipt of that bill.
         const settled = await settleOnce(tk.id, {
           paymentMode: chosen,
@@ -1223,7 +1334,7 @@ export function PosClient({
           ...(billOff.couponCode ? { couponCode: billOff.couponCode } : billOff.offMinor > 0 ? { discountMinor: billOff.offMinor } : {}),
           ...(billOff.reason ? { discountReason: billOff.reason } : {}),
           ...(redeemPoints > 0 ? { redeemPoints } : {}),
-        });
+        }, true);
         const paidMinor = settled.paidAmountMinor ?? tk.totalMinor;
         const discountMinor = settled.rewards?.discountMinor ?? 0;
         setTodayRows((prev) =>
@@ -1248,7 +1359,7 @@ export function PosClient({
             };
           }),
         );
-        setTokenState(tk.id, 'completed');
+        if (handsOver) setTokenState(tk.id, 'completed');
         setPayingToken(null);
         setLastKot(null);
         // Owner, 2026-12-01 — the bill's own number for the WhatsApp bill, asked before the till prints the same bill.
@@ -1363,6 +1474,10 @@ export function PosClient({
           guestOnFile: tk.guestOnFile === true,
         });
       } catch (e) {
+        if (neverArrived(e)) {
+          await keptPayment();
+          return;
+        }
         setSettleError(whyNotSettled(tk.id, e, tPay));
         if (refusedForNow(e)) {
           const now = await billNow(tk.id);
@@ -1379,6 +1494,10 @@ export function PosClient({
     [
       settlingMode,
       setTokenState,
+      online,
+      otherTill,
+      orderQueue,
+      keepOnTill,
       billNow,
       loadTodayTokens,
       t,
@@ -1810,7 +1929,7 @@ export function PosClient({
             <button
               type="button"
               className="btn btn-ghost pos-qcard-recall-btn"
-              onClick={() => setTokenState(tk.id, 'preparing', true)}
+              onClick={() => setTokenState(tk.id, 'preparing')}
             >
               {t(qk('recallToQueue'))}
             </button>
@@ -1888,7 +2007,7 @@ export function PosClient({
           {leaveAsk !== null ? (
             <ConfirmDialog
               title={t('leaveOrderTitle')}
-              body={t('leaveOrderBody', { count: leaveAsk })}
+              body={[t('leaveOrderBody', { count: leaveAsk }), unpaid.count > 0 ? t('unpaidOrders', { count: unpaid.count, amount: formatMoney(String(unpaid.totalMinor)) }) : ''].filter(Boolean).join(' ')}
               confirmLabel={t('leaveOrderConfirm')}
               cancelLabel={t('leaveOrderStay')}
               tone="danger"
@@ -2103,9 +2222,24 @@ export function PosClient({
             addingTo={{
               tokenLabel: addingToToken.tokenLabel,
               onAdd: async (products) => {
-                // Jira GRW-807 (FR-1, AC-5) — "Add items" tapped again after a lost answer adds the dishes once.
-                const res = await tableOnce(`add:${addingToToken.id}:${JSON.stringify(products)}`, addingToToken.id, (keys) => api.addToPendingCounterSale(addingToToken.id, products, keys));
                 const tk = addingToToken;
+                if (otherTill(tk)) throw new Error(t('otherTill'));
+                let lastKeys: { actionId: string; takenAt: string } = { actionId: newAttemptKey(), takenAt: new Date().toISOString() };
+                const kept = async () => {
+                  if (!(await keepAdded(tk, products, lastKeys.actionId, lastKeys.takenAt))) return false;
+                  openQueue(tk.id);
+                  return true;
+                };
+                if (!online && (await kept())) return;
+                // Jira GRW-807 (FR-1, AC-5) — "Add items" tapped again after a lost answer adds the dishes once.
+                const res = await tableOnce(`add:${addingToToken.id}:${JSON.stringify(products)}`, addingToToken.id, (keys) => {
+                  lastKeys = keys;
+                  return api.addToPendingCounterSale(addingToToken.id, products, keys);
+                }).catch(async (e: unknown) => {
+                  if (neverArrived(e) && (await kept())) return null;
+                  throw e;
+                });
+                if (!res) return;
                 // Jira GRW-713 — a KOT for what was just added, and nothing the kitchen already has.
                 // Jira GRW-733 — one slip per station the new dishes go to.
                 const added = slipsOf(res);
@@ -2228,6 +2362,12 @@ export function PosClient({
               <RestoreCustomer refused={refused} shown={settleError} />
             </div>
           ) : null}
+          {/* Jira GRW-809 (FR-8) — what is still to be paid, said on the queue all day and at closing. */}
+          {unpaid.count > 0 ? <p className="pos-queue-unpaid">{t('unpaidOrders', { count: unpaid.count, amount: formatMoney(String(unpaid.totalMinor)) })}</p> : null}
+          {!online ? <p className="pos-queue-unpaid" role="status">{t('onThisTill')}</p> : null}
+          {refusedSteps.map((step) => (
+            <p key={step.actionId} role="alert" className="pf-error">{t('stepRefused', { token: step.token ?? '', reason: step.reason ?? '' })}</p>
+          ))}
           {queueNote ? (
             <div className="pos-queue-note" role="status">
               <IconCheck />

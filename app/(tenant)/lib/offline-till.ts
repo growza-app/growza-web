@@ -6,6 +6,8 @@ import { api, ApiError } from './api';
 import type { StoredBill } from './offline-bill-check';
 import { allowBackground, askToLast, branchName, catchUp, deviceKey, dismissNotice, keepDeviceProof, dropBranchNames, health, keepBranchName, list, markRefused, markWaiting, removeRefused, tidy, watch, type BillList } from './offline-bills';
 import { releaseHeldRooms } from './room-held';
+import { syncPickups } from './pickup-store';
+import { beforeSignOut } from './sign-out';
 import { enrolAgain } from './till-people';
 import { billWhole, givenOver, isHeld, maySend, nextLook, onSending, RESEND_MS, sendingNow, sendKept, type Sender, type Sending } from './offline-sender';
 import { KEPT_SENT_EVENT } from './orders-changed';
@@ -220,6 +222,19 @@ export function useSendKept({ tenantId, branches, userId, heldTo }: Sender): voi
       clearTimeout(timer);
     };
   }, [online, waiting, key, tenantId, userId, heldTo]);
+  // Jira GRW-809 — the pickup steps kept here go after the bills (a step of an order not sent yet waits), and once before a sign-out.
+  useEffect(() => {
+    if (!online || !userId) return;
+    const send = () => syncPickups({ tenantId, heldTo });
+    const look = () => void send();
+    look();
+    const timer = setInterval(look, 8_000);
+    beforeSignOut.add(send);
+    return () => {
+      clearInterval(timer);
+      beforeSignOut.delete(send);
+    };
+  }, [online, tenantId, heldTo, userId]);
   // With the app closed the browser may send them (`public/sw.js`): these, for this sign-in, and no others.
   const theirs = waits.filter((b) => b.write).map((b) => `${b.id} ${b.write}`).join('\n');
   useEffect(() => {

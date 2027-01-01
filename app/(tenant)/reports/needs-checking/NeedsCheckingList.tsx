@@ -178,7 +178,27 @@ export function NeedsCheckingList({
     </details>
   ) : null;
 
-  if (data.bills.length === 0 && data.notSaved.length === 0) {
+  // Jira GRW-809 (FR-8) — orders of earlier days still to be paid: each opens on its order page.
+  const notPaid = data.notPaid?.length ? (
+    <section aria-labelledby="nc-not-paid">
+      <h2 id="nc-not-paid" className="nc-title">{t('notPaidTitle')}</h2>
+      <ul className="srp-list">
+        {data.notPaid.map((o) => (
+          <li key={o.saleId} className="srp-card nc-card">
+            <p className="nc-amount">{money(o.totalMinor)}</p>
+            <p className="nc-what">{[o.token, when(o.soldAt), o.branch].filter(Boolean).join(' · ')}</p>
+            <div className="nc-actions">
+              <AppLink className="btn nc-btn" href={`/orders/${o.saleId}`}>
+                {t('openOrder')}
+              </AppLink>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ) : null;
+
+  if (data.bills.length === 0 && data.notSaved.length === 0 && !notPaid) {
     return (
       <>
         <div className="srp-empty" role="status">
@@ -193,6 +213,7 @@ export function NeedsCheckingList({
   }
   return (
     <>
+      {notPaid}
       {notSaved.length > 0 ? (
         <section aria-labelledby="nc-not-saved">
           <h2 id="nc-not-saved" className="nc-title">{t('notSavedTitle')}</h2>

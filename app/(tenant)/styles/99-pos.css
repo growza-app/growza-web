@@ -2695,3 +2695,6 @@
   outline: 2px solid var(--accent-deep);
   outline-offset: -2px;
 }
+
+/* Jira GRW-809 — what is still to be paid, and that the queue is this till's own with no internet. */
+.pos-queue-unpaid { margin: 0 0 8px; font-size: 0.875rem; font-weight: 600; overflow-wrap: anywhere; }

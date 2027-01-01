@@ -2213,6 +2213,8 @@ export const api = {
       guests?: number;
       /** Jira GRW-403 — paying a waiting token: the server takes its client and branch from it. */
       queueEntryId?: string;
+      /** Jira GRW-809 (FR-6) — the till an unpaid order stays on. */
+      till?: { deviceKey: string };
       customerId?: string;
       customerName?: string;
       customerPhone?: string;
@@ -2344,6 +2346,9 @@ export const api = {
       couponCode?: string;
       /** QA 2026-12-29 — the same when the payment is sent again (`settleOnce`). */
       idempotencyKey?: string;
+      /** Jira GRW-809 — a pickup payment's action id and time, the same kept with no internet. */
+      actionId?: string;
+      takenAt?: string;
       /** QA 2026-12-29 — the total the screen shows: the server refuses it (`bill_changed`) when the order comes to another now. */
       dueMinor: number;
       /** QA 2026-12-29 (F1) — the dishes the screen shows, by bill line: other dishes at the same total are refused too. */
@@ -2368,13 +2373,12 @@ export const api = {
   /**
    * Owner, 4 Nov 2026 — the order went over the counter, told to the server so every device on the account agrees.
    * `handedOver: false` is the queue's own "Back to queue". Refused 400 `payment_needed` while the bill is unpaid.
-   *
-   * A branch of `POST /api/v1/counter-sales` rather than a path of its own, like `settleCounterSale` above: the
-   * gate tables in `shared` already name that route, so this ships in one release instead of waiting on a
-   * published `@growza-app/shared` and a pin bump.
+   * Jira GRW-809 — its own route, under one action id, so a till with no internet keeps it and sends it once.
    */
-  setSaleHandover: (saleId: string, handedOver: boolean) =>
-    post<{ saleId: string; handedOverAt: string | null }>('/api/v1/counter-sales', { handoverSaleId: saleId, handedOver }),
+  handOver: (saleId: string, input: { handedOver: boolean; actionId: string; takenAt: string; offline?: { deviceKey: string } }) =>
+    post<{ saleId: string; handedOverAt: string | null; superseded?: true }>(`/api/v1/orders/${encodeURIComponent(saleId)}/handed-over`, input),
+  /** Jira GRW-809 — a pay, add dishes or cancel a till kept with no internet (`pickup-store.ts`). */
+  pickupStep: (body: Record<string, unknown>) => post<{ saleId?: string }>('/api/v1/counter-sales', body),
   /**
    * Owner, 9 Nov 2026 — cancel an order still waiting in the Queue for payment. It stays in Orders as Cancelled, and
    * where the business counts stock its units go back on the shelf. A paid order is refused (409): that is a return.

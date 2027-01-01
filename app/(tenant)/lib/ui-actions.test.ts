@@ -213,7 +213,8 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
   // (the sheet's `canManage`), and the API's handler says the same.
   // Jira GRW-722 — Move table, on the same table's sheet.
   // Jira GRW-735 — the payment screens ask what the coupon and the buy-get offers take off (writes nothing).
-  '/pos': ['POST /api/v1/bill-offers/quote', 'POST /api/v1/counter-sales/:id/cancel-items', 'POST /api/v1/tables/:id/move', 'POST /api/v1/tables/:id/join', 'POST /api/v1/counter-sales/:id/service-charge',
+  // Jira GRW-809 — the queue's "Handed over", which every counter login has.
+  '/pos': ['POST /api/v1/orders/:id/handed-over', 'POST /api/v1/bill-offers/quote', 'POST /api/v1/counter-sales/:id/cancel-items', 'POST /api/v1/tables/:id/move', 'POST /api/v1/tables/:id/join', 'POST /api/v1/counter-sales/:id/service-charge',
     // Jira GRW-716 — the till asks for its letter so it can keep billing offline.
     'POST /api/v1/till-devices',
     // Jira GRW-803 — the person's own key on this till (`till-people.ts`), and their own till PIN from the account menu: their own, every role that bills.

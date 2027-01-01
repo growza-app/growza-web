@@ -99,6 +99,7 @@ import { addedWords, extrasFor, keepForBooking, SAME_VISIT_PARAM, takeForBooking
 import { useBackCloses } from '../../lib/back-closes';
 import { twinWords, waitingTwin } from '../../lib/same-sale';
 import type { StoredBill } from '../../lib/offline-bill-check';
+import { appOrderKeptHere, usePickup } from '../../lib/pickup-store';
 import { hasLastWord, lostAfter, neverArrived, noAnswer, type LostSend, tillLetter, deviceKey, useAnsweredAs, useOfflineOrders, useOfflineTill, useOnline, type AnsweredSale } from '../../lib/offline-till';
 import { keep, noteSlips } from '../../lib/offline-bills';
 import { leaveTill, setNoAnswer } from '../../lib/no-internet';
@@ -430,6 +431,8 @@ export function PayFlow({
    */
   const carryBranch = carryAsked && carryAt && session?.branches?.some((b) => b.id === carryAt) ? carryAt : null;
   const location = token?.locationId ?? visit?.appointment.locationId ?? carryBranch ?? branch.choice ?? branch.one ?? session?.branches?.[0]?.id ?? null;
+  // Jira GRW-809 — what this till's queue holds, for a delivery app's number rung up twice.
+  const { copy: pickupCopy } = usePickup(session?.tenantId, location);
   // Jira GRW-720 — after `location`, which it reads (it sat above it once, and the till did not open: caught by the e2e run).
   const tablesHere = productsOnly && Boolean(session?.branches?.find((b) => b.id === location)?.tableOrders);
   // Jira GRW-807 — the room kept on this device, and whether this till runs it with no internet (never a waiter's, BR-5).
@@ -2514,6 +2517,8 @@ export function PayFlow({
               ...(pending ? { paymentPending: true } : {}),
               // An app's order is paid to the app: the till says where it came from (the server takes it as "other").
               ...(appOrder ?? {}),
+              // Jira GRW-809 (FR-6) — an order left to be paid stays on this till: only it takes the money with no internet.
+              ...(pending && !atTable && deviceKey() ? { till: { deviceKey: deviceKey()! } } : {}),
               ...soldProducts,
               ...(redeemPoints > 0 ? { redeemPoints } : {}),
               ...freeReasonSent,
@@ -2543,7 +2548,9 @@ export function PayFlow({
              * already knows it is offline): a refusal from the server is the server's answer, never taken offline.
              */
             // Jira GRW-805 — and a salon's walk-in with its services, paid in full: the visit is saved in the diary when it is sent.
-            const tillAt = location && !token && !atTable && !pending && !fromApp && (legs.length === 0 || walkInTill) && redeemPoints === 0 ? location : null;
+            // Jira GRW-809 — and an order of products left to be paid, or a delivery app's: neither takes money at this counter.
+            const takesNoMoney = pending || fromApp !== null;
+            const tillAt = location && !token && !atTable && (!takesNoMoney || legs.length === 0) && (legs.length === 0 || walkInTill) && redeemPoints === 0 ? location : null;
             const letter = tillAt ? tillLetter(tillAt) : null;
             /*
              * Jira GRW-808 — the kitchen slips of a bill kept on this device: cut by the stations of the till's copy (FR-1), the dish with its size,
@@ -2564,6 +2571,13 @@ export function PayFlow({
               // Review of GRW-805 (CR6) — the services too: a haircut typed as ₹50,000 is asked about offline, as online.
               const paidHere = productLines.reduce((n, p) => n + p.paidMinor, 0) + legs.reduce((n, l) => n + l.paidAmountMinor, 0);
               if (!largeConfirmed && paidHere > largeAmountCeiling(worth)) throw new ApiError(409, 'That amount is far more than this visit usually costs.', 'amount_unusually_large');
+              // Jira GRW-809 — a coupon is taken when the money is; a delivery app's order needs its number, once per till.
+              if (pending && common.couponCode) throw new ApiError(409, t('offline.laterCoupon'), 'later_coupon');
+              if (fromApp) {
+                const no = appOrderNo.trim();
+                if (!/^[A-Za-z0-9]{1,40}$/.test(no)) throw new ApiError(409, t('offline.appNumber', { app: appWord(fromApp) }), 'app_number');
+                if (appOrderKeptHere(keptHere, pickupCopy, tillAt, fromApp, no)) throw new ApiError(409, t('offline.appKept', { app: appWord(fromApp), no }), 'app_order_kept');
+              }
               // Jira GRW-805 (FR-8) — a salon's bill names the guest; a phone number is not needed.
               if (legs.length > 0 && !(client.kind !== 'none' && client.name?.trim())) throw new BillNotKept('nameMissing');
               /*
@@ -2590,16 +2604,24 @@ export function PayFlow({
               const content = {
                 customerId: 'customerId' in who ? who.customerId : null,
                 customer: await customerHash(attemptKey, 'customerName' in who ? who.customerName : null, 'customerPhone' in who ? who.customerPhone : null),
-                paymentMode: howPaid.paymentMode, payments: 'payments' in howPaid ? howPaid.payments : null, products: productLines,
+                paymentMode: takesNoMoney ? null : howPaid.paymentMode, payments: !takesNoMoney && 'payments' in howPaid ? howPaid.payments : null, products: productLines,
                 // Jira GRW-805 — a salon's bill: its services and who did them, as the body sends them.
                 ...(legs.length > 0 ? { services: legs, schedulableId: 'schedulableId' in doneBy ? doneBy.schedulableId : null } : {}),
               };
               const seller = session?.tenantId && tillPerson.userId ? await signFor({ tenantId: session.tenantId, branch: tillAt, deviceKey: device, key: attemptKey, takenAt: takenAt.toISOString(), soldBy: tillPerson.userId, totalMinor: dueMinor, content }) : null;
               // Jira GRW-808 (review #4) — its slips go with it from the start, "not told yet": it is not sent until they are (or a minute passes).
               const pendingNow = await slipsBeforeKeep(tillAt, productLines.map((_, i) => i));
+              // Jira GRW-809 — with no money taken, the body says none.
+              const sent: Record<string, unknown> = { ...common };
+              if (takesNoMoney) {
+                delete sent.paymentMode;
+                delete sent.payments;
+              }
               const kept = await keep({
                 id: attemptKey, tenantId: session?.tenantId ?? null, branch: tillAt, letter, takenAt: takenAt.toISOString(),
                 day: new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(takenAt),
+                ...(pending ? { pending: true as const } : {}),
+                ...(fromApp ? { app_order: { channel: fromApp, ref: appOrderNo.trim() } } : {}),
                 lines: productLines.map((p, i) => {
                   const key = productLineKey(p.productId, p.variantId, p.addons);
                   const { name, size } = p.quick ? { name: p.quick.name, size: null } : splitSized(lines.find((l) => lineKey(l) === key)?.name ?? '', Boolean(p.variantId));
@@ -2619,10 +2641,10 @@ export function PayFlow({
                 offers: { offMinor: totalMinor - afterOffersMinor, ...(common.couponCode ? { couponCode: common.couponCode } : {}) },
                 gst: { onTop: taxOnTopNow, taxMinor: billOffers.taxMinor, quoted: billOffers.quoted },
                 totalMinor: dueMinor,
-                payments: ways,
+                payments: takesNoMoney ? [] : ways,
                 // Security 2026-12-29 — a customer on file is their id: no name or phone is left on the device.
                 customer: client.kind === 'none' ? {} : client.kind === 'existing' ? { id: client.id } : { ...(client.name ? { name: client.name } : {}), ...(client.phone ? { phone: client.phone } : {}) },
-                bodyFor: (tokenNo) => ({ ...common, ...doneBy, location: tillAt, idempotencyKey: attemptKey, ...(largeConfirmed ? { confirmLargeAmount: true } : {}), offline: { deviceKey: device, tokenNo, takenAt: takenAt.toISOString(), ...(session?.userId ? { takenBy: session.userId } : {}), ...(seller ?? {}), ...(pendingNow.length > 0 ? { slips: pendingNow } : {}) } }),
+                bodyFor: (tokenNo) => ({ ...sent, ...doneBy, location: tillAt, idempotencyKey: attemptKey, ...(largeConfirmed ? { confirmLargeAmount: true } : {}), offline: { deviceKey: device, tokenNo, takenAt: takenAt.toISOString(), ...(session?.userId ? { takenBy: session.userId } : {}), ...(seller ?? {}), ...(pendingNow.length > 0 ? { slips: pendingNow } : {}) } }),
               }, pendingNow.length > 0 ? { slipsMs: SLIP_HOLD_MS } : {});
               // Kept before as another bill (on Hold, opened in two tabs): refused, as the server would, in words of its own. It is not in
               // the menu yet, and rung up again it is sold twice. The way on, a new bill, is beside it.
@@ -2634,7 +2656,7 @@ export function PayFlow({
               // Jira GRW-730 — the slip printed offline names whoever is at this till, as the server's would.
               // QA 2026-12-29 — a shop has no kitchen: no slip, and its paid screen says "Print bill", as online.
               // Jira GRW-808 (FR-1, FR-2) — one slip per station, as the server would cut them, each with the till's own number for the day.
-              const slipJobs = await kitchenSlipsFor(tillAt, offlineToken, takenAt, productLines.map((_, i) => i), (orderTab === 'dine_in' && tablesHere ? tPrint('typeDineIn') : tPrint('typeTakeaway')).toLocaleUpperCase(), (sent) => void noteSlips(attemptKey, sent), notGotSigner(tillAt, attemptKey));
+              const slipJobs = await kitchenSlipsFor(tillAt, offlineToken, takenAt, productLines.map((_, i) => i), (fromApp ? appWord(fromApp) : orderTab === 'dine_in' && tablesHere ? tPrint('typeDineIn') : tPrint('typeTakeaway')).toLocaleUpperCase(), (slips) => void noteSlips(attemptKey, slips), notGotSigner(tillAt, attemptKey));
               const at = takenAt.toISOString();
               return {
                 appointmentId: attemptKey, tokenNo: null, offlineToken, schedulableId: 'schedulableId' in doneBy ? doneBy.schedulableId : null, startAt: at, rewards: undefined, kot: undefined as KitchenTicketDto | undefined, offlineSlips: slipJobs,

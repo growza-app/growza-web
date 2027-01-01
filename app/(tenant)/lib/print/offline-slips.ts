@@ -163,6 +163,8 @@ export function slipJobsOf(
   kitchen: TillKitchenCopy | null | undefined,
   at: {
     letter: string; branch: string; day: string; when: string; destination: string | null; offlineToken: string | null; takenBy: string | null; saidBy?: string | null;
+    /** Jira GRW-809 — `add`: dishes added to an order the kitchen already has. */
+    kind?: KotKind;
     /** SEC-3 — signs a "No" with `saidBy`'s key on this till; null: no key of theirs here. */
     sign?: (slip: SlipSent) => Promise<string | null>;
   },
@@ -175,7 +177,7 @@ export function slipJobsOf(
     const number = nextSlipNumber(at.letter, at.branch, at.day, store);
     sent.push(slipSent(slip, number, 'unknown'));
     return {
-      kot: { ...offlineKot(slip, { number, offlineToken: at.offlineToken ?? '', destination: at.destination, when: at.when, takenBy: at.takenBy }), offlineToken: at.offlineToken },
+      kot: { ...offlineKot(slip, { number, ...(at.kind ? { kind: at.kind } : {}), offlineToken: at.offlineToken ?? '', destination: at.destination, when: at.when, takenBy: at.takenBy }), offlineToken: at.offlineToken },
       stationId: slip.station?.id ?? null,
       told: (outcome) => {
         const said = slipSent(slip, number, outcome, at.saidBy ?? null);

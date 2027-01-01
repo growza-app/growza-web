@@ -10,7 +10,9 @@ export interface FlagWords {
     // Jira GRW-806 — a booking paid offline, and what had become of it by the time the payment came.
     | 'booking_moved' | 'booking_moved_later' | 'booking_moved_later_nameless' | 'booking_moved_later_part' | 'booking_moved_later_part_nameless' | 'booking_moved_time' | 'booking_moved_stylist' | 'booking_was_cancelled' | 'booking_was_cancelled_guest' | 'booking_was_no_show' | 'booking_was_closed_known' | 'booking_was_cancelled_unproven' | 'booking_was_reclaimed' | 'cancel_apart' | 'booking_prepaid_cancelled' | 'prepaid_short' | 'prepaid_over' | 'booking_credited' | 'paid_twice' | 'paid_twice_nameless' | 'paid_twice_elsewhere' | 'paid_twice_elsewhere_nameless' | 'booking_removed'
     // Jira GRW-807 — a restaurant's table run from one till with no internet.
-    | 'both_changed' | 'second_bill' | 'taken_off_after_paid' | 'paid_twice_table' | 'right_take_off' | 'right_free_table' | 'right_below_price' | 'unknown';
+    | 'both_changed' | 'second_bill' | 'taken_off_after_paid' | 'paid_twice_table' | 'right_take_off' | 'right_free_table' | 'right_below_price' | 'unknown'
+    // Jira GRW-809 — a pickup or delivery-app order kept with no internet.
+    | 'app_order_twice' | 'paid_twice_order' | 'paid_when_cancelled' | 'right_cancel_cooked';
   values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
@@ -146,7 +148,7 @@ function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say:
     case 'right_missing': {
       const rights = Array.isArray(d.rights) ? d.rights : [];
       // Jira GRW-807 review (#6, S1) — a table's dish taken off, a table freed, or dishes below the menu price, by somebody who may not.
-      const table = { take_off: 'right_take_off', free: 'right_free_table', below_price: 'right_below_price' } as const;
+      const table = { take_off: 'right_take_off', free: 'right_free_table', below_price: 'right_below_price', cancel_cooked: 'right_cancel_cooked' } as const;
       const first = rights[0] as keyof typeof table;
       if (rights.length === 1 && first in table) return { key: table[first], names: [] };
       return { key: rights.length > 1 ? 'right_both' : rights[0] === 'sell_expired' ? 'right_sell_expired' : 'right_free_bill', names: [] };
@@ -258,7 +260,17 @@ function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say:
       return { key: d.byGuest === true ? 'booking_was_cancelled_guest' : 'booking_was_cancelled', names: [], values, ...apart };
     }
     // AC-4 — paid already on another device: this payment is not on the booking. Both, for the owner to give back or keep.
+    // Jira GRW-809 (M9) — the same delivery-app number kept on a second till: one sale, and the second is only said.
+    case 'app_order_twice': {
+      const again = list(d.again)[0] ?? {};
+      return { key: code, names: [], values: { ref: text(d.ref), again: money(again.totalMinor), token: text(again.token), n: list(d.again).length } };
+    }
+    // Jira GRW-809 (M7) — money taken for an order that had been cancelled.
+    case 'paid_when_cancelled':
+      return { key: code, names: [], values: { again: money(d.takenMinor) } };
     case 'paid_twice': {
+      // Jira GRW-809 (M5) — a pickup order paid on another device first: only this second payment is said.
+      if (typeof d.takenMinor === 'number' && d.first === undefined && typeof d.of !== 'string') return { key: 'paid_twice_order', names: [], values: { again: money(d.takenMinor) } };
       // Jira GRW-807 — a table's bill paid on another device first: this payment is on a second bill of its own.
       if (typeof d.of === 'string') return { key: 'paid_twice_table', names: [], values: { table: text(d.table), again: money(d.takenMinor) } };
       const first = (typeof d.first === 'object' && d.first !== null ? d.first : {}) as Record<string, unknown>;
