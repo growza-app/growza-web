@@ -682,6 +682,15 @@ export function PayFlow({
   const [sound, setSound] = useState(true);
   const [attemptKey, setAttemptKey] = useState(newAttemptKey);
   /*
+   * Review 2027-01-01 (#2) — when this try of the form was first sent: a retry after a lost answer sends the same time with the same key, so
+   * a table round stays one change (the server's words of an action leave the time out too).
+   */
+  const attemptAt = useRef<{ key: string; at: string } | null>(null);
+  const takenAtOf = (key: string): string => {
+    if (attemptAt.current?.key !== key) attemptAt.current = { key, at: new Date().toISOString() };
+    return attemptAt.current.at;
+  };
+  /*
    * Review 2026-12-29 — a new bill has a new key: Clear all, Back out of the bill, the next customer, and (here) another branch,
    * once no send is on its way. Editing the bill keeps it, its last line taken off included.
    */
@@ -2444,7 +2453,7 @@ export function PayFlow({
                     // bill's id made here. Sent again after a lost answer, it is one round; a table opened by somebody else since is refused.
                     tableBillId: atTable.billId ?? attemptKey,
                     actionId: attemptKey,
-                    takenAt: new Date().toISOString(),
+                    takenAt: takenAtOf(attemptKey),
                     ...(atTable.seated ? { tableSeated: true } : {}),
                     ...(guests ? { guests } : {}),
                   }
