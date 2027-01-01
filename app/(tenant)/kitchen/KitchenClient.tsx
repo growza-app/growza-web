@@ -208,14 +208,15 @@ export function KitchenClient() {
         }
         seen.current = null;
         setStationGone(true);
-        setSaved({ at: location, station: null });
+        // A slow read for the branch before never writes over the branch now shown.
+        setSaved((was) => (was?.at === location ? { at: location, station: null } : was));
         return;
       }
       // Taken up before any card is drawn: the next read, for that station, draws them.
       const taken = named ? adoptOldStation(location, named) : null;
       if (taken !== null && station === null) {
         seen.current = null;
-        setSaved({ at: location, station: taken });
+        setSaved((was) => (was?.at === location ? { at: location, station: taken } : was));
         return;
       }
       const read = readScreen(answer, readQueue(key), station, seen.current);

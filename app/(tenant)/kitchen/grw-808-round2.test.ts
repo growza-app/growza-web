@@ -147,6 +147,29 @@ describe('round 6 — the one station key of an earlier build', () => {
   });
 });
 
+describe('round 6 review — a slow read for the branch before, answered after the branch changed', () => {
+  it('never leaves the new branch on “Loading the orders…”', async () => {
+    const BAR = { id: '22222222-2222-2222-2222-222222222222', name: 'Bar' };
+    kept.set(`${STATION_KEY}.mg`, REMOVED);
+    let answerMg: (v: unknown) => void = () => {};
+    vi.spyOn(api, 'kitchen').mockImplementation((branch) =>
+      branch === 'mg'
+        ? (new Promise((r) => (answerMg = r)) as never)
+        : (Promise.resolve({ lateMinutes: 15, stations: [BAR], cards: [card('air-1', 4)] }) as never),
+    );
+    await open();
+    // The branch's answer comes in just as the screen turns to the other branch, before it reads anything there.
+    const getItem = localStorage.getItem;
+    vi.stubGlobal('localStorage', { ...localStorage, getItem: (k: string) => {
+      if (k === `${STATION_KEY}.air`) queueMicrotask(() => answerMg({ lateMinutes: 15, stations: [OVEN], cards: [] }));
+      return getItem(k);
+    } });
+    at.branch = 'air';
+    await press(buttons(screen!.tree, en.kitchen.soundOff)[0]!);
+    expect(cardsShown()).toEqual(['#04']);
+  });
+});
+
 describe('owner D-A — a card the kitchen has on paper', () => {
   it('stays, with Ready, and is counted neither as waiting nor as late', async () => {
     answers([card('s1', 1, { late: true }), card('s2', 2, { onPaper: true, late: true })]);
