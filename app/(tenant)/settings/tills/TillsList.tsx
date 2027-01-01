@@ -98,6 +98,15 @@ export function TillsList({
                 {x.lost.note ? <p className="nc-what">{x.lost.note}</p> : null}
               </div>
             ) : null}
+            {/* Blind QA re-test (Q2) — the reset took: the card says so, and until when the till may take its new check. */}
+            {x.checkOpenUntil ? (
+              <p className="nc-flag nc-what" role="status">
+                {(() => {
+                  const by = seenAt(x.checkOpenUntil, x.timezone, locale);
+                  return t('resetDone', { when: by.day ? `${by.time}, ${by.day}` : by.time });
+                })()}
+              </p>
+            ) : null}
             {about.length > 0 ? <p className="srp-hint">{about.join(' · ')}</p> : null}
             <div className="nc-actions">
               <button type="button" className="btn btn-ghost nc-btn" onClick={() => onRename(x)}>

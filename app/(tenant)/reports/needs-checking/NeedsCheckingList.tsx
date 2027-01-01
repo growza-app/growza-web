@@ -204,6 +204,8 @@ export function NeedsCheckingList({
                   <p className="nc-amount">{b.totalMinor === null ? t('amountUnknown') : money(b.totalMinor)}</p>
                   {b.token ? <p className="nc-token">{b.token}</p> : null}
                 </div>
+                {/* Blind QA re-test (Q1, AC-6) — a stopped table says which table, and shows every dish on its bill with the dishes' total. */}
+                {b.table ? <p className="nc-table">{t('tableName', { table: b.table.name })}</p> : null}
                 <p className="nc-what">{t(`notSaved.${notSavedWords(b.reason)}`)}</p>
                 {/* Security re-probe N3 (GRW-807) — a stopped table whose payment the till took: money was taken, so never charge again. */}
                 {/* Re-review 4 (E3) — the till says it took more than the server can show (paid or closed elsewhere): said, with no amount. */}
@@ -212,7 +214,25 @@ export function NeedsCheckingList({
                 ) : b.taken && b.taken.length > 0 ? (
                   <p className="nc-what nc-taken">{t('moneyTaken', { paid: b.taken.map((p) => `${money(p.amountMinor)} ${way(p.mode)}`.trim()).join(' + ') })}</p>
                 ) : null}
-                {b.lines.length > 0 ? <p className="srp-hint">{soldOn(b.lines)}</p> : null}
+                {b.table ? (
+                  <>
+                    {b.table.lines.length > 0 ? (
+                      <ul className="nc-dishes" aria-label={t('tableDishes')}>
+                        {b.table.lines.map((l, i) => (
+                          <li key={i}>
+                            <span>{t('tableDish', { name: l.name, qty: l.qty })}</span>
+                            <span className="nc-dish-amount">{money(l.amountMinor)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="srp-hint">{t('tableNoDishes')}</p>
+                    )}
+                    <p className="nc-what nc-dish-total">{t('tableTotal', { total: money(b.table.totalMinor) })}</p>
+                  </>
+                ) : b.lines.length > 0 ? (
+                  <p className="srp-hint">{soldOn(b.lines)}</p>
+                ) : null}
                 {b.own ? <p className="srp-hint">{t(b.takenBy ? 'own' : 'ownUnknown')}</p> : null}
                 <div className="nc-foot">
                   <p className="srp-hint">{about([when(b.takenAt ?? b.receivedAt), ...people(b), several && b.branch])}</p>

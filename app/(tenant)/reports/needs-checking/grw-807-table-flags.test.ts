@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
+import { NextIntlClientProvider } from 'next-intl';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import type { NeedsChecking } from '../../lib/api-types';
 import { flagWords } from './flag-words';
+import { NeedsCheckingList } from './NeedsCheckingList';
 
 /** Jira GRW-807 — the flags of a table run from one till with no internet, in the owner's words, en and hi, with the table and never a guest. */
 const say = { money: (m: number) => `₹${m / 100}`, when: (iso: string) => iso };
@@ -62,5 +67,37 @@ describe('Jira GRW-807 — table flags in Needs checking', () => {
     const over = flagWords({ code: 'total_differs', detail: { expectedMinor: 30_000, serverMinor: 28_000, takenMinor: 30_000 } }, say);
     expect(over).toMatchObject({ key: 'total_differs_more', values: { took: '₹300', server: '₹280', gap: '₹20' } });
     for (const code of ['both_changed', 'second_bill', 'customer_missing']) expect(flagWords({ code, detail: { table: 'T5' } }, say).names).toEqual([]);
+  });
+
+  /*
+   * Blind QA re-test (Q1, AC-6) — a stopped table's card names the table and lists every dish with its price, the dishes' total, and the
+   * money the till says it took; its amount is the server's, never ₹0 over dishes.
+   */
+  it('Q1 — a stopped table shows "Table T3 · Rooftop", each dish with its price, the total, and the cash taken (en, hi)', () => {
+    const all = { en: JSON.parse(readFileSync(new URL('../../../../messages/en.json', import.meta.url), 'utf8')), hi: JSON.parse(readFileSync(new URL('../../../../messages/hi.json', import.meta.url), 'utf8')) };
+    const stopped: NeedsChecking['notSaved'][number] = {
+      id: 'u1', key: 'k1', token: null, branch: 'MG Road', takenAt: '2026-12-29T13:00:00.000Z', receivedAt: '2026-12-29T13:05:00.000Z', totalMinor: 96_600, takenBy: 'Meena', sentBy: null,
+      own: false, reason: 'not_applied: the server could not apply this change', lines: [{ name: 'Dal Makhani', qty: 1 }], taken: [{ mode: 'cash', amountMinor: 96_600 }],
+      table: { name: 'T3 · Rooftop', lines: [{ name: 'Paneer Tikka', qty: 2, amountMinor: 64_000 }, { name: 'Dal Makhani', qty: 1, amountMinor: 28_000 }], totalMinor: 92_000 },
+      saved: null,
+    };
+    const data = { count: 1, bills: [], notSaved: [stopped], more: { bills: null, notSaved: null } } as unknown as NeedsChecking;
+    const draw = (lang: 'en' | 'hi') =>
+      renderToStaticMarkup(createElement(NextIntlClientProvider, {
+        locale: lang, messages: all[lang], timeZone: 'Asia/Kolkata',
+        children: createElement(NeedsCheckingList, { data, timezone: 'Asia/Kolkata', several: false, shop: false, busy: new Set<string>(), onMark: () => undefined, onSeen: () => undefined, loadingMore: null, onMore: () => undefined, onRemove: () => undefined }),
+      })).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const en = draw('en');
+    expect(en).toContain('₹966');
+    expect(en).not.toMatch(/₹0(?![\d,])/);
+    expect(en).toContain('Table T3 · Rooftop');
+    expect(en).toContain('Paneer Tikka × 2 ₹640');
+    expect(en).toContain('Dal Makhani × 1 ₹280');
+    expect(en).toContain('Dishes: ₹920, before GST');
+    expect(en).toContain('The till says ₹966 cash was taken');
+    const hi = draw('hi');
+    expect(hi).toContain('टेबल T3 · Rooftop');
+    expect(hi).toContain('Paneer Tikka × 2 ₹640');
+    expect(hi).toContain('डिश: ₹920, GST से पहले');
   });
 });

@@ -97,6 +97,8 @@ export function TillsClient() {
           body={t('resetBody')}
           confirmLabel={t('resetConfirm')}
           cancelLabel={t('cancel')}
+          // Blind QA re-test (Q2) — it opens on Cancel: Enter must not start the check again.
+          tone="danger"
           busy={busy}
           error={error}
           onConfirm={() => void change(asking.till, { resetCheck: true })}

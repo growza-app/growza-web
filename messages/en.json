@@ -9611,7 +9611,12 @@
     "byHandUnasked": " · {pieces, plural, one {# piece} other {# pieces}} past the count on {bills, plural, one {# bill} other {# bills}} that did not ask",
     "byHandQuick": " · {pieces, plural, one {# quick item} other {# quick items}} on {bills, plural, one {# bill} other {# bills}}",
     "moneyTaken": "The till says {paid} was taken for this bill. Check the cash before you charge the guest again.",
-    "moneyTakenUnsure": "The till says money was taken for this bill. Check the cash before you charge the guest again."
+    "moneyTakenUnsure": "The till says money was taken for this bill. Check the cash before you charge the guest again.",
+    "tableName": "Table {table}",
+    "tableDishes": "Dishes on this table",
+    "tableDish": "{name} × {qty}",
+    "tableNoDishes": "No dishes on this table.",
+    "tableTotal": "Dishes: {total}, before GST"
   },
   "tills": {
     "till": "Till {letter}",
@@ -9674,7 +9679,8 @@
     "resetCheck": "Start its check again",
     "resetTitle": "Start {till}’s check again?",
     "resetBody": "Do this if this till’s check was set up from another browser, or the till lost it. Then, within one day, open Growza on this till and sign in: it gets a new check. Until then, changes it kept with no internet wait on it.",
-    "resetConfirm": "Start again"
+    "resetConfirm": "Start again",
+    "resetDone": "Check started again. Open Growza on this till and sign in by {when}."
   },
   "tillPerson": {
     "cashier": "Cashier: {name}",

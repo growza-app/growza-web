@@ -168,6 +168,19 @@ describe('FR-3 — Settings › Tills', () => {
     expect(messages.en.tills.resetBody).toContain('within one day, open Growza on this till and sign in');
     expect(buttons(list([row()], 'hi'))).toContain('इसकी जाँच फिर से शुरू करें');
   });
+  /* Blind QA re-test (Q2, GRW-807) — after the reset the card says it took, and until when; the question opens on Cancel. */
+  it('Q2: a till whose check was started again says so on its card, with the time, in both languages; the question opens on Cancel', () => {
+    const open = row({ checkOpenUntil: '2026-12-30T13:30:00.000Z' });
+    expect(words(list([open]))).toContain('Check started again. Open Growza on this till and sign in by 7:00 pm, 30 Dec.');
+    expect(words(list([open], 'hi'))).toContain('जाँच फिर से शुरू हुई।');
+    expect(words(list([open], 'hi'))).toContain('तक इस till पर Growza खोलें और साइन इन करें।');
+    expect(list([open])).toContain('role="status"');
+    for (const x of [row(), row({ checkOpenUntil: null })]) expect(words(list([x]))).not.toContain('Check started again');
+    // ConfirmDialog's danger tone focuses Cancel first (GRW-342's rule): Enter does not start it again.
+    const client = read('./TillsClient.tsx');
+    expect(client).toMatch(/confirmLabel=\{t\('resetConfirm'\)\}[\s\S]{0,200}tone="danger"/);
+    expect(read('../../components/ConfirmDialog.tsx')).toContain("(tone === 'danger' ? cancelRef : confirmRef).current?.focus();");
+  });
   it('no till yet', () => expect(words(list([]))).toContain('No tills yet.'));
   it('a name of 1 to 30 letters; none takes the name off', () => {
     expect([nameOk(''), nameOk('  '), nameOk('F'), nameOk('x'.repeat(30)), nameOk('x'.repeat(31))]).toEqual([true, true, true, true, false]);

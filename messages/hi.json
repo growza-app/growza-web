@@ -9611,7 +9611,12 @@
     "byHandUnasked": " · {bills, plural, one {# बिल} other {# बिल}} पर गिनती से {pieces, plural, one {# पीस} other {# पीस}} ज़्यादा, बिना पूछे",
     "byHandQuick": " · {bills, plural, one {# बिल} other {# बिल}} पर {pieces, plural, one {# क्विक आइटम} other {# क्विक आइटम}}",
     "moneyTaken": "Till के अनुसार इस बिल का {paid} लिया गया है। मेहमान से दोबारा पैसा लेने से पहले कैश जाँच लें।",
-    "moneyTakenUnsure": "Till के अनुसार इस बिल का पैसा लिया गया है। मेहमान से दोबारा पैसा लेने से पहले कैश जाँच लें।"
+    "moneyTakenUnsure": "Till के अनुसार इस बिल का पैसा लिया गया है। मेहमान से दोबारा पैसा लेने से पहले कैश जाँच लें।",
+    "tableName": "टेबल {table}",
+    "tableDishes": "इस टेबल के डिश",
+    "tableDish": "{name} × {qty}",
+    "tableNoDishes": "इस टेबल पर कोई डिश नहीं।",
+    "tableTotal": "डिश: {total}, GST से पहले"
   },
   "tills": {
     "till": "Till {letter}",
@@ -9674,7 +9679,8 @@
     "resetCheck": "इसकी जाँच फिर से शुरू करें",
     "resetTitle": "{till} की जाँच फिर से शुरू करें?",
     "resetBody": "ऐसा तब करें जब इस Till की जाँच किसी दूसरे browser से सेट हुई हो, या Till से वह खो गई हो। फिर एक दिन के अंदर इसी Till पर Growza खोलें और sign in करें: इसे नई जाँच मिल जाएगी। तब तक बिना इंटरनेट के रखे गए बदलाव इसी पर रुके रहेंगे।",
-    "resetConfirm": "फिर से शुरू करें"
+    "resetConfirm": "फिर से शुरू करें",
+    "resetDone": "जाँच फिर से शुरू हुई। {when} तक इस till पर Growza खोलें और साइन इन करें।"
   },
   "tillPerson": {
     "cashier": "कैशियर: {name}",

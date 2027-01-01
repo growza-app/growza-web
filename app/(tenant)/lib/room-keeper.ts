@@ -499,7 +499,8 @@ export function stoppedTableBill(tableId: string, rest: readonly ActionBody[]): 
   ).filter((p) => p.amountMinor > 0);
   const food = dishes.reduce((n, l) => n + l.paidMinor, 0);
   return {
-    totalMinor: taken.length > 0 ? taken.reduce((n, p) => n + p.amountMinor, 0) : food,
+    // Blind QA re-test (Q1) — the larger of the dishes and the money taken: never ₹0 over dishes. The server keeps its own figure for a table.
+    totalMinor: Math.max(food, taken.reduce((n, p) => n + p.amountMinor, 0)),
     bill: {
       table: tableId,
       tableBillId: rest[0]?.tableBillId ?? null,
