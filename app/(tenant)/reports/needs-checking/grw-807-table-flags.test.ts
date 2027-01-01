@@ -4,7 +4,7 @@ import { flagWords } from './flag-words';
 
 /** Jira GRW-807 — the flags of a table run from one till with no internet, in the owner's words, en and hi, with the table and never a guest. */
 const say = { money: (m: number) => `₹${m / 100}`, when: (iso: string) => iso };
-const messages = (lang: 'en' | 'hi') => JSON.parse(readFileSync(new URL(`../../../../messages/${lang}.json`, import.meta.url), 'utf8')) as { needsChecking: { flag: Record<string, string>; moneyTaken: string } };
+const messages = (lang: 'en' | 'hi') => JSON.parse(readFileSync(new URL(`../../../../messages/${lang}.json`, import.meta.url), 'utf8')) as { needsChecking: { flag: Record<string, string>; moneyTaken: string; moneyTakenUnsure: string } };
 
 describe('Jira GRW-807 — table flags in Needs checking', () => {
   /* Security round 4 (U1) — a stopped table's money is what the till says, checked by the server but not seen by it: the card says so. */
@@ -12,6 +12,13 @@ describe('Jira GRW-807 — table flags in Needs checking', () => {
     expect(messages('en').needsChecking.moneyTaken).toBe('The till says {paid} was taken for this bill. Check the cash before you charge the guest again.');
     expect(messages('hi').needsChecking.moneyTaken).toBe('Till के अनुसार इस बिल का {paid} लिया गया है। मेहमान से दोबारा पैसा लेने से पहले कैश जाँच लें।');
     for (const lang of ['en', 'hi'] as const) expect(messages(lang).needsChecking.moneyTaken).not.toMatch(/Do not charge|दोबारा पैसा न लें/);
+  });
+  /* Re-review 4 (E3) — the till claims more than the server can show: the warning stays, with no amount. */
+  it('E3 — a claim the server cut still warns: "The till says money was taken… check the cash", with no amount', () => {
+    expect(messages('en').needsChecking.moneyTakenUnsure).toBe('The till says money was taken for this bill. Check the cash before you charge the guest again.');
+    expect(messages('hi').needsChecking.moneyTakenUnsure).toBe('Till के अनुसार इस बिल का पैसा लिया गया है। मेहमान से दोबारा पैसा लेने से पहले कैश जाँच लें।');
+    const list = readFileSync(new URL('./NeedsCheckingList.tsx', import.meta.url), 'utf8');
+    expect(list).toContain("{b.takenClaimedMore ? (\n                  <p className=\"nc-what nc-taken\">{t('moneyTakenUnsure')}</p>");
   });
 
   it('both_changed names the table: "Table 5 was changed on two devices. Check this bill."', () => {
