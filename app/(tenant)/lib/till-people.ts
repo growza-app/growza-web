@@ -544,8 +544,11 @@ let enrolled: string | null = null;
 let failed: { who: Parameters<typeof enrolHere>[0]; device: string } | null = null;
 /** The one being given now, if any. */
 let giving: Promise<void> | null = null;
+/** The last person and till given (or tried), for a key given again with the till's secret (C1). */
+let lastGiven: { who: Parameters<typeof enrolHere>[0]; device: string } | null = null;
 export async function enrolOnce(who: Parameters<typeof enrolHere>[0], device: string): Promise<void> {
   const id = `${idOf(who.tenantId, who.userId)}:${device}`;
+  lastGiven = { who, device };
   if (enrolled === id) return;
   enrolled = id;
   failed = null;
@@ -566,8 +569,16 @@ export async function enrolOnce(who: Parameters<typeof enrolHere>[0], device: st
  * first (409 `not_a_till`) while the letter's answer came back before it failed, and nothing went again until the next page load. The one
  * still being given is waited for first.
  */
-export async function enrolAgain(): Promise<void> {
+export async function enrolAgain(opts: { proofNew?: boolean } = {}): Promise<void> {
   if (giving) await giving;
+  /*
+   * Re-review 2 (C1) — the till was given its secret just now (GRW-807 N4): the key given before it (a first load after the deploy, the
+   * key's answer first) went without it, and would make this person none of this till's until a later sign-in. It goes again, with it.
+   */
+  if (opts.proofNew && !failed && lastGiven) {
+    enrolled = null;
+    failed = lastGiven;
+  }
   if (failed) await enrolOnce(failed.who, failed.device);
 }
 /**

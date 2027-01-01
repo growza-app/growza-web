@@ -252,12 +252,13 @@ export function useOfflineTill(branch: string | null, name: string | null): void
     api
       .registerTill(branch, device)
       .then((r) => {
-        // N4 — kept even if this page has gone: it is the till's, once.
+        // N4 — kept even if this page has gone: it is the till's, once. C1 — a key given before it goes again, with it.
         keepDeviceProof(r.deviceProof);
+        if (r.deviceProof) void enrolAgain({ proofNew: true });
         if (gone) return;
         keepLetter(branch, r.letter);
         tillUp(branch); // it can say what it holds only now
-        void enrolAgain(); // Jira GRW-803 (S10 a) — a person's key is given only for a till the server knows: it knows this one now
+        if (!r.deviceProof) void enrolAgain(); // Jira GRW-803 (S10 a) — a person's key is given only for a till the server knows: it knows this one now
         void askToLast().then(refresh);
       })
       .catch(() => undefined);
