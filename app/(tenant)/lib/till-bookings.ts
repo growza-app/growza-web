@@ -80,6 +80,9 @@ export function bookedToday(legs: ReadonlyArray<{ startAt: string }>, timezone: 
   return legs.length > 0 && legs.every((l) => day(new Date(l.startAt)) === today);
 }
 
+/** Review R2 — the zone "today" is judged in: the branch's, from its kept list, as the server saves the payment; else the one the page has. */
+export const bookingZone = (copy: { zone?: string } | null | undefined, fallback: string): string => copy?.zone || fallback;
+
 /** The list as visits, in time order: a booking of three services is one row. A visit is open while any of its legs is. */
 export function visitsOf(bookings: readonly TillBookingLeg[]): DayVisit[] {
   const groups = new Map<string, TillBookingLeg[]>();

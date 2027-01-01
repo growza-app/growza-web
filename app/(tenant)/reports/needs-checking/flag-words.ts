@@ -6,7 +6,7 @@ export interface FlagWords {
     // Jira GRW-805 — a salon's visit kept offline.
     | 'item_service_removed' | 'item_service_deleted' | 'package_ended' | 'staff_off' | 'staff_other_branch' | 'staff_not_here' | 'staff_unknown' | 'closed_day' | 'booking_same_time'
     // Jira GRW-806 — a booking paid offline, and what had become of it by the time the payment came.
-    | 'booking_moved' | 'booking_moved_time' | 'booking_moved_stylist' | 'booking_was_cancelled' | 'booking_was_cancelled_guest' | 'booking_was_no_show' | 'booking_was_closed_known' | 'paid_twice' | 'paid_twice_nameless' | 'booking_removed' | 'unknown';
+    | 'booking_moved' | 'booking_moved_later' | 'booking_moved_later_nameless' | 'booking_moved_time' | 'booking_moved_stylist' | 'booking_was_cancelled' | 'booking_was_cancelled_guest' | 'booking_was_no_show' | 'booking_was_closed_known' | 'paid_twice' | 'paid_twice_nameless' | 'booking_removed' | 'unknown';
   values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
@@ -158,6 +158,11 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
       return { key: code, names: [], values: { at: text(d.startAt) ? say.when(text(d.startAt)) : '' } };
     // Jira GRW-806 (FR-7) — moved to another time or stylist meanwhile: paid on the booking as it is now.
     case 'booking_moved': {
+      // Review R1 — moved to a later day: that booking was not paid; the money is a walk-in visit, and the booking is the owner's to check.
+      if (d.later === true) {
+        const to = text(d.toStartAt) ? say.when(text(d.toStartAt)) : '';
+        return text(d.guest) ? { key: 'booking_moved_later', names: [], values: { guest: text(d.guest), to } } : { key: 'booking_moved_later_nameless', names: [], values: { to } };
+      }
       const time = text(d.fromStartAt) !== text(d.toStartAt);
       const who = d.fromStylist !== undefined || d.toStylist !== undefined;
       const values = { from: text(d.fromStartAt) ? say.when(text(d.fromStartAt)) : '', to: text(d.toStartAt) ? say.when(text(d.toStartAt)) : '', fromStylist: text(d.fromStylist), toStylist: text(d.toStylist) };

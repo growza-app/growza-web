@@ -350,6 +350,9 @@ describe('Jira GRW-806 — what a booking paid offline is flagged for', () => {
       key: 'paid_twice', values: { first: '₹1200', firstWay: 'upi', again: '₹1200', againWay: 'cash', n: 1 },
     });
     expect(flagWords({ code: 'booking_removed', detail: { startAt: '2027-01-01T10:30:00Z' } }, say)).toMatchObject({ key: 'booking_removed', values: { at: '10:30' } });
+    // Review R1 — moved to a later day: a walk-in, and the booking to check; with the guest's name, or without one.
+    expect(flagWords({ code: 'booking_moved', detail: { later: true, toStartAt: '2027-01-02T09:30:00Z', guest: 'Neha' } }, say)).toMatchObject({ key: 'booking_moved_later', values: { guest: 'Neha', to: '09:30' } });
+    expect(flagWords({ code: 'booking_moved', detail: { later: true, toStartAt: '2027-01-02T09:30:00Z', guest: null } }, say)).toMatchObject({ key: 'booking_moved_later_nameless', values: { to: '09:30' } });
     // Security S2 — closed before the phone read the list: not reopened, a new walk-in.
     expect(flagWords({ code: 'booking_was_cancelled', detail: { status: 'cancelled', at: '2027-01-01T07:40:00Z', by: 'Anita', known: true } }, say)).toMatchObject({ key: 'booking_was_closed_known', values: { at: '07:40', by: 'Anita' } });
   });

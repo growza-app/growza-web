@@ -29,6 +29,8 @@ export interface TillBookingLeg {
 export interface TillBookings {
   day: string | null;
   endsAt: string | null;
+  /** Review R2 — the branch's zone: "today" for a booking's payment is its day there. Absent from a server before it. */
+  zone?: string;
   at: string;
   of?: { user: string | null; tenant: string; branch: string; role?: string | null; rights?: string };
   shown: boolean;

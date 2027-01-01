@@ -621,6 +621,26 @@ describe('Jira GRW-806 — today’s bookings of the branch (FR-2, BR-5, AC-5)',
     expect(device.idb.rows<{ branch: string }>('bookings', DB).map((r) => r.branch)).toEqual(['mg']);
   });
 
+  it('S6 — with the login’s branches unknown, a list of the same sign-in stays; a day that is over and another sign-in’s still go', async () => {
+    const till = await page();
+    tillPack.mockResolvedValue(pack([BAT]));
+    await till.renewCopy('mg', login({ branches: undefined, heldTo: undefined }));
+    const put = (row: Record<string, unknown>) => device.idb.poke('bookings', row, DB);
+    const signIn = device.storage.getItem('growza.till.copy');
+    put({ branch: 'wf', day: '2027-01-01', endsAt: Date.now() + 3_600_000, at: Date.now(), bookings: [], signIn });
+    put({ branch: 'old', day: '2026-12-31', endsAt: Date.now() - 1, at: Date.now() - 86_400_000, bookings: [], signIn });
+    put({ branch: 'gone', day: '2027-01-01', endsAt: Date.now() + 3_600_000, at: Date.now(), bookings: [], signIn: 'someone-else' });
+    await till.sweepBookings();
+    expect(device.idb.rows<{ branch: string }>('bookings', DB).map((r) => r.branch)).toEqual(['wf']);
+  });
+
+  it('R2 — keeps the branch’s zone with the list, for "today" to be judged there', async () => {
+    const till = await signedIn();
+    tillBookings.mockResolvedValue(list({ zone: 'Asia/Dubai' }));
+    expect(await till.renewBookings('mg')).toBe('kept');
+    expect((await (await page()).readBookings('mg'))?.zone).toBe('Asia/Dubai');
+  });
+
   it('with no answer the list before stays', async () => {
     const till = await signedIn();
     tillBookings.mockResolvedValue(list());

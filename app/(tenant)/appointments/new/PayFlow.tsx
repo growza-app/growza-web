@@ -98,7 +98,7 @@ import { keep } from '../../lib/offline-bills';
 import { leaveTill, setNoAnswer } from '../../lib/no-internet';
 import { refreshWhenFree, markBillOnTill } from '../../lib/open-bill';
 import { ASK_AGAIN_MS, claimHeldBill, copyForTill, daysOver, dropHeldBill, expiredOnDay, hasCopy, heldKept, keepHeldBill, lessSold, lessWaiting, onCopy, pricesRead, readBookings, SLOW_MS, tillOpen } from '../../lib/till-copy';
-import { bookedToday, paidHere, sameVisitAs, type DayVisit } from '../../lib/till-bookings';
+import { bookedToday, bookingZone, paidHere, sameVisitAs, type DayVisit } from '../../lib/till-bookings';
 import { QuickItemSheet, type QuickItemTyped } from './QuickItemSheet';
 import { heldFirst, HeldBillsSheet } from './HeldBillsSheet';
 import { OfflineTillBar, RefusedBillDialog } from '../../components/OfflineTillBar';
@@ -2231,7 +2231,9 @@ export function PayFlow({
               const letter = bookingTill ? tillLetter(bookingTill) : null;
               if (!bookingTill || !letter || !device || redeemPoints > 0) return null;
               // Review CR2 — on the booking's own day only, before any money is taken: the server would refuse any other day at sync.
-              if (!bookedToday([visit.appointment, ...visit.legs], timezone)) throw new BillNotKept('bookingDay');
+              // Review R2 — by the branch's zone, from its kept list of the day, as the server judges it.
+              const branchList = await readBookings(bookingTill).catch(() => null);
+              if (!bookedToday([visit.appointment, ...visit.legs], bookingZone(branchList, timezone))) throw new BillNotKept('bookingDay');
               const days = await daysOver(bookingTill);
               if (days !== null) throw new BillNotKept('pricesOver', days);
               const booked = [visit.appointment, ...visit.legs];

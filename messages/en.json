@@ -9471,6 +9471,8 @@
       "closed_day": "This branch was marked closed on the day of this sale.",
       "booking_same_time": "This guest had a booking at {at}. It may be the same visit. Check the diary.",
       "booking_moved": "The booking had moved from {from} with {fromStylist} to {to} with {toStylist}. The payment is saved on the booking as it is now.",
+      "booking_moved_later": "{guest}’s booking had moved to {to}, a later day. This payment was saved as a walk-in visit with the same services. Check that booking.",
+      "booking_moved_later_nameless": "The booking had moved to {to}, a later day. This payment was saved as a walk-in visit with the same services. Check that booking.",
       "booking_moved_time": "The booking had moved from {from} to {to}. The payment is saved on the booking as it is now.",
       "booking_moved_stylist": "The booking had moved from {fromStylist} to {toStylist}. The payment is saved on the booking as it is now.",
       "booking_was_cancelled": "This booking was cancelled at {at} by {by}. The payment came after, so the booking is now done and paid.",

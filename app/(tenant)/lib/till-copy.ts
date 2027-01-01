@@ -664,6 +664,8 @@ export interface BookingsCopy {
   branch: string;
   day: string;
   endsAt: number;
+  /** Review R2 — the branch's zone, as the server said it. */
+  zone?: string;
   at: number;
   bookings: TillBookingLeg[];
 }
@@ -697,9 +699,10 @@ export async function sweepBookings(): Promise<void> {
   await run('readwrite', async (store) => {
     const login = await done<LoginRow | undefined>(store('login').get('now'));
     const s = login?.signIn === signIn ? login?.session : undefined;
-    const mine = new Set([...(s?.branches ?? []).map((b) => b.id), ...(s?.heldTo ? [s.heldTo] : [])]);
+    // Only a branch it knows is not this login's goes: with its branches unknown (an older session), a list of the same sign-in stays.
+    const mine = s?.branches ? new Set([...s.branches.map((b) => b.id), ...(s.heldTo ? [s.heldTo] : [])]) : null;
     const rows = await done<BookingsRow[]>(store('bookings').getAll());
-    for (const r of rows) if (!signIn || r.signIn !== signIn || r.endsAt <= at || !mine.has(r.branch)) await done(store('bookings').delete(r.branch));
+    for (const r of rows) if (!signIn || r.signIn !== signIn || r.endsAt <= at || (mine && !mine.has(r.branch))) await done(store('bookings').delete(r.branch));
   }).catch(() => undefined);
 }
 
@@ -730,7 +733,7 @@ export async function renewBookings(branch: string): Promise<'kept' | 'none' | '
         await done(store('bookings').delete(branch));
         return 'none' as const;
       }
-      await done(store('bookings').put({ branch, day: list.day, endsAt: Date.parse(list.endsAt), at: Date.parse(list.at), bookings: list.bookings, signIn: before } satisfies BookingsRow));
+      await done(store('bookings').put({ branch, day: list.day, endsAt: Date.parse(list.endsAt), ...(list.zone ? { zone: list.zone } : {}), at: Date.parse(list.at), bookings: list.bookings, signIn: before } satisfies BookingsRow));
       return 'kept' as const;
     });
   } catch {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StoredBill } from './offline-bill-check';
-import { asAppointment, bookedToday, paidHere, sameVisitAs, visitOf, visitsOf, visitTotal } from './till-bookings';
+import { asAppointment, bookedToday, bookingZone, paidHere, sameVisitAs, visitOf, visitsOf, visitTotal } from './till-bookings';
 import type { TillBookingLeg } from './tills';
 
 /** Jira GRW-806 — today's bookings as the till keeps them, read as bookings. */
@@ -72,5 +72,13 @@ describe('Jira GRW-806 — review', () => {
     expect(bookedToday([{ startAt: '2027-01-01T04:00:00.000Z' }, { startAt: '2027-01-01T19:00:00.000Z' }], 'Asia/Kolkata', now)).toBe(false);
     expect(bookedToday([], 'Asia/Kolkata', now)).toBe(false);
   });
-});
 
+  it('R2 — judged in the branch’s zone from its list, not the page’s: at a zone edge the two days differ', () => {
+    // 23:30 on 1 Jan in Dubai is 01:00 on 2 Jan in Kolkata.
+    const now = new Date('2027-01-01T19:30:00.000Z');
+    const booked = [{ startAt: '2027-01-01T18:00:00.000Z' }]; // 22:00 in Dubai, 23:30 in Kolkata: 1 Jan in both
+    expect(bookedToday(booked, bookingZone({ zone: 'Asia/Dubai' }, 'Asia/Kolkata'), now)).toBe(true);
+    expect(bookedToday(booked, bookingZone(null, 'Asia/Kolkata'), now)).toBe(false);
+    expect(bookingZone({}, 'Asia/Kolkata')).toBe('Asia/Kolkata');
+  });
+});
