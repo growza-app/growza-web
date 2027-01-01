@@ -4202,6 +4202,10 @@
     "searchCount": "सेवाएँ खोजें",
     "searchNoun": "{noun} खोजें",
     "productsRoute": "इस बिल में {noun} जोड़ें",
+    "carry": {
+      "leftOff": "इस मेन्यू में नहीं है, इसलिए बिल में नहीं है: {names}।",
+      "ownPrices": "{title} यहाँ पूरा नहीं है, इसलिए इसकी हर चीज़ अपनी कीमत पर है।"
+    },
     "addTyped": "“{what}” जोड़ें",
     "viewDetails": "विवरण देखें",
     "billTitle": "किसका भुगतान",
@@ -4242,7 +4246,7 @@
       "noPackages": "अभी कोई पैकेज नहीं। पैकेज स्क्रीन पर बनाएँ।",
       "noProducts": "शेल्फ़ पर अभी कुछ नहीं। सामान स्क्रीन पर जोड़ें।",
       "noProductMatch": "इस नाम का कोई सामान नहीं है।",
-      "searchProducts": "{count} सामान खोजें या बारकोड स्कैन करें",
+      "searchProducts": "{count, plural, one {# सामान} other {# सामान}} खोजें या बारकोड स्कैन करें",
       "emptyProductBill": "बिल शुरू करने के लिए कोई {product} चुनें।",
       "scanMiss": "कोड {code} वाला कोई सामान नहीं मिला। लेबल जाँचें या नाम से खोजें।",
       "scanNoStock": "{name} का और स्टॉक नहीं है।",
@@ -4280,7 +4284,7 @@
       "subtotalUnits": "उप-योग ({count})",
       "scanWhilePaying": "नहीं जुड़ा — इस बिल का भुगतान चल रहा है। और सामान जोड़ने के लिए पीछे जाएँ।",
       "menu": "मेन्यू",
-      "searchDishes": "{count} डिश में खोजें",
+      "searchDishes": "{count, plural, one {# डिश} other {# डिश}} में खोजें",
       "noDishes": "अभी मेन्यू में कुछ नहीं है। मेन्यू स्क्रीन पर डिश जोड़ें।",
       "noDishMatch": "इस नाम की कोई डिश नहीं।",
       "addingToOrder": "{token} में जोड़ रहे हैं — ये उसी बिल में जाएँगे",

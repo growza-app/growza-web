@@ -208,6 +208,14 @@
   font-size: 0.75rem;
 }
 
+/*
+ * Round 7 of GRW-805 (F2b) — with two 44px halves the switch is 94px, and at 344px "Record payment" broke onto two lines (116px left
+ * of the 119px it needs). The halves stay 44px: the head's gaps give the room instead, 12px → 8px each side of the title.
+ */
+.sheet-head:has(> .pf-modes) {
+  column-gap: var(--sp-2);
+}
+
 /* Jira GRW-805 (round 4, Q1) — "Products", over the products a services' search also found. */
 .pf-menu-also {
   margin: var(--sp-3) 0 var(--sp-1);

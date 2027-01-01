@@ -72,7 +72,7 @@ import { AppOrderNoSheet } from './AppOrderNoSheet';
 import { queueScan, takeScans } from '../../lib/scan-queue';
 import { countsReadAt, draftKeyOf, freshHeld, HELD_BILLS_MAX, heldBillsKey, heldStamp, loadHeldBills, saveHeldBills } from '../../lib/held-bills';
 import { BUZZ, buzz, remember, remembered, setSoundOn, SOUND_EVENT, SOUND_KEY } from '../../lib/pay-feedback';
-import { takeCarry } from '../../lib/till-carry';
+import { dropCarry, takeCarry } from '../../lib/till-carry';
 import { nextSeedN, seedAfterScans, type SearchSeed } from './scan-seed';
 import { PaymentDone } from '../../components/PaymentDone';
 import { PrintStatusLine, TillPrintActions, useTicketPrinter } from '../../components/TicketPrinter';
@@ -228,6 +228,7 @@ export function PayFlow({
   backTo,
   wide = false,
   initialTab,
+  carry: carryAsked = false,
   productsOnly = false,
   heading,
   nextTokenNo,
@@ -268,6 +269,8 @@ export function PayFlow({
   wide?: boolean;
   /** Open directly on the Products tab (desk) or Products sheet chip (phone), e.g. from Home's Sell product button. */
   initialTab?: 'products';
+  /** GRW-805 round 7 (C4) — opened by the one-page form's "Add products to this bill" (`carry=1`): its bill is in `till-carry.ts`. */
+  carry?: boolean;
   /** Retail / Sell product page (`/products/sell`): client + product categories on the left, product shelf in the middle, bill + payment on the right. */
   productsOnly?: boolean;
   /**
@@ -976,25 +979,36 @@ export function PayFlow({
   /*
    * Jira GRW-805 (round 6, F1) — opened from the one-page form's "Add products to this bill": its bill comes with it (`till-carry.ts`),
    * once the menu is here to name the services. Before the token's own fill, which it replaces: they are the same visit, and the form's
-   * lines are what the desk last saw. A service gone from the menu since is left off; nothing else is.
+   * lines are what the desk last saw.
+   * Round 7 — only by the link's own address, for this tenant, person and branch (S1). A service this menu does not have is left off, and
+   * said; a package that lost one that way goes at each one's own price, and that is said too (C3). The carry stays until this bill is sent
+   * or cleared, so a reload puts the same bill back; taken once per open (C4).
    */
-  const carried = useRef(false);
+  const carried = useRef<'no' | 'taken' | 'on'>('no');
+  const [leftOff, setLeftOff] = useState<{ services: string[]; packages: string[] } | null>(null);
   useEffect(() => {
-    if (carried.current || initialTab !== 'products' || !services || !location) return;
-    carried.current = true;
-    const carry = takeCarry(location);
+    if (carried.current !== 'no' || !carryAsked || initialTab !== 'products' || !services || !location || !session) return;
+    const carry = takeCarry({ tenantId: session.tenantId, userId: session.userId, branch: location });
+    carried.current = 'taken';
     if (!carry) return;
     const byId = new Map(services.map((s) => [s.id, s]));
+    const missing = carry.lines.filter((c) => !byId.has(c.serviceId));
+    const broken = new Set(missing.flatMap((c) => (c.pkg ? [c.pkg.n] : [])));
     const keys = new Map<number, string>();
     const taken: Line[] = carry.lines.flatMap((c) => {
       const s = byId.get(c.serviceId);
       if (!s) return [];
-      if (c.pkg) {
+      if (c.pkg && !broken.has(c.pkg.n)) {
         if (!keys.has(c.pkg.n)) keys.set(c.pkg.n, `${c.pkg.id}#${++packageSeq.current}`);
         return [{ ...toLine(s), pkg: { id: c.pkg.id, key: keys.get(c.pkg.n)!, title: c.pkg.title, priceMinor: c.pkg.priceMinor } }];
       }
+      if (c.pkg) return [toLine(s)];
       return [{ ...toLine(s), ...(c.paidMinor !== undefined ? { paidMinor: c.paidMinor } : {}) }];
     });
+    if (missing.length > 0) {
+      const titles = [...new Set(carry.lines.flatMap((c) => (c.pkg && broken.has(c.pkg.n) ? [c.pkg.title] : [])))];
+      setLeftOff({ services: [...new Set(missing.map((c) => c.name || c.serviceId))], packages: titles });
+    }
     if (taken.length > 0) {
       tokenFilled.current = true;
       setLines(taken);
@@ -1005,7 +1019,21 @@ export function PayFlow({
     if (carry.client) setClient(carry.client.kind === 'existing' ? carry.client : { kind: 'named', name: carry.client.name, phone: carry.client.phone });
     // Once, when the menu arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [services, location]);
+  }, [services, location, session]);
+  // Round 7 (C4) — on the bill, then sent (it may be saved) or cleared (Clear, Hold, the last line out, another branch): not carried again.
+  useEffect(() => {
+    if (carried.current !== 'taken' && carried.current !== 'on') return;
+    if (carried.current === 'taken') {
+      if (lines.length > 0 && saving === null) carried.current = 'on';
+      return;
+    }
+    if (saving !== null || lines.length === 0) {
+      // Back to 'taken', not 'no': not taken again in this open, though the address still says `carry=1`.
+      carried.current = 'taken';
+      dropCarry();
+      setLeftOff(null);
+    }
+  }, [saving, lines.length]);
 
   // Not there on the first read, there on a later one (as the booking below).
   useEffect(() => {
@@ -4409,6 +4437,11 @@ export function PayFlow({
                 {nv.billFull(MAX_LINES)}
               </div>
             ) : null}
+            {leftOff ? (
+              <p role="status" className="pf-error pf-left-off">
+                {[leftOff.services.length > 0 ? t('carry.leftOff', { names: leftOff.services.join(', ') }) : null, ...leftOff.packages.map((title) => t('carry.ownPrices', { title }))].filter(Boolean).join(' ')}
+              </p>
+            ) : null}
             {errorBox()}
             {addingTo ? (
               <>
@@ -4929,6 +4962,11 @@ export function PayFlow({
         <div role="alert" className="pf-error">
           {nv.billFull(MAX_LINES)}
         </div>
+      ) : null}
+      {leftOff ? (
+        <p role="status" className="pf-error pf-left-off">
+          {[leftOff.services.length > 0 ? t('carry.leftOff', { names: leftOff.services.join(', ') }) : null, ...leftOff.packages.map((title) => t('carry.ownPrices', { title }))].filter(Boolean).join(' ')}
+        </p>
       ) : null}
 
       {/*

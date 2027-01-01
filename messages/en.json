@@ -4202,6 +4202,10 @@
     "searchCount": "Search services",
     "searchNoun": "Search {noun}",
     "productsRoute": "Add {noun} to this bill",
+    "carry": {
+      "leftOff": "Not on this menu, so not on the bill: {names}.",
+      "ownPrices": "{title} is not whole here, so each of its items is at its own price."
+    },
     "addTyped": "Add “{what}”",
     "viewDetails": "View details",
     "billTitle": "What they are paying for",
@@ -4242,7 +4246,7 @@
       "noPackages": "No priced package yet. Make one on the Packages screen.",
       "noProducts": "Nothing on the shelf yet. Add products on the Products screen.",
       "noProductMatch": "No product by that name.",
-      "searchProducts": "Search {count} products or scan barcode",
+      "searchProducts": "Search {count, plural, one {# product} other {# products}} or scan barcode",
       "emptyProductBill": "Tap a {product} to start the bill.",
       "scanMiss": "No product has the code {code}. Check the label or search by name.",
       "scanNoStock": "No more {name} in stock.",
@@ -4280,7 +4284,7 @@
       "subtotalUnits": "Subtotal ({count})",
       "scanWhilePaying": "Not added — this bill is being paid for. Go back to add another item.",
       "menu": "Menu",
-      "searchDishes": "Search {count} dishes",
+      "searchDishes": "Search {count, plural, one {# dish} other {# dishes}}",
       "noDishes": "Nothing on the menu yet. Add dishes on the Menu screen.",
       "noDishMatch": "No dish by that name.",
       "addingToOrder": "Adding to {token} — these go on the same bill",

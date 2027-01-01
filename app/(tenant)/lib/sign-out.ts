@@ -58,8 +58,9 @@ export async function signOut(): Promise<void> {
  * on the booking grid (`wa-booking:rememberedCustomer`, a name and a number) and the bills held at the till
  * (`growza.heldBills.*`, naming guests). On a shared counter tablet the next person to sign in used the same tab.
  * Review, 2026-12-29 — and what To buy keeps: the numbers not saved yet, and this device's id (the next number typed makes a new one).
+ * GRW-805 round 7 (S1) — and the bill the one-page form handed to the till (`growza.till.carry`, a guest's name and number).
  */
-const KEPT_IN_THIS_TAB = ['wa-booking:', 'growza.heldBills.', 'growza.toBuyUnsaved.'];
+const KEPT_IN_THIS_TAB = ['wa-booking:', 'growza.heldBills.', 'growza.toBuyUnsaved.', 'growza.till.carry'];
 function forgetKept(): void {
   try {
     for (const key of Object.keys(sessionStorage)) {

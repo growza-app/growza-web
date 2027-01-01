@@ -26,7 +26,7 @@ import { changedWords } from '../lib/sent-again';
 import { useSalesMenu } from '../lib/use-sales-menu';
 import Link from '../../shared/AppLink';
 import { copyForTill } from '../lib/till-copy';
-import { carriedLines, carryToTill } from '../lib/till-carry';
+import { carriedLines, carryToTill, dropCarry } from '../lib/till-carry';
 import { nounInSentence, pickNoun } from '../lib/nouns';
 import { useNewVisitCopy } from '../lib/use-copy';
 import { useLocale, useTranslations } from 'next-intl';
@@ -1771,6 +1771,7 @@ export function NewVisitSheet({
 
   const queueIt = async (client: PickedClient) => {
     // Jira GRW-284 — no services is fine: a token by name alone, services at payment.
+    dropCarry();
     setStage({ step: 'saving', client });
     try {
       const entry = await api.addToQueue({
@@ -1791,15 +1792,23 @@ export function NewVisitSheet({
     }
   };
 
-  /** Round 6 (F1) — this bill, handed to the till that "Add products to this bill" opens. Nothing is checked or flagged here. */
+  /**
+   * Round 6 (F1) — this bill, handed to the till that "Add products to this bill" opens. Nothing is checked or flagged here.
+   * Round 7 — a package only while its combo is on (C2: an offer with no amount is its services at theirs); for this tenant and this
+   * person only (S1). This form's key does not go: the till sends another kind of request, under its own key, and the link is there
+   * only while nothing this form sent can be saved (C1).
+   */
   const carryNow = () => {
     const who = selected ?? (realName(newName) ? ({ kind: 'new', name: newName.trim(), phone: toStoredPhone(newPhone) ?? '' } as const) : null);
-    carryToTill({
-      branch: listBranch ?? null,
-      lines: carriedLines(picked, extras, offerId && comboTitle ? { id: offerId, title: comboTitle, priceMinor: comboPriceMinor, typed: comboAmountText } : null),
-      stylist: noStylist ? null : schedulableId,
-      client: !who ? null : who.kind === 'existing' ? { kind: 'existing', id: who.id, name: who.name, phone: who.phone } : { kind: 'named', name: who.name, phone: who.phone || null },
-    });
+    carryToTill(
+      {
+        branch: listBranch ?? null,
+        lines: carriedLines(picked, extras, comboActive && offerId ? { id: offerId, title: comboTitle ?? nv.combo, priceMinor: comboPriceMinor, typed: comboAmountText } : null),
+        stylist: noStylist ? null : schedulableId,
+        client: !who ? null : who.kind === 'existing' ? { kind: 'existing', id: who.id, name: who.name, phone: who.phone } : { kind: 'named', name: who.name, phone: who.phone || null },
+      },
+      { tenantId: session?.tenantId, userId: session?.userId },
+    );
   };
 
   /** The single page's person: the one picked from the search, or the typed name and phone — null (fields flagged) while neither is usable. */
@@ -1910,6 +1919,8 @@ export function NewVisitSheet({
     if (pointsChecking) return;
     if (picked.length === 0) return;
     if (later && !slotUtc) return;
+    // Round 7 (C1) — this form's own bill is on its way: one handed to the till before (then Back) is not a second one.
+    dropCarry();
     setStage({ step: 'saving', client });
     try {
       if (later) {
@@ -2267,6 +2278,11 @@ export function NewVisitSheet({
   const redeemRow = <RedeemRow rewards={rewards} usePoints={usePoints} onToggle={toggleRedeem} disabled={busy} checking={pointsChecking} />;
   /** Jira GRW-290 — once a Record payment visit exists, its lines are what was written. */
   const linesLocked = forPayment && savedVisit !== null;
+  /**
+   * Round 7 (C1) — what this form sent may be saved: its visit is, or a send got no answer (the visit's, or its payment's), or an
+   * earlier version of it is. The till would bill the same services again under its own key, so the link to it is not offered.
+   */
+  const mayBeSaved = savedVisit !== null || payLost.current !== null || sentBefore.current !== null;
   const headSub =
     stage.step === 'client' || (pageForm && (stage.step === 'saving' || stage.step === 'error'))
       ? nv.whoIsThis(clientNoun.toLowerCase())
@@ -2534,11 +2550,12 @@ export function NewVisitSheet({
             {/*
               Round 4 (Q1), round 6 (F1, F3) — products go on the bill in the till, and what is on this bill goes with it (`till-carry.ts`):
               its services at their amounts, its packages, who did it and who is paying. Under the menu, so it moves nothing above it when it
-              comes in; gone once this form's visit is saved, so the till's bill is the only one.
+              comes in; not there while a save is on its way, or once anything this form sent may be saved (round 7, C1), so the till's bill
+              is the only one.
             */}
-            {forPayment && onPage && sellsProducts && !linesLocked ? (
+            {forPayment && onPage && sellsProducts && !linesLocked && !busy && !mayBeSaved ? (
               <p className="wi-products-route">
-                <Link href={`/appointments/new?purpose=payment&tab=products${token ? `&token=${encodeURIComponent(token.id)}${token.locationId ? `&location=${encodeURIComponent(token.locationId)}` : ''}` : ''}`} onClick={carryNow}>
+                <Link href={`/appointments/new?purpose=payment&tab=products&carry=1${token ? `&token=${encodeURIComponent(token.id)}${token.locationId ? `&location=${encodeURIComponent(token.locationId)}` : ''}` : ''}`} onClick={carryNow}>
                   {tPay('productsRoute', { noun: nounInSentence(pickNoun(locale, productsLabel, tNounsAll('products'))) })}
                 </Link>
               </p>

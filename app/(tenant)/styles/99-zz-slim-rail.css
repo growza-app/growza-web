@@ -194,3 +194,13 @@
     padding-bottom: 6px;
   }
 }
+
+/*
+ * GRW-805 round 7 (N1) — the till drawn without its wide layout (861–1100px, "Add products to this bill") pins its total bar to the
+ * bottom of the window, and the rail (above it) hid the total and the count at 900px. The bar starts where the page does.
+ */
+@media (min-width: 861px) {
+  .shell:has(> .sidebar) .pf:not(.pf-wide) .pf-tray {
+    left: calc(var(--rail-w) + 0.75rem);
+  }
+}

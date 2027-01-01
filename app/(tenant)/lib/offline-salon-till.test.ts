@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { carriedLines, carryToTill, takeCarry } from './till-carry';
+import { carriedLines, carryToTill, dropCarry, takeCarry, TILL_CARRY_KEY } from './till-carry';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import en from '../../../messages/en.json';
@@ -205,7 +205,7 @@ describe('review round 4 of GRW-805', () => {
   it('Q1 — the one-page form says where products go, and that address is the till between 861 and 1100px too', () => {
     expect(form).toContain("href={`/appointments/new?purpose=payment&tab=products");
     // Round 6 (F1) — while services are on the bill too, until the form's visit is saved.
-    expect(form).toContain('{forPayment && onPage && sellsProducts && !linesLocked ? (');
+    expect(form).toContain('{forPayment && onPage && sellsProducts && !linesLocked && !busy && !mayBeSaved ? (');
     expect(client).toContain("if (quick && layout === 'desk' && !wide && initialTab === 'products') {");
     expect(en.payFlow.productsRoute).toBe('Add {noun} to this bill');
     expect(hi.payFlow.productsRoute).not.toMatch(/till|टिल/i);
@@ -234,49 +234,32 @@ describe('review round 6 of GRW-805', () => {
   const payCss = read('../styles/73-pay-flow.css');
   it('F1 — the form’s lines go to the till as the till’s: amounts typed, packages at their amount, list prices as none', () => {
     const picked = [
-      { serviceId: 'cut', priceMinor: '50000', paidRupees: '500' },
-      { serviceId: 'colour', priceMinor: '250000', paidRupees: '2200' },
+      { serviceId: 'cut', name: 'Haircut', priceMinor: '50000', paidRupees: '500' },
+      { serviceId: 'colour', name: 'Colour', priceMinor: '250000', paidRupees: '2200' },
     ];
-    expect(carriedLines(picked, [], null)).toEqual([{ serviceId: 'cut' }, { serviceId: 'colour', paidMinor: 220_000 }]);
+    expect(carriedLines(picked, [], null)).toEqual([{ serviceId: 'cut', name: 'Haircut' }, { serviceId: 'colour', name: 'Colour', paidMinor: 220_000 }]);
     const pkg = { id: 'o1', key: 'o1#1', title: 'Cut + Colour', priceMinor: '270000', typed: '2600' };
     expect(
-      carriedLines(picked, [{ serviceId: 'beard', priceMinor: '20000', paidRupees: '200' }, { serviceId: 'cut', priceMinor: '50000', pkg }, { serviceId: 'colour', priceMinor: '250000', pkg }], {
+      carriedLines(picked, [{ serviceId: 'beard', name: 'Beard', priceMinor: '20000', paidRupees: '200' }, { serviceId: 'cut', name: 'Haircut', priceMinor: '50000', pkg }, { serviceId: 'colour', name: 'Colour', priceMinor: '250000', pkg }], {
         id: 'o1',
         title: 'Cut + Colour',
         priceMinor: '270000',
         typed: '',
       }),
     ).toEqual([
-      { serviceId: 'cut', pkg: { id: 'o1', n: 0, title: 'Cut + Colour', priceMinor: 270_000 } },
-      { serviceId: 'colour', pkg: { id: 'o1', n: 0, title: 'Cut + Colour', priceMinor: 270_000 } },
-      { serviceId: 'beard' },
-      { serviceId: 'cut', pkg: { id: 'o1', n: 1, title: 'Cut + Colour', priceMinor: 260_000 } },
-      { serviceId: 'colour', pkg: { id: 'o1', n: 1, title: 'Cut + Colour', priceMinor: 260_000 } },
+      { serviceId: 'cut', name: 'Haircut', pkg: { id: 'o1', n: 0, title: 'Cut + Colour', priceMinor: 270_000 } },
+      { serviceId: 'colour', name: 'Colour', pkg: { id: 'o1', n: 0, title: 'Cut + Colour', priceMinor: 270_000 } },
+      { serviceId: 'beard', name: 'Beard' },
+      { serviceId: 'cut', name: 'Haircut', pkg: { id: 'o1', n: 1, title: 'Cut + Colour', priceMinor: 260_000 } },
+      { serviceId: 'colour', name: 'Colour', pkg: { id: 'o1', n: 1, title: 'Cut + Colour', priceMinor: 260_000 } },
     ]);
-  });
-  it('F1 — taken once, and never another branch’s or a stale one', () => {
-    const store = new Map<string, string>();
-    const was = (globalThis as { window?: unknown }).window;
-    (globalThis as { window?: unknown }).window = { sessionStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) } };
-    try {
-      const bill = { branch: 'b1', lines: [{ serviceId: 'cut' }], stylist: 'riya', client: { kind: 'named' as const, name: 'Leela', phone: null } };
-      carryToTill(bill);
-      expect(takeCarry('b1')).toMatchObject(bill);
-      expect(takeCarry('b1')).toBeNull();
-      carryToTill(bill);
-      expect(takeCarry('b2')).toBeNull();
-      carryToTill(bill);
-      store.set('growza.till.carry', JSON.stringify({ ...JSON.parse(store.get('growza.till.carry')!), at: Date.now() - 11 * 60_000 }));
-      expect(takeCarry('b1')).toBeNull();
-    } finally {
-      (globalThis as { window?: unknown }).window = was;
-    }
   });
   it('F1 — the form hands its bill over as the link is followed, and the till takes it before the token’s own fill', () => {
     expect(form).toContain('onClick={carryNow}');
     expect(form).toContain('stylist: noStylist ? null : schedulableId,');
-    expect(pay.indexOf('const carry = takeCarry(location);')).toBeGreaterThan(0);
-    expect(pay.indexOf('const carry = takeCarry(location);')).toBeLessThan(pay.indexOf('if (tokenNow && !tokenFilled.current && lines.length === 0) setToken(tokenNow);'));
+    const take = 'const carry = takeCarry({ tenantId: session.tenantId, userId: session.userId, branch: location });';
+    expect(pay.indexOf(take)).toBeGreaterThan(0);
+    expect(pay.indexOf(take)).toBeLessThan(pay.indexOf('if (tokenNow && !tokenFilled.current && lines.length === 0) setToken(tokenNow);'));
     // F3 — under the menu's pager, so nothing above it moves when it comes in.
     expect(form.indexOf('onClick={carryNow}')).toBeGreaterThan(form.indexOf('<div className="wi-service-pager">'));
   });
@@ -286,3 +269,105 @@ describe('review round 6 of GRW-805', () => {
     expect(menu).toContain('const searchLabel = productsOnly || productMode');
   });
 });
+
+describe('GRW-805 round 7 — the bill handed from the one-page form to the till', () => {
+  const read = (p: string) => readFileSync(resolve(__dirname, p), 'utf8');
+  const pay = read('../appointments/new/PayFlow.tsx');
+  const form = read('../components/NewVisitSheet.tsx');
+  const signOut = read('./sign-out.ts');
+  const slimRail = read('../styles/99-zz-slim-rail.css');
+  const payCss = read('../styles/73-pay-flow.css');
+  const en = JSON.parse(read('../../../messages/en.json'));
+  const hi = JSON.parse(read('../../../messages/hi.json'));
+  const withStore = (run: (store: Map<string, string>) => void) => {
+    const store = new Map<string, string>();
+    const was = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = { sessionStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) } };
+    try {
+      run(store);
+    } finally {
+      (globalThis as { window?: unknown }).window = was;
+    }
+  };
+  const bill = { branch: 'b1', lines: [{ serviceId: 'cut', name: 'Haircut' }], stylist: 'riya', client: { kind: 'named' as const, name: 'Leela Menon', phone: '+919812345678' } };
+  const asha = { tenantId: 't1', userId: 'asha' };
+
+  it('C1 — the link is not there while a save is on its way, nor once anything the form sent may be saved; the form’s key does not go', () => {
+    expect(form).toContain('const mayBeSaved = savedVisit !== null || payLost.current !== null || sentBefore.current !== null;');
+    expect(form).toContain('{forPayment && onPage && sellsProducts && !linesLocked && !busy && !mayBeSaved ? (');
+    const carryNow = form.slice(form.indexOf('const carryNow = () => {'), form.indexOf('const pageClient = ()'));
+    expect(carryNow).not.toContain('attemptKey');
+    // A send of the form's own drops a bill handed over before (then Back).
+    const submit = form.slice(form.indexOf('const submit = async (client: PickedClient) => {'), form.indexOf("setStage({ step: 'saving', client });\n    try {\n      if (later)"));
+    expect(submit).toContain('dropCarry();');
+  });
+
+  it('C2 — an offer with no amount is no package: its services go at their own amounts', () => {
+    const picked = [{ serviceId: 'cut', name: 'Haircut', priceMinor: '50000', paidRupees: '500' }];
+    expect(carriedLines(picked, [], { id: 'o1', title: 'Cut + Colour', priceMinor: null, typed: '' })).toEqual([{ serviceId: 'cut', name: 'Haircut' }]);
+    expect(form).toContain('carriedLines(picked, extras, comboActive && offerId ?');
+  });
+
+  it('C3 — a carried service this menu does not have is said, in English and Hindi; a package that lost one goes at each one’s own price', () => {
+    expect(pay).toContain("t('carry.leftOff', { names: leftOff.services.join(', ') })");
+    expect(pay).toContain("t('carry.ownPrices', { title })");
+    expect(pay.match(/className="pf-error pf-left-off"/g)).toHaveLength(2);
+    expect(pay).toContain('if (c.pkg) return [toLine(s)];');
+    for (const m of [en, hi]) {
+      expect(m.payFlow.carry.leftOff).toContain('{names}');
+      expect(m.payFlow.carry.ownPrices).toContain('{title}');
+    }
+    expect(hi.payFlow.carry.leftOff).not.toMatch(/till/i);
+  });
+
+  it('C4 — kept until the bill is sent or cleared: a reload takes it again; a dropped one is gone', () => {
+    withStore(() => {
+      carryToTill(bill, asha);
+      expect(takeCarry({ ...asha, branch: 'b1' })).toMatchObject(bill);
+      expect(takeCarry({ ...asha, branch: 'b1' })).toMatchObject(bill);
+      dropCarry();
+      expect(takeCarry({ ...asha, branch: 'b1' })).toBeNull();
+    });
+    // Once per open, only by the link's address, and dropped once the bill is sent (saving) or has no lines.
+    expect(form).toContain('/appointments/new?purpose=payment&tab=products&carry=1');
+    expect(pay).toContain("if (carried.current !== 'no' || !carryAsked || initialTab !== 'products' || !services || !location || !session) return;");
+    expect(pay).toContain('if (saving !== null || lines.length === 0) {');
+  });
+
+  it('S1 — only the same tenant, person and branch take it (null only at null); another’s is forgotten; sign-out forgets it', () => {
+    withStore((store) => {
+      carryToTill(bill, asha);
+      expect(takeCarry({ tenantId: 't1', userId: 'bina', branch: 'b1' })).toBeNull();
+      expect(store.has(TILL_CARRY_KEY)).toBe(false);
+      carryToTill(bill, asha);
+      expect(takeCarry({ tenantId: 't2', userId: 'asha', branch: 'b1' })).toBeNull();
+      carryToTill(bill, asha);
+      expect(takeCarry({ ...asha, branch: null })).toBeNull();
+      carryToTill({ ...bill, branch: null }, asha);
+      expect(takeCarry({ ...asha, branch: 'b1' })).toBeNull();
+      carryToTill({ ...bill, branch: null }, asha);
+      expect(takeCarry({ ...asha, branch: null })).toMatchObject({ branch: null });
+      carryToTill(bill, asha);
+      expect(takeCarry({ ...asha, branch: 'b2' })).toBeNull();
+      carryToTill(bill, { tenantId: 't1', userId: null });
+      expect(store.has(TILL_CARRY_KEY)).toBe(false);
+      carryToTill(bill, asha);
+      store.set(TILL_CARRY_KEY, JSON.stringify({ ...JSON.parse(store.get(TILL_CARRY_KEY)!), at: Date.now() - 11 * 60_000 }));
+      expect(takeCarry({ ...asha, branch: 'b1' })).toBeNull();
+    });
+    expect(TILL_CARRY_KEY).toBe('growza.till.carry');
+    expect(signOut).toContain("const KEPT_IN_THIS_TAB = ['wa-booking:', 'growza.heldBills.', 'growza.toBuyUnsaved.', 'growza.till.carry'];");
+  });
+
+  it('N1 — at 861px and up the till’s total bar starts right of the rail; F2b — the head’s gaps, not the 44px halves, give the title room', () => {
+    expect(slimRail).toMatch(/\.shell:has\(> \.sidebar\) \.pf:not\(\.pf-wide\) \.pf-tray \{\s*left: calc\(var\(--rail-w\) \+ 0\.75rem\);/);
+    expect(payCss).toMatch(/\.sheet-head:has\(> \.pf-modes\) \{\s*column-gap: var\(--sp-2\);/);
+    expect(payCss).toMatch(/--pf-modes-w: calc\(2 \* 2\.75rem \+ 6px\);/);
+  });
+
+  it('W — the products search counts in the plural: “1 product”, “2 products”', () => {
+    expect(en.payFlow.desk.searchProducts).toBe('Search {count, plural, one {# product} other {# products}} or scan barcode');
+    expect(hi.payFlow.desk.searchProducts).toMatch(/^\{count, plural, one \{# सामान\} other \{# सामान\}\}/);
+  });
+});
+
