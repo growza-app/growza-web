@@ -214,7 +214,7 @@ async function renewCopy(branch: string): Promise<'online' | 'offline'> {
   try {
     // One request: the map comes with the bills (the map screen's own request stays the only /tables one).
     const bills = await api.tableOpenBills(branch);
-    const copy = keepable({ at: bills.at, branch, areas: bills.areas, bills: bills.bills, roomKeepers: bills.roomKeepers });
+    const copy = keepable({ at: bills.at, branch, areas: bills.areas, bills: bills.bills, roomKeepers: bills.roomKeepers, ...(bills.gst ? { gst: bills.gst } : {}) });
     const row = rowOf(branch);
     await put({ ...row, copy, offlineSince: null, declined: false });
     return 'online';

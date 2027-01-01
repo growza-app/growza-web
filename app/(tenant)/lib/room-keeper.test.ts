@@ -189,4 +189,36 @@ describe('Jira GRW-807 — the room keeper', () => {
     c.bills[0]!.buyerName = 'Rohan';
     expect(JSON.stringify(keepable(c))).not.toMatch(/\+91|Rohan/);
   });
+
+  /*
+   * Review 2027-01-01 (#4) — a business that adds GST on top: the till's total for a bill it added to offline is the server's (each line at its
+   * rate, rounded per line; the service charge at the highest rate), so the bill is not short and not flagged total_differs.
+   */
+  it('#4 — a bill with GST on top: dishes added offline carry the GST the server adds, the service charge too', () => {
+    const base: RoomCopy = { ...copy(), gst: { onTop: true, dineInRateBp: null } };
+    base.bills[0] = { ...base.bills[0]!, gstOnTop: true, totalMinor: 29_400, lines: [
+      { ...base.bills[0]!.lines[0]!, gstRateBp: 500 },
+      { id: 'l-gst', productId: null, variantId: null, name: 'GST', kind: 'tax', qty: 1, priceMinor: 1_400, paidMinor: 1_400, cancelled: false, sent: false, takenFromId: null, gstRateBp: null },
+    ] };
+    expect(billTotal(base.bills[0]!)).toBe(29_400);
+    const round = (tableId: string, tableBillId: string, lines: Array<{ productId: string; paidMinor: number; gstRateBp: number }>): ActionBody => ({
+      actionId: `a-${tableBillId}`, tableId, tableBillId, takenAt: at(1).toISOString(), after: null, copyAt: base.at, deviceKey: 'till-a', takenBy: 'meena',
+      action: { kind: 'round', lines: lines.map((l, i) => ({ lineId: `${tableBillId}-${i}`, productId: l.productId, qty: 1, paidMinor: l.paidMinor, gstRateBp: l.gstRateBp })) },
+    });
+    // T1: Butter Naan ₹60 at 5% onto Dal ₹280 at 5%: ₹340 + ₹3 + ₹14 = ₹357.
+    const t1 = applyToCopy(base, round('t1', 'bill-1', [{ productId: 'naan', paidMinor: 6_000, gstRateBp: 500 }]));
+    expect(t1.bills.find((b) => b.id === 'bill-1')!.totalMinor).toBe(35_700);
+    // T2, opened here: Paneer Tikka ₹240 at 5% and a ₹99.99 drink at 18%: ₹12 + ₹18 (₹17.998 rounds to ₹18.00).
+    const t2 = applyToCopy(base, round('t2', 'bill-2', [{ productId: 'tikka', paidMinor: 24_000, gstRateBp: 500 }, { productId: 'drink', paidMinor: 9_999, gstRateBp: 1_800 }]));
+    const bill2 = t2.bills.find((b) => b.id === 'bill-2')!;
+    expect(bill2.gstOnTop).toBe(true);
+    expect(bill2.totalMinor).toBe(24_000 + 9_999 + 1_200 + 1_800);
+    // A 10% service charge on that food, at 18%: ₹34.00 charge + ₹6.12.
+    expect(billTotal({ ...bill2, serviceChargeBp: 1_000 })).toBe(24_000 + 9_999 + 1_200 + 1_800 + 3_400 + 612);
+    // GST included in the prices: nothing added.
+    expect(billTotal({ ...bill2, gstOnTop: false })).toBe(24_000 + 9_999);
+    // Kept through a reload.
+    expect(keepable(t2).gst).toEqual({ onTop: true, dineInRateBp: null });
+    expect(keepable(t2).bills.find((b) => b.id === 'bill-2')!.lines[1]!.gstRateBp).toBe(1_800);
+  });
 });

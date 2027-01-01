@@ -1,4 +1,5 @@
 import type { DiningArea, DiningTable } from './api-types';
+import { taxOnTopMinor } from './money/gst';
 
 /**
  * Jira GRW-807 — one till runs the restaurant's tables with no internet (owner decision D6). The rules, with no browser in them.
@@ -26,6 +27,8 @@ export interface RoundLine {
   addons?: string[];
   /** The name the till showed: for the map and the print, and kept by the server only for a dish since removed from the menu (D1). */
   name?: string;
+  /** Review #4 — the dish's own GST rate, as the menu gave it (the dine-in rate of Settings › GST comes first, `RoomCopy.gst`). */
+  gstRateBp?: number | null;
 }
 export type RoomAction =
   | { kind: 'seat'; guests: number | null }
@@ -70,6 +73,8 @@ export interface CopyLine {
   cancelled: boolean;
   sent: boolean;
   takenFromId: string | null;
+  /** Review #4 — the line's GST rate, as the server rang it up (or this till, for a dish it added). */
+  gstRateBp?: number | null;
 }
 export interface CopyBill {
   id: string;
@@ -79,6 +84,8 @@ export interface CopyBill {
   soldAt: string;
   serviceChargeBp: number | null;
   totalMinor: number;
+  /** Review #4 — the bill adds GST on top. Absent (a copy from before): its GST line is taken as the server wrote it. */
+  gstOnTop?: boolean;
   lines: CopyLine[];
   /** Made on this till and not sent yet. */
   local?: true;
@@ -94,6 +101,8 @@ export interface RoomCopy {
   areas: DiningArea[];
   bills: CopyBill[];
   roomKeepers: string[];
+  /** Review #4 — the business's GST for a bill this till opens, and the dine-in rate Settings › GST sets (null: the dish's own). */
+  gst?: { onTop: boolean; dineInRateBp: number | null };
 }
 
 export type QueuedState = 'waiting' | 'sent' | 'stopped';
@@ -148,11 +157,28 @@ export function makeAction(
   };
 }
 
-/** What the bill comes to: its dishes, then the service charge on the food at the bill's own rate (the till's, BR-1). */
-export function billTotal(bill: Pick<CopyBill, 'lines' | 'serviceChargeBp'>): number {
-  const food = bill.lines.filter((l) => l.kind === 'item' && !l.cancelled).reduce((n, l) => n + l.paidMinor, 0);
-  const other = bill.lines.filter((l) => l.kind !== 'item' && l.kind !== 'service_charge').reduce((n, l) => n + l.paidMinor, 0);
-  return food + other + (bill.serviceChargeBp ? Math.round((food * bill.serviceChargeBp) / 10_000) : 0);
+/**
+ * What the bill comes to: its dishes, then the service charge on the food at the bill's own rate (the till's, BR-1). Review #4 — then, on a
+ * bill that adds GST on top, the GST as the server works it (`refreshTaxLineTx`): each line's GST at its rate, rounded per line, the
+ * service charge at the highest rate of the dishes; so the till shows and takes the total the server will have.
+ */
+export function billTotal(bill: Pick<CopyBill, 'lines' | 'serviceChargeBp' | 'gstOnTop'>): number {
+  const live = bill.lines.filter((l) => !(l.kind === 'item' && l.cancelled));
+  const items = live.filter((l) => l.kind === 'item');
+  const food = items.reduce((n, l) => n + l.paidMinor, 0);
+  const keptTax = bill.gstOnTop === undefined;
+  const other = live.filter((l) => l.kind !== 'item' && l.kind !== 'service_charge' && (keptTax || l.kind !== 'tax'));
+  const charge = bill.serviceChargeBp ? Math.round((food * bill.serviceChargeBp) / 10_000) : 0;
+  const before = food + other.reduce((n, l) => n + l.paidMinor, 0) + charge;
+  if (keptTax || !bill.gstOnTop) return before;
+  const rates = items.map((l) => l.gstRateBp ?? null).filter((r): r is number => typeof r === 'number');
+  const chargeRate = rates.length > 0 ? Math.max(...rates) : null;
+  const tax = taxOnTopMinor([
+    ...items.map((l) => ({ netMinor: l.paidMinor, rateBp: l.gstRateBp ?? null })),
+    ...other.map((l) => ({ netMinor: l.paidMinor, rateBp: l.gstRateBp ?? null })),
+    ...(charge > 0 ? [{ netMinor: charge, rateBp: chargeRate }] : []),
+  ]);
+  return before + tax;
 }
 
 /** The copy with one action of this till on top: what the till shows, and what a reload shows (AC-7). */
@@ -172,12 +198,18 @@ export function applyToCopy(copy: RoomCopy, body: ActionBody): RoomCopy {
       break;
     case 'round': {
       if (!bill) {
-        bill = { id: body.tableBillId, tableId: body.tableId, tableName, guests: a.guests ?? table?.seated?.guests ?? null, soldAt: body.takenAt, serviceChargeBp: null, totalMinor: 0, lines: [], local: true };
+        bill = {
+          id: body.tableBillId, tableId: body.tableId, tableName, guests: a.guests ?? table?.seated?.guests ?? null, soldAt: body.takenAt, serviceChargeBp: null, totalMinor: 0, lines: [], local: true,
+          // Review #4 — a bill opened here takes the business's GST mode, as the server opens it.
+          ...(copy.gst ? { gstOnTop: copy.gst.onTop } : {}),
+        };
         bills.push(bill);
         if (table) table.seated = null;
       }
       for (const l of a.lines) {
-        bill.lines.push({ id: l.lineId, productId: l.productId, variantId: l.variantId ?? null, name: l.name ?? '', kind: 'item', qty: l.qty, priceMinor: Math.round(l.paidMinor / l.qty), paidMinor: l.paidMinor, cancelled: false, sent: false, takenFromId: null });
+        // Review #4 — at the rate the server will give it: the dine-in rate of Settings › GST, else the dish's own.
+        const gstRateBp = copy.gst?.dineInRateBp ?? l.gstRateBp ?? null;
+        bill.lines.push({ id: l.lineId, productId: l.productId, variantId: l.variantId ?? null, name: l.name ?? '', kind: 'item', qty: l.qty, priceMinor: Math.round(l.paidMinor / l.qty), paidMinor: l.paidMinor, cancelled: false, sent: false, takenFromId: null, gstRateBp });
       }
       if (bill.paid) bill.changedAfterPrint = true;
       touched(bill);
@@ -330,10 +362,15 @@ export function keepable(copy: RoomCopy): RoomCopy {
     at: copy.at,
     branch: copy.branch,
     roomKeepers: [...copy.roomKeepers],
+    ...(copy.gst ? { gst: { onTop: copy.gst.onTop, dineInRateBp: copy.gst.dineInRateBp } } : {}),
     areas: copy.areas.map((ar) => ({ id: ar.id, name: ar.name, pricing: ar.pricing, tables: ar.tables.map((t) => ({ id: t.id, name: t.name, seats: t.seats, openBill: t.openBill, seated: t.seated ?? null })) })),
     bills: copy.bills.map((b) => ({
       id: b.id, tableId: b.tableId, tableName: b.tableName, guests: b.guests, soldAt: b.soldAt, serviceChargeBp: b.serviceChargeBp, totalMinor: b.totalMinor,
-      lines: b.lines.map((l) => ({ id: l.id, productId: l.productId, variantId: l.variantId, name: l.name, kind: l.kind, qty: l.qty, priceMinor: l.priceMinor, paidMinor: l.paidMinor, cancelled: l.cancelled, sent: l.sent, takenFromId: l.takenFromId })),
+      ...(typeof b.gstOnTop === 'boolean' ? { gstOnTop: b.gstOnTop } : {}),
+      lines: b.lines.map((l) => ({
+        id: l.id, productId: l.productId, variantId: l.variantId, name: l.name, kind: l.kind, qty: l.qty, priceMinor: l.priceMinor, paidMinor: l.paidMinor, cancelled: l.cancelled, sent: l.sent, takenFromId: l.takenFromId,
+        ...(l.gstRateBp !== undefined ? { gstRateBp: l.gstRateBp } : {}),
+      })),
       ...(b.local ? { local: true as const } : {}),
       ...(b.paid ? { paid: true as const } : {}),
       ...(b.changedAfterPrint ? { changedAfterPrint: true as const } : {}),

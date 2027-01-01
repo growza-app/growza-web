@@ -687,9 +687,13 @@ export interface TableOpenBills {
   tables: Array<{ id: string; name: string; area: string; areaId: string; seatedAt: string | null; seatedGuests: number | null }>;
   bills: Array<{
     id: string; tableId: string | null; tableName: string | null; guests: number | null; soldAt: string; serviceChargeBp: number | null; totalMinor: number;
-    lines: Array<{ id: string; productId: string | null; variantId: string | null; name: string; kind: string; qty: number; priceMinor: number; paidMinor: number; cancelled: boolean; sent: boolean; takenFromId: string | null }>;
+    /** Review #4 — the bill adds GST on top. */
+    gstOnTop?: boolean;
+    lines: Array<{ id: string; productId: string | null; variantId: string | null; name: string; kind: string; qty: number; priceMinor: number; paidMinor: number; cancelled: boolean; sent: boolean; takenFromId: string | null; gstRateBp?: number | null }>;
   }>;
   roomKeepers: string[];
+  /** Review #4 — the business's GST for a table bill opened offline. */
+  gst?: { onTop: boolean; dineInRateBp: number | null };
   /** The room's map, in the same answer: the copy is one request, never a second map request. */
   areas: DiningArea[];
 }

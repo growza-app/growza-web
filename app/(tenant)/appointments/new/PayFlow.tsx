@@ -2275,6 +2275,8 @@ export function PayFlow({
           paidMinor: p.paidMinor,
           ...(p.addons && p.addons.length > 0 ? { addons: p.addons } : {}),
           name: lines.find((l) => lineKey(l) === productLineKey(p.productId, p.variantId, p.addons))?.name ?? '',
+          // Review #4 — the dish's GST rate, so the till's total has the GST the server adds on top.
+          gstRateBp: products.find((x) => x.id === p.productId)?.gstRateBp ?? null,
         })),
         guests,
         session?.userId ?? null,
