@@ -69,7 +69,7 @@ describe('QA-B2a — Hindi says "5:15 बजे", not "5:15 pm बजे"', () =
   it('drops the am/pm in Hindi only', () => {
     const at = '2027-01-01T11:45:00Z';
     expect(clockWords(at, 'hi', 'Asia/Kolkata')).toBe('5:15');
-    expect(clockWords(at, 'en', 'Asia/Kolkata').toLowerCase()).toBe('5:15 pm');
+    expect(clockWords(at, 'en', 'Asia/Kolkata').toLowerCase().replace(/\s/g, ' ')).toBe('5:15 pm');
     const hi = JSON.parse(code('../../../messages/hi.json')) as { needsChecking: { flag: Record<string, string> } };
     expect(hi.needsChecking.flag.booking_was_closed_known).not.toMatch(/\{at\} बजे/);
   });

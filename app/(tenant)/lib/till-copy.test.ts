@@ -645,8 +645,9 @@ describe('Jira GRW-806 — today’s bookings of the branch (FR-2, BR-5, AC-5)',
     const till = await signedIn();
     tillBookings.mockResolvedValue(list());
     await till.renewBookings('mg');
-    tillBookings.mockReturnValueOnce(Promise.resolve(null as unknown as TillBookings).then(() => { throw new TypeError('Failed to fetch'); }));
+    tillBookings.mockImplementationOnce(async () => { throw new TypeError('Failed to fetch'); });
     expect(await till.renewBookings('mg')).toBe('later');
+    expect(tillBookings).toHaveBeenCalledTimes(2);
     expect((await till.readBookings('mg'))?.bookings).toHaveLength(1);
   });
 });
