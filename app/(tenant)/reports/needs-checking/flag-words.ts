@@ -248,3 +248,20 @@ export function notSavedWords(reason: string): 'sums' | 'item' | 'unreadable' | 
   if (reason === 'total' || reason === 'lines' || reason === 'paid') return 'sums';
   return reason === 'item' || reason === 'unreadable' || reason === 'prepaid' ? reason : 'other';
 }
+
+/**
+ * Jira GRW-806 (review, round 9) — one item of the list: a bill, at one branch. A visit paid twice at two branches is two items (F1-r), so
+ * the bill's id alone does not name one.
+ */
+export const billKeyOf = (b: { saleId: string; locationId: string }): string => `${b.saleId}|${b.locationId}`;
+
+/** The next page added to what is shown: an item already shown (the list moved meanwhile) is not shown twice. */
+export function withPage<T extends { saleId: string; locationId: string }>(now: readonly T[], page: readonly T[]): T[] {
+  const shown = new Set(now.map(billKeyOf));
+  return [...now, ...page.filter((b) => !shown.has(billKeyOf(b)))];
+}
+
+/** A flag marked: that flag alone, on whichever item holds it; another branch's item of the same bill stays as it is. */
+export function withMarked<T extends { flags: Array<{ id: string; checkedAt: string | null; checkedBy: string | null }> }>(bills: readonly T[], flagId: string, by: { checkedAt: string | null; checkedBy: string | null }): T[] {
+  return bills.map((b) => (b.flags.some((f) => f.id === flagId) ? { ...b, flags: b.flags.map((f) => (f.id === flagId ? { ...f, checkedAt: by.checkedAt, checkedBy: by.checkedBy } : f)) } : b));
+}

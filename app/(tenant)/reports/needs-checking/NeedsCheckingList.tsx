@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import type { BillToCheck, FlagToCheck, NeedsChecking } from '../../lib/api-types';
 import { formatMoney, intlLocale } from '../../lib/format';
 import AppLink from '../../../shared/AppLink';
-import { flagWords, notSavedWords, type FlagWords } from './flag-words';
+import { billKeyOf, flagWords, notSavedWords, type FlagWords } from './flag-words';
 
 /**
  * Jira GRW-798 (FR-5) — one card per bill: the amount and what does not fit first, then who, when and which till. Every flag has its own
@@ -249,7 +249,7 @@ export function NeedsCheckingList({
           <p className="srp-hint">{t('intro')}</p>
           <ul className="srp-list">
             {data.bills.map((b) => (
-              <li key={b.saleId} className="srp-card nc-card">
+              <li key={billKeyOf(b)} className="srp-card nc-card">
                 <div className="srp-head">
                   <p className="nc-amount">{money(b.totalMinor)}</p>
                   <p className="nc-token">{b.token ?? t('till', { letter: b.till })}</p>

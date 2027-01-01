@@ -12,6 +12,7 @@ import { formatMoney } from '../../lib/format';
 import { deviceKey, list as keptHere, removeRefused } from '../../lib/offline-bills';
 import { isHeld } from '../../lib/offline-sender';
 import { useOnline } from '../../lib/offline-till';
+import { withMarked, withPage } from './flag-words';
 import { NeedsCheckingList } from './NeedsCheckingList';
 
 export function NeedsCheckingClient() {
@@ -56,7 +57,7 @@ export function NeedsCheckingClient() {
     try {
       const page = await api.needsChecking(branch, { [list]: after });
       // Read again from the start meanwhile: this page is of the list before.
-      if (mine === seq.current) setData((now) => now && { count: page.count, bills: [...now.bills, ...page.bills], notSaved: [...now.notSaved, ...page.notSaved], removed: [...(now.removed ?? []), ...(page.removed ?? [])], checked: [...(now.checked ?? []), ...(page.checked ?? [])], more: { ...now.more, [list]: page.more[list] }, ...(now.byHand ? { byHand: now.byHand } : {}) });
+      if (mine === seq.current) setData((now) => now && { count: page.count, bills: withPage(now.bills, page.bills), notSaved: [...now.notSaved, ...page.notSaved], removed: [...(now.removed ?? []), ...(page.removed ?? [])], checked: [...(now.checked ?? []), ...(page.checked ?? [])], more: { ...now.more, [list]: page.more[list] }, ...(now.byHand ? { byHand: now.byHand } : {}) });
     } catch {
       if (mine === seq.current) setNotMarked(t('loadError'));
     } finally {
@@ -81,7 +82,7 @@ export function NeedsCheckingClient() {
   };
   // The card stays until the list is read again, saying who marked it: it may have been somebody else, a moment before.
   const mark = (flag: FlagToCheck, date?: 'today') =>
-    markThen(flag.id, (now, { checkedAt, checkedBy }) => ({ ...now, bills: now.bills.map((b) => ({ ...b, flags: b.flags.map((f) => (f.id === flag.id ? { ...f, checkedAt, checkedBy } : f)) })) }), date);
+    markThen(flag.id, (now, by) => ({ ...now, bills: withMarked(now.bills, flag.id, by) }), date);
   // Jira GRW-806 (AC-4) — the owner's choice of a second payment: given back, or kept as the guest's advance. The list is read again.
   const decide = async (id: string, decision: 'refund' | 'advance') => {
     if (busy.has(id)) return;
