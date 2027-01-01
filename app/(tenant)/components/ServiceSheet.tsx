@@ -217,8 +217,9 @@ export function ServiceSheet({
     );
   };
   // A tap on the dimmed area closes it, as every other sheet in the app does (`sheet-backdrop`).
-  const sheetTitle = productsOnly ? t(counted ? 'desk.products' : 'desk.menu') : t('allServices', { count: services.length });
-  const searchLabel = productsOnly
+  // Round 6 of GRW-805 — with the Products chip on, the sheet says products, not "All 52 services".
+  const sheetTitle = productsOnly || productMode ? t(counted ? 'desk.products' : 'desk.menu') : t('allServices', { count: services.length });
+  const searchLabel = productsOnly || productMode
     ? t(counted ? 'desk.searchProducts' : 'desk.searchDishes', { count: shelf.length })
     : t('searchServices');
   // A tap beside the card closes it and presses nothing underneath (owner, 2026-10-28).

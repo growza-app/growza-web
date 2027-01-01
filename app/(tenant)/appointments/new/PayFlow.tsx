@@ -72,6 +72,7 @@ import { AppOrderNoSheet } from './AppOrderNoSheet';
 import { queueScan, takeScans } from '../../lib/scan-queue';
 import { countsReadAt, draftKeyOf, freshHeld, HELD_BILLS_MAX, heldBillsKey, heldStamp, loadHeldBills, saveHeldBills } from '../../lib/held-bills';
 import { BUZZ, buzz, remember, remembered, setSoundOn, SOUND_EVENT, SOUND_KEY } from '../../lib/pay-feedback';
+import { takeCarry } from '../../lib/till-carry';
 import { nextSeedN, seedAfterScans, type SearchSeed } from './scan-seed';
 import { PaymentDone } from '../../components/PaymentDone';
 import { PrintStatusLine, TillPrintActions, useTicketPrinter } from '../../components/TicketPrinter';
@@ -971,6 +972,40 @@ export function PayFlow({
     setStylistId(null);
     remember(STYLIST_KEY, 'nobody');
   }, [providersKnown, stylistId, shownProviders]);
+
+  /*
+   * Jira GRW-805 (round 6, F1) — opened from the one-page form's "Add products to this bill": its bill comes with it (`till-carry.ts`),
+   * once the menu is here to name the services. Before the token's own fill, which it replaces: they are the same visit, and the form's
+   * lines are what the desk last saw. A service gone from the menu since is left off; nothing else is.
+   */
+  const carried = useRef(false);
+  useEffect(() => {
+    if (carried.current || initialTab !== 'products' || !services || !location) return;
+    carried.current = true;
+    const carry = takeCarry(location);
+    if (!carry) return;
+    const byId = new Map(services.map((s) => [s.id, s]));
+    const keys = new Map<number, string>();
+    const taken: Line[] = carry.lines.flatMap((c) => {
+      const s = byId.get(c.serviceId);
+      if (!s) return [];
+      if (c.pkg) {
+        if (!keys.has(c.pkg.n)) keys.set(c.pkg.n, `${c.pkg.id}#${++packageSeq.current}`);
+        return [{ ...toLine(s), pkg: { id: c.pkg.id, key: keys.get(c.pkg.n)!, title: c.pkg.title, priceMinor: c.pkg.priceMinor } }];
+      }
+      return [{ ...toLine(s), ...(c.paidMinor !== undefined ? { paidMinor: c.paidMinor } : {}) }];
+    });
+    if (taken.length > 0) {
+      tokenFilled.current = true;
+      setLines(taken);
+      setOverride(null);
+    }
+    stylistHeld.current = false;
+    pickStylist(carry.stylist);
+    if (carry.client) setClient(carry.client.kind === 'existing' ? carry.client : { kind: 'named', name: carry.client.name, phone: carry.client.phone });
+    // Once, when the menu arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [services, location]);
 
   // Not there on the first read, there on a later one (as the booking below).
   useEffect(() => {

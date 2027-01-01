@@ -2609,7 +2609,7 @@ input.wi-search-input-plain {
 
 /* Jira GRW-805 (round 4, Q1) — "Add products to this bill": the way from this form to the till that takes them. A 44px target. */
 .wi-products-route {
-  margin: 0 0 var(--sp-2);
+  margin: var(--sp-2) 0 0;
 }
 
 .wi-products-route a {

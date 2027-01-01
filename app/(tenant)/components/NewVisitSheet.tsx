@@ -26,6 +26,7 @@ import { changedWords } from '../lib/sent-again';
 import { useSalesMenu } from '../lib/use-sales-menu';
 import Link from '../../shared/AppLink';
 import { copyForTill } from '../lib/till-copy';
+import { carriedLines, carryToTill } from '../lib/till-carry';
 import { nounInSentence, pickNoun } from '../lib/nouns';
 import { useNewVisitCopy } from '../lib/use-copy';
 import { useLocale, useTranslations } from 'next-intl';
@@ -1790,6 +1791,17 @@ export function NewVisitSheet({
     }
   };
 
+  /** Round 6 (F1) — this bill, handed to the till that "Add products to this bill" opens. Nothing is checked or flagged here. */
+  const carryNow = () => {
+    const who = selected ?? (realName(newName) ? ({ kind: 'new', name: newName.trim(), phone: toStoredPhone(newPhone) ?? '' } as const) : null);
+    carryToTill({
+      branch: listBranch ?? null,
+      lines: carriedLines(picked, extras, offerId && comboTitle ? { id: offerId, title: comboTitle, priceMinor: comboPriceMinor, typed: comboAmountText } : null),
+      stylist: noStylist ? null : schedulableId,
+      client: !who ? null : who.kind === 'existing' ? { kind: 'existing', id: who.id, name: who.name, phone: who.phone } : { kind: 'named', name: who.name, phone: who.phone || null },
+    });
+  };
+
   /** The single page's person: the one picked from the search, or the typed name and phone — null (fields flagged) while neither is usable. */
   const pageClient = (): PickedClient | null => {
     if (selected) return selected;
@@ -2270,14 +2282,6 @@ export function NewVisitSheet({
                 {picked.length > 0 ? nv.addMore : nv.whichService}
               </h2>
             )}
-            {/* Round 4 (Q1) — before anything is picked: the till it opens starts its own bill. */}
-            {forPayment && onPage && sellsProducts && picked.length === 0 && extras.length === 0 && !linesLocked ? (
-              <p className="wi-products-route">
-                <Link href={`/appointments/new?purpose=payment&tab=products${token ? `&token=${encodeURIComponent(token.id)}${token.locationId ? `&location=${encodeURIComponent(token.locationId)}` : ''}` : ''}`}>
-                  {tPay('productsRoute', { noun: nounInSentence(pickNoun(locale, productsLabel, tNounsAll('products'))) })}
-                </Link>
-              </p>
-            ) : null}
             <div id="wi-services" className="picker-search">
               <input
                 type="search"
@@ -2526,6 +2530,18 @@ export function NewVisitSheet({
                   onChange={setServicePage}
                 />
               </div>
+            ) : null}
+            {/*
+              Round 4 (Q1), round 6 (F1, F3) — products go on the bill in the till, and what is on this bill goes with it (`till-carry.ts`):
+              its services at their amounts, its packages, who did it and who is paying. Under the menu, so it moves nothing above it when it
+              comes in; gone once this form's visit is saved, so the till's bill is the only one.
+            */}
+            {forPayment && onPage && sellsProducts && !linesLocked ? (
+              <p className="wi-products-route">
+                <Link href={`/appointments/new?purpose=payment&tab=products${token ? `&token=${encodeURIComponent(token.id)}${token.locationId ? `&location=${encodeURIComponent(token.locationId)}` : ''}` : ''}`} onClick={carryNow}>
+                  {tPay('productsRoute', { noun: nounInSentence(pickNoun(locale, productsLabel, tNounsAll('products'))) })}
+                </Link>
+              </p>
             ) : null}
 
     </>

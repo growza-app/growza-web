@@ -199,7 +199,8 @@
  * before, so the title keeps one line — the switch is the same control, just not the same width.
  */
 .sheet-head .pf-modes {
-  --pf-modes-w: 5.5rem;
+  /* Round 6 of GRW-805 (F2) — 5.5rem left each half 41px wide inside the 3px track: two 44px halves and the track, and no wider. */
+  --pf-modes-w: calc(2 * 2.75rem + 6px);
   justify-self: end;
 }
 
