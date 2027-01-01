@@ -77,10 +77,10 @@ export function NeedsCheckingList({
   );
   // Jira GRW-806 — "Neha's visit may be paid twice: ₹1,200 UPI and ₹1,200 cash": the guest, read now, and each way in plain words.
   const way = (mode: unknown) => (mode === 'cash' || mode === 'card' || mode === 'upi' || mode === 'other' ? t(`way.${mode}`) : '');
-  const wordsOf = (b: BillToCheck, f: FlagToCheck): FlagWords => {
+  const wordsOf = (guest: string | null | undefined, f: Parameters<typeof flagWords>[0]): FlagWords => {
     const words = flagWords(f, { money, when, month, day });
     if (words.key !== 'paid_twice') return words;
-    return { ...words, key: b.guest ? 'paid_twice' : 'paid_twice_nameless', values: { ...words.values, guest: b.guest ?? '', firstWay: way(words.values?.firstWay), againWay: way(words.values?.againWay) } };
+    return { ...words, key: guest ? 'paid_twice' : 'paid_twice_nameless', values: { ...words.values, guest: guest ?? '', firstWay: way(words.values?.firstWay), againWay: way(words.values?.againWay) } };
   };
   /** The second payments of a visit, each with the owner's two ways on, or what the owner chose. */
   const paidTwice = (b: BillToCheck) =>
@@ -136,7 +136,7 @@ export function NeedsCheckingList({
               {b.token ? <p className="nc-token">{b.token}</p> : null}
             </div>
             <p className="nc-what">
-              {b.code === 'saved_differently' ? differsBy(b.totalMinor, typeof b.detail.totalMinor === 'number' ? b.detail.totalMinor : null) : flagSays(flagWords(b, { money, when, month, day }))}
+              {b.code === 'saved_differently' ? differsBy(b.totalMinor, typeof b.detail.totalMinor === 'number' ? b.detail.totalMinor : null) : flagSays(wordsOf(null, b))}
             </p>
             <p className="srp-hint">{about([markedBy(b.checkedBy, b.checkedAt), b.takenBy && t('takenBy', { name: b.takenBy }), several && b.branch])}</p>
           </li>
@@ -249,7 +249,7 @@ export function NeedsCheckingList({
                 {b.guest ? <p className="nc-guest">{b.guest}</p> : null}
                 <ul className="nc-flags">
                   {b.flags.map((f) => {
-                    const words = wordsOf(b, f);
+                    const words = wordsOf(b.guest, f);
                     const twice = f.code === 'paid_twice';
                     return (
                       <li key={f.id} className={`nc-flag${f.checkedAt ? ' is-checked' : ''}`}>
