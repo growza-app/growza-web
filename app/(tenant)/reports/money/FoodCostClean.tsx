@@ -116,6 +116,7 @@ export function FoodCostClean({
    */
   const fixable = r.noPrice.fixableDishes ?? r.noPrice.dishes;
   const stuck = r.noPrice.stuckDishes ?? 0;
+  const archived = r.noPrice.archivedDishes ?? 0;
   const pricing = noPriceItems.length > 0 && fixable > 0;
   if (pricing) {
     attention.push({
@@ -134,12 +135,16 @@ export function FoodCostClean({
         </>
       ),
     });
-  } else if (r.noPrice.dishes > 0 && stuck === 0) {
+  } else if (r.noPrice.dishes > 0 && stuck === 0 && archived === 0) {
     attention.push({ key: 'price', text: t('noPriceFix', { count: r.noPrice.dishes }), detail: leftOutList });
   }
   if (stuck > 0) {
     const names = (r.noPrice.soldUnpriced ?? []).map((i) => i.name).join(', ');
     attention.push({ key: 'before-price', text: tc('soldBeforePrice', { count: stuck, names }), detail: pricing ? undefined : leftOutList });
+  }
+  if (archived > 0) {
+    const names = (r.noPrice.archivedUnpriced ?? []).map((i) => i.name).join(', ');
+    attention.push({ key: 'archived-price', text: tc('archivedNoPrice', { count: archived, names }), detail: pricing || stuck > 0 ? undefined : leftOutList });
   }
   if (r.noRecipe.dishes > 0 && missing.length > 0) {
     attention.push({
@@ -180,7 +185,7 @@ export function FoodCostClean({
             <span className={`fc2-status is-${tone}`}>
               <span className="fc2-dot" aria-hidden="true" />
               {tone === 'partial'
-                ? tc(partialWhy(r.noPrice.dishes > 0 && (stuck === 0 || pricing), r.noRecipe.dishes > 0))
+                ? tc(partialWhy(r.noPrice.dishes > 0 && ((stuck === 0 && archived === 0) || pricing), r.noRecipe.dishes > 0))
                 : tone === 'none'
                   ? tc('status.none')
                   : tc(`status.${tone}`)}

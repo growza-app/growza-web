@@ -82,7 +82,7 @@ describe('bug 2 — the dishes left out are named', () => {
   });
 
   it('every new word is in Hindi too', () => {
-    for (const k of ['leftOutDish', 'dishesLeftOut', 'seeLeftOut', 'notCountedPrice', 'notCountedRecipe', 'notCountedOff', 'soldBeforePrice', 'notCounted', 'spentNote', 'countedOnly', 'salesCounted', 'foodCounted']) {
+    for (const k of ['leftOutDish', 'dishesLeftOut', 'seeLeftOut', 'notCountedPrice', 'notCountedRecipe', 'notCountedOff', 'soldBeforePrice', 'archivedNoPrice', 'notCounted', 'spentNote', 'countedOnly', 'salesCounted', 'foodCounted']) {
       expect((hi.moneyReports.foodCost.clean as Record<string, unknown>)[k], k).toBeTruthy();
     }
   });
@@ -114,7 +114,26 @@ describe('QA round 5 — plates sold before their item had a price', () => {
 
   it('with both kinds, “add a price” counts only the dishes a price brings back', () => {
     const said = attention({ dishes: 3, fixableDishes: 2, stuckDishes: 1, soldUnpriced: [beans] });
-    expect(said).toContain('2 items have no price — add a price to count 2 more dishes');
+    expect(said).toContain('2 items have no price. Set the price on the item to count 2 more dishes.');
     expect(said).toContain('sold before Beans had a price');
+  });
+});
+
+describe('round 6 — the before-price line promises only what is true', () => {
+  const attention = (noPrice: object) => words(findAll(page({ ...report, noPrice: { ...report.noPrice, ...noPrice } }).tree, classed('fc2-attention'))[0]);
+
+  it('names the items, and says a stock-in price does not count plates already sold', () => {
+    const said = attention({});
+    expect(said).toContain('Set the price on the item to count 2 more dishes. A price from stock in counts only plates sold from then on.');
+    expect(said).toContain('Coffee powder');
+    expect(said).not.toContain('add a price to count');
+    expect(hi.moneyReports.foodCost.clean.noPriceRow).toContain('स्टॉक');
+  });
+
+  it('an item archived with no price says that, never “sold before it had a price”', () => {
+    const said = attention({ dishes: 1, items: [], fixableDishes: 0, stuckDishes: 0, soldUnpriced: [], archivedDishes: 1, archivedUnpriced: [{ materialId: 'm4', name: 'Ghee' }] });
+    expect(said).toContain('1 dish has plates that used Ghee, archived with no price, so they are not counted.');
+    expect(said).not.toMatch(/had a price|give it one/i);
+    expect(said).toContain('Filter Coffee QA · 4 plates · ₹480 not counted');
   });
 });

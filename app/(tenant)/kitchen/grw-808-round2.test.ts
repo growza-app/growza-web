@@ -64,7 +64,7 @@ describe('QA round 2, bug 3 — the station this tablet remembered was removed',
     vi.spyOn(api, 'kitchen').mockImplementation(async (_at, station) => ({ lateMinutes: 15, stations: [OVEN], cards: station === REMOVED ? [] : [card('s1', 1), card('s2', 2)] }) as never);
 
   it('shows every order under “All stations”, forgets the station, and says so once', async () => {
-    kept.set(STATION_KEY, REMOVED);
+    kept.set(`${STATION_KEY}.mg`, REMOVED);
     server();
     await open();
     expect(cardsShown()).toEqual(['#01', '#02']);
@@ -102,6 +102,48 @@ describe('QA — a station chosen at one branch, then another branch on screen',
     await press(buttons(screen!.tree, en.kitchen.soundOn)[0]!);
     expect(buttons(screen!.tree, 'Oven')[0]!.props['aria-pressed']).toBe(true);
     expect(cardsShown()).toEqual(['#01']);
+  });
+});
+
+describe('round 6 — the one station key of an earlier build', () => {
+  const BAR = { id: '22222222-2222-2222-2222-222222222222', name: 'Bar' };
+  const server = () =>
+    vi.spyOn(api, 'kitchen').mockImplementation(async (branch, station) => ({
+      lateMinutes: 15, stations: branch === 'mg' ? [OVEN] : [BAR], cards: station ? [card(`${branch}-bar`, 3)] : [card(`${branch}-all`, 9), card(`${branch}-bar`, 3)],
+    }) as never);
+
+  it('chosen at another branch: nothing is said or lost here, and it is taken up when that branch opens', async () => {
+    kept.set(STATION_KEY, BAR.id);
+    server();
+    await open();
+    expect(words(screen!.tree)).not.toContain('was removed');
+    expect(kept.get(STATION_KEY)).toBe(BAR.id);
+    expect(cardsShown()).toEqual(['#09', '#03']);
+    at.branch = 'air';
+    await press(buttons(screen!.tree, en.kitchen.soundOff)[0]!);
+    expect(buttons(screen!.tree, 'Bar')[0]!.props['aria-pressed']).toBe(true);
+    expect(cardsShown()).toEqual(['#03']);
+    expect(kept.get(`${STATION_KEY}.air`)).toBe(BAR.id);
+    expect(kept.has(STATION_KEY)).toBe(false);
+  });
+
+  it('is not read while drawing, only after the screen is on', () => {
+    const src = readFileSync(new URL('./KitchenClient.tsx', import.meta.url), 'utf8');
+    expect(src).not.toMatch(/useMemo\([^\n]*savedStation/);
+    expect(src).toMatch(/useEffect\(\(\) => \{[^}]*savedStation\(location\)/);
+  });
+
+  it('the cards of all stations are never drawn while the saved one is being taken up', async () => {
+    kept.set(STATION_KEY, OVEN.id);
+    const calls = server();
+    screen = mount(() => KitchenClient());
+    const drawn: unknown[][] = [];
+    for (let i = 0; i < 10; i += 1) {
+      await screen.settle();
+      drawn.push(cardsShown());
+    }
+    expect(drawn.every((d) => !d.includes('#09'))).toBe(true);
+    expect(calls).toHaveBeenLastCalledWith('mg', OVEN.id);
   });
 });
 

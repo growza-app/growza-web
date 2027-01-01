@@ -1,7 +1,7 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, type KitchenCard } from '../lib/api';
 import { useBranch } from '../components/BranchProvider';
 import AppLink from '../../shared/AppLink';
@@ -33,13 +33,23 @@ const STATION_KEY = 'growza.kitchen.station';
 const stationKeyAt = (location: string) => `${STATION_KEY}.${location}`;
 function savedStation(location: string): string | null {
   try {
-    // The one key of an earlier build becomes the branch's on screen, once.
-    const old = localStorage.getItem(STATION_KEY);
-    if (old) {
-      if (!localStorage.getItem(stationKeyAt(location))) localStorage.setItem(stationKeyAt(location), old);
-      localStorage.removeItem(STATION_KEY);
-    }
     return localStorage.getItem(stationKeyAt(location)) || null;
+  } catch {
+    return null;
+  }
+}
+/**
+ * The one key of an earlier build belongs to the branch that has its station: moved there when that branch answers, left alone at any other.
+ * Returns the station this branch takes from it, or null.
+ */
+function adoptOldStation(location: string, named: ReadonlyArray<{ id: string }>): string | null {
+  try {
+    const old = localStorage.getItem(STATION_KEY);
+    if (!old || !(old === 'kitchen' ? named.length > 0 : named.some((s) => s.id === old))) return null;
+    const own = localStorage.getItem(stationKeyAt(location));
+    if (!own) localStorage.setItem(stationKeyAt(location), old);
+    localStorage.removeItem(STATION_KEY);
+    return own ? null : old;
   } catch {
     return null;
   }
@@ -127,10 +137,10 @@ export function KitchenClient() {
   /** Owner, 2026-11-17 — one kind of order at a time in a rush; on this tablet only, never saved. */
   const [only, setOnly] = useState<'all' | 'dine_in' | 'takeaway' | 'delivery'>('all');
   /** Jira GRW-733 — this tablet's station (null: every station) and the branch's stations, for the filter. */
-  const [picked, setPicked] = useState<Record<string, string | null>>({});
-  /* Read once for each branch, not on every draw. */
-  const saved = useMemo(() => (location ? savedStation(location) : null), [location]);
-  const station = location && location in picked ? picked[location]! : saved;
+  /* Read after the screen is on (the server has no tablet to read), once for each branch; no cards are asked for until it is. */
+  const [saved, setSaved] = useState<{ at: string; station: string | null } | null>(null);
+  const known = saved !== null && saved.at === location;
+  const station = known ? saved.station : null;
   const [stations, setStations] = useState<Array<{ id: string; name: string }>>([]);
   const seen = useRef<Set<string> | null>(null);
   const mayLeave = session?.role === 'owner' || session?.role === 'manager';
@@ -182,7 +192,7 @@ export function KitchenClient() {
     return out.state;
   };
   const load = useCallback(async () => {
-    if (!location) return;
+    if (!location || !known) return;
     const key = queueKey(session?.tenantId, location, session?.userId);
     try {
       // Jira GRW-808 (FR-6) — what was pressed with no internet goes first, once and in order; then the screen is read as the server has it.
@@ -198,7 +208,14 @@ export function KitchenClient() {
         }
         seen.current = null;
         setStationGone(true);
-        setPicked((was) => ({ ...was, [location]: null }));
+        setSaved({ at: location, station: null });
+        return;
+      }
+      // Taken up before any card is drawn: the next read, for that station, draws them.
+      const taken = named ? adoptOldStation(location, named) : null;
+      if (taken !== null && station === null) {
+        seen.current = null;
+        setSaved({ at: location, station: taken });
         return;
       }
       const read = readScreen(answer, readQueue(key), station, seen.current);
@@ -229,10 +246,15 @@ export function KitchenClient() {
         setOfflineSince((was) => was ?? lastOk.current ?? Date.now());
       }
     }
-  }, [location, chime, station, send, session?.tenantId, session?.userId]);
+  }, [location, known, chime, station, send, session?.tenantId, session?.userId]);
 
-  /* "Removed" was said of the branch before. */
-  useEffect(() => setStationGone(false), [location]);
+  /* A new branch: its own station, and nothing said or shown of the one before. */
+  useEffect(() => {
+    setStationGone(false);
+    setCards(null);
+    seen.current = null;
+    if (location) setSaved({ at: location, station: savedStation(location) });
+  }, [location]);
 
   useEffect(() => {
     void load();
@@ -343,7 +365,7 @@ export function KitchenClient() {
   const pickStation = (next: string | null) => {
     setStationGone(false);
     if (!location) return;
-    setPicked((was) => ({ ...was, [location]: next }));
+    setSaved({ at: location, station: next });
     setCards(null);
     seen.current = null;
     try {

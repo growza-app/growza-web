@@ -3670,6 +3670,7 @@ export interface FoodCostReportPage {
   noPrice: {
     dishes: number; salesMinor: number; names: string[]; items?: Array<{ materialId: string; name: string }>; left?: Array<{ name: string; qty: number; salesMinor: number }>;
     fixableDishes?: number; stuckDishes?: number; soldUnpriced?: Array<{ materialId: string; name: string }>;
+    archivedDishes?: number; archivedUnpriced?: Array<{ materialId: string; name: string }>;
   };
 }
 export type LossKind = 'wasted' | 'lost' | 'found';
