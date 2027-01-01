@@ -3239,7 +3239,8 @@ export function PayFlow({
     return (
       <PaymentDone
         appointmentId={sale.appointmentId}
-        fixHref={sale.productOnly ? null : fixVisitHref(sale.appointmentId, sale.day)}
+        // Jira GRW-805 — a visit kept on this device is not in the diary yet: it can be put right once it is sent.
+        fixHref={sale.productOnly || sale.savedAs ? null : fixVisitHref(sale.appointmentId, sale.day)}
         totalMinor={sale.totalMinor}
         mode={sale.mode}
         modeLabel={sale.paidBy}

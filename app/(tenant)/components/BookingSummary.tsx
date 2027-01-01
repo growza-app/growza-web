@@ -66,6 +66,8 @@ export function BookingSummary({
   // The bill's key as the edit route takes it: a visit's group id, or its one leg's id (a shop's sale row carries the sale's id).
   const billKey = booking.appointments[0]?.bookingGroupId ?? booking.appointments[0]?.id ?? null;
   const hasFinished = booking.appointments.some((a) => a.status === 'completed');
+  const offlineLeg = booking.appointments.find((a) => a.takenOfflineAt);
+  const offlineToken = booking.appointments.find((a) => a.offlineToken)?.offlineToken ?? null;
   const mayAsk = writable && hasFinished && (session?.role == null || session.role === 'owner' || session.role === 'manager');
   // Review 2 #1 #5 #7 — whether THIS viewer may edit it now, what an edit can discount and the edits so far, all from the server:
   // the button is drawn exactly when the route would take it. A failed read draws no button and no history.
@@ -213,6 +215,13 @@ export function BookingSummary({
               {t('finished')} · {dateLine} · {formatTime(booking.startAt, timezone)}
               {booking.totalMin > 0 ? ` · ${formatDuration(booking.totalMin, locale)}` : ''}
             </div>
+            {/* Jira GRW-805 (FR-4) — billed at the counter with no internet: at the time it was paid, with its till's token (on its first leg). */}
+            {offlineLeg ? (
+              <div className="summary-sub bk-taken-offline">
+                {tc('sheet.takenOffline')}
+                {offlineToken ? ` · ${offlineToken}` : ''}
+              </div>
+            ) : null}
             {/* QA, 2026-12-29 — a bill may carry more than one package (owner, 2026-10-15): each is named. */}
             {packagesOf(booking.appointments).map((title) => (
               <div className="summary-combo" key={title}>

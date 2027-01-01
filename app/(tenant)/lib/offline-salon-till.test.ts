@@ -132,9 +132,12 @@ describe('PayFlow — a salon’s walk-in kept offline', () => {
 
 describe('FR-4 — the diary marks a visit taken offline', () => {
   const sheet = readFileSync(resolve(__dirname, '../components/BookingSheet.tsx'), 'utf8');
+  const summary = readFileSync(resolve(__dirname, '../components/BookingSummary.tsx'), 'utf8');
   it('"Walk-in, taken offline", with its till’s token, in both languages', () => {
     expect(sheet).toContain("{appointment.takenOfflineAt ? (");
     expect(sheet).toContain("{appointment.offlineToken ? ` · ${appointment.offlineToken}` : ''}");
+    // A finished visit opens as its summary: it says it there.
+    expect(summary).toContain("{tc('sheet.takenOffline')}");
     expect(en.chrome.sheet.takenOffline).toBe('Walk-in, taken offline');
     expect(hi.chrome.sheet.takenOffline).toBeTruthy();
   });
