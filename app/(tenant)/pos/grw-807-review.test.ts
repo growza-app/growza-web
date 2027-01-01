@@ -30,4 +30,10 @@ describe('Jira GRW-807 review', () => {
     expect(flow).toMatch(/if \(tableRefusedAt\.current && tableRefusedAt\.current !== openTableId\) \{\s*tableRefusedAt\.current = null;\s*setError\(null\);/);
     expect(flow).toContain('}, [openTableId]);');
   });
+
+  it('#3 — the order screen keeps a table round on the room keeper by the room’s own offline signal, as the takeover and sheet do', () => {
+    expect(store).toContain("export const roomIsOffline = (branch: string): boolean => (typeof navigator !== 'undefined' && navigator.onLine === false) || rowOf(branch).offlineSince !== null;");
+    expect(flow).toContain('if (pending && atTable && location && roomIsKept(location) && roomIsOffline(location)) {');
+    expect(flow).not.toContain('knownOffline && roomIsKept(location)');
+  });
 });

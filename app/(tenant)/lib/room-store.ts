@@ -111,6 +111,11 @@ function load(branch: string): Promise<void> {
 
 /** Does this till run the room at `branch` now? Read by the order screen before it sends a round. */
 export const roomIsKept = (branch: string): boolean => rowOf(branch).keeping;
+/**
+ * Review 2027-01-01 (#3) — the one offline signal of the room: the browser says it is offline, OR the copy could not be fetched (`offlineSince`,
+ * what the takeover question and the sheet go by). A router with no internet leaves `navigator.onLine` true.
+ */
+export const roomIsOffline = (branch: string): boolean => (typeof navigator !== 'undefined' && navigator.onLine === false) || rowOf(branch).offlineSince !== null;
 
 /** FR-6 — one change of a table, kept on this till (the room keeper's) until it is sent. */
 export async function keepTableAction(branch: string, tableId: string, action: RoomAction, takenBy: string | null, tenantId: string | null = null): Promise<ActionBody | null> {

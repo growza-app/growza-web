@@ -80,7 +80,7 @@ import { PrintStatusLine, TillPrintActions, useTicketPrinter } from '../../compo
 import { TableMap } from '../../pos/TableMap';
 import { RoomKeeperBar } from '../../pos/RoomKeeperBar';
 import { OfflineTableSheet } from '../../pos/OfflineTableSheet';
-import { keepTableRound, roomIsKept, useRoom } from '../../lib/room-store';
+import { keepTableRound, roomIsKept, roomIsOffline, useRoom } from '../../lib/room-store';
 import { TableBillSheet } from '../../pos/TableBillSheet';
 import type { BillShown } from '../../pos/pos-helpers';
 import { useWaiter } from '../../pos/waiter';
@@ -2264,7 +2264,8 @@ export function PayFlow({
      * Jira GRW-807 (FR-6) — the room is run from this till with no internet: the round is kept as the table's change, at the prices shown
      * (BR-1), and sent with the rest of the table when the internet is back. The kitchen slip waits for the server.
      */
-    if (pending && atTable && location && knownOffline && roomIsKept(location)) {
+    // Review #3 — the same offline signal as the takeover and the sheet: the room's own (no copy fetched), not only the browser's.
+    if (pending && atTable && location && roomIsKept(location) && roomIsOffline(location)) {
       const kept = await keepTableRound(
         location,
         atTable.id,
