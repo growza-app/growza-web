@@ -8,6 +8,7 @@ import { pickNamespaces, withFallback, type Messages } from '../../../i18n/messa
 import { inVerticalWords } from '../../../i18n/vertical-words';
 import en from '../../../messages/en.json';
 import hi from '../../../messages/hi.json';
+import { NewBookingClient } from '../../(tenant)/appointments/new/NewBookingClient';
 import { BranchProvider } from '../../(tenant)/components/BranchProvider';
 import { GrowzaMark } from '../../(tenant)/components/GrowzaMark';
 import { KeepTillCopy } from '../../(tenant)/components/KeepTillCopy';
@@ -162,6 +163,9 @@ function Till({ login, labels, path, lang }: { login: TillLogin; labels: Record<
                     waiter={servesTablesOnly(areas.pages)}
                   />
                 </div>
+              ) : path === '/appointments/new' ? (
+                // Jira GRW-805 — a salon's walk-in, billed as online: the same three steps, from this device's copy.
+                <NewBookingClient mode="now" purpose="payment" timezone={timezone} />
               ) : (
                 <div className="page-body">
                   <SellProductClient timezone={timezone} {...(path === '/orders/new' ? { backTo: '/orders' as const, heading: takeOrder } : {})} />

@@ -131,7 +131,8 @@ async function shell() {
 }
 
 /** Where a till is, and where the app's icon opens. */
-const OPENS_TILL = ['/', '/pos', '/orders/new', '/products/sell'];
+// Jira GRW-805 — a salon's Record payment is a till too (`shell-state.ts`).
+const OPENS_TILL = ['/', '/pos', '/orders/new', '/products/sell', '/appointments/new'];
 /** The platform's own pages, and what the API answers itself, are no till's. */
 const notOurs = (pathname) => /^\/(?:admin|api|uploads|d)(?:\/|$)/.test(pathname);
 
@@ -421,14 +422,22 @@ const inStore = (db, stores, mode, work) =>
   });
 
 /** Jira GRW-798 — with what the customer's paper says, as `toSend` in `offline-bill-check.ts`: a test holds the two together. */
-function toSend({ body, lines, gst, offers, totalMinor, rulesVersion, gstShown }) {
+function toSend({ body, lines, gst, offers, totalMinor, rulesVersion, gstShown, services }) {
   if (!Array.isArray(lines) || !gst || !offers || !body.offline) return body;
   // Jira GRW-801 (FR-4) — and each line's GST as the till worked it out, with the rules' version.
   const named = lines.map((l) => ({
     name: l.name?.trim().slice(0, 300) || 'Item', ...(l.size?.trim() ? { size: l.size.trim().slice(0, 200) } : {}), ...(l.offers ? { offers: l.offers } : {}),
     ...(l.gst ? { rateBp: l.gst.rateBp, taxableMinor: l.gst.taxableMinor, taxMinor: l.gst.taxMinor } : {}),
   }));
-  return { ...body, offline: { ...body.offline, bill: { totalMinor, offMinor: offers.offMinor, taxMinor: gst.onTop ? gst.taxMinor : 0, taxOnTop: gst.onTop, lines: named, ...(rulesVersion ? { rulesVersion } : {}), ...(gstShown ? { gstShown: true } : {}) } } };
+  // Jira GRW-805 — a salon's bill says its services too, as the copy had them.
+  const sold = Array.isArray(services) && services.length > 0 ? services.map((x) => ({ name: x.name?.trim().slice(0, 300) || 'Service', listMinor: x.listMinor, minutes: x.minutes })) : null;
+  return {
+    ...body,
+    offline: {
+      ...body.offline,
+      bill: { totalMinor, offMinor: offers.offMinor, taxMinor: gst.onTop ? gst.taxMinor : 0, taxOnTop: gst.onTop, lines: named, ...(rulesVersion ? { rulesVersion } : {}), ...(gstShown ? { gstShown: true } : {}), ...(sold ? { services: sold } : {}) },
+    },
+  };
 }
 
 /** How many the server failed on: they are tried again. */

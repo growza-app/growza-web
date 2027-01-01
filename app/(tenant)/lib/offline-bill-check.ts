@@ -50,6 +50,18 @@ export interface PaperOfBill {
   rulesVersion?: number;
   /** Security review of GRW-801 (#1) — the paper said "GST included", from the till's copy: the server judges it by its own registration. */
   gstShown?: boolean;
+  /** Jira GRW-805 — a salon's bill: one line per service, in the body's order, with the copy's price and minutes. */
+  services?: Array<{ name: string; listMinor?: number; minutes?: number }>;
+}
+
+/** Jira GRW-805 — one service on a salon's kept bill, as the till's copy had it. */
+export interface KeptService {
+  serviceId: string;
+  name: string;
+  minutes: number;
+  listMinor: number;
+  paidMinor: number;
+  offerId?: string;
 }
 
 /** FR-10 — a kept bill, whole. Stored as JSON text, so an app update never reshapes one that waits (BR-2). */
@@ -72,6 +84,8 @@ export interface KeptBill {
   rulesVersion?: number;
   /** Security review of GRW-801 (#1) — the paper printed "GST included" (`taxInsideOfLines`). */
   gstShown?: boolean;
+  /** Jira GRW-805 — a salon's walk-in: its services, in the order they were rung up (BR-1). Absent: a bill of products. */
+  services?: KeptService[];
   /** Below 0: a total the desk typed up. */
   discountMinor: number;
   offers: { offMinor: number; couponCode?: string };
@@ -145,6 +159,8 @@ export const ofBusiness = (row: { tenantId?: string | null; branch: string }, wh
 
 export const TOKEN_MAX = 9999;
 const MAX_LINES = 30;
+/** As the server's paper (`bill.services`). */
+const MAX_SERVICES = 20;
 const MAX_PAYMENTS = 4;
 
 /** "A12": the letter and the count, two digits at least — the server writes the same. */
@@ -156,10 +172,18 @@ const text = (s: unknown): s is string => typeof s === 'string' && s !== '';
 /** Why this bill may not be kept — a code, never what is on the bill — or null when it may. */
 export function problemOf(b: NewBill): 'id' | 'lines' | 'payments' | 'amount' | 'total' | 'paid' | null {
   if (![b.id, b.branch, b.day].every(text) || Number.isNaN(Date.parse(b.takenAt)) || !/^[A-Z]{1,2}$/.test(b.letter)) return 'id';
-  if (b.lines.length < 1 || b.lines.length > MAX_LINES || b.lines.some((l) => !text(l.productId) || !Number.isInteger(l.qty) || l.qty < 1)) return 'lines';
+  // Jira GRW-805 (Validations) — a salon's bill: one service or more, each from the copy, with its minutes over 0; its products may be none.
+  const services = b.services ?? [];
+  if (services.length > MAX_SERVICES || services.some((s) => !text(s.serviceId) || !Number.isInteger(s.minutes) || s.minutes < 1)) return 'lines';
+  if (b.lines.length + services.length < 1 || b.lines.length > MAX_LINES || b.lines.some((l) => !text(l.productId) || !Number.isInteger(l.qty) || l.qty < 1)) return 'lines';
   if (b.payments.length < 1 || b.payments.length > MAX_PAYMENTS) return 'payments';
-  const amounts = [b.totalMinor, b.offers.offMinor, b.gst.taxMinor, ...b.lines.flatMap((l) => [l.listMinor, l.paidMinor]), ...b.payments.map((p) => p.amountMinor)];
+  const amounts = [b.totalMinor, b.offers.offMinor, b.gst.taxMinor, ...b.lines.flatMap((l) => [l.listMinor, l.paidMinor]), ...services.flatMap((s) => [s.listMinor, s.paidMinor]), ...b.payments.map((p) => p.amountMinor)];
   if (!amounts.every(money) || !Number.isInteger(b.discountMinor)) return 'amount';
+  // A service is paid what its share of the bill is: the services and products, as paid, are the total (no GST on top, no offer, as online).
+  if (services.length > 0) {
+    if (b.offers.offMinor !== 0 || b.gst.taxMinor !== 0 || services.reduce((n, s) => n + s.paidMinor, 0) + b.lines.reduce((n, l) => n + l.paidMinor, 0) !== b.totalMinor) return 'total';
+    return b.payments.reduce((n, p) => n + p.amountMinor, 0) === b.totalMinor ? null : 'paid';
+  }
   const lines = b.lines.reduce((n, l) => n + l.listMinor, 0);
   if (lines - b.discountMinor - b.offers.offMinor + (b.gst.onTop ? b.gst.taxMinor : 0) !== b.totalMinor) return 'total';
   return b.payments.reduce((n, p) => n + p.amountMinor, 0) === b.totalMinor ? null : 'paid';
@@ -183,7 +207,12 @@ export function toSend(kept: KeptBill): OfflineOrderBody {
     name: l.name?.trim().slice(0, 300) || 'Item', ...(l.size?.trim() ? { size: l.size.trim().slice(0, 200) } : {}), ...(l.offers ? { offers: l.offers } : {}),
     ...(l.gst ? { rateBp: l.gst.rateBp, taxableMinor: l.gst.taxableMinor, taxMinor: l.gst.taxMinor } : {}),
   }));
-  const bill = { totalMinor, offMinor: offers.offMinor, taxMinor: gst.onTop ? gst.taxMinor : 0, taxOnTop: gst.onTop, lines, ...(kept.rulesVersion ? { rulesVersion: kept.rulesVersion } : {}), ...(kept.gstShown ? { gstShown: true } : {}) };
+  // Jira GRW-805 — a salon's bill says its services too, as the copy had them.
+  const services = Array.isArray(kept.services) && kept.services.length > 0 ? kept.services.map((x) => ({ name: x.name?.trim().slice(0, 300) || 'Service', listMinor: x.listMinor, minutes: x.minutes })) : null;
+  const bill = {
+    totalMinor, offMinor: offers.offMinor, taxMinor: gst.onTop ? gst.taxMinor : 0, taxOnTop: gst.onTop, lines, ...(kept.rulesVersion ? { rulesVersion: kept.rulesVersion } : {}), ...(kept.gstShown ? { gstShown: true } : {}),
+    ...(services ? { services } : {}),
+  };
   return { ...kept.body, offline: { ...kept.body.offline, bill } };
 }
 

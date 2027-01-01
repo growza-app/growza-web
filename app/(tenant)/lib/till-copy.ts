@@ -2,7 +2,7 @@ import type { SessionInfo } from '../components/SessionProvider';
 import type { TillMoneyRules } from './money';
 import { api, ApiError, type TillPack } from './api';
 import type { AddonGroup, ExpiredOnShelf, Me, Product, ProductCategory, TillBatch } from './api-types';
-import type { ReceiptHead } from './tills';
+import type { ReceiptHead, TillSalon } from './tills';
 import { areasOf } from './areas';
 import type { StoredBill } from './offline-bill-check';
 import { dropBranchNames, list, readLocal, sentSince, writeLocal } from './offline-bills';
@@ -73,6 +73,8 @@ export interface BranchCopy {
   paper?: ReceiptHead;
   /** Jira GRW-804 (review C2) — when the server read its counts, by the server's clock (ms). Absent: a server from before it said. */
   stockAt?: number;
+  /** Jira GRW-805 (FR-1) — a salon's services, packages and staff. Absent: a business that sells none, or a copy from before 805. */
+  salon?: TillSalon;
 }
 interface PhotoRow {
   id: string;
@@ -221,6 +223,8 @@ export function withChanges(had: BranchCopy | null, pack: TillPack, branch: stri
     addons: pack.addons ?? had?.addons ?? { groups: [], products: {} },
     ...((pack.money ?? had?.money) ? { money: pack.money ?? had!.money } : {}),
     ...((pack.paper ?? had?.paper) ? { paper: pack.paper ?? had!.paper } : {}),
+    // A whole copy says all there is: a business that stopped selling services has none left here.
+    ...((pack.salon ?? (pack.full ? undefined : had?.salon)) ? { salon: pack.salon ?? had!.salon } : {}),
     ...(Number.isFinite(Date.parse(pack.stockAt ?? '')) ? { stockAt: Date.parse(pack.stockAt!) } : {}),
   };
   return isWhole(next) ? next : null;

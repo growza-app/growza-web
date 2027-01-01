@@ -1,0 +1,131 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import en from '../../../messages/en.json';
+import hi from '../../../messages/hi.json';
+import type { Messages } from '../../../i18n/messages';
+import { inVerticalWords } from '../../../i18n/vertical-words';
+import { tillFor } from '../../(offline)/till-offline/shell-state';
+import { flagWords } from '../reports/needs-checking/flag-words';
+import type { KeptBill, KeptService, NewBill } from './offline-bill-check';
+import { problemOf, toSend } from './offline-bill-check';
+import { aBill } from './test-support/offline-device';
+import { contentHash } from './till-people';
+
+/** Jira GRW-805 — a salon bills a walk-in's services with no internet: what the till keeps, sends and says. */
+const haircut = (more: Partial<KeptService> = {}): KeptService => ({ serviceId: 'haircut', name: 'Haircut', minutes: 45, listMinor: 50_000, paidMinor: 50_000, ...more });
+const cash = (amountMinor: number) => ({ mode: 'cash' as const, amountMinor });
+const visit = (more: Partial<NewBill> = {}) => aBill('v', { lines: [], services: [haircut()], totalMinor: 50_000, payments: [cash(50_000)], ...more });
+
+describe('Validations — which salon bill may be kept', () => {
+  it('AC-1 — one haircut, paid in cash', () => expect(problemOf(visit())).toBeNull());
+  it('AC-4 — haircut, colour and a shampoo bottle on one bill', () => {
+    const shampoo = { productId: 'shampoo', name: 'Shampoo', qty: 1, listMinor: 45_000, paidMinor: 45_000 };
+    expect(problemOf(visit({ services: [haircut(), haircut({ serviceId: 'colour', name: 'Global colour', minutes: 90, listMinor: 250_000, paidMinor: 250_000 })], lines: [shampoo], totalMinor: 345_000, payments: [cash(345_000)] }))).toBeNull();
+  });
+  it('a discount is spread across the services (the paid prices are the total)', () => expect(problemOf(visit({ services: [haircut({ paidMinor: 45_000 })], totalMinor: 45_000, payments: [cash(45_000)] }))).toBeNull());
+  const bad: Array<[string, Partial<NewBill>, string]> = [
+    ['no service and no product', { services: [], totalMinor: 0, payments: [cash(0)] }, 'lines'],
+    ['a service of 0 minutes', { services: [haircut({ minutes: 0 })] }, 'lines'],
+    ['a service with no id', { services: [haircut({ serviceId: '' })] }, 'lines'],
+    ['21 services', { services: Array.from({ length: 21 }, () => haircut({ paidMinor: 100, listMinor: 100 })), totalMinor: 2_100, payments: [cash(2_100)] }, 'lines'],
+    ['the services are not the total', { totalMinor: 40_000, payments: [cash(40_000)] }, 'total'],
+    ['GST added on top', { gst: { onTop: true, taxMinor: 9_000, quoted: true }, totalMinor: 59_000, payments: [cash(59_000)] }, 'total'],
+    ['the payments are not the total', { payments: [cash(40_000)] }, 'paid'],
+    ['half a paisa', { services: [haircut({ paidMinor: 10.5 })] }, 'amount'],
+  ];
+  it.each(bad)('not when %s', (_name, more, why) => expect(problemOf(visit(more))).toBe(why));
+});
+
+describe('FR-2 — what is sent for a kept salon bill', () => {
+  const kept = (services?: KeptService[]): KeptBill => {
+    const { id: _id, bodyFor, ...what } = visit(services ? { services } : {});
+    return { v: 1, app: 'dev', ...what, ...(services ? {} : { services: undefined }), tokenNo: 3, body: bodyFor(3) } as KeptBill;
+  };
+  it('each service with the copy’s price and minutes, in the order it was rung up (BR-1)', () => {
+    const sent = toSend(kept([haircut(), haircut({ serviceId: 'shampoo-wash', name: '  ', minutes: 15, listMinor: 20_000 })]));
+    expect(sent.offline?.bill?.services).toEqual([{ name: 'Haircut', listMinor: 50_000, minutes: 45 }, { name: 'Service', listMinor: 20_000, minutes: 15 }]);
+  });
+  it('a shop’s bill sends no services, as before', () => expect(toSend(kept()).offline?.bill).not.toHaveProperty('services'));
+  it('public/sw.js sends the same as the page', () => {
+    const sw = readFileSync(resolve(__dirname, '../../../public/sw.js'), 'utf8');
+    expect(sw).toContain("...(sold ? { services: sold } : {})");
+    expect(sw).toContain("services.map((x) => ({ name: x.name?.trim().slice(0, 300) || 'Service', listMinor: x.listMinor, minutes: x.minutes }))");
+  });
+});
+
+describe('the signature covers the services and the stylist, as the API reads it', () => {
+  const base = { customerId: null, customer: 'h', paymentMode: 'cash', payments: null, products: [] };
+  it('a shop’s text is unchanged; another stylist or price is another text', async () => {
+    const shop = await contentHash(base);
+    const riya = await contentHash({ ...base, services: [{ serviceId: 'HAIRCUT', paidAmountMinor: 50_000 }], schedulableId: 'RIYA' });
+    expect(await contentHash({ ...base, services: [] })).toBe(shop);
+    expect(riya).not.toBe(shop);
+    expect(await contentHash({ ...base, services: [{ serviceId: 'haircut', paidAmountMinor: 50_000 }], schedulableId: 'riya' })).toBe(riya);
+    expect(await contentHash({ ...base, services: [{ serviceId: 'haircut', paidAmountMinor: 50_000 }], schedulableId: 'kabir' })).not.toBe(riya);
+    expect(await contentHash({ ...base, services: [{ serviceId: 'haircut', paidAmountMinor: 40_000 }], schedulableId: 'riya' })).not.toBe(riya);
+  });
+});
+
+describe('Needs checking — what a visit kept offline says', () => {
+  const say = { money: (m: number) => `₹${(m / 100).toFixed(2)}`, when: (iso: string) => iso.slice(11, 16) };
+  it.each([
+    [{ code: 'staff_off', detail: { why: 'off', name: 'Sana' } }, { key: 'staff_off', values: { name: 'Sana' } }],
+    [{ code: 'staff_off', detail: { why: 'other_branch', name: 'Sana' } }, { key: 'staff_other_branch', values: { name: 'Sana' } }],
+    [{ code: 'staff_off', detail: { why: 'unknown' } }, { key: 'staff_unknown' }],
+    [{ code: 'closed_day', detail: { day: '2027-01-01T09:30:00.000Z' } }, { key: 'closed_day' }],
+    [{ code: 'booking_same_time', detail: { bookingId: 'b', startAt: '2027-01-01T09:00:00.000Z' } }, { key: 'booking_same_time', values: { at: '09:00' } }],
+    [{ code: 'offer_ended', detail: { packages: 1 } }, { key: 'package_ended' }],
+    [{ code: 'item_removed', detail: { items: [{ serviceId: 's', name: 'Hair spa', qty: 1, why: 'service_removed' }] } }, { key: 'item_service_removed', names: ['Hair spa'] }],
+  ])('%j', (flag, words) => expect(flagWords(flag, say)).toMatchObject(words));
+  it('each has words in both languages', () => {
+    for (const key of ['item_service_removed', 'package_ended', 'staff_off', 'staff_other_branch', 'staff_unknown', 'closed_day', 'booking_same_time']) {
+      expect((en.needsChecking.flag as Record<string, string>)[key], key).toBeTruthy();
+      expect((hi.needsChecking.flag as Record<string, string>)[key], key).toBeTruthy();
+    }
+  });
+});
+
+describe('UI — the words of the story', () => {
+  it('no name; no services on this device; the diary', () => {
+    // AC-7 — "client" and "services" are the business's own nouns: a dental clinic reads "patient" and "treatments" (i18n/vertical-words).
+    expect(en.payFlow.offline.nameMissing).toBe('Add the client’s name to finish this bill.');
+    const dental = inVerticalWords(en as Messages, { customer: 'Patient', customers: 'Patients', service: 'Treatment', services: 'Treatments' }) as typeof en;
+    expect(dental.payFlow.offline.nameMissing).toBe('Add the patient’s name to finish this bill.');
+    expect(dental.payFlow.offline.servicesMissing).toBe('Open the till once with the internet on to load your treatments.');
+    expect(hi.payFlow.offline.nameMissing).toBe('बिल पूरा करने के लिए मेहमान का नाम लिखें।');
+    expect(en.payFlow.offline.servicesMissing).toBe('Open the till once with the internet on to load your services.');
+    expect(en.payFlow.offline.diaryChanged).toBe('Diary may have changed');
+    expect(hi.payFlow.offline.diaryChanged).toBeTruthy();
+  });
+});
+
+describe('the till with no internet opens at Record payment', () => {
+  const session = (role: string) => ({ session: { role, reportTabs: undefined, areas: undefined } }) as unknown as Parameters<typeof tillFor>[0];
+  it('a salon’s desk asked for Record payment gets it; a shop’s icon opens as before', () => {
+    expect(tillFor(session('receptionist'), '/appointments/new')).toBe('/appointments/new');
+    expect(tillFor(session('stylist'), '/appointments/new')).not.toBe('/appointments/new');
+    expect(tillFor(session('receptionist'), '/')).toBe('/pos');
+  });
+  it('and the service worker serves the till there', () => {
+    const sw = readFileSync(resolve(__dirname, '../../../public/sw.js'), 'utf8');
+    expect(sw).toContain("const OPENS_TILL = ['/', '/pos', '/orders/new', '/products/sell', '/appointments/new'];");
+  });
+});
+
+describe('PayFlow — a salon’s walk-in kept offline', () => {
+  const src = readFileSync(resolve(__dirname, '../appointments/new/PayFlow.tsx'), 'utf8');
+  it('is kept with its services, paid in full, at the till’s branch; not a booking or a token', () => {
+    expect(src).toContain('const walkInTill = !productsOnly && !visit && !token;');
+    expect(src).toContain('(legs.length === 0 || walkInTill) && redeemPoints === 0 ? location : null;');
+  });
+  it('FR-8 — a name is needed; a phone is not', () => {
+    expect(src).toContain("if (legs.length > 0 && !(client.kind !== 'none' && client.name?.trim())) throw new BillNotKept('nameMissing');");
+  });
+  it('FR-2 — with the stylist, or nobody', () => {
+    expect(src).toContain("const doneBy = legs.length > 0 && stylistId ? { schedulableId: stylistId } : { noStylist: true as const };");
+  });
+  it('UI — nobody is shown free or busy with no internet', () => {
+    expect(src).toContain("{diaryUnknown ? <p className=\"pf-diary-note\">{t('offline.diaryChanged')}</p> : null}");
+  });
+});

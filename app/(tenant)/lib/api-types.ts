@@ -4242,6 +4242,8 @@ export interface BillToCheck {
   own: boolean;
   /** Something of it has not come back yet; absent from an older API. */
   returnable?: boolean;
+  /** Jira GRW-805 — a salon's visit kept offline (its id is the visit's); absent from an older API. */
+  visit?: boolean;
   flags: FlagToCheck[];
 }
 /** `count` is of all of them; each list is one page, and `more` is what to ask the next one with. */
