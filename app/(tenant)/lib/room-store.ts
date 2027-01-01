@@ -285,7 +285,7 @@ export async function syncBranch(branch: string): Promise<void> {
   await load(branch);
   const row = rowOf(branch);
   if (row.syncing || row.queue.every((q) => q.state !== 'waiting')) return;
-  rows.set(branch, { ...row, syncing: true });
+  rows.set(row.key, { ...row, syncing: true });
   tell();
   try {
     const r = await syncRoom(row.queue, { send, giveOver: (tableId, why, rest) => giveOver(branch, tableId, why, rest) });
@@ -298,7 +298,7 @@ export async function syncBranch(branch: string): Promise<void> {
     const device = deviceKey();
     if (done && row.keeping && device) void api.roomKeeper(branch, device, 'gave_back').catch(() => undefined);
   } catch {
-    rows.set(branch, { ...rowOf(branch), syncing: false });
+    rows.set(keyOf(branch), { ...rowOf(branch), syncing: false });
     tell();
   }
 }
@@ -320,7 +320,7 @@ async function renewCopy(branch: string): Promise<'online' | 'offline'> {
     else {
       // The screen looks again: "Run the tables from this till?" comes at 20 s with no internet. A new object, so React draws again
       // (the same row is no change to it); held in memory only, nothing in it changed.
-      rows.set(branch, { ...row });
+      rows.set(row.key, { ...row });
       tell();
     }
     return 'offline';

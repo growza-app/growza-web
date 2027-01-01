@@ -44,4 +44,8 @@ describe('Jira GRW-807 review', () => {
     expect(store).toContain('if (!staysAfterSignOut(r, mine)) store.delete(r.key);');
     expect(flow).toContain('useRoom(tablesHere && location ? location : null, { mayRun: !waiter, tenantId: session?.tenantId, userId: session?.userId })');
   });
+
+  it('S10 — every row the store holds in memory is under its business|person|branch key, never the bare branch', () => {
+    expect(store).not.toMatch(/rows\.set\(branch,/);
+  });
 });
