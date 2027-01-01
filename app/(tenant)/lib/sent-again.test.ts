@@ -125,3 +125,51 @@ describe('the words', () => {
     for (const lang of ['en', 'hi']) for (const k of ['renumbered', 'removeBody']) expect(words(lang).offline[k], lang).toContain('{client}');
   });
 });
+
+/*
+ * Review 2027-01-01 (#5) — kept keys belong to one action. "Service charge on" sent, no answer (it was applied); then "off", answered; then
+ * "on" again: a new action, never the first "on"'s reply. A free of T4 with no answer, T4 seated and billed since, freed again: new keys.
+ */
+describe('Jira GRW-807 review #5 — a table change’s keys are one action’s only', () => {
+  beforeEach(() => vi.stubGlobal('navigator', { onLine: true }));
+
+  it('"service charge on" after a lost answer, then "off", then "on" again: the second "on" has its own key', async () => {
+    const m = await load();
+    const sent: string[] = [];
+    const lost = (keys: { actionId: string }) => (sent.push(keys.actionId), Promise.reject(dropped));
+    const ok = (keys: { actionId: string }) => (sent.push(keys.actionId), Promise.resolve({ ok: true }));
+    await m.tableOnce('sc:bill-7:on', 'bill-7', lost).catch(() => undefined);
+    await m.tableOnce('sc:bill-7:off', 'bill-7', ok);
+    await m.tableOnce('sc:bill-7:on', 'bill-7', ok);
+    expect(sent[2]).not.toBe(sent[0]);
+  });
+
+  it('a free of a table with a lost answer is sent again with its key; once the table moved on, a new free has a new key', async () => {
+    const m = await load();
+    const sent: string[] = [];
+    const lost = (keys: { actionId: string }) => (sent.push(keys.actionId), Promise.reject(dropped));
+    const ok = (keys: { actionId: string }) => (sent.push(keys.actionId), Promise.resolve({ ok: true }));
+    await m.tableOnce('free:t4', null, lost, { scope: 't4' }).catch(() => undefined);
+    await m.tableOnce('free:t4', null, lost, { scope: 't4' }).catch(() => undefined);
+    expect(sent[1]).toBe(sent[0]);
+    // A round on T4 was answered since (the order screen says so).
+    m.tableMovedOn('t4', 'bill-9');
+    await m.tableOnce('free:t4', null, ok, { scope: 't4' });
+    expect(sent[2]).not.toBe(sent[0]);
+  });
+
+  it('a key kept past its time is not sent again', async () => {
+    const m = await load();
+    const sent: string[] = [];
+    const lost = (keys: { actionId: string }) => (sent.push(keys.actionId), Promise.reject(dropped));
+    vi.useFakeTimers({ now: Date.parse('2027-01-01T14:00:00Z') });
+    try {
+      await m.tableOnce('seat:t2:4', null, lost, { scope: 't2' }).catch(() => undefined);
+      vi.setSystemTime(Date.parse('2027-01-01T14:00:00Z') + m.TABLE_KEYS_KEPT_FOR_MS + 1);
+      await m.tableOnce('seat:t2:4', null, lost, { scope: 't2' }).catch(() => undefined);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(sent[1]).not.toBe(sent[0]);
+  });
+});

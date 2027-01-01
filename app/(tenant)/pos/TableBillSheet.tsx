@@ -334,7 +334,7 @@ export function TableBillSheet({
                 <button type="button" className="btn btn-ghost" disabled={busy} onClick={openMove}>
                   {t('moveTable')}
                 </button>
-                <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void run(() => tableOnce(`free:${table.id}`, null, (keys) => api.freeTable(table.id, keys)), 'done', t('freedOk', { table: table.name }))}>
+                <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void run(() => tableOnce(`free:${table.id}`, null, (keys) => api.freeTable(table.id, keys), { scope: table.id }), 'done', t('freedOk', { table: table.name }))}>
                   {t('freeAgain')}
                 </button>
               </div>

@@ -89,7 +89,7 @@ import type { CheckoutResponse, KitchenSlips, KitchenTicketDto, VisitRewards } f
 import { receiptRewardsFrom } from '../../lib/receipt-rewards';
 import { guestName, slipsOf } from '../../lib/print/from-api';
 import type { BillData } from '../../lib/print/ticket';
-import { changedWords, tableOnce } from '../../lib/sent-again';
+import { changedWords, tableMovedOn, tableOnce } from '../../lib/sent-again';
 import { useSalesMenu } from '../../lib/use-sales-menu';
 import { hasOrderQueue } from '../../lib/areas';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -2659,6 +2659,8 @@ export function PayFlow({
       printer.autoKot(result.kot, { tokenNo, offlineToken, channel, orderType, ...(atTable ? { tableName: atTable.label } : {}) });
       // Jira GRW-721 — sent to a table: back to the map, which reads again and shows the table busy.
       if (pending && atTable) {
+        // Review #5 — the table and its bill moved on: keys kept for their earlier unanswered changes go.
+        tableMovedOn(atTable.id, atTable.billId, result.appointmentId);
         nextCustomer();
         setTableSent(tTables('sent', { table: atTable.label }));
         setAtTable(null);
@@ -4368,7 +4370,7 @@ export function PayFlow({
     setSeating(true);
     try {
       // Jira GRW-807 (FR-1) — seated once, whatever is tapped again after a lost answer.
-      await tableOnce(`seat:${atTable.id}:${guests ?? ''}`, null, (keys) => api.seatTable(atTable.id, guests, keys));
+      await tableOnce(`seat:${atTable.id}:${guests ?? ''}`, null, (keys) => api.seatTable(atTable.id, guests, keys), { scope: atTable.id });
       setTableSent(tTables('seatedOk', { table: atTable.label }));
     } catch (e) {
       // AC-02 — "T3 was just taken": the room is read again and shows who has it.

@@ -18,6 +18,8 @@ export async function settleOnce(saleId: string, input: Omit<Parameters<typeof a
   try {
     const settled = await api.settleCounterSale(saleId, { ...input, idempotencyKey: sent.key });
     settling.delete(saleId);
+    // Review #5 — paid: the bill's earlier unanswered changes are of a bill that has moved on.
+    tableMovedOn(saleId);
     return settled;
   } catch (e) {
     // A bill refused as changed is still to be paid: no earlier try of this payment was saved.
@@ -31,13 +33,27 @@ export async function settleOnce(saleId: string, input: Omit<Parameters<typeof a
  * answer was lost ("Add items" with no reply), the same change goes with the same keys, and the server adds the dishes once. `what`
  * names the change by its words: another change is another action.
  */
-const changing = new Map<string, TableKeys>();
-export async function tableOnce<T>(what: string, tableBillId: string | null, run: (keys: TableKeys) => Promise<T>): Promise<T> {
-  const keys = changing.get(what) ?? { actionId: newAttemptKey(), ...(tableBillId ? { tableBillId } : {}), takenAt: new Date().toISOString() };
-  changing.set(what, keys);
+const changing = new Map<string, { keys: TableKeys; scope: string | null; at: number }>();
+/**
+ * Review 2027-01-01 (#5) — kept keys belong to ONE action: a name like `free:<table>` or `sc:<bill>:on` comes back for a later, different
+ * free or switch-on, which must never be answered with the first one's reply. Kept only while the answer is missing, for this long at most,
+ * and dropped as soon as the table or bill has moved on: any other change of the same table or bill answered (`tableMovedOn`).
+ */
+export const TABLE_KEYS_KEPT_FOR_MS = 5 * 60_000;
+/** Review #5 — a change of this table or bill was answered: the keys kept for its earlier, unanswered changes go. */
+export function tableMovedOn(...scopes: Array<string | null | undefined>): void {
+  for (const [what, kept] of changing) if (kept.scope && scopes.includes(kept.scope)) changing.delete(what);
+}
+export async function tableOnce<T>(what: string, tableBillId: string | null, run: (keys: TableKeys) => Promise<T>, opts: { scope?: string } = {}): Promise<T> {
+  const scope = opts.scope ?? tableBillId;
+  const had = changing.get(what);
+  const kept = had && Date.now() - had.at < TABLE_KEYS_KEPT_FOR_MS ? had : null;
+  const keys = kept?.keys ?? { actionId: newAttemptKey(), ...(tableBillId ? { tableBillId } : {}), takenAt: new Date().toISOString() };
+  changing.set(what, { keys, scope, at: kept?.at ?? Date.now() });
   try {
     const out = await run(keys);
     changing.delete(what);
+    tableMovedOn(scope);
     return out;
   } catch (e) {
     // The server answered (a refusal): nothing was kept under these keys. No answer: keep them for the next tap.

@@ -70,7 +70,7 @@ describe('AC-02 — two staff at once', () => {
 
 describe('AC-03 — guests leave', () => {
   it('Free again on a Seated table’s sheet, and the map says so', () => {
-    expect(sheet).toContain("api.freeTable(table.id, keys)), 'done', t('freedOk', { table: table.name })");
+    expect(sheet).toContain("api.freeTable(table.id, keys), { scope: table.id }), 'done', t('freedOk', { table: table.name })");
     expect(api).toContain('freeTable: (tableId: string, keys?: TableKeys) =>');
     expect(api).toContain('del<{ areas: DiningArea[] }>(`/api/v1/tables/${encodeURIComponent(tableId)}/seat${keys ?');
   });
