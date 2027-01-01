@@ -901,6 +901,11 @@
 
 .fc2-att-text { color: var(--text); }
 .fc2-att-detail { color: var(--muted); }
+/* Jira GRW-808, QA round 2 — what a figure covers, and the dishes it leaves out: each on its own line. */
+.fc2-note { display: block; margin: 0.125rem 0 0; color: var(--muted); font-size: 0.8125rem; font-weight: 500; }
+.fc2-stats dd.fc2-note { font-size: 0.8125rem; color: var(--muted); font-weight: 500; }
+.fc2-counted { flex: 1 1 100%; margin: 0; color: var(--muted); font-size: 0.875rem; }
+.fc2-left { display: flex; flex-direction: column; flex: 1 1 100%; margin-top: 0.25rem; }
 .fc2-names { color: var(--muted); }
 
 .fc2-links {

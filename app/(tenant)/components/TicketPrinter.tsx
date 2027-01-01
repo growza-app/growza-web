@@ -97,6 +97,11 @@ export function useTicketPrinter() {
   const byNumber = billGoesByNumber(useAreas());
   const [settings, setSettingsState] = useState<PrinterSettings>(DEFAULT_PRINTER);
   const [status, setStatus] = useState<PrintStatus>({ state: 'idle' });
+  /**
+   * Jira GRW-808 (owner D-C) — "Did the kitchen get this order?", apart from `status`: a receipt that prints right after the slips has its
+   * own line to say, and took the question away. Shown first; whatever else there is to say comes after the answer.
+   */
+  const [slipAsk, setSlipAsk] = useState<Extract<PrintStatus, { state: 'kitchen' }> | null>(null);
 
   // Read after mount: the server render knows nothing of this device's printer.
   useEffect(() => setSettingsState(readPrinterSettings()), []);
@@ -436,47 +441,61 @@ export function useTicketPrinter() {
 
   /**
    * Jira GRW-808 (FR-1, FR-5, FR-10) — the slips of an order taken with no internet, one per station, each out of its station's printer on
-   * this device, or this device's own when the station prints elsewhere (no other printer can be reached without internet). The print dialog
-   * counts as printed, as a Bluetooth printer that took it: the cashier saw it come out, and asking each time would be asked past. A slip
-   * that was printed before prints again marked COPY, and is not told again.
+   * this device, or this device's own when the station prints elsewhere (no other printer can be reached without internet). A Bluetooth
+   * printer that took a slip has printed it. The browser's print window says nothing when printing is cancelled (owner D-C, 2027-01-01): such
+   * a slip is "printed" only when the cashier answers Yes to "Did the kitchen get this order?", as one that failed is. A slip that was
+   * printed before prints again marked COPY, and is not told again.
    */
   const printOfflineSlips = useCallback(
     async (jobs: readonly OfflineSlipJob[]) => {
       if (jobs.length === 0) return;
       const copy = { ...kotCopy(), copyWord: t('copyMark') };
       const attempt = async (these: readonly OfflineSlipJob[]): Promise<void> => {
+        setSlipAsk(null);
         setStatus({ state: 'printing' });
         const device = readPrinterSettings();
         const missed: OfflineSlipJob[] = [];
+        /** Out through the print window, not told yet: when each went, which is when it printed if the answer is Yes. */
+        const unsure = new Map<OfflineSlipJob, Date>();
         for (const j of these) {
           try {
-            await printTicket(kotTicket({ ...j.kot, ...(j.printed ? { copy: true } : {}) }, copy), settingsForStation(device, j.stationId) ?? device, 1);
-            if (!j.printed) j.told({ printedAt: new Date() });
-            j.printed = true;
+            const outcome = await printTicket(kotTicket({ ...j.kot, ...(j.printed ? { copy: true } : {}) }, copy), settingsForStation(device, j.stationId) ?? device, 1);
+            if (j.printed) continue;
+            if (outcome === 'dialog') unsure.set(j, new Date());
+            else {
+              j.told({ printedAt: new Date() });
+              j.printed = true;
+            }
           } catch {
             missed.push(j);
           }
         }
-        if (missed.length === 0) {
+        const unsaid = [...unsure.keys(), ...missed.filter((j) => !j.printed)];
+        if (missed.length === 0 && unsaid.length === 0) {
           setStatus({ state: 'done' });
           return;
         }
-        const unsaid = missed.filter((j) => !j.printed);
-        setStatus({
+        // The slips are out: "Printing" is over. What another job has said since is kept.
+        setStatus((was) => (was.state === 'printing' ? { state: 'idle' } : was));
+        const answered = (said: PrintStatus['state']) => {
+          setSlipAsk(null);
+          if (said === 'done') setStatus((was) => (was.state === 'idle' ? { state: 'done' } : was));
+        };
+        setSlipAsk({
           state: 'kitchen',
-          message: t('offlineSlipFailed'),
-          retry: () => void attempt(missed),
+          message: missed.length > 0 ? t('offlineSlipFailed') : t('offlineSlipAsk'),
+          retry: () => void attempt([...unsure.keys(), ...missed]),
           yes: () => {
-            // Told by word of mouth: the kitchen has it, as if printed.
+            // Told by word of mouth, or seen to come out: the kitchen has it.
             for (const j of unsaid) {
-              j.told({ printedAt: new Date() });
+              j.told({ printedAt: unsure.get(j) ?? new Date() });
               j.printed = true;
             }
-            setStatus({ state: 'done' });
+            answered('done');
           },
           no: () => {
             for (const j of unsaid) j.told('no');
-            setStatus({ state: 'idle' });
+            answered('idle');
           },
         });
       };
@@ -485,12 +504,16 @@ export function useTicketPrinter() {
     [kotCopy, t],
   );
 
-  const clearStatus = useCallback(() => setStatus({ state: 'idle' }), []);
+  const clearStatus = useCallback(() => {
+    setSlipAsk(null);
+    setStatus({ state: 'idle' });
+  }, []);
+  const said: PrintStatus = slipAsk ?? status;
   // One object for as long as nothing in it changes, so a screen can put the printer in a callback's dependencies
   // without rebuilding that callback on every render.
   return useMemo(
-    () => ({ settings, setSettings, status, clearStatus, printKot, printOrderKots, reprintKots, printBill, printBillAndKots, printReceipt, autoKot, autoBill, autoReceipt, testPrint, printOfflineSlips }),
-    [settings, setSettings, status, clearStatus, printKot, printOrderKots, reprintKots, printBill, printBillAndKots, printReceipt, autoKot, autoBill, autoReceipt, testPrint, printOfflineSlips],
+    () => ({ settings, setSettings, status: said, clearStatus, printKot, printOrderKots, reprintKots, printBill, printBillAndKots, printReceipt, autoKot, autoBill, autoReceipt, testPrint, printOfflineSlips }),
+    [settings, setSettings, said, clearStatus, printKot, printOrderKots, reprintKots, printBill, printBillAndKots, printReceipt, autoKot, autoBill, autoReceipt, testPrint, printOfflineSlips],
   );
 }
 

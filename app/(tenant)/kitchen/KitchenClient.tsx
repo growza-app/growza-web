@@ -99,6 +99,10 @@ export function KitchenClient() {
   const [undo, setUndo] = useState<{ saleId: string; text: string; canUndo: boolean; until: number; station?: string | null; card?: KitchenCard; pressId?: string } | null>(null);
   /** Jira GRW-808 (FR-7) — when the server last answered, once it stops: "No internet since 7:40 pm". */
   const [offlineSince, setOfflineSince] = useState<number | null>(null);
+  /** Code review R1 — a kept Undo the server would not take: said in its own line, never over the card just pressed. */
+  const [refused, setRefused] = useState<{ text: string; until: number } | null>(null);
+  /** QA round 2 — the station this tablet showed is no longer at the branch: said once. */
+  const [stationGone, setStationGone] = useState(false);
   const lastOk = useRef<number | null>(null);
   /** Review #1 — when the server read the cards this screen shows, on its clock: sent with a kept press as `seen`. */
   const lastSeen = useRef<string | null>(null);
@@ -129,17 +133,21 @@ export function KitchenClient() {
   const tooLate = useCallback(
     (saleId: string, label: string) => {
       setCards((prev) => prev?.filter((c) => c.saleId !== saleId) ?? prev);
-      say(saleId, t('undoTooLate', { label }));
+      // Code review R5 — a press kept by an earlier build has no order name: never a blank one.
+      const text = label ? t('undoTooLate', { label }) : t('undoTooLateOrder');
+      setRefused((was) => ({ text: was && !was.text.includes(text) ? `${was.text} ${text}` : text, until: Date.now() + UNDO_MS }));
     },
-    [say, t],
+    [t],
   );
   /* Through a ref: the load (and its 4-second timer) must not start again because the words' function changed. */
   const tooLateNow = useRef(tooLate);
   tooLateNow.current = tooLate;
   const send = useCallback((a: KitchenAction) => sendKept(a, (u) => tooLateNow.current(u.saleId ?? '', u.label ?? '')), []);
+  /** Code review R3 — what the screen had seen of this card: its own newest slip where a put-back card is newer than the last read. */
+  const seenOf = (c: KitchenCard): string | null => (c.at && (!lastSeen.current || c.at > lastSeen.current) ? c.at : lastSeen.current);
   /** Keep a press the server did not hear (no internet), with when it was pressed (FR-6) and what the screen had loaded then (review #1). */
-  const keepPress = (press: Press, actionId: string, at: Date): boolean => {
-    const kept = Boolean(qKey) && queueAction(qKey!, keptPress(press, actionId, at, lastSeen.current));
+  const keepPress = (press: Press, actionId: string, at: Date, seen: string | null): boolean => {
+    const kept = Boolean(qKey) && queueAction(qKey!, keptPress(press, actionId, at, seen));
     if (qKey) setQueued(readQueue(qKey).length);
     setFailed(true);
     setOfflineSince((was) => was ?? lastOk.current ?? Date.now());
@@ -149,9 +157,9 @@ export function KitchenClient() {
    * Review #2 — older presses still wait to be sent: a new one goes behind them, never around them, so an old "done" sent late never lands
    * after a newer untick or Undo (the server files each at its own time, and the later one stands).
    */
-  const behind = async (press: Press, actionId: string, at: Date): Promise<'send' | 'kept' | 'blocked'> => {
+  const behind = async (press: Press, actionId: string, at: Date, seenThen: string | null): Promise<'send' | 'kept' | 'blocked'> => {
     if (!qKey) return 'send';
-    const out = await goBehind(qKey, keptPress(press, actionId, at, lastSeen.current), send);
+    const out = await goBehind(qKey, keptPress(press, actionId, at, seenThen), send);
     setQueued(readQueue(qKey).length);
     if (out.state === 'kept') void out.waiting.then(setQueued);
     return out.state;
@@ -163,6 +171,19 @@ export function KitchenClient() {
       // Jira GRW-808 (FR-6) — what was pressed with no internet goes first, once and in order; then the screen is read as the server has it.
       if (readQueue(key).length > 0) setQueued(await flushQueue(key, send));
       const answer = await api.kitchen(location, station);
+      // QA round 2 — the remembered station was removed (or the branch has none now): its empty list is never shown. All stations, and say so.
+      const named = answer.stations;
+      if (station !== null && named && (station === 'kitchen' ? named.length === 0 : !named.some((s) => s.id === station))) {
+        try {
+          localStorage.removeItem(STATION_KEY);
+        } catch {
+          /* stays for this visit */
+        }
+        seen.current = null;
+        setStationGone(true);
+        setStation(null);
+        return;
+      }
       const read = readScreen(answer, readQueue(key), station, seen.current);
       setCards(read.shown);
       setStations(answer.stations ?? []);
@@ -205,6 +226,12 @@ export function KitchenClient() {
     return () => clearTimeout(timer);
   }, [undo]);
 
+  useEffect(() => {
+    if (!refused) return;
+    const timer = setTimeout(() => setRefused(null), Math.max(0, refused.until - Date.now()));
+    return () => clearTimeout(timer);
+  }, [refused]);
+
   // Jira GRW-716 — an order taken while the till was offline is called by its till's token ("A12").
   const labelOf = (c: KitchenCard): string =>
     c.offlineToken ? c.offlineToken : c.tokenNo !== null ? t('token', { n: String(c.tokenNo).padStart(2, '0') }) : (c.tableName ?? t('order'));
@@ -227,7 +254,8 @@ export function KitchenClient() {
       setCards((prev) => putBack(prev ?? [], c));
       notSent(c.saleId, labelOf(c));
     };
-    const went = await behind(press, pressId, at);
+    const seenThen = seenOf(c);
+    const went = await behind(press, pressId, at, seenThen);
     if (went === 'kept') return setUndo(said);
     if (went === 'blocked') return back();
     try {
@@ -241,7 +269,7 @@ export function KitchenClient() {
     } catch (e) {
       // Jira GRW-808 (FR-6) — no internet: kept here, under the same id, and the card stays off the screen.
       if (!noAnswer(e)) void load();
-      else if (keepPress(press, pressId, at)) setUndo(said);
+      else if (keepPress(press, pressId, at, seenThen)) setUndo(said);
       else back();
     }
   };
@@ -254,14 +282,15 @@ export function KitchenClient() {
     const actionId = crypto.randomUUID();
     const press: Press = { kind: 'undo', saleId: u.saleId, station: u.station ?? null, undoes: u.pressId, label: labelOf(card) };
     const back = () => setCards((prev) => putBack(prev ?? [], card));
-    const went = await behind(press, actionId, at);
+    const seenThen = seenOf(card);
+    const went = await behind(press, actionId, at, seenThen);
     if (went === 'kept') return back();
     if (went === 'blocked') return notSent(u.saleId, labelOf(card));
     try {
       await api.kitchenReady(u.saleId, false, u.station ?? null, { undoes: u.pressId });
     } catch (e) {
       if (noAnswer(e)) {
-        if (keepPress(press, actionId, at)) return back();
+        if (keepPress(press, actionId, at, seenThen)) return back();
         return notSent(u.saleId, labelOf(card));
       }
       if (isTooLate(e)) tooLate(u.saleId, labelOf(card));
@@ -279,18 +308,20 @@ export function KitchenClient() {
       notSent(c.saleId, labelOf(c));
     };
     show(done);
-    const went = await behind(press, actionId, at);
+    const seenThen = seenOf(c);
+    const went = await behind(press, actionId, at, seenThen);
     if (went === 'kept') return;
     if (went === 'blocked') return back();
     try {
       await api.kitchenDishDone(dishId, done);
     } catch (e) {
       if (!noAnswer(e)) void load();
-      else if (!keepPress(press, actionId, at)) back();
+      else if (!keepPress(press, actionId, at, seenThen)) back();
     }
   };
   const sinceWords = offlineSince === null ? null : new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', { hour: 'numeric', minute: '2-digit', ...(session?.timezone ? { timeZone: session.timezone } : {}) }).format(new Date(offlineSince));
   const pickStation = (next: string | null) => {
+    setStationGone(false);
     setStation(next);
     setCards(null);
     seen.current = null;
@@ -310,6 +341,10 @@ export function KitchenClient() {
       /* stays for this visit */
     }
   };
+
+  // Owner D-A, 2027-01-01 — a card the kitchen has on paper stays, but is not waiting for the screen: in no count, never late.
+  const waiting = (cards ?? []).filter((c) => !c.onPaper);
+  const lateCount = waiting.filter((c) => c.late).length;
 
   if (off) {
     return (
@@ -367,6 +402,21 @@ export function KitchenClient() {
         </div>
       ) : null}
 
+      {stationGone ? (
+        <p className="kd-offline kd-gone" role="alert">
+          <span>{t('stationRemoved')}</span>
+          <button type="button" className="btn btn-ghost" onClick={() => setStationGone(false)}>
+            {t('ok')}
+          </button>
+        </p>
+      ) : null}
+
+      {refused ? (
+        <p className="kd-offline" role="alert">
+          {refused.text}
+        </p>
+      ) : null}
+
       {failed ? (
         <p className="kd-offline" role="alert">
           {/* Jira GRW-808 (FR-7) — since when, and that new orders now come on paper. */}
@@ -394,25 +444,26 @@ export function KitchenClient() {
         <>
         {/* The rush at a glance: how many, how many late, how many with dishes not yet seen; and a filter by how it is eaten. */}
         <div className="kd-summary" role="group" aria-label={t('summaryAria')}>
-          <span className="kd-count">{t('waiting', { n: cards.length })}</span>
-          {cards.some((c) => c.late) ? <span className="kd-count is-late">{t('lateCount', { n: cards.filter((c) => c.late).length })}</span> : null}
+          <span className="kd-count">{t('waiting', { n: waiting.length })}</span>
+          {lateCount > 0 ? <span className="kd-count is-late">{t('lateCount', { n: lateCount })}</span> : null}
           {cards.some((c) => c.dishes.some((d) => d.isNew)) ? <span className="kd-count">{t('newCount', { n: cards.filter((c) => c.dishes.some((d) => d.isNew)).length })}</span> : null}
           <span className="kd-filters">
             {(['all', 'dine_in', 'takeaway', 'delivery'] as const)
               .filter((k) => k === 'all' || cards.some((c) => c.orderType === k))
               .map((k) => (
                 <button key={k} type="button" className="kd-filter" aria-pressed={only === k} onClick={() => setOnly(k)}>
-                  {k === 'all' ? t('all') : t(`type.${k}`)} {k === 'all' ? cards.length : cards.filter((c) => c.orderType === k).length}
+                  {k === 'all' ? t('all') : t(`type.${k}`)} {k === 'all' ? waiting.length : waiting.filter((c) => c.orderType === k).length}
                 </button>
               ))}
           </span>
         </div>
         <ul className="kd-grid">
-          {cards.filter((c) => only === 'all' || c.orderType === only).map((c) => {
+          {/* D-A — a card on paper is never late, whatever an older server says. */}
+          {cards.filter((c) => only === 'all' || c.orderType === only).map((raw) => (raw.onPaper ? { ...raw, late: false } : raw)).map((c) => {
             const mins = minutesSince(c.placedAt, now);
             const sentBy = sentByOf(c.takenBy);
             return (
-              <li key={c.saleId} className={`kd-card${c.late && !c.onPaper ? ' is-late' : ''}${c.onPaper ? ' is-paper' : ''}`} aria-label={labelOf(c)}>
+              <li key={c.saleId} className={`kd-card${c.late ? ' is-late' : ''}${c.onPaper ? ' is-paper' : ''}`} aria-label={labelOf(c)}>
                 <div className="kd-card-head">
                   <span className="kd-card-label">{labelOf(c)}</span>
                   {/* Jira GRW-808 (FR-5) — came too late to cook from the screen: the words, never the colour alone. */}

@@ -3093,6 +3093,8 @@ export interface KitchenCard {
   checkWithCounter?: boolean;
   /** Jira GRW-808 (review #3) — every dish is on a slip the till printed: shown muted, no chime; Ready once it goes out. */
   onPaper?: boolean;
+  /** Code review R3 — when this order's newest slip reached the server: a press on the card sends it as what it had seen. */
+  at?: string;
 }
 
 /** Jira GRW-737 — kitchen stock. Every quantity is a whole number of THOUSANDTHS of the item's unit (0.25 kg arrives as 250). */
@@ -3656,12 +3658,13 @@ export interface FoodCostReportPage {
     lostMinor: number;
     foundMinor: number;
   };
-  days: Array<{ dateISO: string; salesMinor: number; costedSalesMinor: number; foodMinor: number; foodCostPct: number | null; givenFreeMinor: number }>;
+  /** `noPriceSalesMinor` and `noRecipeSalesMinor`: what of `salesMinor` is not counted, by why (absent from an older API). */
+  days: Array<{ dateISO: string; salesMinor: number; costedSalesMinor: number; noPriceSalesMinor?: number; noRecipeSalesMinor?: number; foodMinor: number; foodCostPct: number | null; givenFreeMinor: number }>;
   costliest: Array<{ name: string; qty: number; salesMinor: number; foodMinor: number; foodCostPct: number }>;
   /** `stillMissing` (Jira GRW-743) — of `names`, the dishes that have no recipe now either. Absent from an older API. */
   noRecipe: { dishes: number; salesMinor: number; pctOfSales: number | null; names: string[]; stillMissing?: string[] };
   /** `items` (QA 2026-11-19) — the items that still have no price, to open and give one. Absent from an older API. */
-  noPrice: { dishes: number; salesMinor: number; names: string[]; items?: Array<{ materialId: string; name: string }> };
+  noPrice: { dishes: number; salesMinor: number; names: string[]; items?: Array<{ materialId: string; name: string }>; left?: Array<{ name: string; qty: number; salesMinor: number }> };
 }
 export type LossKind = 'wasted' | 'lost' | 'found';
 /** `GET /api/v1/reports/stock-loss` */

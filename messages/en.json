@@ -6342,6 +6342,9 @@
     }
   },
   "kitchen": {
+    "stationRemoved": "The station this screen showed was removed. It now shows all stations.",
+    "ok": "OK",
+    "undoTooLateOrder": "Too late to undo that order. It stays Ready.",
     "title": "Kitchen",
     "loading": "Loading the orders…",
     "empty": "No orders waiting",
@@ -7864,6 +7867,16 @@
       "noPriceFix": "{count, plural, one {# dish uses} other {# dishes use}} an item with no price — left out of the %. Open the item on Stock to give it one.",
       "noPriceItems": "{count, plural, one {# item has} other {# items have}} no price, so {dishes, plural, one {# dish is} other {# dishes are}} left out of the %. Tap one to give it a price:",
       "clean": {
+        "leftOutDish": "{name} · {plates, plural, one {# plate} other {# plates}} · {value} not counted",
+        "dishesLeftOut": "{count, plural, one {# dish has} other {# dishes have}} plates left out: an ingredient has no price.",
+        "seeLeftOut": "See which",
+        "notCountedPrice": "{value} not counted: no price",
+        "notCountedRecipe": "{value} not counted: no recipe",
+        "notCounted": "{value} not counted",
+        "spentNote": "Every ingredient used that has a price",
+        "countedOnly": "Counted dishes only: {food} of ingredients for {sales} of sales.",
+        "salesCounted": "Sales counted",
+        "foodCounted": "Food in counted dishes",
         "how": "How this is worked out",
         "sales": "Sales",
         "givenFree": "Given free",
@@ -7937,6 +7950,7 @@
     }
   },
   "print": {
+    "offlineSlipAsk": "Check that the kitchen slip came out.",
     "printBoth": "Print bill + kitchen slip",
     "morePrint": "More print choices",
     "billOnly": "Bill only",

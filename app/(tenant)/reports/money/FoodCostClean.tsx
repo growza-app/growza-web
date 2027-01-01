@@ -63,6 +63,32 @@ export function FoodCostClean({
   const missing = r.noRecipe.stillMissing ?? r.noRecipe.names;
   const sellingDays = [...r.days].reverse().filter((d) => d.salesMinor > 0 || d.foodMinor > 0);
   const quietDays = r.days.length - sellingDays.length;
+  /*
+   * Jira GRW-808, QA round 2 — the ratio is over counted dishes only, so every Sales beside it is too, and what is not counted is named
+   * with why. `sales − counted` is split by the API; an older one sends no split and it is said without a reason.
+   */
+  const notCounted = (sales: number, costed: number, noPrice: number | undefined, noRecipe: number | undefined, money: (minor: number) => string): string | null => {
+    if (sales - costed <= 0) return null;
+    const why = [
+      noPrice ? tc('notCountedPrice', { value: money(noPrice) }) : null,
+      noRecipe ? tc('notCountedRecipe', { value: money(noRecipe) }) : null,
+    ].filter(Boolean);
+    return why.length > 0 ? why.join(' · ') : tc('notCounted', { value: money(sales - costed) });
+  };
+  const daySum = (key: 'noPriceSalesMinor' | 'noRecipeSalesMinor') => r.days.reduce((n, d) => n + (d[key] ?? 0), 0);
+  const salesNote = notCounted(r.totals.salesMinor, r.totals.costedSalesMinor, daySum('noPriceSalesMinor'), daySum('noRecipeSalesMinor'), f.rupees);
+  // Owner D-B, 2027-01-01 — "Spent on ingredients" is every use that has a price, as "Stock used" lists them.
+  const spentMinor = loss.used ? loss.used.reduce((n, u) => n + u.valueMinor, 0) : r.totals.foodMinor;
+  const differs = r.totals.costedSalesMinor > 0 && (salesNote !== null || spentMinor !== r.totals.foodMinor);
+  const leftOut = r.noPrice.left ?? [];
+  const leftOutList =
+    leftOut.length > 0 ? (
+      <span className="fc2-left">
+        {leftOut.map((d) => (
+          <span key={d.name}>{tc('leftOutDish', { name: d.name, plates: d.qty, value: f.money(d.salesMinor) })}</span>
+        ))}
+      </span>
+    ) : null;
   const people = new Set(loss.entries.map((e) => e.by ?? '')).size;
   /*
    * Owner, 2026-11-21 ("can a common man understand this?") — a percentage is said as rupees out of ₹100 sold: 24.8% is
@@ -88,17 +114,20 @@ export function FoodCostClean({
       key: 'price',
       text: tc('noPriceRow', { count: noPriceItems.length, dishes: r.noPrice.dishes }),
       detail: (
-        <span className="fc2-links">
-          {noPriceItems.map((i) => (
-            <AppLink key={i.materialId} className="fc2-link" href={`/inventory?item=${encodeURIComponent(i.materialId)}`}>
-              {i.name}
-            </AppLink>
-          ))}
-        </span>
+        <>
+          <span className="fc2-links">
+            {noPriceItems.map((i) => (
+              <AppLink key={i.materialId} className="fc2-link" href={`/inventory?item=${encodeURIComponent(i.materialId)}`}>
+                {i.name}
+              </AppLink>
+            ))}
+          </span>
+          {leftOutList}
+        </>
       ),
     });
   } else if (r.noPrice.dishes > 0) {
-    attention.push({ key: 'price', text: t('noPriceFix', { count: r.noPrice.dishes }) });
+    attention.push({ key: 'price', text: t('noPriceFix', { count: r.noPrice.dishes }), detail: leftOutList });
   }
   if (r.noRecipe.dishes > 0 && missing.length > 0) {
     attention.push({
@@ -147,6 +176,7 @@ export function FoodCostClean({
           </div>
         </div>
         <PeriodMenu report={report} f={f} />
+        {differs ? <p className="fc2-counted">{tc('countedOnly', { food: f.rupees(r.totals.foodMinor), sales: f.rupees(r.totals.costedSalesMinor) })}</p> : null}
       </section>
 
       {/* Owner, 2026-11-21 ("some colours of tiles can be added") — the three figures as soft tiles, each its own colour
@@ -159,7 +189,8 @@ export function FoodCostClean({
           </span>
           <div>
             <dt>{tc('statFood')}</dt>
-            <dd>{f.rupees(r.totals.foodMinor)}</dd>
+            <dd>{f.rupees(spentMinor)}</dd>
+            <dd className="fc2-note">{tc('spentNote')}</dd>
           </div>
         </div>
         <div className="fc2-stat is-lost">
@@ -176,8 +207,9 @@ export function FoodCostClean({
             <IconRupee />
           </span>
           <div>
-            <dt>{tc('sales')}</dt>
-            <dd>{f.rupees(r.totals.salesMinor)}</dd>
+            <dt>{salesNote ? tc('salesCounted') : tc('sales')}</dt>
+            <dd>{f.rupees(r.totals.costedSalesMinor)}</dd>
+            {salesNote ? <dd className="fc2-note">{salesNote}</dd> : null}
           </div>
         </div>
         {r.totals.givenFreeMinor > 0 ? (
@@ -230,9 +262,17 @@ export function FoodCostClean({
         </div>
 
         <div className="fc2-panel" id="fc2-panel" role="tabpanel" aria-labelledby={`fc2-tab-${tab}`}>
+          {tab === 'dishes' && r.noPrice.dishes > 0 ? (
+            <p className="fc2-foot">
+              {tc('dishesLeftOut', { count: r.noPrice.dishes })}{' '}
+              <a className="fc2-link" href="#fc2-attention-h">
+                {tc('seeLeftOut')}
+              </a>
+            </p>
+          ) : null}
           {tab === 'dishes' ? (
             r.costliest.length === 0 ? (
-              <p className="fc2-empty">{tc('noDishes')}</p>
+              r.noPrice.dishes > 0 ? null : <p className="fc2-empty">{tc('noDishes')}</p>
             ) : (
               <table className="fc2-table">
                 <thead>
@@ -240,7 +280,7 @@ export function FoodCostClean({
                     <th>{td('cols.dish')}</th>
                     <th className="fc2-num fc2-wide">{td('cols.sold')}</th>
                     <th className="fc2-num fc2-wide">{td('cols.sales')}</th>
-                    <th className="fc2-num fc2-wide">{td('cols.food')}</th>
+                    <th className="fc2-num fc2-wide">{tc('foodCounted')}</th>
                     <th className="fc2-num">{tc('cols.perHundred')}</th>
                   </tr>
                 </thead>
@@ -272,22 +312,26 @@ export function FoodCostClean({
                     <tr>
                       <th>{td('cols.day')}</th>
                       <th className="fc2-num fc2-wide">{td('cols.sales')}</th>
-                      <th className="fc2-num fc2-wide">{td('cols.food')}</th>
+                      <th className="fc2-num fc2-wide">{tc('foodCounted')}</th>
                       <th className="fc2-num">{tc('cols.perHundred')}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {sellingDays.map((d) => (
-                      <tr key={d.dateISO}>
-                        <td>
-                          <span className="fc2-name">{f.day(d.dateISO)}</span>
-                          <span className="fc2-sub">{t('dayLine', { sales: f.money(d.salesMinor), food: f.money(d.foodMinor) })}</span>
-                        </td>
-                        <td className="fc2-num fc2-wide">{f.money(d.salesMinor)}</td>
-                        <td className="fc2-num fc2-wide">{f.money(d.foodMinor)}</td>
-                        <td className="fc2-num">{pill(d.foodCostPct)}</td>
-                      </tr>
-                    ))}
+                    {sellingDays.map((d) => {
+                      const note = notCounted(d.salesMinor, d.costedSalesMinor, d.noPriceSalesMinor, d.noRecipeSalesMinor, f.money);
+                      return (
+                        <tr key={d.dateISO}>
+                          <td>
+                            <span className="fc2-name">{f.day(d.dateISO)}</span>
+                            <span className="fc2-sub">{t('dayLine', { sales: f.money(d.costedSalesMinor), food: f.money(d.foodMinor) })}</span>
+                            {note ? <span className="fc2-note">{note}</span> : null}
+                          </td>
+                          <td className="fc2-num fc2-wide">{f.money(d.costedSalesMinor)}</td>
+                          <td className="fc2-num fc2-wide">{f.money(d.foodMinor)}</td>
+                          <td className="fc2-num">{pill(d.foodCostPct)}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
                 {quietDays > 0 ? <p className="fc2-foot">{td('quietDays', { count: quietDays })}</p> : null}

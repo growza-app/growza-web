@@ -58,7 +58,8 @@ describe('the rest of the review', () => {
 
   it('100 orders: about five across a laptop, a summary strip with late and new counts, and a filter by how it is eaten', () => {
     expect(css).toContain('minmax(min(100%, 15.5rem), 1fr)');
-    expect(src).toContain("t('waiting', { n: cards.length })");
+    // Jira GRW-808, owner D-A — cards the kitchen has on paper are not waiting for the screen.
+    expect(src).toContain("t('waiting', { n: waiting.length })");
     expect(src).toContain("cards.filter((c) => only === 'all' || c.orderType === only)");
     expect(css).toMatch(/\.kd-filter \{ min-height: 44px;/);
   });
