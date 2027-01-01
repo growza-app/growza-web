@@ -340,7 +340,7 @@ describe('security review of GRW-801 — what the server makes of a till’s pap
 describe('Jira GRW-806 — what a booking paid offline is flagged for', () => {
   const say = { money: (m: number) => `₹${m / 100}`, when: (iso: string) => iso.slice(11, 16) };
   it('moved, cancelled, no-show, paid twice and removed each say what happened', async () => {
-    const { flagWords } = await import('./flag-words');
+    const { flagWords, notSavedWords } = await import('./flag-words');
     expect(flagWords({ code: 'booking_moved', detail: { fromStartAt: '2027-01-01T10:30:00Z', toStartAt: '2027-01-01T11:00:00Z' } }, say)).toMatchObject({ key: 'booking_moved_time', values: { from: '10:30', to: '11:00' } });
     expect(flagWords({ code: 'booking_moved', detail: { fromStartAt: 'x', toStartAt: 'x', fromStylist: 'Riya', toStylist: 'Kabir' } }, say)).toMatchObject({ key: 'booking_moved_stylist', values: { fromStylist: 'Riya', toStylist: 'Kabir' } });
     expect(flagWords({ code: 'booking_was_cancelled', detail: { status: 'cancelled', at: '2027-01-01T07:40:00Z', by: 'Anita' } }, say)).toMatchObject({ key: 'booking_was_cancelled', values: { at: '07:40', by: 'Anita' } });
@@ -355,6 +355,13 @@ describe('Jira GRW-806 — what a booking paid offline is flagged for', () => {
     expect(flagWords({ code: 'booking_moved', detail: { later: true, toStartAt: '2027-01-02T09:30:00Z', guest: 'Neha' } }, say)).toEqual({ key: 'booking_moved_later_nameless', names: [], values: { to: '09:30' } });
     // G1 — part of the visit moved later: that service named.
     expect(flagWords({ code: 'booking_moved', detail: { later: true, part: true, toStartAt: '2027-01-02T09:30:00Z', legs: [{ service: 'Hair colour' }] } }, say)).toMatchObject({ key: 'booking_moved_later_part_nameless', values: { to: '09:30', service: 'Hair colour' } });
+    // Review F2 — that later booking cancelled since: what was paid for it is said, for the owner to refund or keep as an advance.
+    expect(flagWords({ code: 'booking_moved', detail: { later: true, part: true, toStartAt: '2027-01-02T09:30:00Z', legs: [{ service: 'Hair colour' }], cancelled: [{ service: 'Hair colour', prepaidMinor: 120_000, status: 'cancelled' }] } }, say)).toMatchObject({
+      key: 'booking_moved_later_part_nameless', values: { paid: '₹1200', gone: 'Hair colour', goneAs: 'cancelled' }, also: ['booking_prepaid_cancelled'],
+    });
+    // Review F1 — its chair went to a walk-in: said so, never as an ordinary no-show that was reopened.
+    expect(flagWords({ code: 'booking_was_cancelled', detail: { status: 'no_show', at: '2027-01-01T07:40:00Z', by: 'Anita', reclaimed: true, known: false } }, say)).toMatchObject({ key: 'booking_was_reclaimed', values: { at: '07:40', by: 'Anita' } });
+    expect(notSavedWords('prepaid')).toBe('prepaid');
     // K1 — the phone never loaded the list before the cancel; N1b — a close and a payment 40 seconds apart get their own line.
     expect(flagWords({ code: 'booking_was_cancelled', detail: { status: 'cancelled', at: '2027-01-01T07:40:00Z', by: 'Anita', known: false, unproven: true } }, say)).toMatchObject({ key: 'booking_was_cancelled_unproven' });
     expect(flagWords({ code: 'booking_was_cancelled', detail: { status: 'cancelled', at: '2027-01-01T07:40:00Z', by: 'Anita', secondsApart: 40 } }, say)).toMatchObject({ key: 'booking_was_cancelled', also: ['cancel_apart'], values: { n: 40 } });

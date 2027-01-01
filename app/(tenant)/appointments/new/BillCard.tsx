@@ -1,12 +1,13 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useRef, type ReactNode } from 'react';
 import { formatMoney } from '../../lib/api';
 import { useNewVisitCopy } from '../../lib/use-copy';
 import { useDialog } from '../../../shared/a11y/useDialog';
-import { IconMinus } from '../../components/icons';
+import { IconCheck, IconMinus } from '../../components/icons';
 import { productLineKey, type QuickItem } from '../../lib/till-sizes';
+import { paidAheadDay } from '../../lib/paid-ahead';
 import { useScrimDismiss } from '../../../shared/a11y/scrim-dismiss';
 
 /** One line of the bill: one leg of the visit, as `POST /counter-sales` takes them. */
@@ -34,6 +35,8 @@ export interface BillLine {
    * `quick`: a barcode the till did not know, sold by what was typed (FR-5); its `id` is the row's own (`quick-…`).
    */
   product?: { id: string; variantId?: string; addons?: string[]; handCounted?: true; quick?: QuickItem };
+  /** Jira GRW-806 (review F2) — a booked leg paid for ahead on an earlier visit: ₹0 here, its price not typed, and "Paid on 1 Jan: ₹1,200". */
+  prepaid?: { minor: number; at: string };
 }
 
 /** The bill row's key: a service id, a package id, or `p:` + a product id. */
@@ -136,6 +139,7 @@ export function BillRows({
   noteFor?: (key: string) => ReactNode;
 }) {
   const t = useTranslations('payFlow');
+  const locale = useLocale();
   // Same service rung up twice is one row with a count, as the receipt groups it. A package is one row too.
   // `minor` is what the row is charged; `list` what it would be at list prices, shown struck through when they differ.
   // `even` — every piece of the row is one price (`onePrice`). The price typed for it is then "the price of one"; a product row's always is.
@@ -170,8 +174,14 @@ export function BillRows({
                 {r.count > 1 && r.even ? <span className="pf-bill-each">{`${money(Math.round(r.minor / r.count))} × ${r.count}`}</span> : null}
                 {r.count > 1 && !r.even ? <span className="pf-bill-times"> × {r.count}</span> : null}
                 {r.sub ? <span className="pf-bill-sub">{r.sub}</span> : null}
+                {r.first.prepaid ? (
+                  <span className="pf-bill-prepaid">
+                    <IconCheck />
+                    {t('paidAhead', { day: paidAheadDay(r.first.prepaid.at, locale), amount: money(r.first.prepaid.minor) })}
+                  </span>
+                ) : null}
               </span>
-              {onPrice ? (
+              {onPrice && !r.first.prepaid ? (
                 <button type="button" className="pf-bill-amount pf-bill-amount-tap" aria-label={t(r.count > 1 && (r.even || r.first.product) ? 'desk.priceForOne' : 'desk.priceFor', { name: r.name })} onClick={() => onPrice(r.key)}>
                   {r.minor !== r.list ? <s className="pf-bill-was">{money(r.list)}</s> : null}
                   {money(r.minor)}

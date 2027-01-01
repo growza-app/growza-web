@@ -1,3 +1,4 @@
+import { prepaidOf } from './paid-ahead';
 import type { Appointment, VisitPaymentLine, VisitProductLine } from './api';
 import { splitByList } from './checkout-lines';
 import { billOff } from './order-discount';
@@ -137,6 +138,8 @@ export interface BookingGroup {
   alsoBooked: { startAt: string; staffName: string | null } | null;
   /** Jira GRW-805 (round 4, Q3) — a leg of it went on a stylist's chair at a time they already had someone. */
   overlaps?: boolean;
+  /** Jira GRW-806 (review F2) — a leg paid for ahead on an earlier visit: how much, and when. Not charged again. */
+  prepaid?: { minor: number; at: string };
   /** Jira GRW-581 — products sold on this visit (`visit_product`). */
   products?: VisitProductLine[];
   /** Jira GRW-581 — split payment lines (`visit_payment`). */
@@ -213,6 +216,7 @@ export function groupBookings(appointments: Appointment[]): BookingGroup[] {
       movedTo: sorted.every((a) => a.status === 'cancelled' && a.movedTo) ? first.movedTo! : null,
       alsoBooked: sorted.find((a) => a.clientAlsoBooked)?.clientAlsoBooked ?? null,
       ...(sorted.some((a) => a.overlapsAnother) ? { overlaps: true } : {}),
+      ...(prepaidOf(sorted) ? { prepaid: prepaidOf(sorted)! } : {}),
       ...(products !== undefined ? { products } : {}),
       ...(payments !== undefined ? { payments } : {}),
       ...(refunds !== undefined ? { refunds } : {}),

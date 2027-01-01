@@ -1177,6 +1177,16 @@ export interface Appointment {
   takenOfflineAt?: string | null;
   /** Jira GRW-805 (round 4, Q3 — FR-5) — put on a stylist at a time they already had someone: the diary shows both, this one marked. Absent from an older API. */
   overlapsAnother?: boolean;
+  /**
+   * Jira GRW-806 (review F2) — a leg moved to a later day while a till took its visit's money offline: what was paid for it ahead, and when.
+   * It is not charged again (₹0 on its bill). Null on every other leg; absent from an older API.
+   */
+  prepaidMinor?: string | null;
+  prepaidAt?: string | null;
+  /** Review F5 — what a booking was before a payment taken offline reopened it. Null on every other; absent from an older API. */
+  reopenedFrom?: { status: string; by: string | null; byGuest?: boolean; reason: string | null; at: string | null } | null;
+  /** QA Q4 — when this booking's money was taken (the till's time, kept offline); the bill's time. Null before it was kept; absent from an older API. */
+  paidAt?: string | null;
   providerId: string | null;
   providerName: string | null;
   reminderSent: boolean;

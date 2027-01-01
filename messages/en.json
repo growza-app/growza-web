@@ -2307,7 +2307,9 @@
       "loadServicesFailed": "Could not load services. Check the connection and try again.",
       "saveFailed": "That did not save. Check the connection and try again.",
       "takenOffline": "Walk-in, taken offline",
-      "overlapsAnother": "Overlaps another visit"
+      "overlapsAnother": "Overlaps another visit",
+      "paidAhead": "Paid on {day}: {amount}",
+      "reopened": "Reopened by a payment taken offline. Was {status, select, no_show {marked no-show} other {cancelled}}{who, select, guest { by the guest} member { by {by}} other {}}{time, select, none {} other { at {time}}}."
     },
     "payNow": {
       "pay": "Pay now",
@@ -4475,7 +4477,10 @@
       "nameNeeded": "Type a name of 1 to 80 letters.",
       "priceNeeded": "Type a price over ₹0.",
       "piecesNeeded": "Type 1 to {max} pieces."
-    }
+    },
+    "notOnItsDay": "This booking is for {day}. Payment is taken on the day of the visit.",
+    "paidAhead": "Paid on {day}: {amount}",
+    "paidAheadRefused": "This service was paid for ahead. It is not charged again: leave it at ₹0."
   },
   "help": {
     "title": "Help",
@@ -9398,7 +9403,8 @@
       "sums": "The amounts on this bill do not add up, so it is not in your sales.",
       "item": "A product on this bill is not known, so it is not in your sales.",
       "unreadable": "This bill could not be read, so it is not in your sales.",
-      "other": "This bill could not be saved, so it is not in your sales."
+      "other": "This bill could not be saved, so it is not in your sales.",
+      "prepaid": "A service on this bill was paid for ahead and was charged again, so it is not in your sales."
     },
     "flag": {
       "item_removed": "This product was removed after the sale.",
@@ -9487,7 +9493,9 @@
       "paid_twice_nameless": "This visit may be paid twice: {first} {firstWay} and {again} {againWay}. The second payment is not in sales. Refund it, or keep it as an advance.",
       "booking_removed": "The booking at {at} was removed before this payment came. It is saved as a walk-in visit with the same services.",
       "unknown_product_odd_note": "A price or GST rate on it is not one the till allows. Check it.",
-      "late_count_unclear": "Stock was changed by hand after this sale, before Growza marked counts. Check the count."
+      "late_count_unclear": "Stock was changed by hand after this sale, before Growza marked counts. Check the count.",
+      "booking_was_reclaimed": "This booking was marked no-show at {at} by {by} to give the chair to a walk-in. The payment is saved as a new walk-in visit with the same services.",
+      "booking_prepaid_cancelled": "{gone} was paid for on this bill ({paid}), and its booking was {goneAs, select, no_show {marked no-show} other {cancelled}} since. Refund it, or keep it as an advance."
     },
     "way": {
       "cash": "cash",

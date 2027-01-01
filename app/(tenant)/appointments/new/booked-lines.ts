@@ -10,8 +10,11 @@ import { lineMinor, type BillLine } from './BillCard';
 export function bookedLines(legs: readonly Appointment[], packageWord: string): BillLine[] {
   const seen = new Map<string, number>();
   return legs.map((a) => {
-    const line = { serviceId: a.serviceId ?? '', name: a.serviceName ?? '', priceMinor: Number(a.priceMinor ?? 0) };
-    if (a.comboPriceMinor == null) return line;
+    // Jira GRW-806 (review F2) — paid for ahead on an earlier visit: ₹0 on this bill, and it says so.
+    const line: BillLine = a.prepaidAt
+      ? { serviceId: a.serviceId ?? '', name: a.serviceName ?? '', priceMinor: 0, prepaid: { minor: Number(a.prepaidMinor ?? 0), at: a.prepaidAt } }
+      : { serviceId: a.serviceId ?? '', name: a.serviceName ?? '', priceMinor: Number(a.priceMinor ?? 0) };
+    if (a.comboPriceMinor == null || a.prepaidAt) return line;
     const id = a.offerId ?? 'booked';
     const copy = (seen.get(`${id}|${line.serviceId}`) ?? 0) + 1;
     seen.set(`${id}|${line.serviceId}`, copy);

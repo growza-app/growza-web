@@ -20,6 +20,7 @@ import { useLabel } from './LabelsProvider';
 import { useNouns } from '../lib/use-nouns';
 import { useDialog } from '../../shared/a11y/useDialog';
 import { nameOrNumber } from '../lib/name-or-number';
+import { OfflineMoneyLines } from './OfflineMoneyLines';
 
 const PAYMENT_MODE_KEYS = ['cash', 'card', 'upi', 'other'] as const;
 
@@ -224,6 +225,8 @@ export function BookingSummary({
             ) : null}
             {/* Round 4 (Q3 — FR-5) — a leg of it was saved over another visit on the same chair. */}
             {booking.appointments.some((a) => a.overlapsAnother) ? <div className="summary-sub bk-card-also bk-overlaps">{tc('sheet.overlapsAnother')}</div> : null}
+            {/* Jira GRW-806 (review F2, F5) — paid for ahead; reopened by a payment taken offline. */}
+            <OfflineMoneyLines legs={booking.appointments} timezone={timezone} className="summary-sub" />
             {/* QA, 2026-12-29 — a bill may carry more than one package (owner, 2026-10-15): each is named. */}
             {packagesOf(booking.appointments).map((title) => (
               <div className="summary-combo" key={title}>

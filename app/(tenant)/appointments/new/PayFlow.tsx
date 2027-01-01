@@ -3,13 +3,13 @@
 import { deletedCustomer, type RefusedNumber } from '../../lib/deleted-customer';
 import { RestoreCustomer } from '../../components/RestoreCustomer';
 import Link from '../../../shared/AppLink';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { largeAmountCeiling, MONEY_RULES_VERSION } from '../../lib/money';
 import { api, ApiError, formatMoney } from '../../lib/api';
-import { carryLeftHref, fixVisitHref, nextCustomerHref } from '../../lib/pay-token';
+import { carryLeftHref, fixVisitHref, nextCustomerHref, visitQuery } from '../../lib/pay-token';
 import type { AddonGroup, Appointment, Offer, PaymentMode, Product, ProductCategory, Provider, Service, TillSize } from '../../lib/api-types';
 import type { QueueEntry } from '../../lib/home-types';
 import { receiptRows, splitSized, type ReceiptRow } from '../../lib/receipt-text';
@@ -698,6 +698,7 @@ export function PayFlow({
   /** QA 2026-12-29 — a payment that failed may be somebody else's, or one's own: who is still to pay is read again. */
   const [unpaidRead, setUnpaidRead] = useState(0);
   const online = useOnline();
+  const address = useSearchParams();
   /**
    * Jira GRW-804 — a shop's till with no internet: from its copy, or with the page open and the line gone. Its counts are its own (FR-1), a
    * tile at 0 says "as of" and may still be sold after one question (FR-2), and a code it does not know may be a quick item (FR-5).
@@ -2094,8 +2095,14 @@ export function PayFlow({
       setSaving(null);
       return;
     }
-    if (diaryUnknown && location && !pending && client.kind !== 'none' && notSameVisit.current !== attemptKey) {
-      const day = await readBookings(location).catch(() => null);
+    /*
+     * QA Q1 (AC-6, BR-1) — online too: a walk-in bill for a guest with a booking still open today is asked about, from the server's list of
+     * the day while online (its kept copy when that cannot be read), and the kept copy with no internet.
+     */
+    if (walkInTill && location && !pending && client.kind !== 'none' && notSameVisit.current !== attemptKey) {
+      const kept = () => readBookings(location).catch(() => null);
+      const listed = diaryUnknown ? null : await api.tillBookings(location).catch(() => null);
+      const day = listed?.shown && listed.day ? { day: listed.day, bookings: listed.bookings } : await kept();
       const same = day ? sameVisitAs(day.bookings, { id: client.kind === 'existing' ? client.id : null, name: client.name }, paidHere(keptHere)) : null;
       if (same && day) {
         setSameVisit({ visit: same, day: day.day, mode });
@@ -2252,7 +2259,7 @@ export function PayFlow({
               const serviceIds = bookedOf.map((b) => b!.serviceId!);
               const minutesOf = (b: Appointment) => Math.max(1, Math.round((Date.parse(b.endAt) - Date.parse(b.startAt)) / 60_000));
               const soldServices = [
-                ...bookedOf.map((b, i) => ({ serviceId: b!.serviceId!, name: b!.serviceName, minutes: minutesOf(b!), listMinor: Number(b!.priceMinor ?? 0), paidMinor: i === 0 ? paidAmountMinor : members[i - 1]!.paidAmountMinor })),
+                ...bookedOf.map((b, i) => ({ serviceId: b!.serviceId!, name: b!.serviceName, minutes: minutesOf(b!), listMinor: b!.prepaidAt ? 0 : Number(b!.priceMinor ?? 0), paidMinor: i === 0 ? paidAmountMinor : members[i - 1]!.paidAmountMinor })),
                 ...extras.map((x) => {
                   const listed = services?.find((y) => y.id === x.serviceId);
                   return { serviceId: x.serviceId, name: listed?.name ?? lines.find((l) => !l.product && l.serviceId === x.serviceId)?.name ?? '', minutes: Math.max(1, listed?.durationMin ?? 1), listMinor: Number(listed?.priceMinor ?? 0), paidMinor: x.paidAmountMinor };
@@ -2326,7 +2333,8 @@ export function PayFlow({
               // What the customer handed over. With points on the bill that is less than the lines come to.
               paidMinor: dueMinor,
               schedulableId: stylistId,
-              startAt: visit.appointment.startAt,
+              // QA Q4 — the receipt is dated when the money was taken (kept offline: the till's time), not when the booking was for.
+              startAt: r.paidAt ? new Date(r.paidAt).toISOString() : new Date().toISOString(),
               savedAt: r.paidAt ?? visit.appointment.startAt,
               tokenNo: null as number | null,
               earnedPoints: r.rewards?.earnedPoints ?? 0,
@@ -2687,7 +2695,7 @@ export function PayFlow({
         phone: token?.customerPhone ?? visit?.appointment.customerPhone ?? (client.kind !== 'none' ? (client.phone ?? null) : null),
         // Owner, 2026-12-02 — the desk reads the same number the shop's customer got: the bill's, where it has one.
         summary: summaryOf(offlineToken ?? (countedShelf && billNo ? nv.receiptBillNo(billNo) : tokenNo !== null ? nv.token(tokenNo) : null), result.earnedPoints, Boolean(offlineToken)),
-        day: new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(result.startAt)),
+        day: new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(visit?.appointment.startAt ?? result.startAt)),
         productOnly: !lines.some((l) => !l.product),
         ...(result.kot ? { kot: result.kot } : {}),
         channel,
@@ -2723,6 +2731,16 @@ export function PayFlow({
       if (e instanceof LargeAmountDeclined) setError(lostWords || refused ? null : nv.amountNotSaved);
       else {
         setLost((was) => lostAfter(was, { key: attemptKey, words: visit ? 'noAnswerVisit' : atTable ? 'noAnswerTable' : 'noAnswer' }, e, knownOffline));
+        // QA Q5 — BR-2, not on the booking's day, and review F2, a service paid for ahead charged again: the server's refusal in the screen's
+        // language (the day as the screen writes days), said wherever its words are said.
+        const ownWords = !(e instanceof ApiError)
+          ? null
+          : visit && typeof (e.body as { bookedFor?: unknown } | undefined)?.bookedFor === 'string'
+            ? t('notOnItsDay', { day: new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', { timeZone: timezone, day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(visit.appointment.startAt)) })
+            : e.code === 'paid_ahead'
+              ? t('paidAheadRefused')
+              : null;
+        if (ownWords && e instanceof ApiError) e.message = ownWords;
         const refusal = hasLastWord(e) ? (changedWords(e, t, salesMenu) ?? e.message) : null;
         if (refusal) setRefusals((was) => ({ ...was, [attemptKey]: refusal }));
         // Jira GRW-599 — a size sold out or retired elsewhere while this bill was open: said plainly (a size changed — look at the
@@ -3257,9 +3275,11 @@ export function PayFlow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answered, savedAs]);
   const payToken = token ? `&token=${encodeURIComponent(token.id)}${token.locationId ? `&location=${encodeURIComponent(token.locationId)}` : ''}` : '';
+  // QA Q2 (FR-4, BR-1) — a booking being paid stays the booking being paid across Simple and Full, both ways: its visit and day ride along.
+  const payVisit = visitQuery(address);
   // Round 4 (Q1) — opened for products from the one-page form (`?tab=products`): between 861 and 1100px only that address draws this screen.
-  const simpleForm = `/appointments/new?purpose=payment${initialTab === 'products' ? '&tab=products' : ''}${payToken}`;
-  const fullForm = `/appointments/new?purpose=payment&full=1${payToken}`;
+  const simpleForm = `/appointments/new?purpose=payment${initialTab === 'products' ? '&tab=products' : ''}${payToken}${payVisit}`;
+  const fullForm = `/appointments/new?purpose=payment&full=1${payToken}${payVisit}`;
 
   /* ---------- ③ Done ---------- */
   // The same screen the one-page form ends on (owner, 2026-10-10): `PaymentDone`, sound, Next customer and all.

@@ -91,3 +91,17 @@ export function carryLeftHref(search: string): string {
   return `/appointments/new?${q.toString()}`;
 }
 
+
+/**
+ * QA Q2 (Jira GRW-806, FR-4, BR-1) — the booking an address pays (`visit`, its day `on`, and where Close returns), as a query tail for the
+ * Simple ⇄ Full switch: switched, the bill is still that booking's, never a blank walk-in that would take its money beside it. '' for none.
+ */
+export function visitQuery(params: { get(name: string): string | null } | null): string {
+  const visit = params?.get('visit');
+  if (!visit) return '';
+  const q = new URLSearchParams({ visit });
+  const on = params?.get('on');
+  if (on) q.set('on', on);
+  if (params?.get('from') === 'bookings') q.set('from', 'bookings');
+  return `&${q.toString()}`;
+}

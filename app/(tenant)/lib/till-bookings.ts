@@ -32,6 +32,9 @@ export function asAppointment(leg: TillBookingLeg): Appointment {
     offerTitle: leg.offerTitle,
     comboPriceMinor: leg.comboPriceMinor,
     locationId: leg.locationId,
+    // Review F2 — paid for ahead: ₹0 on this bill, with no internet too.
+    prepaidMinor: leg.prepaidMinor ?? null,
+    prepaidAt: leg.prepaidAt ?? null,
   } as Appointment;
 }
 
@@ -65,7 +68,8 @@ export function visitTotal(legs: readonly TillBookingLeg[]): number {
   let rest = 0;
   for (const l of legs) {
     if (l.offerId && l.comboPriceMinor !== null && l.comboPriceMinor !== undefined) packages.set(l.offerId, Number(l.comboPriceMinor));
-    else rest += Number(l.priceMinor ?? 0);
+    // Review F2 — a leg paid for ahead is not owed again.
+    else if (!l.prepaidAt) rest += Number(l.priceMinor ?? 0);
   }
   return rest + [...packages.values()].reduce((n, p) => n + p, 0);
 }

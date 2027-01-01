@@ -1,0 +1,106 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { NextIntlClientProvider } from 'next-intl';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import en from '../../../messages/en.json';
+import hi from '../../../messages/hi.json';
+import type { Appointment } from './api-types';
+import { bookedLines } from '../appointments/new/booked-lines';
+import { OfflineMoneyLines } from '../components/OfflineMoneyLines';
+import { visitQuery } from './pay-token';
+import { asAppointment, visitTotal } from './till-bookings';
+import type { TillBookingLeg } from './tills';
+
+/** Jira GRW-806 — review round 5 (F2, F5) and QA Q1, Q2, Q4, Q5, Q6 on the booking's screens. */
+const here = dirname(fileURLToPath(import.meta.url));
+const code = (rel: string) => readFileSync(resolve(here, rel), 'utf8');
+const leg = (more: Partial<TillBookingLeg> = {}): TillBookingLeg => ({
+  id: 'a1', bookingGroupId: null, startAt: '2027-01-02T05:30:00Z', endAt: '2027-01-02T06:30:00Z', status: 'confirmed', customerId: 'c1', customerName: 'Rekha Das',
+  serviceId: 'colour', serviceName: 'Hair colour', priceMinor: '120000', offerId: null, offerTitle: null, comboPriceMinor: null, providerId: 'p1', providerName: 'Riya', locationId: 'b1', ...more,
+});
+const paidAhead = { prepaidMinor: '120000', prepaidAt: '2027-01-01T07:40:00Z' };
+const render = (locale: 'en' | 'hi', legs: Appointment[]) =>
+  renderToStaticMarkup(
+    createElement(NextIntlClientProvider, { locale, messages: locale === 'en' ? en : hi, timeZone: 'Asia/Kolkata', children: createElement(OfflineMoneyLines, { legs, timezone: 'Asia/Kolkata', className: 'sheet-sub' }) }),
+  );
+
+describe('F2 — a service paid for ahead is not charged again', () => {
+  it('its bill line is ₹0 and says when and what was paid; the visit owes nothing for it, online and from the till’s list', () => {
+    const [line] = bookedLines([asAppointment(leg(paidAhead))], 'Package');
+    expect(line).toMatchObject({ priceMinor: 0, prepaid: { minor: 120_000, at: '2027-01-01T07:40:00Z' } });
+    expect(visitTotal([leg(paidAhead), leg({ id: 'a2', serviceName: 'Beard trim', priceMinor: '20000' })])).toBe(20_000);
+    // Its price is not typed: the row has no price button.
+    expect(code('../appointments/new/BillCard.tsx')).toMatch(/onPrice && !r\.first\.prepaid/);
+  });
+
+  it('the booking sheet and the diary say it, text and icon, in en and hi', () => {
+    const one = asAppointment(leg(paidAhead));
+    expect(render('en', [one])).toContain('Paid on 1 Jan: ₹1,200');
+    expect(render('en', [one])).toContain('<svg');
+    expect(render('hi', [one])).toContain('को पैसा मिल चुका');
+    expect(code('../appointments/BookingsList.tsx').match(/<PaidAheadLine /g)).toHaveLength(2);
+  });
+});
+
+describe('F5 — a booking reopened by a payment taken offline says what it was', () => {
+  it('"Was marked no-show by Riya at 1:10 pm", text and icon, in en and hi; by the guest; a cancel', () => {
+    const shown = { ...asAppointment(leg({ status: 'completed', startAt: '2027-01-01T06:30:00Z' })), reopenedFrom: { status: 'no_show', by: 'Riya', reason: null, at: '2027-01-01T07:40:00Z' } };
+    // The clock's am/pm is the runtime's own (Node writes PM, a browser pm), as everywhere `formatTime` is used.
+    expect(render('en', [shown])).toMatch(/Reopened by a payment taken offline\. Was marked no-show by Riya at 1:10 pm\./i);
+    expect(render('en', [shown])).toContain('<svg');
+    expect(render('hi', [shown])).toContain('Riya ने');
+    expect(render('hi', [shown])).toContain('नो-शो');
+    const guest = { ...shown, reopenedFrom: { status: 'cancelled', by: null, byGuest: true, reason: 'customer', at: '2027-01-01T07:40:00Z' } };
+    expect(render('en', [guest])).toMatch(/Was cancelled by the guest at 1:10 pm\./i);
+    expect(render('en', [asAppointment(leg())])).toBe('');
+  });
+});
+
+describe('QA Q1 — a walk-in bill for a guest with a booking open today asks "Is this the same visit?" online too', () => {
+  it('online it reads the server’s list of the day, the kept copy when that cannot be read; with no internet the kept copy', () => {
+    const flow = code('../appointments/new/PayFlow.tsx');
+    expect(flow).toMatch(/if \(walkInTill && location && !pending && client\.kind !== 'none' && notSameVisit\.current !== attemptKey\)/);
+    expect(flow).toMatch(/const listed = diaryUnknown \? null : await api\.tillBookings\(location\)/);
+    expect(flow).toMatch(/listed\?\.shown && listed\.day \? \{ day: listed\.day, bookings: listed\.bookings \} : await kept\(\)/);
+  });
+});
+
+describe('QA Q2 — Simple ⇄ Full keeps the booking being paid', () => {
+  it('its visit, day and Close ride along, both ways; nothing for a walk-in', () => {
+    const address = new URLSearchParams({ purpose: 'payment', visit: 'a1', on: '2027-01-01', from: 'bookings' });
+    expect(visitQuery(address)).toBe('&visit=a1&on=2027-01-01&from=bookings');
+    expect(visitQuery(new URLSearchParams({ purpose: 'payment' }))).toBe('');
+    const flow = code('../appointments/new/PayFlow.tsx');
+    expect(flow).toMatch(/const fullForm = `\/appointments\/new\?purpose=payment&full=1\$\{payToken\}\$\{payVisit\}`/);
+    expect(flow).toMatch(/const simpleForm = `[^`]*\$\{payToken\}\$\{payVisit\}`/);
+  });
+});
+
+describe('QA Q4 — a bill is at the time its money was taken', () => {
+  it('the receipt of a booking and its Sales row use the time paid, not the booked time', () => {
+    expect(code('../appointments/new/PayFlow.tsx')).toMatch(/startAt: r\.paidAt \? new Date\(r\.paidAt\)\.toISOString\(\) : new Date\(\)\.toISOString\(\)/);
+    expect(code('../sales/SalesClient.tsx')).toMatch(/startAt: billAt,/);
+  });
+});
+
+describe('QA Q5 — not on the booking’s day: said in the screen’s language', () => {
+  it('en and hi, the day as the screen writes days', () => {
+    expect(en.payFlow.notOnItsDay).toBe('This booking is for {day}. Payment is taken on the day of the visit.');
+    expect(hi.payFlow.notOnItsDay).toContain('{day}');
+    expect(hi.payFlow.notOnItsDay).not.toMatch(/Payment|booking/);
+    const flow = code('../appointments/new/PayFlow.tsx');
+    expect(flow).toMatch(/t\('notOnItsDay', \{ day: new Intl\.DateTimeFormat\(locale === 'hi' \? 'hi-IN' : 'en-IN'/);
+    expect(flow).toMatch(/if \(ownWords && e instanceof ApiError\) e\.message = ownWords;/);
+  });
+});
+
+describe('QA Q6 — the client’s clear × is a 44px target', () => {
+  it('2.75rem on the payment screen; 28px drawn with 8px around it in the wide till', () => {
+    const css = code('../styles/73-pay-flow.css');
+    expect(css).toMatch(/\.pf-who-clear \{[^}]*width: 2\.75rem;[^}]*height: 2\.75rem;/);
+    expect(code('../styles/99-pos.css')).toMatch(/\.pos-bill-client \.pf-who-clear::before \{[^}]*inset: -0\.5rem;/);
+  });
+});

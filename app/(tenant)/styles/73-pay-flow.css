@@ -1896,8 +1896,9 @@
 .pf-who-clear {
   grid-column: 3;
   grid-row: 1 / span 2;
-  width: 2.5rem;
-  height: 2.5rem;
+  /* QA Q6 (Jira GRW-806) — 44px, as every target: it was 40. */
+  width: 2.75rem;
+  height: 2.75rem;
   border: none;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.18);
@@ -1967,6 +1968,22 @@
   font-weight: 600;
   /* A long word breaks in its own column, never under the amount. */
   overflow-wrap: anywhere;
+}
+
+/* Jira GRW-806 (review F2) — a booked service paid for ahead: ₹0 here, and the line under its name says when and what was paid. */
+.pf-bill-prepaid {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--blue);
+}
+.pf-bill-prepaid svg {
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-top: 0.125rem;
 }
 
 /* QA, 2026-12-29 — "₹100 × 3" under the name: what one piece costs, and how many. */

@@ -6,7 +6,7 @@ export interface FlagWords {
     // Jira GRW-805 — a salon's visit kept offline.
     | 'item_service_removed' | 'item_service_deleted' | 'package_ended' | 'staff_off' | 'staff_other_branch' | 'staff_not_here' | 'staff_unknown' | 'closed_day' | 'booking_same_time'
     // Jira GRW-806 — a booking paid offline, and what had become of it by the time the payment came.
-    | 'booking_moved' | 'booking_moved_later' | 'booking_moved_later_nameless' | 'booking_moved_later_part' | 'booking_moved_later_part_nameless' | 'booking_moved_time' | 'booking_moved_stylist' | 'booking_was_cancelled' | 'booking_was_cancelled_guest' | 'booking_was_no_show' | 'booking_was_closed_known' | 'booking_was_cancelled_unproven' | 'cancel_apart' | 'paid_twice' | 'paid_twice_nameless' | 'booking_removed' | 'unknown';
+    | 'booking_moved' | 'booking_moved_later' | 'booking_moved_later_nameless' | 'booking_moved_later_part' | 'booking_moved_later_part_nameless' | 'booking_moved_time' | 'booking_moved_stylist' | 'booking_was_cancelled' | 'booking_was_cancelled_guest' | 'booking_was_no_show' | 'booking_was_closed_known' | 'booking_was_cancelled_unproven' | 'booking_was_reclaimed' | 'cancel_apart' | 'booking_prepaid_cancelled' | 'paid_twice' | 'paid_twice_nameless' | 'booking_removed' | 'unknown';
   values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
@@ -163,7 +163,19 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
       if (d.later === true) {
         const to = text(d.toStartAt) ? say.when(text(d.toStartAt)) : '';
         const service = list(d.legs).map((l) => text(l.service)).filter(Boolean).join(', ');
-        return d.part === true ? { key: 'booking_moved_later_part_nameless', names: [], values: { to, service } } : { key: 'booking_moved_later_nameless', names: [], values: { to } };
+        // Review F2 — that later booking was cancelled (or missed) since: what was paid for it here is the owner's to refund or keep.
+        const gone = list(d.cancelled);
+        const prepaid = gone.length > 0
+          ? {
+              also: ['booking_prepaid_cancelled' as const],
+              paid: money(gone.reduce((n, c) => n + (Number(c.prepaidMinor) || 0), 0)),
+              gone: gone.map((c) => text(c.service)).filter(Boolean).join(', '),
+              goneAs: gone.every((c) => c.status === 'no_show') ? 'no_show' : 'cancelled',
+            }
+          : null;
+        const values = { to, ...(d.part === true ? { service } : {}), ...(prepaid ? { paid: prepaid.paid, gone: prepaid.gone, goneAs: prepaid.goneAs } : {}) };
+        const also = prepaid ? { also: prepaid.also } : {};
+        return d.part === true ? { key: 'booking_moved_later_part_nameless', names: [], values, ...also } : { key: 'booking_moved_later_nameless', names: [], values, ...also };
       }
       const time = text(d.fromStartAt) !== text(d.toStartAt);
       const who = d.fromStylist !== undefined || d.toStylist !== undefined;
@@ -175,6 +187,8 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
       const at = text(d.at) ? say.when(text(d.at)) : '';
       // Security S2 — closed before this till last read the list, so it was not reopened: the money is a new walk-in visit.
       if (d.known === true) return { key: 'booking_was_closed_known', names: [], values: { at, by: text(d.by) || '—' } };
+      // Review F1 — its chair was given to a walk-in (a no-show): never taken back from that walk-in; the money is a new walk-in visit.
+      if (d.reclaimed === true) return { key: 'booking_was_reclaimed', names: [], values: { at, by: text(d.by) || '—' } };
       // Review K1 — the phone never loaded the day's list before the cancel: nothing shows it held the booking open.
       if (d.unproven === true) return { key: 'booking_was_cancelled_unproven', names: [], values: { at, by: text(d.by) } };
       // Security N1b — the cancel and the payment close together (under two minutes): said in its own line.
@@ -199,7 +213,7 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
 }
 
 /** Why a bill was not saved, by the server's word for it. */
-export function notSavedWords(reason: string): 'sums' | 'item' | 'unreadable' | 'other' {
+export function notSavedWords(reason: string): 'sums' | 'item' | 'unreadable' | 'prepaid' | 'other' {
   if (reason === 'total' || reason === 'lines' || reason === 'paid') return 'sums';
-  return reason === 'item' || reason === 'unreadable' ? reason : 'other';
+  return reason === 'item' || reason === 'unreadable' || reason === 'prepaid' ? reason : 'other';
 }

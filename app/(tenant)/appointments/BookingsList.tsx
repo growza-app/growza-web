@@ -1,5 +1,6 @@
 'use client';
 
+import { PaidAheadLine } from '../components/OfflineMoneyLines';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { api, formatMoney, formatTime, type Appointment, type MyEarnings, type Provider, type QueueEntry, type Service } from '../lib/api';
 import { useTranslations, useLocale } from 'next-intl';
@@ -840,6 +841,8 @@ export function BookingsList({
           {b.alsoBooked ? <div className="bk-card-also">{alsoLine(b.alsoBooked)}</div> : null}
           {/* Jira GRW-805 (round 4, Q3 — FR-5) — saved over another visit on the same chair: both show, this one says so. */}
           {b.overlaps ? <div className="bk-card-also bk-overlaps">{tsh('overlapsAnother')}</div> : null}
+          {/* Jira GRW-806 (review F2) — paid for ahead: not charged again when it comes. */}
+          {b.prepaid ? <PaidAheadLine prepaid={b.prepaid} timezone={timezone} className="bk-card-also" /> : null}
           {b.customerPhone ? (
             <div className="bk-card-phone">
               <IconPhone />
@@ -1400,6 +1403,7 @@ export function BookingsList({
                         {b.movedTo ? <div className="bk-card-moved">{movedLine(b.movedTo, b.startAt)}</div> : null}
                         {b.alsoBooked ? <div className="bk-card-also">{alsoLine(b.alsoBooked)}</div> : null}
                         {b.overlaps ? <div className="bk-card-also bk-overlaps">{tsh('overlapsAnother')}</div> : null}
+                        {b.prepaid ? <PaidAheadLine prepaid={b.prepaid} timezone={timezone} className="bk-card-also" /> : null}
                       </td>
                       <td className="hm-v3-td-staff">
                         <div className="hm-v3-staff-cell">{staffName}</div>

@@ -102,3 +102,22 @@
   height: 0.875rem;
   flex: none;
 }
+
+/*
+ * Jira GRW-806 (review F2, F5) — "Paid on 1 Jan: ₹1,200", "Reopened by a payment taken offline …": a line with its icon, so it is read,
+ * never told by colour alone.
+ */
+.bk-money-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--blue);
+}
+.bk-money-note svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.125rem;
+}

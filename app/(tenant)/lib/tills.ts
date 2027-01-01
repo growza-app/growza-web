@@ -24,6 +24,9 @@ export interface TillBookingLeg {
   providerId: string | null;
   providerName: string | null;
   locationId: string;
+  /** Jira GRW-806 (review F2) — paid for ahead on an earlier visit (a leg moved to a later day while its money was taken offline): ₹0 here. */
+  prepaidMinor?: string | null;
+  prepaidAt?: string | null;
 }
 /** `GET /api/v1/till-pack/bookings`. `shown: false`: this login does not take a booking's payment; the till keeps none. */
 export interface TillBookings {

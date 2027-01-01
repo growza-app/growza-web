@@ -243,11 +243,14 @@ export function buildSaleRows(appointments: readonly Appointment[], timezone: st
           : [];
 
     const dayISO = dayFmt.format(new Date(g.startAt));
+    // QA Q4 (Jira GRW-806) — a bill is at the time its money was taken, not the booked time: a 2:00 pm booking paid at 11:33 is an
+    // 11:33 bill, never one in the future at the top of the list. Its day stays the visit's, as the reports count it.
+    const billAt = completedLegs.map((a) => a.paidAt).filter((x): x is string => Boolean(x)).sort()[0] ?? g.startAt;
 
     out.push({
       group: g,
       key: g.key,
-      startAt: g.startAt,
+      startAt: billAt,
       dayISO,
       locationId: g.appointments[0]?.locationId ?? null,
       clientName: clientNameLabel(g, noName) ?? '—',
