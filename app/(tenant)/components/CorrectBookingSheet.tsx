@@ -121,6 +121,13 @@ export function CorrectBookingSheet({
         setIssuedDocument(typeof number === 'string' ? number : '');
         return;
       }
+      // Jira GRW-806 (review E2) — paid for ahead on an earlier visit: no more than what is left of its price is taken here.
+      if (err instanceof ApiError && err.code === 'paid_ahead') {
+        const left = Number((err.body as { leftMinor?: unknown } | undefined)?.leftMinor ?? 0);
+        const paid = Number((err.body as { paidMinor?: unknown } | undefined)?.paidMinor ?? 0);
+        setError(t('paidAhead', { paid: minorToRupees(String(paid)), left: minorToRupees(String(left)) }));
+        return;
+      }
       setError(t('saveFailed'));
     }
   };

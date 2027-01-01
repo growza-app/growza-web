@@ -142,16 +142,42 @@ describe('a sign-out with bills waiting', () => {
 });
 
 describe("today's customers of a till", () => {
-  it('at most 20, newest first, one per number, and only of today', async () => {
+  it('at most 20, newest first, one per person, and only of today', async () => {
     const people = await import('./till-people');
-    for (let i = 0; i < 25; i++) await people.rememberCustomer('biz', 'mg', '2026-12-31', { name: `Guest ${i}`, phone: `+9198000000${String(i).padStart(2, '0')}` });
-    await people.rememberCustomer('biz', 'mg', '2026-12-31', { name: 'Guest 24 again', phone: '+919800000024' });
+    for (let i = 0; i < 25; i++) await people.rememberCustomer('biz', 'mg', '2026-12-31', { id: `c${i}`, name: `Guest ${i}` });
+    await people.rememberCustomer('biz', 'mg', '2026-12-31', { id: 'c24', name: 'Guest 24 again' });
+    await people.rememberCustomer('biz', 'mg', '2026-12-31', { name: 'Walk-in Ravi' });
+    await people.rememberCustomer('biz', 'mg', '2026-12-31', { name: ' walk-in ravi ' });
     const list = await people.todayCustomers('biz', 'mg', '2026-12-31');
     expect(list).toHaveLength(20);
-    expect(list[0]).toEqual({ name: 'Guest 24 again', phone: '+919800000024' });
-    expect(list.filter((c) => c.phone === '+919800000024')).toHaveLength(1);
+    expect(list.slice(0, 2)).toEqual([{ name: 'walk-in ravi' }, { id: 'c24', name: 'Guest 24 again' }]);
+    expect(list.filter((c) => c.id === 'c24')).toHaveLength(1);
     expect(await people.todayCustomers('biz', 'mg', '2027-01-01')).toEqual([]);
     expect(await people.todayCustomers('biz', 'airport', '2026-12-31')).toEqual([]);
+  });
+
+  it('owner decision D3 — by name only: a phone number handed in is never kept, and a number with no name is not kept at all', async () => {
+    const people = await import('./till-people');
+    await people.rememberCustomer('biz', 'mg', '2026-12-31', { id: 'c1', name: 'Rahul Mehta', phone: '+919811122233' });
+    await people.rememberCustomer('biz', 'mg', '2026-12-31', { name: null, phone: '+919811144455' });
+    expect(await people.todayCustomers('biz', 'mg', '2026-12-31')).toEqual([{ id: 'c1', name: 'Rahul Mehta' }]);
+    expect(JSON.stringify(device.idb.rows('today', 'growza-till-people'))).not.toMatch(/98111|22233|44455/);
+  });
+
+  it('owner decision D3 — a list kept before it, with phone numbers, loses them as the till starts, before anything reads it', async () => {
+    // What version 1 of this store held, written past the app.
+    const v1 = device.idb.open('growza-till-people', 1) as { onupgradeneeded?: () => void; onsuccess?: () => void; result?: { createObjectStore: (n: string, o: object) => void } };
+    await new Promise<void>((resolve) => {
+      v1.onupgradeneeded = () => {
+        for (const s of ['people', 'today']) v1.result!.createObjectStore(s, { keyPath: 'id' });
+        for (const s of ['seal', 'active']) v1.result!.createObjectStore(s, { keyPath: 'tenantId' });
+      };
+      v1.onsuccess = () => resolve();
+    });
+    device.idb.poke('today', { id: 'biz:mg', day: '2026-12-31', customers: [{ id: 'c1', name: 'Rahul Mehta', phone: '+919811122233' }, { name: null, phone: '+919811144455' }, { name: 'Sita', phone: '+919811166677' }] }, 'growza-till-people');
+    const people = await import('./till-people');
+    expect(await people.todayCustomers('biz', 'mg', '2026-12-31')).toEqual([{ id: 'c1', name: 'Rahul Mehta' }, { name: 'Sita' }]);
+    expect(JSON.stringify(device.idb.rows('today', 'growza-till-people'))).not.toMatch(/phone|98111/);
   });
 });
 

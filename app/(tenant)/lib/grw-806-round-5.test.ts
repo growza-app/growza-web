@@ -143,7 +143,8 @@ describe('round 6', () => {
 describe('round 6 — QA re-test', () => {
   it('Q1b — the one-page form asks "Is this the same visit?" before it saves a walk-in, from the list read when the guest was picked', () => {
     const sheet = code('../components/NewVisitSheet.tsx');
-    expect(sheet).toMatch(/dayList\.current = \{ key: askBranch, read: readDayList\(\(\) => api\.tillBookings\(askBranch\)\) \}/);
+    // Round 7 (R7-3) — read per bill and guest, and again while open: the newest read, else the last one of that guest and bill.
+    expect(sheet).toMatch(/const read = readDayList\(\(\) => api\.tillBookings\(askBranch\)\);\n\s*dayList\.current = \{ key, read: \{ now: \(\) => read\.now\(\) \?\? before\?\.now\(\) \?\? null \} \};/);
     expect(sheet).toMatch(/const same = await sameVisitOf\(client\);\n\s*if \(same\) \{\n\s*setSameVisit\(\{ \.\.\.same, client \}\);\n\s*return;/);
     expect(sheet).not.toMatch(/await api\.tillBookings\(/);
     // Both of the sheet's layouts draw the question.

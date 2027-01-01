@@ -26,7 +26,8 @@ export function SameVisitDialog({ title, body, onYes, onNo, onClose }: { title: 
         <h3>{title}</h3>
         <div className="modal-body">
           <p className="confirm-body">{body}</p>
-          <p className="confirm-detail" role="status">
+          {/* QR-2 — the live line is there from the start (so it is read out when it fills), but shows no empty box. */}
+          <p className={armed ? 'confirm-detail' : 'sr-only'} role="status">
             {armed ? t('sameNoAgainSaid') : ''}
           </p>
         </div>

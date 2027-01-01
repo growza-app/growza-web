@@ -6,7 +6,7 @@ export interface FlagWords {
     // Jira GRW-805 — a salon's visit kept offline.
     | 'item_service_removed' | 'item_service_deleted' | 'package_ended' | 'staff_off' | 'staff_other_branch' | 'staff_not_here' | 'staff_unknown' | 'closed_day' | 'booking_same_time'
     // Jira GRW-806 — a booking paid offline, and what had become of it by the time the payment came.
-    | 'booking_moved' | 'booking_moved_later' | 'booking_moved_later_nameless' | 'booking_moved_later_part' | 'booking_moved_later_part_nameless' | 'booking_moved_time' | 'booking_moved_stylist' | 'booking_was_cancelled' | 'booking_was_cancelled_guest' | 'booking_was_no_show' | 'booking_was_closed_known' | 'booking_was_cancelled_unproven' | 'booking_was_reclaimed' | 'cancel_apart' | 'booking_prepaid_cancelled' | 'prepaid_short' | 'paid_twice' | 'paid_twice_nameless' | 'booking_removed' | 'unknown';
+    | 'booking_moved' | 'booking_moved_later' | 'booking_moved_later_nameless' | 'booking_moved_later_part' | 'booking_moved_later_part_nameless' | 'booking_moved_time' | 'booking_moved_stylist' | 'booking_was_cancelled' | 'booking_was_cancelled_guest' | 'booking_was_no_show' | 'booking_was_closed_known' | 'booking_was_cancelled_unproven' | 'booking_was_reclaimed' | 'cancel_apart' | 'booking_prepaid_cancelled' | 'prepaid_short' | 'prepaid_over' | 'paid_twice' | 'paid_twice_nameless' | 'booking_removed' | 'unknown';
   values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
@@ -182,8 +182,13 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
               shortLeft: money(short.reduce((n, l) => n + Math.max(0, (Number(l.bookedMinor) || 0) - (Number(l.paidMinor) || 0)), 0)),
             }
           : {};
-        const values = { to, ...(d.part === true ? { service } : {}), ...(prepaid ? { paid: prepaid.paid, gone: prepaid.gone, goneAs: prepaid.goneAs } : {}), ...shortValues };
-        const alsoKeys: FlagWords['key'][] = [...(prepaid ? prepaid.also : []), ...(short.length > 0 ? (['prepaid_short'] as const) : [])];
+        // Review E4 — paid for more here than it costs (paid over its price, or its service made cheaper since): the rest is the owner's call.
+        const over = [...list(d.legs).filter((l) => Number(l.overMinor) > 0), ...list(d.over)];
+        const overValues: Record<string, string> = over.length > 0
+          ? { overService: [...new Set(over.map((l) => text(l.service)).filter(Boolean))].join(', '), overPaid: money(over.reduce((n, l) => n + (Number(l.overMinor) || 0), 0)) }
+          : {};
+        const values = { to, ...(d.part === true ? { service } : {}), ...(prepaid ? { paid: prepaid.paid, gone: prepaid.gone, goneAs: prepaid.goneAs } : {}), ...shortValues, ...overValues };
+        const alsoKeys: FlagWords['key'][] = [...(prepaid ? prepaid.also : []), ...(short.length > 0 ? (['prepaid_short'] as const) : []), ...(over.length > 0 ? (['prepaid_over'] as const) : [])];
         const also = alsoKeys.length > 0 ? { also: alsoKeys } : {};
         return d.part === true ? { key: 'booking_moved_later_part_nameless', names: [], values, ...also } : { key: 'booking_moved_later_nameless', names: [], values, ...also };
       }

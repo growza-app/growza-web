@@ -31,7 +31,7 @@ import { readBookings } from '../lib/till-copy';
 import { clockWords, paidHere, readDayList, sameVisitAs, type DayListRead, type DayVisit } from '../lib/till-bookings';
 import { useOfflineOrders } from '../lib/offline-till';
 import { SameVisitDialog } from './SameVisitDialog';
-import { keepForBooking } from '../lib/same-visit-carry';
+import { keepForBooking, SAME_VISIT_PARAM } from '../lib/same-visit-carry';
 import { nounInSentence, pickNoun } from '../lib/nouns';
 import { useNewVisitCopy } from '../lib/use-copy';
 import { useLocale, useTranslations } from 'next-intl';
@@ -360,6 +360,9 @@ function clientOfToken(token: QueueEntry): PickedClient {
     ? { kind: 'existing', id: token.customerId, name: token.customerNumber || token.guestOnFile ? null : token.customerName, phone: token.customerPhone, locationId: token.locationId, ...(token.guestOnFile ? { guestOnFile: true } : {}) }
     : { kind: 'new', name: token.customerName, phone: token.customerPhone ?? '' };
 }
+
+/** Review R7-3 — today's list is read again this often while the form stays open with a guest named. */
+const DAY_LIST_FRESH_MS = 60_000;
 
 export function NewVisitSheet({
   onClose,
@@ -1920,18 +1923,36 @@ export function NewVisitSheet({
    */
   const keptHere = useOfflineOrders();
   const [sameVisit, setSameVisit] = useState<{ visit: DayVisit; day: string; client: PickedClient } | null>(null);
-  const notSameVisit = useRef(false);
+  const [sameStuck, setSameStuck] = useState(false);
+  /*
+   * Review R7-3 — per bill and per guest, as the till's `attemptKey` is: "No" is for this guest on this bill (another guest picked is asked
+   * again), and the list is read again for each guest and while the form stays open (a booking paid or made since is seen), never waited for.
+   */
+  const notSameVisit = useRef<string | null>(null);
   const dayList = useRef<{ key: string; read: DayListRead } | null>(null);
   const askBranch = forPayment && !paysToken ? (listBranch ?? null) : null;
   const guestNamed = stage.step !== 'client' || Boolean(selected) || newName.trim().length >= 2;
+  const guestKey = (c: { kind?: string; id?: string | null; name?: string | null } | null) => (c?.kind === 'existing' && c.id ? `id:${c.id}` : `name:${(c?.name ?? '').trim().toLowerCase()}`);
+  const guestNow = selected ? guestKey(selected) : guestKey({ name: newName });
+  const listKey = askBranch ? `${askBranch}|${attemptKey}|${guestNow}` : null;
+  const [listTick, setListTick] = useState(0);
   useEffect(() => {
-    if (!askBranch || !guestNamed || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
-    if (dayList.current?.key === askBranch) return;
-    dayList.current = { key: askBranch, read: readDayList(() => api.tillBookings(askBranch)) };
+    if (!askBranch || !guestNamed) return;
+    const every = window.setInterval(() => setListTick((n) => n + 1), DAY_LIST_FRESH_MS);
+    return () => window.clearInterval(every);
   }, [askBranch, guestNamed]);
+  useEffect(() => {
+    if (!askBranch || !listKey || !guestNamed || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+    const key = `${listKey}|${listTick}`;
+    if (dayList.current?.key === key) return;
+    // Until the new read is back, the last one of this guest and bill answers.
+    const before = dayList.current?.key.startsWith(`${listKey}|`) ? dayList.current.read : null;
+    const read = readDayList(() => api.tillBookings(askBranch));
+    dayList.current = { key, read: { now: () => read.now() ?? before?.now() ?? null } };
+  }, [askBranch, listKey, guestNamed, listTick]);
   const sameVisitOf = async (client: PickedClient): Promise<{ visit: DayVisit; day: string } | null> => {
-    if (!askBranch || later || savedVisit || notSameVisit.current) return null;
-    const listed = dayList.current?.key === askBranch ? dayList.current.read.now() : null;
+    if (!askBranch || later || savedVisit || notSameVisit.current === `${attemptKey}|${guestKey(client)}`) return null;
+    const listed = dayList.current?.key.startsWith(`${askBranch}|${attemptKey}|`) ? dayList.current.read.now() : null;
     const day = listed ?? (await readBookings(askBranch).catch(() => null));
     const same = day ? sameVisitAs(day.bookings, { id: client.kind === 'existing' ? client.id : null, name: client.name }, paidHere(keptHere)) : null;
     return same && day ? { visit: same, day: day.day } : null;
@@ -1945,8 +1966,8 @@ export function NewVisitSheet({
       title={tb('sameTitle')}
       body={tb('sameBody', { name: sameVisit.visit.guest ?? '', time: visitTime(sameVisit.visit.startAt), services: sameVisit.visit.services.map((x) => x.name).join(', ') })}
       onNo={() => {
-        notSameVisit.current = true;
         const { client } = sameVisit;
+        notSameVisit.current = `${attemptKey}|${guestKey(client)}`;
         setSameVisit(null);
         void submit(client);
       }}
@@ -1958,8 +1979,12 @@ export function NewVisitSheet({
           const list = Number(x.priceMinor ?? 0);
           return { serviceId: x.serviceId, name: x.name, priceMinor: list, ...(paid !== null && paid !== undefined && paid !== list ? { paidMinor: paid } : {}) };
         });
-        keepForBooking(booked.id, formLines, { tenantId: session?.tenantId, userId: session?.userId });
-        router.push(`/appointments/new?purpose=payment&visit=${encodeURIComponent(booked.id)}&on=${day}`);
+        // QR-1 — never a bare booking bill: with nowhere to keep the lines, this bill stays open and says why.
+        if (!keepForBooking(booked.id, formLines, { tenantId: session?.tenantId, userId: session?.userId })) {
+          setSameStuck(true);
+          return;
+        }
+        router.push(`/appointments/new?purpose=payment&visit=${encodeURIComponent(booked.id)}&on=${day}${formLines.length > 0 ? `&${SAME_VISIT_PARAM}=1` : ''}`);
       }}
       onClose={() => setSameVisit(null)}
     />
@@ -4044,6 +4069,7 @@ export function NewVisitSheet({
       <>
         {largeAmountDialog}
         {sameVisitDialog}
+        {sameStuck ? <p role="alert" className="pf-error">{tb('sameStuck')}</p> : null}
         <div className="walk-in-page wi-desk wi-desk2">
           <div className="sheet-head">
             {goBack ? (
@@ -4186,6 +4212,7 @@ export function NewVisitSheet({
       {/* Jira GRW-478 (U-4) — once a client or a service is picked, a stray tap above the sheet keeps the visit; Close shuts it. */}
       {largeAmountDialog}
       {sameVisitDialog}
+      {sameStuck ? <p role="alert" className="pf-error">{tb('sameStuck')}</p> : null}
       {/* New booking's open question, over the form: the menu, the people, or when. */}
       {askSheet}
       {!asPage && <div className="sheet-backdrop" onClick={busy || picked.length > 0 || newName.trim() || newPhone.trim() || stage.step !== 'client' ? undefined : onClose} />}

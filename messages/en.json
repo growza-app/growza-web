@@ -2345,6 +2345,7 @@
       "note": "The old amount and service stay in the activity log.",
       "amountInvalid": "Enter an amount for each service.",
       "saveFailed": "That did not save. Check the connection and try again.",
+      "paidAhead": "This service was paid for ahead: ₹{paid}. At most ₹{left} of it is left to take here.",
       "item": "Correct amount or service",
       "loadFailed": "Could not load services. Check the connection and try again.",
       "notePackage": "A service in a package keeps its service; you can fix its amount. The old amount stays in the activity log.",
@@ -9496,6 +9497,7 @@
       "late_count_unclear": "Stock was changed by hand after this sale, before Growza marked counts. Check the count.",
       "booking_was_reclaimed": "This booking was marked no-show at {at} by {by} to give the chair to a walk-in. The payment is saved as a new walk-in visit with the same services.",
       "booking_prepaid_cancelled": "{gone} was paid for on this bill ({paid}), and its booking was {goneAs, select, no_show {marked no-show} other {cancelled}} since. Refund it, or keep it as an advance.",
+      "prepaid_over": "{overPaid} more was paid for {overService} here than it costs now. Refund it, or keep it as an advance.",
       "prepaid_short": "{shortService} was paid {shortPaid} here, less than it was booked at. The rest, {shortLeft}, is taken on its day."
     },
     "way": {
@@ -9636,6 +9638,7 @@
     "signOutAnyway": "Sign out anyway",
     "needsInternet": "Sending needs the internet.",
     "noInternetCustomer": "No internet. Type the name and number; Growza will match them later.",
+    "searchByNameOffline": "Search by name while offline.",
     "todayCustomers": "Today at this till",
     "sealed": "{n, plural, one {# bill} other {# bills}} ({total}) wait to be sent. Sign in to see them.",
     "otherBusiness": "This phone has bills of another business.",
@@ -9683,7 +9686,9 @@
     "sameYes": "Yes, take the booking’s payment",
     "sameNo": "No, this is a new visit",
     "sameNoAgain": "Press again to save a new visit",
-    "sameNoAgainSaid": "Pressed once. Press “Press again to save a new visit” to bill this as a second visit.",
-    "sameAdded": "{items} added to the booking."
+    "sameNoAgainSaid": "Pressed once. Press again to save this as a second visit.",
+    "sameAdded": "{items} added to the booking.",
+    "sameLost": "The walk-in bill’s items did not come to this booking. Add them here before you take the money.",
+    "sameStuck": "This bill’s items could not be moved to the booking, so this bill stays open. Sign in again, then try once more."
   }
 }

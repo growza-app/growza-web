@@ -20,7 +20,8 @@ import { pickHolds } from './at-till';
  */
 
 const DB = 'growza-till-people';
-const VERSION = 1;
+/** 2 — owner decision D3 (2027-01-01): today's customers by name only. A list kept before it loses its phone numbers as it opens. */
+const VERSION = 2;
 /** FR-6 — who signed in online here in the last 7 days may take the till over. */
 export const PERSON_DAYS = 7;
 const DAY_MS = 86_400_000;
@@ -48,21 +49,30 @@ export interface TillPerson {
 }
 /** What a screen may know of a person: never a key. */
 export type PersonShown = Pick<TillPerson, 'userId' | 'name' | 'locked'> & { pinSet: boolean };
+/** Owner decision D3 — a customer of today at this till: who they are and their name. Never a phone number, not even a part of one. */
 export interface TodayCustomer {
   id?: string;
-  name: string | null;
-  phone: string | null;
+  name: string;
 }
+/** Only the id and the name of what was kept: a row from before D3 held a phone number too. */
+const nameOnly = (c: { id?: unknown; name?: unknown }): TodayCustomer | null => {
+  const name = typeof c.name === 'string' ? c.name.trim() : '';
+  if (!name) return null;
+  return typeof c.id === 'string' && c.id ? { id: c.id, name } : { name };
+};
 
 type Store = 'people' | 'seal' | 'active' | 'today';
 let opening: Promise<IDBDatabase> | null = null;
 function open(): Promise<IDBDatabase> {
   opening ??= new Promise<IDBDatabase>((resolve, reject) => {
     const ask = indexedDB.open(DB, VERSION);
-    ask.onupgradeneeded = () => {
+    // D3 — a list of today's customers kept before version 2 held phone numbers: they go before anything reads it.
+    let scrub = false;
+    ask.onupgradeneeded = (event) => {
       const db = ask.result;
       for (const store of ['people', 'today'] as const) if (!db.objectStoreNames.contains(store)) db.createObjectStore(store, { keyPath: 'id' });
       for (const store of ['seal', 'active'] as const) if (!db.objectStoreNames.contains(store)) db.createObjectStore(store, { keyPath: 'tenantId' });
+      scrub = event.oldVersion >= 1 && event.oldVersion < 2;
     };
     ask.onerror = () => reject(ask.error);
     ask.onsuccess = () => {
@@ -71,7 +81,23 @@ function open(): Promise<IDBDatabase> {
         db.close();
         opening = null;
       };
-      resolve(db);
+      if (!scrub) return resolve(db);
+      // Each of today's customers keeps their id and name only; a store that cannot be rewritten is emptied (they are of one day).
+      const tx = db.transaction(['today'], 'readwrite');
+      const store = tx.objectStore('today');
+      const all = store.getAll();
+      all.onsuccess = () => {
+        for (const row of all.result as Array<{ id: string; day: string; customers?: Array<{ id?: unknown; name?: unknown }> }>) {
+          store.put({ id: row.id, day: row.day, customers: (row.customers ?? []).map(nameOnly).filter((c): c is TodayCustomer => c !== null) });
+        }
+      };
+      tx.oncomplete = () => resolve(db);
+      tx.onabort = () => {
+        const wipe = db.transaction(['today'], 'readwrite');
+        wipe.objectStore('today').clear();
+        wipe.oncomplete = () => resolve(db);
+        wipe.onabort = () => reject(wipe.error ?? new Error('Not cleared'));
+      };
     };
   }).catch((e: unknown) => {
     opening = null;
@@ -367,18 +393,22 @@ export async function signFor(at: SignedBill): Promise<{ soldBy: string; signatu
 
 /* ---------------------------------------------------------------- today's customers of this till */
 
-/** FR-8 — a customer of a bill of this till today, newest first, at most 20. Gone at sign-out. */
-export async function rememberCustomer(tenantId: string, branch: string, day: string, c: TodayCustomer): Promise<void> {
-  if (!c.name?.trim() && !c.phone) return;
+/**
+ * FR-8 — a customer of a bill of this till today, newest first, at most 20. Gone at sign-out. Owner decision D3 — by name only: whatever
+ * else is handed in (a phone number) is not kept, and somebody with no name is not kept at all.
+ */
+export async function rememberCustomer(tenantId: string, branch: string, day: string, given: { id?: string | null; name?: string | null; phone?: unknown }): Promise<void> {
+  const c = nameOnly({ id: given.id ?? undefined, name: given.name });
+  if (!c) return;
   const id = `${tenantId}:${branch}`;
   const had = await getOne<{ id: string; day: string; customers: TodayCustomer[] }>('today', id).catch(() => undefined);
-  const before = had?.day === day ? had.customers : [];
-  const same = (x: TodayCustomer) => (c.id && x.id === c.id) || (c.phone && x.phone === c.phone);
+  const before = had?.day === day ? had.customers.map(nameOnly).filter((x): x is TodayCustomer => x !== null) : [];
+  const same = (x: TodayCustomer) => (c.id ? x.id === c.id : !x.id && x.name.toLowerCase() === c.name.toLowerCase());
   await putOne('today', { id, day, customers: [c, ...before.filter((x) => !same(x))].slice(0, TODAY_MAX) }).catch(() => undefined);
 }
 export async function todayCustomers(tenantId: string, branch: string, day: string): Promise<TodayCustomer[]> {
-  const had = await getOne<{ day: string; customers: TodayCustomer[] }>('today', `${tenantId}:${branch}`).catch(() => undefined);
-  return had?.day === day ? had.customers : [];
+  const had = await getOne<{ day: string; customers: Array<{ id?: unknown; name?: unknown }> }>('today', `${tenantId}:${branch}`).catch(() => undefined);
+  return had?.day === day ? had.customers.map(nameOnly).filter((c): c is TodayCustomer => c !== null) : [];
 }
 
 /* ---------------------------------------------------------------- sign-out */

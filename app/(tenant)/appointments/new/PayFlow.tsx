@@ -91,7 +91,7 @@ import { useSalesMenu } from '../../lib/use-sales-menu';
 import { hasOrderQueue } from '../../lib/areas';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { SameVisitDialog } from '../../components/SameVisitDialog';
-import { addedWords, extrasFor, keepForBooking, takeForBooking } from '../../lib/same-visit-carry';
+import { addedWords, extrasFor, keepForBooking, SAME_VISIT_PARAM, takeForBooking } from '../../lib/same-visit-carry';
 import { useBackCloses } from '../../lib/back-closes';
 import { twinWords, waitingTwin } from '../../lib/same-sale';
 import type { StoredBill } from '../../lib/offline-bill-check';
@@ -1050,11 +1050,19 @@ export function PayFlow({
    */
   const sameTaken = useRef(false);
   const [addedNote, setAddedNote] = useState<string | null>(null);
+  const [sameLost, setSameLost] = useState(false);
+  /** QR-1 — Yes could not take the walk-in bill's lines along: the walk-in bill stays open, and says why. */
+  const [sameStuck, setSameStuck] = useState(false);
   useEffect(() => {
     if (!visit || !visitFilled.current || sameTaken.current || !session) return;
     sameTaken.current = true;
     const walkIn = takeForBooking([visit.appointment.id, ...visit.legs.map((l) => l.id)], { tenantId: session.tenantId, userId: session.userId });
-    if (!walkIn) return;
+    // QR-1 — sent here with the walk-in bill's lines, and they are not here: said, never a bare bill taken for the whole visit.
+    const sent = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get(SAME_VISIT_PARAM) === '1';
+    if (!walkIn) {
+      if (sent) setSameLost(true);
+      return;
+    }
     const extras = extrasFor(bookedLines([visit.appointment, ...visit.legs], nv.combo), walkIn);
     if (extras.length === 0) return;
     setLines((was) => [...was, ...extras]);
@@ -2505,7 +2513,7 @@ export function PayFlow({
              */
             const rememberHere = (at: Date) => {
               if (!tillAt || !session?.tenantId || client.kind === 'none') return;
-              void rememberCustomer(session.tenantId, tillAt, new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(at), client.kind === 'existing' ? { id: client.id, name: client.name ?? null, phone: client.phone ?? null } : { name: client.name ?? null, phone: client.phone ?? null });
+              void rememberCustomer(session.tenantId, tillAt, new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(at), client.kind === 'existing' ? { id: client.id, name: client.name ?? null } : { name: client.name ?? null });
             };
             const kept = tillAt && letter && (knownOffline || unquoted) ? await guard((confirmed) => keepOffline(confirmed)) : null;
             const r =
@@ -3485,8 +3493,11 @@ export function PayFlow({
       onYes={() => {
         const { visit: booked, day } = sameVisit;
         setSameVisit(null);
-        keepForBooking(booked.id, lines, { tenantId: session?.tenantId, userId: session?.userId });
-        router.push(`/appointments/new?purpose=payment&visit=${encodeURIComponent(booked.id)}&on=${day}`);
+        if (!keepForBooking(booked.id, lines, { tenantId: session?.tenantId, userId: session?.userId })) {
+          setSameStuck(true);
+          return;
+        }
+        router.push(`/appointments/new?purpose=payment&visit=${encodeURIComponent(booked.id)}&on=${day}${lines.length > 0 ? `&${SAME_VISIT_PARAM}=1` : ''}`);
       }}
       onClose={() => setSameVisit(null)}
     />
@@ -4660,6 +4671,16 @@ export function PayFlow({
                 {addedNote}
               </p>
             ) : null}
+            {sameLost ? (
+              <p role="alert" className="pf-error">
+                {tb('sameLost')}
+              </p>
+            ) : null}
+            {sameStuck ? (
+              <p role="alert" className="pf-error">
+                {tb('sameStuck')}
+              </p>
+            ) : null}
             {errorBox()}
             {addingTo ? (
               <>
@@ -5192,6 +5213,16 @@ export function PayFlow({
       {addedNote ? (
         <p role="status" className="pf-added">
           {addedNote}
+        </p>
+      ) : null}
+      {sameLost ? (
+        <p role="alert" className="pf-error">
+          {tb('sameLost')}
+        </p>
+      ) : null}
+      {sameStuck ? (
+        <p role="alert" className="pf-error">
+          {tb('sameStuck')}
         </p>
       ) : null}
 
