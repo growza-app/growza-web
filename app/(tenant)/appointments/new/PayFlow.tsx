@@ -73,6 +73,7 @@ import { queueScan, takeScans } from '../../lib/scan-queue';
 import { countsReadAt, draftKeyOf, freshHeld, HELD_BILLS_MAX, heldBillsKey, heldStamp, loadHeldBills, saveHeldBills } from '../../lib/held-bills';
 import { BUZZ, buzz, remember, remembered, setSoundOn, SOUND_EVENT, SOUND_KEY } from '../../lib/pay-feedback';
 import { dropCarry, takeCarry } from '../../lib/till-carry';
+import { whileStillAt } from '../../lib/branch-answer';
 import { nextSeedN, seedAfterScans, type SearchSeed } from './scan-seed';
 import { PaymentDone } from '../../components/PaymentDone';
 import { PrintStatusLine, TillPrintActions, useTicketPrinter } from '../../components/TicketPrinter';
@@ -474,6 +475,15 @@ export function PayFlow({
    * form's bill is read only against its own branch's menu, not the one before it (every line "not on this menu").
    */
   const [servicesAt, setServicesAt] = useState<string | null>(null);
+  /*
+   * GRW-805 round 11 — a shelf read again after a sale or a refusal is the branch's it was asked for. Answered after the till has moved
+   * (Next customer leaving the form's branch, a token from another branch), it is not put on the branch now on screen.
+   */
+  const locationNow = useRef(location);
+  useEffect(() => {
+    locationNow.current = location;
+  }, [location]);
+  const productsFor = (at: string | null) => whileStillAt<Product[]>(at, () => locationNow.current, setProducts);
   const setServicesFor = (at: string | null, rows: Service[] | null) => {
     setServicesNow(rows);
     setServicesAt(at);
@@ -2637,7 +2647,7 @@ export function PayFlow({
         // said plainly, so the counter knows to take it as a paid counter order or wait for the connection.
         // Review 2026-12-29 — only when the till knew it before it sent. A send with no answer may be saved: `lost` says so.
         setError(expired ? t(expired.held ? 'expiry.atSaveHeld' : 'expiry.atSave') : sizeRefused ? (refusedLine ? ts('refused', { name: refusedLine }) : ts('changed')) : e instanceof BillNotKept ? t(`offline.${e.words}`, { n: e.days }) : knownOffline && e instanceof TypeError ? notKept : e instanceof ApiError && !noAnswer(e) && !refusal ? e.message : null);
-        if (e instanceof ApiError && e.field === 'products') void api.products(location).then(setProducts).catch(() => {});
+        if (e instanceof ApiError && e.field === 'products') void api.products(location).then(productsFor(location)).catch(() => {});
       }
     } finally {
       paying.current = false;
@@ -2689,7 +2699,7 @@ export function PayFlow({
     setAttemptKey(newAttemptKey());
     dropCoupon();
     clearSplit();
-    void api.products(location).then(setProducts).catch(() => {});
+    void api.products(location).then(productsFor(location)).catch(() => {});
     if (productsOnly && location) void api.productCategories(location).then(setProductCategories).catch(() => {});
     tokenFilled.current = true; // a token has been paid: a second sale from this page is a plain one
     // The address names the bill being left. After a payment the refresh has already dropped `token` / `visit`, so the
@@ -2968,7 +2978,7 @@ export function PayFlow({
       const expired = e instanceof ApiError ? expiredRefusal(e.body) : null;
       if (expired) {
         askExpiry(expired.productId, expired.variantId);
-        void api.products(location).then(setProducts).catch(() => {});
+        void api.products(location).then(productsFor(location)).catch(() => {});
       }
       setError(expired ? t(expired.held ? 'expiry.atSaveHeld' : 'expiry.atSave') : e instanceof Error && e.message ? e.message : t('desk.addToOrderFailed'));
     } finally {

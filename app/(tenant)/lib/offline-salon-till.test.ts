@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { carryLeftHref } from './pay-token';
+import { whileStillAt } from './branch-answer';
 import { carriedLines, carryToTill, dropCarry, takeCarry, TILL_CARRY_KEY } from './till-carry';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -442,6 +443,26 @@ describe('GRW-805 round 10 — Next customer after the form’s bill is billed a
     expect(carryLeftHref('purpose=payment&tab=products')).toBe('/appointments/new?purpose=payment&tab=products');
     expect(pay).toContain('else if (carryAsked) router.replace(carryLeftHref(window.location.search));');
     expect(client).toContain('else if (carry) router.replace(carryLeftHref(searchParams.toString()));');
+  });
+});
+
+describe('GRW-805 round 11 — a shelf asked for one branch is not put on another', () => {
+  const pay = readFileSync(resolve(__dirname, '../appointments/new/PayFlow.tsx'), 'utf8');
+  it('an answer for the branch left is dropped; one for the branch still on screen is put', () => {
+    let at: string | null = 'indiranagar';
+    const shown: string[][] = [];
+    const put = (v: string[]) => void shown.push(v);
+    const asked = whileStillAt<string[]>('indiranagar', () => at, put);
+    at = 'mg-road';
+    asked(['Hair Oil 100 ml']);
+    expect(shown).toEqual([]);
+    whileStillAt<string[]>('mg-road', () => at, put)(['Shampoo Bottle 250 ml']);
+    expect(shown).toEqual([['Shampoo Bottle 250 ml']]);
+  });
+  it('every shelf the till reads again outside its loading effects goes through it', () => {
+    expect(pay).not.toContain('.then(setProducts)');
+    expect(pay.match(/void api\.products\(location\)\.then\(productsFor\(location\)\)/g)).toHaveLength(3);
+    expect(pay).toContain('const productsFor = (at: string | null) => whileStillAt<Product[]>(at, () => locationNow.current, setProducts);');
   });
 });
 
