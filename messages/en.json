@@ -4202,9 +4202,12 @@
     "searchCount": "Search services",
     "searchNoun": "Search {noun}",
     "productsRoute": "Add {noun} to this bill",
+    "productsRouteNew": "Sell {noun} on a new bill",
     "carry": {
       "leftOff": "Not on this menu, so not on the bill: {names}.",
-      "ownPrices": "{title} is not whole here, so each of its items is at its own price."
+      "ownPrices": "{title} is not whole here, so each of its items is at its own price.",
+      "elsewhere": "The bill from the form is for {branch}, not this branch, so it is not here. Go back to the form to bill it there.",
+      "elsewhereUnnamed": "The bill from the form is for another branch, so it is not here. Go back to the form to bill it there."
     },
     "addTyped": "Add “{what}”",
     "viewDetails": "View details",

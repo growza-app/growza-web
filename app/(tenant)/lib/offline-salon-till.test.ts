@@ -254,12 +254,13 @@ describe('review round 6 of GRW-805', () => {
       { serviceId: 'colour', name: 'Colour', pkg: { id: 'o1', n: 1, title: 'Cut + Colour', priceMinor: 260_000 } },
     ]);
   });
-  it('F1 — the form hands its bill over as the link is followed, and the till takes it before the token’s own fill', () => {
+  it('F1 — the form hands its bill over as the link is followed, and the till takes it after a branch move has emptied the bill', () => {
     expect(form).toContain('onClick={carryNow}');
     expect(form).toContain('stylist: noStylist ? null : schedulableId,');
-    const take = 'const carry = takeCarry({ tenantId: session.tenantId, userId: session.userId, branch: location });';
+    const take = 'const got = takeCarry({ tenantId: session.tenantId, userId: session.userId, branch: location });';
     expect(pay.indexOf(take)).toBeGreaterThan(0);
-    expect(pay.indexOf(take)).toBeLessThan(pay.indexOf('if (tokenNow && !tokenFilled.current && lines.length === 0) setToken(tokenNow);'));
+    // Round 8 — after the effect that empties the bill for another branch, or the move to the form's branch would empty it again.
+    expect(pay.indexOf(take)).toBeGreaterThan(pay.indexOf('const branchWas = useRef(location);'));
     // F3 — under the menu's pager, so nothing above it moves when it comes in.
     expect(form.indexOf('onClick={carryNow}')).toBeGreaterThan(form.indexOf('<div className="wi-service-pager">'));
   });
@@ -309,9 +310,10 @@ describe('GRW-805 round 7 — the bill handed from the one-page form to the till
   });
 
   it('C3 — a carried service this menu does not have is said, in English and Hindi; a package that lost one goes at each one’s own price', () => {
-    expect(pay).toContain("t('carry.leftOff', { names: leftOff.services.join(', ') })");
+    expect(pay).toContain("t('carry.leftOff', { names: names.join(', ') })");
     expect(pay).toContain("t('carry.ownPrices', { title })");
     expect(pay.match(/className="pf-error pf-left-off"/g)).toHaveLength(2);
+    expect(pay.match(/\{carryNote \? \(/g)).toHaveLength(2);
     expect(pay).toContain('if (c.pkg) return [toLine(s)];');
     for (const m of [en, hi]) {
       expect(m.payFlow.carry.leftOff).toContain('{names}');
@@ -323,14 +325,14 @@ describe('GRW-805 round 7 — the bill handed from the one-page form to the till
   it('C4 — kept until the bill is sent or cleared: a reload takes it again; a dropped one is gone', () => {
     withStore(() => {
       carryToTill(bill, asha);
-      expect(takeCarry({ ...asha, branch: 'b1' })).toMatchObject(bill);
-      expect(takeCarry({ ...asha, branch: 'b1' })).toMatchObject(bill);
+      expect(takeCarry({ ...asha, branch: 'b1' })).toMatchObject({ carry: bill });
+      expect(takeCarry({ ...asha, branch: 'b1' })).toMatchObject({ carry: bill });
       dropCarry();
       expect(takeCarry({ ...asha, branch: 'b1' })).toBeNull();
     });
     // Once per open, only by the link's address, and dropped once the bill is sent (saving) or has no lines.
     expect(form).toContain('/appointments/new?purpose=payment&tab=products&carry=1');
-    expect(pay).toContain("if (carried.current !== 'no' || !carryAsked || initialTab !== 'products' || !services || !location || !session) return;");
+    expect(pay).toContain("if (carried.current !== 'no' || !carryAsked || initialTab !== 'products' || !services || !location || !session || !branch.ready) return;");
     expect(pay).toContain('if (saving !== null || lines.length === 0) {');
   });
 
@@ -342,13 +344,14 @@ describe('GRW-805 round 7 — the bill handed from the one-page form to the till
       carryToTill(bill, asha);
       expect(takeCarry({ tenantId: 't2', userId: 'asha', branch: 'b1' })).toBeNull();
       carryToTill(bill, asha);
-      expect(takeCarry({ ...asha, branch: null })).toBeNull();
+      expect(takeCarry({ ...asha, branch: null })).toEqual({ elsewhere: 'b1' });
+      expect(store.has(TILL_CARRY_KEY)).toBe(false);
       carryToTill({ ...bill, branch: null }, asha);
-      expect(takeCarry({ ...asha, branch: 'b1' })).toBeNull();
+      expect(takeCarry({ ...asha, branch: 'b1' })).toEqual({ elsewhere: null });
       carryToTill({ ...bill, branch: null }, asha);
-      expect(takeCarry({ ...asha, branch: null })).toMatchObject({ branch: null });
+      expect(takeCarry({ ...asha, branch: null })).toMatchObject({ carry: { branch: null } });
       carryToTill(bill, asha);
-      expect(takeCarry({ ...asha, branch: 'b2' })).toBeNull();
+      expect(takeCarry({ ...asha, branch: 'b2' })).toEqual({ elsewhere: 'b1' });
       carryToTill(bill, { tenantId: 't1', userId: null });
       expect(store.has(TILL_CARRY_KEY)).toBe(false);
       carryToTill(bill, asha);
@@ -368,6 +371,44 @@ describe('GRW-805 round 7 — the bill handed from the one-page form to the till
   it('W — the products search counts in the plural: “1 product”, “2 products”', () => {
     expect(en.payFlow.desk.searchProducts).toBe('Search {count, plural, one {# product} other {# products}} or scan barcode');
     expect(hi.payFlow.desk.searchProducts).toMatch(/^\{count, plural, one \{# सामान\} other \{# सामान\}\}/);
+  });
+});
+
+describe('GRW-805 round 8 — the form’s branch, and a carry with nothing for this menu', () => {
+  const read = (p: string) => readFileSync(resolve(__dirname, p), 'utf8');
+  const pay = read('../appointments/new/PayFlow.tsx');
+  const form = read('../components/NewVisitSheet.tsx');
+  const client = read('../appointments/new/NewBookingClient.tsx');
+  const en = JSON.parse(read('../../../messages/en.json'));
+  const hi = JSON.parse(read('../../../messages/hi.json'));
+
+  it('1 — the link names the form’s branch, the till opens there before it takes the bill, and another branch’s is said, not dropped silently', () => {
+    expect(form).toContain("${listBranch ? `&location=${encodeURIComponent(listBranch)}` : ''}");
+    expect(client).toContain("const carryAt = carry ? searchParams.get('location') : null;");
+    expect(client.match(/carry=\{carry\} carryAt=\{carryAt\}/g)).toHaveLength(3);
+    expect(pay).toContain('if (carryAt && branch.choice !== carryAt) branch.setBranch(carryAt);');
+    expect(pay).toContain('if (carryAtOk && location !== carryAt) return;');
+    expect(pay).toContain("setCarryNote(name ? t('carry.elsewhere', { branch: name }) : t('carry.elsewhereUnnamed'));");
+    for (const m of [en, hi]) {
+      expect(m.payFlow.carry.elsewhere).toContain('{branch}');
+      expect(m.payFlow.carry.elsewhereUnnamed).not.toContain('{');
+    }
+    expect(hi.payFlow.carry.elsewhere).not.toMatch(/till/i);
+  });
+
+  it('QA — a session with no person (the dev session): the bill cannot go, so the link says products go on a new bill', () => {
+    expect(form).toContain('const canCarry = Boolean(session?.tenantId && session?.userId);');
+    const route = form.slice(form.indexOf('{canCarry ? ('), form.indexOf("tPay('productsRouteNew'"));
+    expect(route).toContain('onClick={carryNow}');
+    expect(route.split(') : (')[1]).not.toContain('carry=1');
+    expect(en.payFlow.productsRouteNew).toBe('Sell {noun} on a new bill');
+    expect(hi.payFlow.productsRouteNew).toBe('नए बिल पर {noun} बेचें');
+  });
+
+  it('2 — nothing on the carry is on this menu: said, and forgotten, so the next open does not take it again', () => {
+    expect(pay).toContain('if (carry.lines.length > 0 && taken.length === 0) dropCarry();');
+    // The words are set before it is forgotten.
+    expect(pay.indexOf("setCarryNote([t('carry.leftOff'")).toBeLessThan(pay.indexOf('if (carry.lines.length > 0 && taken.length === 0) dropCarry();'));
   });
 });
 

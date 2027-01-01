@@ -129,6 +129,8 @@ export function NewBookingClient({
   const initialTab = searchParams.get('tab') === 'products' ? 'products' : undefined;
   // GRW-805 round 7 (C4) — the one-page form's bill goes with this address (`till-carry.ts`).
   const carry = searchParams.get('carry') === '1';
+  // Round 8 — and the form's branch, which the till opens at for it.
+  const carryAt = carry ? searchParams.get('location') : null;
   const another = () => {
     setRun((n) => n + 1);
     // `tokenGone` too: the refresh after a payment has already dropped `token`, but the address still names it.
@@ -139,7 +141,7 @@ export function NewBookingClient({
   // Jira GRW-572 — New booking waits the same one frame, so a desk never sees the column before the panels.
   if (!quick && purpose !== 'payment' && layout === 'unknown') return <div className="walk-in-page" aria-busy="true" />;
   if (settlingBooking || (quick && layout === 'phone')) {
-    return <PayFlow key={billKey} token={token} tokenGone={tokenGone} visit={visit} visitGone={visitGone} providerId={providerId} timezone={timezone} backTo={backTo} wide={wide && layout === 'desk'} initialTab={initialTab} carry={carry} />;
+    return <PayFlow key={billKey} token={token} tokenGone={tokenGone} visit={visit} visitGone={visitGone} providerId={providerId} timezone={timezone} backTo={backTo} wide={wide && layout === 'desk'} initialTab={initialTab} carry={carry} carryAt={carryAt} />;
   }
   /*
    * Jira GRW-805 (round 4, Q1) — the one-page form has no products: its "Add products to this bill" opens this till, with the menu on the
@@ -147,10 +149,10 @@ export function NewBookingClient({
    * products there, as the Sell product screen is a till at that width too.
    */
   if (quick && layout === 'desk' && !wide && initialTab === 'products') {
-    return <PayFlow key={billKey} token={token} tokenGone={tokenGone} providerId={providerId} timezone={timezone} backTo={backTo} initialTab={initialTab} carry={carry} />;
+    return <PayFlow key={billKey} token={token} tokenGone={tokenGone} providerId={providerId} timezone={timezone} backTo={backTo} initialTab={initialTab} carry={carry} carryAt={carryAt} />;
   }
   if (quick && layout === 'desk' && wide) {
-    return <PayFlow key={billKey} token={token} tokenGone={tokenGone} providerId={providerId} timezone={timezone} backTo={backTo} initialTab={initialTab} carry={carry} wide />;
+    return <PayFlow key={billKey} token={token} tokenGone={tokenGone} providerId={providerId} timezone={timezone} backTo={backTo} initialTab={initialTab} carry={carry} carryAt={carryAt} wide />;
   }
   return (
     <NewVisitSheet

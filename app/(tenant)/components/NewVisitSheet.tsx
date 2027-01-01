@@ -2283,6 +2283,8 @@ export function NewVisitSheet({
    * earlier version of it is. The till would bill the same services again under its own key, so the link to it is not offered.
    */
   const mayBeSaved = savedVisit !== null || payLost.current !== null || sentBefore.current !== null;
+  // Round 8 — who may take the bill the link hands over (`carryToTill` writes nothing without both).
+  const canCarry = Boolean(session?.tenantId && session?.userId);
   const headSub =
     stage.step === 'client' || (pageForm && (stage.step === 'saving' || stage.step === 'error'))
       ? nv.whoIsThis(clientNoun.toLowerCase())
@@ -2551,13 +2553,23 @@ export function NewVisitSheet({
               Round 4 (Q1), round 6 (F1, F3) — products go on the bill in the till, and what is on this bill goes with it (`till-carry.ts`):
               its services at their amounts, its packages, who did it and who is paying. Under the menu, so it moves nothing above it when it
               comes in; not there while a save is on its way, or once anything this form sent may be saved (round 7, C1), so the till's bill
-              is the only one.
+              is the only one. Round 8 — at this form's branch (`location=`), which the till opens at: a branch picked here is not the header's.
             */}
             {forPayment && onPage && sellsProducts && !linesLocked && !busy && !mayBeSaved ? (
               <p className="wi-products-route">
-                <Link href={`/appointments/new?purpose=payment&tab=products&carry=1${token ? `&token=${encodeURIComponent(token.id)}${token.locationId ? `&location=${encodeURIComponent(token.locationId)}` : ''}` : ''}`} onClick={carryNow}>
-                  {tPay('productsRoute', { noun: nounInSentence(pickNoun(locale, productsLabel, tNounsAll('products'))) })}
-                </Link>
+                {/*
+                  Round 8 — the bill goes only for a known tenant and person (S1). Where that is not known (the dev session has no member),
+                  it does not go, and the words say so: products on a new bill, not on this one.
+                */}
+                {canCarry ? (
+                  <Link href={`/appointments/new?purpose=payment&tab=products&carry=1${token ? `&token=${encodeURIComponent(token.id)}` : ''}${listBranch ? `&location=${encodeURIComponent(listBranch)}` : ''}`} onClick={carryNow}>
+                    {tPay('productsRoute', { noun: nounInSentence(pickNoun(locale, productsLabel, tNounsAll('products'))) })}
+                  </Link>
+                ) : (
+                  <Link href={`/appointments/new?purpose=payment&tab=products${token ? `&token=${encodeURIComponent(token.id)}${token.locationId ? `&location=${encodeURIComponent(token.locationId)}` : ''}` : ''}`}>
+                    {tPay('productsRouteNew', { noun: nounInSentence(pickNoun(locale, productsLabel, tNounsAll('products'))) })}
+                  </Link>
+                )}
               </p>
             ) : null}
 

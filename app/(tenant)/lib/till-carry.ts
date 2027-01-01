@@ -95,16 +95,20 @@ export function carryToTill(carry: Omit<TillCarry, 'at' | 'tenantId' | 'userId'>
   }
 }
 
+/** What the till finds: the carry; or this person's, made at another branch (`elsewhere`, said and forgotten); or nothing. */
+export type TakenCarry = { carry: TillCarry } | { elsewhere: string | null } | null;
+
 /**
  * The carry, for this open of the till. It stays (and its ten minutes start again) until `dropCarry`, so a reload finds it again.
- * Null — and forgotten — when it is malformed, stale, or not this tenant's, this person's and this branch's.
+ * Forgotten when it is malformed, stale, or not this tenant's and this person's — null, and nothing said of someone else's. This
+ * person's own at another branch (null only matches null) is forgotten too, and its branch returned for the till to say so (round 8).
  */
-export function takeCarry(owner: CarryOwner): TillCarry | null {
+export function takeCarry(owner: CarryOwner): TakenCarry {
   try {
     const raw = window.sessionStorage.getItem(KEY);
     if (raw === null) return null;
     const c = JSON.parse(raw) as TillCarry;
-    const ours =
+    const theirs =
       !!c &&
       Array.isArray(c.lines) &&
       typeof c.at === 'number' &&
@@ -112,14 +116,17 @@ export function takeCarry(owner: CarryOwner): TillCarry | null {
       !!owner.tenantId &&
       !!owner.userId &&
       c.tenantId === owner.tenantId &&
-      c.userId === owner.userId &&
-      (c.branch ?? null) === (owner.branch ?? null);
-    if (!ours) {
+      c.userId === owner.userId;
+    if (!theirs) {
       window.sessionStorage.removeItem(KEY);
       return null;
     }
+    if ((c.branch ?? null) !== (owner.branch ?? null)) {
+      window.sessionStorage.removeItem(KEY);
+      return { elsewhere: c.branch ?? null };
+    }
     window.sessionStorage.setItem(KEY, JSON.stringify({ ...c, at: Date.now() }));
-    return c;
+    return { carry: c };
   } catch {
     dropCarry();
     return null;
