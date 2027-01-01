@@ -12,6 +12,7 @@ import { useDialog } from '../../shared/a11y/useDialog';
 import { payVisitHref } from '../lib/pay-token';
 import { useMayUse } from './SessionProvider';
 import { nameOrNumber } from '../lib/name-or-number';
+import { OfflineMoneyLines } from './OfflineMoneyLines';
 
 /**
  * A `tel:` number — `+` and digits, nothing else: `tel:` chokes on spaces and punctuation.
@@ -211,6 +212,8 @@ export function BookingSheet({
             ) : null}
             {/* Round 4 (Q3 — FR-5) — saved over another visit on the same chair. */}
             {appointment.overlapsAnother ? <div className="sheet-sub bk-card-also bk-overlaps">{tsh('overlapsAnother')}</div> : null}
+            {/* Jira GRW-806 (review F2, F5) — paid for ahead; reopened by a payment taken offline. */}
+            <OfflineMoneyLines legs={[appointment]} timezone={timezone} className="sheet-sub" />
           </div>
           <span className="ref">{bookingRef(appointment.id)}</span>
           {inline && (

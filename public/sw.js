@@ -132,7 +132,8 @@ async function shell() {
 
 /** Where a till is, and where the app's icon opens. */
 // Jira GRW-805 — a salon's Record payment is a till too (`shell-state.ts`).
-const OPENS_TILL = ['/', '/pos', '/orders/new', '/products/sell', '/appointments/new'];
+// Jira GRW-806 — and today's bookings, as a till: their payment is taken with no internet.
+const OPENS_TILL = ['/', '/pos', '/orders/new', '/products/sell', '/appointments/new', '/appointments'];
 /** The platform's own pages, and what the API answers itself, are no till's. */
 const notOurs = (pathname) => /^\/(?:admin|api|uploads|d)(?:\/|$)/.test(pathname);
 
@@ -481,7 +482,10 @@ async function sendAllowed() {
       }
       let answer;
       try {
-        answer = await ours('/api/v1/counter-sales', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(toSend(kept)) });
+        // Jira GRW-806 — a booking's payment goes to its checkout, as the page sends it (`offline-sender.ts`).
+        const booking = typeof kept.body?.bookingId === 'string' ? kept.body.bookingId : null;
+        const to = booking ? `/api/v1/appointments/${encodeURIComponent(booking)}/checkout` : '/api/v1/counter-sales';
+        answer = await ours(to, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(toSend(kept)) });
       } catch (e) {
         if (e?.name !== 'AbortError') throw e;
         left += 1; // no answer to this one in time: the others go on

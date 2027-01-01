@@ -874,6 +874,13 @@
     height: 1.75rem;
     min-width: 1.75rem;
     min-height: 1.75rem;
+    position: relative;
+  }
+  /* QA Q6 (Jira GRW-806) — drawn small in the wide till's bill head, but a 44px target: 28px and 8px around it. */
+  .pos-bill-client .pf-who-clear::before {
+    content: '';
+    position: absolute;
+    inset: -0.5rem;
   }
 
   .pf-wide:has(.prd-cat-li) .pf-wide-right .pf-wide-bill-head {

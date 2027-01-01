@@ -3,6 +3,43 @@ import type { AddonGroup, Product, ProductCategory } from './api-types';
 
 /** Jira GRW-799 — the tills, as the API says them. */
 
+/**
+ * Jira GRW-806 (FR-2) — one leg of today's bookings of a branch, as the till keeps it: time, the guest's name, the service and its price, the
+ * stylist, the state. Never a phone number, a note or a form's answer.
+ */
+export interface TillBookingLeg {
+  id: string;
+  bookingGroupId: string | null;
+  startAt: string;
+  endAt: string;
+  status: 'confirmed' | 'completed' | 'cancelled' | 'no_show';
+  customerId: string | null;
+  customerName: string | null;
+  serviceId: string | null;
+  serviceName: string;
+  priceMinor: string | null;
+  offerId: string | null;
+  offerTitle: string | null;
+  comboPriceMinor: string | null;
+  providerId: string | null;
+  providerName: string | null;
+  locationId: string;
+  /** Jira GRW-806 (review F2) — paid for ahead on an earlier visit (a leg moved to a later day while its money was taken offline): ₹0 here. */
+  prepaidMinor?: string | null;
+  prepaidAt?: string | null;
+}
+/** `GET /api/v1/till-pack/bookings`. `shown: false`: this login does not take a booking's payment; the till keeps none. */
+export interface TillBookings {
+  day: string | null;
+  endsAt: string | null;
+  /** Review R2 — the branch's zone: "today" for a booking's payment is its day there. Absent from a server before it. */
+  zone?: string;
+  at: string;
+  of?: { user: string | null; tenant: string; branch: string; role?: string | null; rights?: string };
+  shown: boolean;
+  bookings: TillBookingLeg[];
+}
+
 /** Jira GRW-800 — `GET /api/v1/till-pack`: one branch's shelf for a till with no internet, or what changed on it. `check`: the `v` of all its rows, XORed. */
 export interface TillPack {
   /** Its first 13 digits: the server's time in ms. */

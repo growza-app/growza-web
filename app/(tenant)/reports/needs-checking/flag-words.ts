@@ -4,7 +4,9 @@ import type { FlagToCheck } from '../../lib/api-types';
 export interface FlagWords {
   key: 'item_removed' | 'item_removed_other' | 'item_size_removed' | 'item_no_size' | 'item_off_sale' | 'item_other_branch' | 'item_addon' | 'items_changed' | 'tax_in_price' | 'offer_unknown' | 'offer_moved' | 'price_differs' | 'tax_differs' | 'offer_ended' | 'offer_ended_none' | 'coupon_over_limit' | 'large_amount' | 'large_amount_confirmed' | 'branch_closed' | 'free_bill' | 'late' | 'late_counted' | 'clock_wrong' | 'clock_before_till' | 'customer_missing' | 'short_stock' | 'expired_sold' | 'expired_held' | 'expired_or_held' | 'till_lost' | 'tax_shown_unregistered' | 'total_differs_less' | 'total_differs_more' | 'month_closed' | 'month_closed_saved' | 'month_closed_year' | 'month_closed_year_numbered' | 'month_closed_held' | 'month_closed_kept' | 'month_closed_kept_numbered' | 'month_closed_today' | 'month_closed_today_numbered' | 'clock_before_seen' | 'seller_unproven' | 'seller_unproven_named' | 'seller_changed' | 'seller_changed_named' | 'seller_not_on_team' | 'seller_cannot_bill' | 'seller_other_branch' | 'right_free_bill' | 'right_sell_expired' | 'right_both' | 'hand_counted' | 'unknown_product' | 'unknown_product_known' | 'unknown_product_odd_note' | 'late_counted_none' | 'late_count_unclear' | 'expired_on_arrival' | 'time_unproven'
     // Jira GRW-805 — a salon's visit kept offline.
-    | 'item_service_removed' | 'item_service_deleted' | 'package_ended' | 'staff_off' | 'staff_other_branch' | 'staff_not_here' | 'staff_unknown' | 'closed_day' | 'booking_same_time' | 'unknown';
+    | 'item_service_removed' | 'item_service_deleted' | 'package_ended' | 'staff_off' | 'staff_other_branch' | 'staff_not_here' | 'staff_unknown' | 'closed_day' | 'booking_same_time'
+    // Jira GRW-806 — a booking paid offline, and what had become of it by the time the payment came.
+    | 'booking_moved' | 'booking_moved_later' | 'booking_moved_later_nameless' | 'booking_moved_later_part' | 'booking_moved_later_part_nameless' | 'booking_moved_time' | 'booking_moved_stylist' | 'booking_was_cancelled' | 'booking_was_cancelled_guest' | 'booking_was_no_show' | 'booking_was_closed_known' | 'booking_was_cancelled_unproven' | 'booking_was_reclaimed' | 'cancel_apart' | 'booking_prepaid_cancelled' | 'prepaid_short' | 'prepaid_over' | 'booking_credited' | 'paid_twice' | 'paid_twice_nameless' | 'paid_twice_elsewhere' | 'paid_twice_elsewhere_nameless' | 'booking_removed' | 'unknown';
   values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
@@ -12,6 +14,8 @@ export interface FlagWords {
   count?: { name: string };
   /** Review round 2 (N2) — more said of the same flag, each a sentence of its own, with the same values. */
   also?: FlagWords['key'][];
+  /** Jira GRW-806 round 9 — each payment line credited to someone it was never booked with: one `booking_credited` sentence each. */
+  credited?: Array<{ creditedTo: string; creditedFrom: string }>;
 }
 
 const list = (v: unknown): Array<Record<string, unknown>> => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null) : []);
@@ -19,13 +23,25 @@ const list = (v: unknown): Array<Record<string, unknown>> => (Array.isArray(v) ?
 const ITEM: Record<string, FlagWords['key']> = { size_removed: 'item_size_removed', no_size: 'item_no_size', off_sale: 'item_off_sale', other_branch: 'item_other_branch', addon: 'item_addon', service_removed: 'item_service_removed', service_deleted: 'item_service_deleted' };
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say: {
+type Say = {
   money: (minor: number) => string;
   when: (iso: string) => string;
   /** Jira GRW-802 — "March 2026" from "2026-03", and "1 Apr 2026" from "2026-04-01". Absent: as the flag has them. */
   month?: (yearMonth: string) => string;
   day?: (isoDate: string) => string;
-}): FlagWords {
+};
+
+export function flagWords(flag: Pick<FlagToCheck, 'code' | 'detail'>, say: Say): FlagWords {
+  const words = wordsOf(flag, say);
+  // Jira GRW-806 round 9 (security) — any flag whose money was credited to someone the booking was never with: who, and who it was with.
+  // Staff names only.
+  // Staff names only. One sentence per line credited, each pair as it was (the same pair twice is said once).
+  const pairs = list(flag.detail.credited).map((c) => ({ creditedTo: text(c.toStylist) || '—', creditedFrom: text(c.fromStylist) || '—' }));
+  const credited = pairs.filter((p, i) => pairs.findIndex((q) => q.creditedTo === p.creditedTo && q.creditedFrom === p.creditedFrom) === i);
+  return credited.length === 0 ? words : { ...words, credited };
+}
+
+function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say: Say): FlagWords {
   const money = (v: unknown) => say.money(Number(v) || 0);
   const names = list(d.items).map((i) => text(i.name)).filter(Boolean);
   const pieces = (of: 'qty' | 'held') => list(d.items).reduce((n, i) => n + (Number(i[of]) || 0), 0);
@@ -154,6 +170,73 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
     // FR-7 — the guest had a booking at that time: it may be this visit.
     case 'booking_same_time':
       return { key: code, names: [], values: { at: text(d.startAt) ? say.when(text(d.startAt)) : '' } };
+    // Jira GRW-806 (FR-7) — moved to another time or stylist meanwhile: paid on the booking as it is now.
+    case 'booking_moved': {
+      // Review R1, G1 — moved to a later day: that booking (or that part of the visit) was not paid and stays booked; the owner checks it. The
+      // guest's name is not in the flag (DPDP): the screen reads it live (`wordsOf`), so these say it without a name until then.
+      if (d.later === true) {
+        const to = text(d.toStartAt) ? say.when(text(d.toStartAt)) : '';
+        const service = list(d.legs).map((l) => text(l.service)).filter(Boolean).join(', ');
+        // Review F2 — that later booking was cancelled (or missed) since: what was paid for it here is the owner's to refund or keep.
+        const gone = list(d.cancelled);
+        const prepaid = gone.length > 0
+          ? {
+              also: ['booking_prepaid_cancelled' as const],
+              paid: money(gone.reduce((n, c) => n + (Number(c.prepaidMinor) || 0), 0)),
+              gone: gone.map((c) => text(c.service)).filter(Boolean).join(', '),
+              goneAs: gone.every((c) => c.status === 'no_show') ? 'no_show' : 'cancelled',
+            }
+          : null;
+        // Review P1 — paid for less here than it was booked at: the rest is taken on its day. Said, as the owner may want to know why.
+        const short = list(d.legs).filter((l) => l.short === true);
+        const shortValues: Record<string, string> = short.length > 0
+          ? {
+              shortService: short.map((l) => text(l.service)).filter(Boolean).join(', '),
+              shortPaid: money(short.reduce((n, l) => n + (Number(l.paidMinor) || 0), 0)),
+              shortLeft: money(short.reduce((n, l) => n + Math.max(0, (Number(l.bookedMinor) || 0) - (Number(l.paidMinor) || 0)), 0)),
+            }
+          : {};
+        // Review E4 — paid for more here than it costs (paid over its price, or its service made cheaper since): the rest is the owner's call.
+        const over = [...list(d.legs).filter((l) => Number(l.overMinor) > 0), ...list(d.over)];
+        const overValues: Record<string, string> = over.length > 0
+          ? { overService: [...new Set(over.map((l) => text(l.service)).filter(Boolean))].join(', '), overPaid: money(over.reduce((n, l) => n + (Number(l.overMinor) || 0), 0)) }
+          : {};
+        const values = { to, ...(d.part === true ? { service } : {}), ...(prepaid ? { paid: prepaid.paid, gone: prepaid.gone, goneAs: prepaid.goneAs } : {}), ...shortValues, ...overValues };
+        const alsoKeys: FlagWords['key'][] = [...(prepaid ? prepaid.also : []), ...(short.length > 0 ? (['prepaid_short'] as const) : []), ...(over.length > 0 ? (['prepaid_over'] as const) : [])];
+        const also = alsoKeys.length > 0 ? { also: alsoKeys } : {};
+        return d.part === true ? { key: 'booking_moved_later_part_nameless', names: [], values, ...also } : { key: 'booking_moved_later_nameless', names: [], values, ...also };
+      }
+      const time = text(d.fromStartAt) !== text(d.toStartAt);
+      const who = d.fromStylist !== undefined || d.toStylist !== undefined;
+      const values = { from: text(d.fromStartAt) ? say.when(text(d.fromStartAt)) : '', to: text(d.toStartAt) ? say.when(text(d.toStartAt)) : '', fromStylist: text(d.fromStylist), toStylist: text(d.toStylist) };
+      return { key: time && who ? 'booking_moved' : who ? 'booking_moved_stylist' : 'booking_moved_time', names: [], values };
+    }
+    // Cancelled or a no-show meanwhile: done and paid now. Who closed it, and when; the bill says who took the money.
+    case 'booking_was_cancelled': {
+      const at = text(d.at) ? say.when(text(d.at)) : '';
+      // Security S2 — closed before this till last read the list, so it was not reopened: the money is a new walk-in visit.
+      if (d.known === true) return { key: 'booking_was_closed_known', names: [], values: { at, by: text(d.by) || '—' } };
+      // Review F1 — its chair was given to a walk-in (a no-show): never taken back from that walk-in; the money is a new walk-in visit.
+      if (d.reclaimed === true) return { key: 'booking_was_reclaimed', names: [], values: { at, by: text(d.by) || '—' } };
+      // Review K1 — the phone never loaded the day's list before the cancel: nothing shows it held the booking open.
+      if (d.unproven === true) return { key: 'booking_was_cancelled_unproven', names: [], values: { at, by: text(d.by) } };
+      // Security N1b — the cancel and the payment close together (under two minutes): said in its own line.
+      const apart = typeof d.secondsApart === 'number' && d.secondsApart >= 0 && d.secondsApart < 120 ? { also: ['cancel_apart' as const] } : {};
+      const values = { at, by: text(d.by), ...(apart.also ? { n: d.secondsApart as number } : {}) };
+      if (d.status === 'no_show') return { key: 'booking_was_no_show', names: [], values, ...apart };
+      return { key: d.byGuest === true ? 'booking_was_cancelled_guest' : 'booking_was_cancelled', names: [], values, ...apart };
+    }
+    // AC-4 — paid already on another device: this payment is not on the booking. Both, for the owner to give back or keep.
+    case 'paid_twice': {
+      const first = (typeof d.first === 'object' && d.first !== null ? d.first : {}) as Record<string, unknown>;
+      const again = list(d.again)[0] ?? {};
+      // Security F1 — paid first at another branch: that bill is that branch's, so only this payment is said; never a ₹0 first payment.
+      if (d.firstElsewhere === true) return { key: 'paid_twice_elsewhere', names: [], values: { again: money(again.totalMinor), againWay: text(again.paymentMode), n: list(d.again).length } };
+      return { key: code, names: [], values: { first: money(first.totalMinor), firstWay: text(first.paymentMode), again: money(again.totalMinor), againWay: text(again.paymentMode), n: list(d.again).length } };
+    }
+    // The booking was gone: the payment is a walk-in visit with the same services.
+    case 'booking_removed':
+      return { key: code, names: [], values: { at: text(d.startAt) ? say.when(text(d.startAt)) : '' } };
     default:
       // A newer server knows a flag this screen does not: the bill is still shown, and still looked at.
       return { key: 'unknown', names: [] };
@@ -161,7 +244,24 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
 }
 
 /** Why a bill was not saved, by the server's word for it. */
-export function notSavedWords(reason: string): 'sums' | 'item' | 'unreadable' | 'other' {
+export function notSavedWords(reason: string): 'sums' | 'item' | 'unreadable' | 'prepaid' | 'other' {
   if (reason === 'total' || reason === 'lines' || reason === 'paid') return 'sums';
-  return reason === 'item' || reason === 'unreadable' ? reason : 'other';
+  return reason === 'item' || reason === 'unreadable' || reason === 'prepaid' ? reason : 'other';
+}
+
+/**
+ * Jira GRW-806 (review, round 9) — one item of the list: a bill, at one branch. A visit paid twice at two branches is two items (F1-r), so
+ * the bill's id alone does not name one.
+ */
+export const billKeyOf = (b: { saleId: string; locationId: string }): string => `${b.saleId}|${b.locationId}`;
+
+/** The next page added to what is shown: an item already shown (the list moved meanwhile) is not shown twice. */
+export function withPage<T extends { saleId: string; locationId: string }>(now: readonly T[], page: readonly T[]): T[] {
+  const shown = new Set(now.map(billKeyOf));
+  return [...now, ...page.filter((b) => !shown.has(billKeyOf(b)))];
+}
+
+/** A flag marked: that flag alone, on whichever item holds it; another branch's item of the same bill stays as it is. */
+export function withMarked<T extends { flags: Array<{ id: string; checkedAt: string | null; checkedBy: string | null }> }>(bills: readonly T[], flagId: string, by: { checkedAt: string | null; checkedBy: string | null }): T[] {
+  return bills.map((b) => (b.flags.some((f) => f.id === flagId) ? { ...b, flags: b.flags.map((f) => (f.id === flagId ? { ...f, checkedAt: by.checkedAt, checkedBy: by.checkedBy } : f)) } : b));
 }

@@ -224,8 +224,10 @@
   color: var(--muted);
 }
 
+/* QA Q2b (Jira GRW-806) — the till's switch too: at a desk the till is drawn for a booking's bill or products only, with no Simple walk-in to go to. */
 @media (min-width: 861px) {
-  .sheet-head .pf-modes {
+  .sheet-head .pf-modes,
+  .pf-head .pf-modes {
     display: none;
   }
 }
@@ -1896,8 +1898,9 @@
 .pf-who-clear {
   grid-column: 3;
   grid-row: 1 / span 2;
-  width: 2.5rem;
-  height: 2.5rem;
+  /* QA Q6 (Jira GRW-806) — 44px, as every target: it was 40. */
+  width: 2.75rem;
+  height: 2.75rem;
   border: none;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.18);
@@ -1967,6 +1970,30 @@
   font-weight: 600;
   /* A long word breaks in its own column, never under the amount. */
   overflow-wrap: anywhere;
+}
+
+/* Jira GRW-806 (review F2) — a booked service paid for ahead: ₹0 here, and the line under its name says when and what was paid. */
+.pf-bill-prepaid {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--blue);
+}
+.pf-bill-prepaid svg {
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-top: 0.125rem;
+}
+
+/* QA-A (Jira GRW-806) — "Haircut ₹300 added to the booking.": news, not an error. */
+.pf-added {
+  margin: var(--sp-2) 0 0;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text);
 }
 
 /* QA, 2026-12-29 — "₹100 × 3" under the name: what one piece costs, and how many. */

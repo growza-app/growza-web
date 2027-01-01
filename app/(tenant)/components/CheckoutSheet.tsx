@@ -282,6 +282,8 @@ export function CheckoutSheet({
   const [editingRow, setEditingRow] = useState<string | null>(null);
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('cash');
   const [busy, setBusy] = useState(false);
+  /** Jira GRW-806 (FR-1) — the key of the payment as it was last sent. */
+  const sentAs = useRef<{ body: string; key: string } | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   useDialog(dialogRef, { onClose: busy ? undefined : onClose });
   const [error, setError] = useState<string | null>(null);
@@ -353,7 +355,12 @@ export function CheckoutSheet({
     setBusy(true);
     setError(null);
     try {
-      const request = buildCheckoutRequest({ originalId: appointment.id, lines, addedServices, addedCombos, paymentMode });
+      const built = buildCheckoutRequest({ originalId: appointment.id, lines, addedServices, addedCombos, paymentMode });
+      // Jira GRW-806 (FR-1) — the same payment sent again (its answer lost) goes under the same key, and is answered as taken, once. A
+      // payment changed since is another one, under a key of its own.
+      const said = JSON.stringify(built);
+      if (sentAs.current?.body !== said) sentAs.current = { body: said, key: crypto.randomUUID() };
+      const request = { ...built, idempotencyKey: sentAs.current.key };
       await guard((confirmed) => api.checkout(appointment.id, confirmed ? { ...request, confirmLargeAmount: true } : request));
       router.refresh();
       (onSaved ?? onClose)();

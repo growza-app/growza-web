@@ -7,7 +7,7 @@ import { madeDeviceKey, watch } from '../lib/offline-bills';
 import { whenNoBill } from '../lib/open-bill';
 import { PRODUCTS_CHANGED_EVENT } from '../lib/products-changed';
 import { sendOwedSignOut, signOutOwed } from '../lib/sign-out-owed';
-import { askedTills, copyIsDue, endCopy, forgetCopy, hasCopy, isStale, keptOpenHeld, markStale, onTillOpened, openTills, renewCopy, type TillLogin } from '../lib/till-copy';
+import { askedTills, bookingsDue, copyIsDue, endCopy, forgetCopy, hasCopy, isStale, keptOpenHeld, markStale, onTillOpened, openTills, renewBookings, renewCopy, sweepBookings, type TillLogin } from '../lib/till-copy';
 import { tillLetter } from '../lib/till-report';
 import { useMayBill, useSession } from './SessionProvider';
 
@@ -28,6 +28,7 @@ export function KeepTillCopy({ login }: { login?: Omit<TillLogin, 'session'> }) 
   const may = mayBill && Boolean(session?.tenantId && session.userId && session.phone);
   const said = login && session ? JSON.stringify({ ...login, session } satisfies TillLogin) : null;
   const branches = (session?.branches ?? []).map((b) => b.id).join(' ');
+  const sellsServices = session?.areas?.services ?? true;
 
   const ended = useRef(false);
   useEffect(() => {
@@ -74,6 +75,8 @@ export function KeepTillCopy({ login }: { login?: Omit<TillLogin, 'session'> }) 
       looking = true;
       try {
         keepShell();
+        // Security S6 — a day's list that is over, or of a branch this login no longer has, goes as the till starts.
+        await sweepBookings();
         const stale = isStale();
         for (const b of tills) {
           const now = asked.delete(b) || stale;
@@ -82,6 +85,8 @@ export function KeepTillCopy({ login }: { login?: Omit<TillLogin, 'session'> }) 
           stopped = (await renewCopy(b, page)) === 'notOurs';
           if (stopped) return;
         }
+        // Jira GRW-806 (FR-2) — and a salon's bookings of today, every 5 minutes: their payment is taken with no internet too.
+        if (sellsServices) for (const b of tills) if (!gone && bookingsDue(b)) await renewBookings(b);
       } catch {
         // Storage is blocked: the till works as it did, online.
       } finally {
@@ -118,7 +123,7 @@ export function KeepTillCopy({ login }: { login?: Omit<TillLogin, 'session'> }) 
       navigator.serviceWorker?.removeEventListener('controllerchange', worker);
       window.removeEventListener(PRODUCTS_CHANGED_EVENT, changed);
     };
-  }, [login, may, said, branches, session?.userId]);
+  }, [login, may, said, branches, session?.userId, sellsServices]);
 
   return null;
 }

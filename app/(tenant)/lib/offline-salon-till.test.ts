@@ -114,9 +114,13 @@ describe('the till with no internet opens at Record payment', () => {
     expect(tillFor(session('stylist'), '/appointments/new')).not.toBe('/appointments/new');
     expect(tillFor(session('receptionist'), '/')).toBe('/pos');
   });
+  it('Jira GRW-806 — and today’s bookings, for whoever takes a visit’s money', () => {
+    expect(tillFor(session('receptionist'), '/appointments')).toBe('/appointments');
+    expect(tillFor(session('stylist'), '/appointments')).not.toBe('/appointments');
+  });
   it('and the service worker serves the till there', () => {
     const sw = readFileSync(resolve(__dirname, '../../../public/sw.js'), 'utf8');
-    expect(sw).toContain("const OPENS_TILL = ['/', '/pos', '/orders/new', '/products/sell', '/appointments/new'];");
+    expect(sw).toContain("const OPENS_TILL = ['/', '/pos', '/orders/new', '/products/sell', '/appointments/new', '/appointments'];");
   });
 });
 
@@ -162,11 +166,11 @@ describe('review of GRW-805 — PayFlow', () => {
     expect(src).toMatch(/\.services\(location \?\? undefined\)\s*\.then\(\(rows\) => \{\s*servicesArrived = true;/);
     expect(src).toMatch(/\.providers\(\{ location \}\)\s*\.then\(\(rows\) => \{\s*if \(gone\) return;\s*staffArrived = true;/);
     expect(src).toContain('if (!servicesArrived) {');
-    expect(src).toContain('if (!walkInTill || gone || staffArrived) return;');
+    expect(src).toContain('if (!copyTill || gone || staffArrived) return;');
   });
   it('round 2 R2 — services that arrived never stop the copy’s staff standing in for staff that did not', () => {
     // The staff's own failure reads the copy for its staff alone, whatever the services and products requests did.
-    expect(src).toMatch(/\.providers\(\{ location \}\)[\s\S]*?\.catch\(async \(e: unknown\) => \{[\s\S]*?walkInTill && neverArrived\(e\) && location \? await copyForTill\(location\) : null;\s*if \(copy\) return staffFromCopy\(copy\);/);
+    expect(src).toMatch(/\.providers\(\{ location \}\)[\s\S]*?\.catch\(async \(e: unknown\) => \{[\s\S]*?copyTill && neverArrived\(e\) && location \? await copyForTill\(location\) : null;\s*if \(copy\) return staffFromCopy\(copy\);/);
     // The staff part is its own, and the services part uses it.
     expect(src).toContain('const staffFromCopy = (copy');
     expect(src.match(/staffFromCopy\(copy\)/g)).toHaveLength(2);

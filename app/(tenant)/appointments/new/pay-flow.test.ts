@@ -304,7 +304,7 @@ describe('Record payment in three taps', () => {
     // A ☰ that opened a different form, with no way back, is two labelled halves in the same corner on both.
     expect(flow).not.toMatch(/IconMenu|pf-full/);
     expect(modeSwitch).toMatch(/now === 'simple' \? 'page' : undefined/);
-    expect(flow).toMatch(/<FormModeSwitch now="simple" simpleHref=\{simpleForm\} advancedHref=\{fullForm\} \/>\s*<\/header>/);
+    expect(flow).toMatch(/<FormModeSwitch now="simple" simpleHref=\{simpleForm\} advancedHref=\{fullForm\} \/>\}?\s*<\/header>/);
     // Beside the title, not on the step dots' line, where it read as a step in the sale.
     expect(css).toMatch(/\.pf-head \{[\s\S]{0,200}grid-template-columns: 2\.75rem minmax\(0, 1fr\) auto;/);
     expect(css).toMatch(/\.pf-title \{[\s\S]{0,600}text-align: left;/);
@@ -313,7 +313,7 @@ describe('Record payment in three taps', () => {
     expect(flow).toMatch(/const payToken = token \?/);
     expect(visitSheet).toMatch(/const payTokenQuery = token \?/);
     // At a desk the full form IS Record payment, so there is nothing to switch to.
-    expect(css).toMatch(/@media \(min-width: 861px\) \{\s*\.sheet-head \.pf-modes \{\s*display: none;/);
+    expect(css).toMatch(/@media \(min-width: 861px\) \{\s*\.sheet-head \.pf-modes,?[^{]*\{\s*display: none;/);
     for (const m of [enMessages, hiMessages]) {
       const w = m.payFlow as unknown as Record<string, string>;
       expect(w.simple).toBeTruthy();
@@ -690,8 +690,8 @@ describe('a bill paid two ways', () => {
   });
   it('goes to the API as `payments`, the legs\' one word being the larger way, and the done screen says both', () => {
     expect(flow).toMatch(/const howPaid = ways\.length > 1 \? \{ paymentMode: mainMode, payments: ways \} : \{ paymentMode: mode \};/);
-    // Both writes — a walk-in's sale and a booking's checkout — take the same list.
-    expect((flow.match(/\.\.\.howPaid,/g) ?? []).length).toBe(2);
+    // Both writes — a walk-in's sale and a booking's checkout — take the same list; Jira GRW-806, so does a booking kept on the phone.
+    expect((flow.match(/\.\.\.howPaid,/g) ?? []).length).toBe(3);
     expect(flow).toMatch(/modeLabel=\{sale\.paidBy\}/);
     expect(flow).toMatch(/ways\.map\(\(w\) => `\$\{modeWord\(w\.mode\)\} \$\{money\(w\.amountMinor\)\}`\)\.join\(' · '\)/);
   });

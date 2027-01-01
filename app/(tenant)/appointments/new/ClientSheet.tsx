@@ -226,7 +226,9 @@ export function ClientSheet({
   }, [typed, enough, location, cut]);
   const digits = typed.replace(/\D/g, '');
   const lower = typed.toLowerCase();
-  const todayShown = !cut ? [] : today.filter((c) => !typed || (c.name ?? '').toLowerCase().includes(lower) || (digits.length > 0 && (c.phone ?? '').includes(digits)));
+  // Owner decision D3 — the till keeps today's customers by name only: a number typed with no internet finds nobody, and says why.
+  const todayShown = !cut ? [] : today.filter((c) => !typed || c.name.toLowerCase().includes(lower));
+  const byNumberOffline = cut && digits.length > 0 && typedIsNumber;
 
   const nobody = enough && (cut ? todayShown.length === 0 : matches !== null && matches.length === 0);
 
@@ -374,16 +376,17 @@ export function ClientSheet({
         ) : null}
 
         {cut ? <p className="pf-client-note">{t2('noInternetCustomer')}</p> : null}
+        {byNumberOffline ? <p className="pf-client-note" role="status">{t2('searchByNameOffline')}</p> : null}
         {todayShown.length > 0 ? (
           <ul className="pf-client-matches" aria-label={t2('todayCustomers')}>
             {todayShown.map((c, i) => (
-              <li key={c.id ?? c.phone ?? `${c.name}-${i}`}>
-                <button type="button" className="pf-client-match" onClick={() => onPick({ id: c.id ?? null, name: c.name, waPhone: c.phone })}>
+              <li key={c.id ?? `${c.name}-${i}`}>
+                <button type="button" className="pf-client-match" onClick={() => onPick({ id: c.id ?? null, name: c.name, waPhone: null })}>
                   <span className="pf-face" aria-hidden="true">
-                    {(c.name ?? '').trim().charAt(0).toUpperCase() || '?'}
+                    {c.name.charAt(0).toUpperCase() || '?'}
                   </span>
-                  <span className="pf-client-match-name">{nameOrNumber(c.name, c.phone, nv.noName)}</span>
-                  <span className="pf-client-match-sub">{c.phone && c.name?.trim() ? displayPhone(c.phone) : t2('todayCustomers')}</span>
+                  <span className="pf-client-match-name">{c.name}</span>
+                  <span className="pf-client-match-sub">{t2('todayCustomers')}</span>
                 </button>
               </li>
             ))}

@@ -144,7 +144,8 @@ describe('the desk grid shows what a till sells', () => {
     expect(flow).toMatch(/products=\{products\}\s+productCountOf=\{productCountOf\}\s+onMoreProduct=\{addSaying\}\s+onLessProduct=\{\(id\) => oneLess\(`p:\$\{id\}`\)\}/);
     // Grouped for the route: which, how many, what the line came to — and never among the service legs.
     expect(flow).toMatch(/const legs = lines\.flatMap\(\(l, i\) => \(l\.product \? \[\] : \[\{ serviceId: l\.serviceId, paidAmountMinor: amounts\[i\]!, \.\.\.\(l\.pkg \? \{ offerId: l\.pkg\.id \} : \{\}\) \}\]\)\);/);
-    expect((flow.match(/\.\.\.soldProducts,/g) ?? []).length).toBe(2);
+    // Jira GRW-806 — and a booking paid with no internet, kept on the phone (`keepBooking`): three.
+    expect((flow.match(/\.\.\.soldProducts,/g) ?? []).length).toBe(3);
     // Jira GRW-576 — a walk-in can buy a product alone (sent with noStylist); settling a booking or token still needs a service.
     expect(flow).toMatch(/const hasService = \(visit \|\| token\) \? lines\.some\(\(l\) => !l\.product\) : lines\.length > 0;/);
     expect(flow).toMatch(/stylistId && legs\.length > 0/);
