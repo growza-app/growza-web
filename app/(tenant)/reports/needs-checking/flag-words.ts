@@ -21,13 +21,29 @@ const list = (v: unknown): Array<Record<string, unknown>> => (Array.isArray(v) ?
 const ITEM: Record<string, FlagWords['key']> = { size_removed: 'item_size_removed', no_size: 'item_no_size', off_sale: 'item_off_sale', other_branch: 'item_other_branch', addon: 'item_addon', service_removed: 'item_service_removed', service_deleted: 'item_service_deleted' };
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say: {
+type Say = {
   money: (minor: number) => string;
   when: (iso: string) => string;
   /** Jira GRW-802 — "March 2026" from "2026-03", and "1 Apr 2026" from "2026-04-01". Absent: as the flag has them. */
   month?: (yearMonth: string) => string;
   day?: (isoDate: string) => string;
-}): FlagWords {
+};
+
+export function flagWords(flag: Pick<FlagToCheck, 'code' | 'detail'>, say: Say): FlagWords {
+  const words = wordsOf(flag, say);
+  // Jira GRW-806 round 9 (security) — any flag whose money was credited to someone the booking was never with: who, and who it was with.
+  // Staff names only.
+  const credited = list(flag.detail.credited);
+  if (credited.length === 0) return words;
+  const names = (k: string) => [...new Set(credited.map((c) => text(c[k])).filter(Boolean))].join(', ') || '—';
+  return {
+    ...words,
+    values: { ...words.values, creditedTo: names('toStylist'), creditedFrom: names('fromStylist') },
+    also: [...(words.also ?? []), 'booking_credited'],
+  };
+}
+
+function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say: Say): FlagWords {
   const money = (v: unknown) => say.money(Number(v) || 0);
   const names = list(d.items).map((i) => text(i.name)).filter(Boolean);
   const pieces = (of: 'qty' | 'held') => list(d.items).reduce((n, i) => n + (Number(i[of]) || 0), 0);
@@ -158,15 +174,6 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
       return { key: code, names: [], values: { at: text(d.startAt) ? say.when(text(d.startAt)) : '' } };
     // Jira GRW-806 (FR-7) — moved to another time or stylist meanwhile: paid on the booking as it is now.
     case 'booking_moved': {
-      // Security (round 9) — the money was credited to someone the booking was never with: who, and who it was with. Staff names only.
-      const credited = list(d.credited);
-      const creditedValues: Record<string, string> = credited.length > 0
-        ? {
-            creditedTo: [...new Set(credited.map((c) => text(c.toStylist)).filter(Boolean))].join(', ') || '—',
-            creditedFrom: [...new Set(credited.map((c) => text(c.fromStylist)).filter(Boolean))].join(', ') || '—',
-          }
-        : {};
-      const creditedKeys: FlagWords['key'][] = credited.length > 0 ? ['booking_credited'] : [];
       // Review R1, G1 — moved to a later day: that booking (or that part of the visit) was not paid and stays booked; the owner checks it. The
       // guest's name is not in the flag (DPDP): the screen reads it live (`wordsOf`), so these say it without a name until then.
       if (d.later === true) {
@@ -196,15 +203,15 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
         const overValues: Record<string, string> = over.length > 0
           ? { overService: [...new Set(over.map((l) => text(l.service)).filter(Boolean))].join(', '), overPaid: money(over.reduce((n, l) => n + (Number(l.overMinor) || 0), 0)) }
           : {};
-        const values = { to, ...(d.part === true ? { service } : {}), ...(prepaid ? { paid: prepaid.paid, gone: prepaid.gone, goneAs: prepaid.goneAs } : {}), ...shortValues, ...overValues, ...creditedValues };
-        const alsoKeys: FlagWords['key'][] = [...(prepaid ? prepaid.also : []), ...(short.length > 0 ? (['prepaid_short'] as const) : []), ...(over.length > 0 ? (['prepaid_over'] as const) : []), ...creditedKeys];
+        const values = { to, ...(d.part === true ? { service } : {}), ...(prepaid ? { paid: prepaid.paid, gone: prepaid.gone, goneAs: prepaid.goneAs } : {}), ...shortValues, ...overValues };
+        const alsoKeys: FlagWords['key'][] = [...(prepaid ? prepaid.also : []), ...(short.length > 0 ? (['prepaid_short'] as const) : []), ...(over.length > 0 ? (['prepaid_over'] as const) : [])];
         const also = alsoKeys.length > 0 ? { also: alsoKeys } : {};
         return d.part === true ? { key: 'booking_moved_later_part_nameless', names: [], values, ...also } : { key: 'booking_moved_later_nameless', names: [], values, ...also };
       }
       const time = text(d.fromStartAt) !== text(d.toStartAt);
       const who = d.fromStylist !== undefined || d.toStylist !== undefined;
-      const values = { from: text(d.fromStartAt) ? say.when(text(d.fromStartAt)) : '', to: text(d.toStartAt) ? say.when(text(d.toStartAt)) : '', fromStylist: text(d.fromStylist), toStylist: text(d.toStylist), ...creditedValues };
-      return { key: time && who ? 'booking_moved' : who ? 'booking_moved_stylist' : 'booking_moved_time', names: [], values, ...(creditedKeys.length > 0 ? { also: creditedKeys } : {}) };
+      const values = { from: text(d.fromStartAt) ? say.when(text(d.fromStartAt)) : '', to: text(d.toStartAt) ? say.when(text(d.toStartAt)) : '', fromStylist: text(d.fromStylist), toStylist: text(d.toStylist) };
+      return { key: time && who ? 'booking_moved' : who ? 'booking_moved_stylist' : 'booking_moved_time', names: [], values };
     }
     // Cancelled or a no-show meanwhile: done and paid now. Who closed it, and when; the bill says who took the money.
     case 'booking_was_cancelled': {
