@@ -9492,6 +9492,8 @@
       "cancel_apart": "{n, plural, one {The cancel and the payment were # second apart.} other {The cancel and the payment were # seconds apart.}}",
       "paid_twice": "{guest}’s visit may be paid twice: {first} {firstWay} and {again} {againWay}. The second payment is not in sales. Refund it, or keep it as an advance.",
       "paid_twice_nameless": "This visit may be paid twice: {first} {firstWay} and {again} {againWay}. The second payment is not in sales. Refund it, or keep it as an advance.",
+      "paid_twice_elsewhere": "{guest}’s visit was already paid for ahead at another branch. This payment: {again} {againWay}. It is not in sales. Refund it, or keep it as an advance.",
+      "paid_twice_elsewhere_nameless": "This visit was already paid for ahead at another branch. This payment: {again} {againWay}. It is not in sales. Refund it, or keep it as an advance.",
       "booking_removed": "The booking at {at} was removed before this payment came. It is saved as a walk-in visit with the same services.",
       "unknown_product_odd_note": "A price or GST rate on it is not one the till allows. Check it.",
       "late_count_unclear": "Stock was changed by hand after this sale, before Growza marked counts. Check the count.",

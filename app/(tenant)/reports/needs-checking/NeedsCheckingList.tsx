@@ -84,6 +84,9 @@ export function NeedsCheckingList({
     if (words.key === 'booking_moved_later_nameless' || words.key === 'booking_moved_later_part_nameless') {
       return guest ? { ...words, key: words.key === 'booking_moved_later_nameless' ? 'booking_moved_later' : 'booking_moved_later_part', values: { ...words.values, guest } } : words;
     }
+    if (words.key === 'paid_twice_elsewhere') {
+      return { ...words, key: guest ? 'paid_twice_elsewhere' : 'paid_twice_elsewhere_nameless', values: { ...words.values, guest: guest ?? '', againWay: way(words.values?.againWay) } };
+    }
     if (words.key !== 'paid_twice') return words;
     return { ...words, key: guest ? 'paid_twice' : 'paid_twice_nameless', values: { ...words.values, guest: guest ?? '', firstWay: way(words.values?.firstWay), againWay: way(words.values?.againWay) } };
   };

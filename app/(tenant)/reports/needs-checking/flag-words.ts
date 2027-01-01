@@ -6,7 +6,7 @@ export interface FlagWords {
     // Jira GRW-805 — a salon's visit kept offline.
     | 'item_service_removed' | 'item_service_deleted' | 'package_ended' | 'staff_off' | 'staff_other_branch' | 'staff_not_here' | 'staff_unknown' | 'closed_day' | 'booking_same_time'
     // Jira GRW-806 — a booking paid offline, and what had become of it by the time the payment came.
-    | 'booking_moved' | 'booking_moved_later' | 'booking_moved_later_nameless' | 'booking_moved_later_part' | 'booking_moved_later_part_nameless' | 'booking_moved_time' | 'booking_moved_stylist' | 'booking_was_cancelled' | 'booking_was_cancelled_guest' | 'booking_was_no_show' | 'booking_was_closed_known' | 'booking_was_cancelled_unproven' | 'booking_was_reclaimed' | 'cancel_apart' | 'booking_prepaid_cancelled' | 'prepaid_short' | 'prepaid_over' | 'booking_credited' | 'paid_twice' | 'paid_twice_nameless' | 'booking_removed' | 'unknown';
+    | 'booking_moved' | 'booking_moved_later' | 'booking_moved_later_nameless' | 'booking_moved_later_part' | 'booking_moved_later_part_nameless' | 'booking_moved_time' | 'booking_moved_stylist' | 'booking_was_cancelled' | 'booking_was_cancelled_guest' | 'booking_was_no_show' | 'booking_was_closed_known' | 'booking_was_cancelled_unproven' | 'booking_was_reclaimed' | 'cancel_apart' | 'booking_prepaid_cancelled' | 'prepaid_short' | 'prepaid_over' | 'booking_credited' | 'paid_twice' | 'paid_twice_nameless' | 'paid_twice_elsewhere' | 'paid_twice_elsewhere_nameless' | 'booking_removed' | 'unknown';
   values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
@@ -230,6 +230,8 @@ function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say:
     case 'paid_twice': {
       const first = (typeof d.first === 'object' && d.first !== null ? d.first : {}) as Record<string, unknown>;
       const again = list(d.again)[0] ?? {};
+      // Security F1 — paid first at another branch: that bill is that branch's, so only this payment is said; never a ₹0 first payment.
+      if (d.firstElsewhere === true) return { key: 'paid_twice_elsewhere', names: [], values: { again: money(again.totalMinor), againWay: text(again.paymentMode), n: list(d.again).length } };
       return { key: code, names: [], values: { first: money(first.totalMinor), firstWay: text(first.paymentMode), again: money(again.totalMinor), againWay: text(again.paymentMode), n: list(d.again).length } };
     }
     // The booking was gone: the payment is a walk-in visit with the same services.
