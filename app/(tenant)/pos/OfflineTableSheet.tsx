@@ -1,12 +1,17 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { formatMoney, type DiningTable } from '../lib/api';
 import { useDialog } from '../../shared/a11y/useDialog';
 import { useScrimDismiss } from '../../shared/a11y/scrim-dismiss';
 import { billTotal, offlinePrintHead, type CopyBill, type PaymentModeWord } from '../lib/room-keeper';
 import { keepTableAction, roomBillOf } from '../lib/room-store';
+import { useTicketPrinter } from '../components/TicketPrinter';
+import { copyForTill } from '../lib/till-copy';
+import { tillLetter } from '../lib/offline-till';
+import { slipJobsOf } from '../lib/print/offline-slips';
+import { useSession } from '../components/SessionProvider';
 
 /**
  * Jira GRW-807 (FR-6) — a table's bill on the till that runs the room with no internet. From the room's copy with this till's own changes
@@ -53,6 +58,30 @@ export function OfflineTableSheet({
   const [busy, setBusy] = useState(false);
   const money = (minor: number) => formatMoney(String(minor));
   const total = bill ? billTotal(bill) : 0;
+  const printer = useTicketPrinter();
+  const tPrint = useTranslations('print');
+  const locale = useLocale();
+  const timezone = useSession()?.timezone ?? 'Asia/Kolkata';
+  /** Jira GRW-808 (BR-2) — a dish taken off with no internet: its station gets a Cancel slip, printed here (the kitchen's screen hears at sync). */
+  const printCancel = async (lineId: string) => {
+    const line = bill?.lines.find((l) => l.id === lineId);
+    if (!line) return;
+    const copy = await copyForTill(branch).catch(() => null);
+    const categoryId = copy?.products.find((p) => p.id === line.productId)?.categoryId ?? null;
+    const now = new Date();
+    const jobs = slipJobsOf(
+      [{ ref: lineId, categoryId, name: line.name, qty: line.qty }],
+      copy?.kitchen ?? null,
+      {
+        letter: tillLetter(branch) ?? 'A', branch,
+        day: new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(now),
+        when: new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', { timeZone: timezone, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(now),
+        destination: `${tPrint('typeDineIn').toLocaleUpperCase()} · ${table.name}`, offlineToken: null, takenBy: null,
+      },
+      () => undefined,
+    ).map((j) => ({ ...j, kot: { ...j.kot, kind: 'cancel' as const } }));
+    if (jobs.length > 0) await printer.printOfflineSlips(jobs);
+  };
 
   const keep = async (action: Parameters<typeof keepTableAction>[2], said?: string) => {
     setBusy(true);
@@ -160,7 +189,11 @@ export function OfflineTableSheet({
                   type="button"
                   className="btn"
                   disabled={busy || !off.reason.trim() || off.cooked === null}
-                  onClick={() => void keep({ kind: 'take_off', lineId: off.lineId, reason: off.reason.trim(), cooked: off.cooked === true }).then((ok) => ok && setOff(null))}
+                  onClick={() => void keep({ kind: 'take_off', lineId: off.lineId, reason: off.reason.trim(), cooked: off.cooked === true }).then((ok) => {
+                    if (!ok) return;
+                    void printCancel(off.lineId);
+                    setOff(null);
+                  })}
                 >
                   {t('takeOffNow')}
                 </button>
