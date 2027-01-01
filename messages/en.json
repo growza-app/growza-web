@@ -9498,6 +9498,7 @@
       "booking_was_reclaimed": "This booking was marked no-show at {at} by {by} to give the chair to a walk-in. The payment is saved as a new walk-in visit with the same services.",
       "booking_prepaid_cancelled": "{gone} was paid for on this bill ({paid}), and its booking was {goneAs, select, no_show {marked no-show} other {cancelled}} since. Refund it, or keep it as an advance.",
       "prepaid_over": "{overPaid} more was paid for {overService} here than it costs now. Refund it, or keep it as an advance.",
+      "booking_credited": "Credited to {creditedTo}; the booking was with {creditedFrom}.",
       "prepaid_short": "{shortService} was paid {shortPaid} here, less than it was booked at. The rest, {shortLeft}, is taken on its day."
     },
     "way": {

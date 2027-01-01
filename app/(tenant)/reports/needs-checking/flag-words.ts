@@ -6,7 +6,7 @@ export interface FlagWords {
     // Jira GRW-805 — a salon's visit kept offline.
     | 'item_service_removed' | 'item_service_deleted' | 'package_ended' | 'staff_off' | 'staff_other_branch' | 'staff_not_here' | 'staff_unknown' | 'closed_day' | 'booking_same_time'
     // Jira GRW-806 — a booking paid offline, and what had become of it by the time the payment came.
-    | 'booking_moved' | 'booking_moved_later' | 'booking_moved_later_nameless' | 'booking_moved_later_part' | 'booking_moved_later_part_nameless' | 'booking_moved_time' | 'booking_moved_stylist' | 'booking_was_cancelled' | 'booking_was_cancelled_guest' | 'booking_was_no_show' | 'booking_was_closed_known' | 'booking_was_cancelled_unproven' | 'booking_was_reclaimed' | 'cancel_apart' | 'booking_prepaid_cancelled' | 'prepaid_short' | 'prepaid_over' | 'paid_twice' | 'paid_twice_nameless' | 'booking_removed' | 'unknown';
+    | 'booking_moved' | 'booking_moved_later' | 'booking_moved_later_nameless' | 'booking_moved_later_part' | 'booking_moved_later_part_nameless' | 'booking_moved_time' | 'booking_moved_stylist' | 'booking_was_cancelled' | 'booking_was_cancelled_guest' | 'booking_was_no_show' | 'booking_was_closed_known' | 'booking_was_cancelled_unproven' | 'booking_was_reclaimed' | 'cancel_apart' | 'booking_prepaid_cancelled' | 'prepaid_short' | 'prepaid_over' | 'booking_credited' | 'paid_twice' | 'paid_twice_nameless' | 'booking_removed' | 'unknown';
   values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
@@ -158,6 +158,15 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
       return { key: code, names: [], values: { at: text(d.startAt) ? say.when(text(d.startAt)) : '' } };
     // Jira GRW-806 (FR-7) — moved to another time or stylist meanwhile: paid on the booking as it is now.
     case 'booking_moved': {
+      // Security (round 9) — the money was credited to someone the booking was never with: who, and who it was with. Staff names only.
+      const credited = list(d.credited);
+      const creditedValues: Record<string, string> = credited.length > 0
+        ? {
+            creditedTo: [...new Set(credited.map((c) => text(c.toStylist)).filter(Boolean))].join(', ') || '—',
+            creditedFrom: [...new Set(credited.map((c) => text(c.fromStylist)).filter(Boolean))].join(', ') || '—',
+          }
+        : {};
+      const creditedKeys: FlagWords['key'][] = credited.length > 0 ? ['booking_credited'] : [];
       // Review R1, G1 — moved to a later day: that booking (or that part of the visit) was not paid and stays booked; the owner checks it. The
       // guest's name is not in the flag (DPDP): the screen reads it live (`wordsOf`), so these say it without a name until then.
       if (d.later === true) {
@@ -187,15 +196,15 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
         const overValues: Record<string, string> = over.length > 0
           ? { overService: [...new Set(over.map((l) => text(l.service)).filter(Boolean))].join(', '), overPaid: money(over.reduce((n, l) => n + (Number(l.overMinor) || 0), 0)) }
           : {};
-        const values = { to, ...(d.part === true ? { service } : {}), ...(prepaid ? { paid: prepaid.paid, gone: prepaid.gone, goneAs: prepaid.goneAs } : {}), ...shortValues, ...overValues };
-        const alsoKeys: FlagWords['key'][] = [...(prepaid ? prepaid.also : []), ...(short.length > 0 ? (['prepaid_short'] as const) : []), ...(over.length > 0 ? (['prepaid_over'] as const) : [])];
+        const values = { to, ...(d.part === true ? { service } : {}), ...(prepaid ? { paid: prepaid.paid, gone: prepaid.gone, goneAs: prepaid.goneAs } : {}), ...shortValues, ...overValues, ...creditedValues };
+        const alsoKeys: FlagWords['key'][] = [...(prepaid ? prepaid.also : []), ...(short.length > 0 ? (['prepaid_short'] as const) : []), ...(over.length > 0 ? (['prepaid_over'] as const) : []), ...creditedKeys];
         const also = alsoKeys.length > 0 ? { also: alsoKeys } : {};
         return d.part === true ? { key: 'booking_moved_later_part_nameless', names: [], values, ...also } : { key: 'booking_moved_later_nameless', names: [], values, ...also };
       }
       const time = text(d.fromStartAt) !== text(d.toStartAt);
       const who = d.fromStylist !== undefined || d.toStylist !== undefined;
-      const values = { from: text(d.fromStartAt) ? say.when(text(d.fromStartAt)) : '', to: text(d.toStartAt) ? say.when(text(d.toStartAt)) : '', fromStylist: text(d.fromStylist), toStylist: text(d.toStylist) };
-      return { key: time && who ? 'booking_moved' : who ? 'booking_moved_stylist' : 'booking_moved_time', names: [], values };
+      const values = { from: text(d.fromStartAt) ? say.when(text(d.fromStartAt)) : '', to: text(d.toStartAt) ? say.when(text(d.toStartAt)) : '', fromStylist: text(d.fromStylist), toStylist: text(d.toStylist), ...creditedValues };
+      return { key: time && who ? 'booking_moved' : who ? 'booking_moved_stylist' : 'booking_moved_time', names: [], values, ...(creditedKeys.length > 0 ? { also: creditedKeys } : {}) };
     }
     // Cancelled or a no-show meanwhile: done and paid now. Who closed it, and when; the bill says who took the money.
     case 'booking_was_cancelled': {
