@@ -18,7 +18,7 @@ describe('an app order’s number', () => {
     const flow = src('./PayFlow.tsx');
     expect(flow).toContain('const no = appOrderNo.trim().toUpperCase();');
     expect(flow).toContain("e.code === 'already_recorded' && fromApp");
-    expect(flow).toMatch(/setError\(null\);\s+setOrderFrom\(key\);/);
+    expect(flow).toMatch(/setError\(null\);\s+pickFrom\(key\);/);
     expect(hi.payFlow.offline.appKept).toBe('{app} ऑर्डर {no} इस till पर पहले से है।');
   });
 

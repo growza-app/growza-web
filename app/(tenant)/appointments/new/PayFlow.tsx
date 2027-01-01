@@ -69,6 +69,7 @@ import { ScanBarcodeButton } from '../../components/ScanBarcode';
 import { ChoiceSheet, type DishChoice } from './ChoiceSheet';
 import { useAddonsOn } from '../../components/SessionProvider';
 import { AppOrderNoSheet } from './AppOrderNoSheet';
+import { orderNoAfter } from './app-order-no';
 import { queueScan, takeScans } from '../../lib/scan-queue';
 import { countsReadAt, draftKeyOf, freshHeld, HELD_BILLS_MAX, heldBillsKey, heldStamp, loadHeldBills, saveHeldBills } from '../../lib/held-bills';
 import { BUZZ, buzz, remember, remembered, setSoundOn, SOUND_EVENT, SOUND_KEY } from '../../lib/pay-feedback';
@@ -373,6 +374,11 @@ export function PayFlow({
   const [appOrderNo, setAppOrderNo] = useState('');
   const [orderNoOpen, setOrderNoOpen] = useState(false);
   const fromApp = apps.includes(orderFrom) ? orderFrom : null;
+  /** The desk's own change of app. A held bill or a draft sets both itself. */
+  const pickFrom = (next: string) => {
+    setAppOrderNo((no) => orderNoAfter(orderFrom, next, no));
+    setOrderFrom(next);
+  };
   /** "Swiggy", "Zomato" — the app's own name, which is the same in every language. */
   const appWord = (app: string) => (app === 'swiggy' || app === 'zomato' ? t(`from.apps.${app}`) : app);
   const branch = useBranch();
@@ -4205,7 +4211,7 @@ export function PayFlow({
               disabled={saving !== null}
               onClick={() => {
                 setError(null);
-                setOrderFrom(key);
+                pickFrom(key);
               }}
             >
               {key === 'counter' ? t('from.counter') : appWord(key)}
@@ -4258,7 +4264,7 @@ export function PayFlow({
             }
             setError(null);
             setOrderTab(key);
-            setOrderFrom(key === 'delivery' ? (fromApp ?? apps[0] ?? 'counter') : 'counter');
+            pickFrom(key === 'delivery' ? (fromApp ?? apps[0] ?? 'counter') : 'counter');
           }}
         >
           <span className="pf-type-tab-main">
