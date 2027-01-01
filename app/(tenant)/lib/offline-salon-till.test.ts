@@ -159,7 +159,14 @@ describe('review of GRW-805 — PayFlow', () => {
     expect(src).toMatch(/\.services\(location \?\? undefined\)\s*\.then\(\(rows\) => \{\s*servicesArrived = true;/);
     expect(src).toMatch(/\.providers\(\{ location \}\)\s*\.then\(\(rows\) => \{\s*if \(gone\) return;\s*staffArrived = true;/);
     expect(src).toContain('if (!servicesArrived) {');
-    expect(src).toContain('if (staffArrived) return;');
+    expect(src).toContain('if (!walkInTill || gone || staffArrived) return;');
+  });
+  it('round 2 R2 — services that arrived never stop the copy’s staff standing in for staff that did not', () => {
+    // The staff's own failure reads the copy for its staff alone, whatever the services and products requests did.
+    expect(src).toMatch(/\.providers\(\{ location \}\)[\s\S]*?\.catch\(async \(e: unknown\) => \{[\s\S]*?walkInTill && neverArrived\(e\) && location \? await copyForTill\(location\) : null;\s*if \(copy\) return staffFromCopy\(copy\);/);
+    // The staff part is its own, and the services part uses it.
+    expect(src).toContain('const staffFromCopy = (copy');
+    expect(src.match(/staffFromCopy\(copy\)/g)).toHaveLength(2);
   });
   it('CR2 — a bill with services and an offer or GST on top is refused before the money is taken, in words that say why', () => {
     expect(src).toContain("if (legs.length > 0 && (totalMinor !== afterOffersMinor || billOffers.taxMinor !== 0)) throw new BillNotKept('visitOffers');");

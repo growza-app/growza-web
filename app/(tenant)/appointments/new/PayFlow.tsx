@@ -729,6 +729,13 @@ export function PayFlow({
     // Review of GRW-805 (CR7) — each from the server by itself: staff that came never stops the copy's services standing in for ones that did not.
     let servicesArrived = false;
     let staffArrived = false;
+    // Review round 2 (R2) — the copy's staff alone: the staff request can fail while the services came.
+    const staffFromCopy = (copy: NonNullable<Awaited<ReturnType<typeof copyForTill>>>) => {
+      if (!walkInTill || gone || staffArrived) return;
+      const salon = copy.salon;
+      setProviders(salon ? salon.staff.map((p) => ({ id: p.id, displayName: p.displayName, photoUrl: p.photoUrl, locationId: location ?? undefined, title: p.title, sortOrder: p.sortOrder })) : []);
+      setProvidersKnown(true);
+    };
     const salonFromCopy = (copy: NonNullable<Awaited<ReturnType<typeof copyForTill>>>) => {
       if (!walkInTill || gone) return;
       const salon = copy.salon;
@@ -739,9 +746,7 @@ export function PayFlow({
           setOffers(salon.packages.map((o) => ({ ...o, locationId: location ?? undefined, description: null, active: true, sortOrder: null, updatedAt: '', bookingsCount: 0, revenueMinor: '0' })));
         }
       }
-      if (staffArrived) return;
-      setProviders(salon ? salon.staff.map((p) => ({ id: p.id, displayName: p.displayName, photoUrl: p.photoUrl, locationId: location ?? undefined, title: p.title, sortOrder: p.sortOrder })) : []);
-      setProvidersKnown(true);
+      staffFromCopy(copy);
     };
     const fromCopy = async (): Promise<boolean> => {
       const copy = (productsOnly || walkInTill) && location ? await copyForTill(location) : null;
@@ -848,7 +853,10 @@ export function PayFlow({
       })
       // A failed read leaves no chips on screen, so there is no stylist to hold either: the reconcile below
       // needs to run for that case too, or the screen keeps one it is not showing.
-      .catch(() => {
+      .catch(async (e: unknown) => {
+        // Review round 2 (R2) — no internet: the copy's staff, whatever the other requests did.
+        const copy = walkInTill && neverArrived(e) && location ? await copyForTill(location) : null;
+        if (copy) return staffFromCopy(copy);
         if (!gone) setProvidersKnown(true);
       });
     return () => {
