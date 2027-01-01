@@ -73,6 +73,7 @@ export function NeedsCheckingList({
       {words.names.length > 0 ? <strong>{words.names.join(', ')}. </strong> : null}
       {t(`flag.${words.key}`, words.values)}
       {(words.also ?? []).map((k) => ` ${t(`flag.${k}`, words.values)}`).join('')}
+      {(words.credited ?? []).map((c) => ` ${t('flag.booking_credited', c)}`).join('')}
     </>
   );
   // Jira GRW-806 — "Neha's visit may be paid twice: ₹1,200 UPI and ₹1,200 cash": the guest, read now, and each way in plain words.

@@ -14,6 +14,8 @@ export interface FlagWords {
   count?: { name: string };
   /** Review round 2 (N2) — more said of the same flag, each a sentence of its own, with the same values. */
   also?: FlagWords['key'][];
+  /** Jira GRW-806 round 9 — each payment line credited to someone it was never booked with: one `booking_credited` sentence each. */
+  credited?: Array<{ creditedTo: string; creditedFrom: string }>;
 }
 
 const list = (v: unknown): Array<Record<string, unknown>> => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null) : []);
@@ -33,14 +35,10 @@ export function flagWords(flag: Pick<FlagToCheck, 'code' | 'detail'>, say: Say):
   const words = wordsOf(flag, say);
   // Jira GRW-806 round 9 (security) — any flag whose money was credited to someone the booking was never with: who, and who it was with.
   // Staff names only.
-  const credited = list(flag.detail.credited);
-  if (credited.length === 0) return words;
-  const names = (k: string) => [...new Set(credited.map((c) => text(c[k])).filter(Boolean))].join(', ') || '—';
-  return {
-    ...words,
-    values: { ...words.values, creditedTo: names('toStylist'), creditedFrom: names('fromStylist') },
-    also: [...(words.also ?? []), 'booking_credited'],
-  };
+  // Staff names only. One sentence per line credited, each pair as it was (the same pair twice is said once).
+  const pairs = list(flag.detail.credited).map((c) => ({ creditedTo: text(c.toStylist) || '—', creditedFrom: text(c.fromStylist) || '—' }));
+  const credited = pairs.filter((p, i) => pairs.findIndex((q) => q.creditedTo === p.creditedTo && q.creditedFrom === p.creditedFrom) === i);
+  return credited.length === 0 ? words : { ...words, credited };
 }
 
 function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say: Say): FlagWords {
