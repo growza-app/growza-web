@@ -94,7 +94,13 @@ export function FoodCostClean({
   const leftOutList = listOf(leftOut);
   // Jira GRW-808, QA round 6 — each dish says why it is out, so each line lists only its own dishes. An older API says nothing: one list, as before.
   const saysWhy = leftOut.some((d) => d.fixable !== undefined);
-  const leftFor = (why: 'fixable' | 'stuck' | 'archived') => listOf(leftOut.filter((d) => d[why] === true));
+  // Round 6 review — a dish out for two reasons shows under each only the plates and ₹ of that reason, so no rupee is shown twice.
+  const leftFor = (why: 'fixable' | 'stuck' | 'archived') =>
+    listOf(
+      leftOut
+        .map((d) => (d.parts ? { ...d, qty: d.parts[why].qty, salesMinor: d.parts[why].salesMinor } : d[why] === true ? d : { ...d, qty: 0 }))
+        .filter((d) => d.qty > 0),
+    );
   const people = new Set(loss.entries.map((e) => e.by ?? '')).size;
   /*
    * Owner, 2026-11-21 ("can a common man understand this?") — a percentage is said as rupees out of ₹100 sold: 24.8% is

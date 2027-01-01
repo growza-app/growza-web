@@ -156,4 +156,21 @@ describe('QA round 6 — each line lists only the dishes it is about', () => {
     expect(oregano).toContain('Farmhouse Pizza · 1 plate · ₹300 not counted');
     expect(oregano).not.toContain('Cold Coffee');
   });
+
+  it('a dish out for two reasons: each line shows only its own plates and ₹, never the whole twice', () => {
+    const noPrice = {
+      ...report.noPrice, dishes: 1, items: [{ materialId: 'm7', name: 'Milk' }], fixableDishes: 1, stuckDishes: 1, soldUnpriced: [{ materialId: 'm5', name: 'Decoction' }],
+      archivedDishes: 0, archivedUnpriced: [],
+      left: [{
+        name: 'Filter Coffee', qty: 4, salesMinor: 48000, fixable: true, stuck: true, archived: false,
+        parts: { fixable: { qty: 2, salesMinor: 24000 }, stuck: { qty: 2, salesMinor: 24000 }, archived: { qty: 0, salesMinor: 0 } },
+      }],
+    };
+    const rows = findAll(findAll(page({ ...report, noPrice }).tree, classed('fc2-attention'))[0], (n) => n.type === 'li').map((li) => words(li));
+    const price = rows.find((w) => w.includes('Set the price on the item'))!;
+    const before = rows.find((w) => w.includes('before Decoction had a price'))!;
+    expect(price).toContain('Filter Coffee · 2 plates · ₹240 not counted');
+    expect(before).toContain('Filter Coffee · 2 plates · ₹240 not counted');
+    expect(rows.join(' ')).not.toContain('₹480 not counted');
+  });
 });
