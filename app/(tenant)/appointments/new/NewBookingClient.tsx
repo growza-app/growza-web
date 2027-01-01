@@ -62,7 +62,11 @@ export function NewBookingClient({
    * money rules is made when it opens and renewed while it is open (`KeepTillCopy`). A new booking takes no money: no copy.
    */
   const branch = useBranch();
-  const tillBranch = purpose === 'payment' && branch.ready ? (token?.locationId ?? visit?.appointment.locationId ?? branch.choice ?? branch.one ?? null) : null;
+  const carry = searchParams.get('carry') === '1';
+  // Round 8 — and the form's branch, which the till opens at for it. Round 9 — this page's only: the copy kept is that branch's too.
+  const carryAt = carry ? searchParams.get('location') : null;
+  const carryBranch = carryAt && branch.branches.some((b) => b.id === carryAt) ? carryAt : null;
+  const tillBranch = purpose === 'payment' && branch.ready ? (token?.locationId ?? visit?.appointment.locationId ?? carryBranch ?? branch.choice ?? branch.one ?? null) : null;
   useEffect(() => (tillBranch ? tillOpen(tillBranch) : undefined), [tillBranch]);
   useEffect(() => {
     // Both in one effect, so React paints them together: no one-page form flashing up before the wide till.
@@ -128,9 +132,6 @@ export function NewBookingClient({
   const billKey = billKeyOf(searchParams);
   const initialTab = searchParams.get('tab') === 'products' ? 'products' : undefined;
   // GRW-805 round 7 (C4) — the one-page form's bill goes with this address (`till-carry.ts`).
-  const carry = searchParams.get('carry') === '1';
-  // Round 8 — and the form's branch, which the till opens at for it.
-  const carryAt = carry ? searchParams.get('location') : null;
   const another = () => {
     setRun((n) => n + 1);
     // `tokenGone` too: the refresh after a payment has already dropped `token`, but the address still names it.

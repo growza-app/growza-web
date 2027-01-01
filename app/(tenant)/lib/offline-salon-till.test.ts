@@ -386,8 +386,7 @@ describe('GRW-805 round 8 — the form’s branch, and a carry with nothing for 
     expect(form).toContain("${listBranch ? `&location=${encodeURIComponent(listBranch)}` : ''}");
     expect(client).toContain("const carryAt = carry ? searchParams.get('location') : null;");
     expect(client.match(/carry=\{carry\} carryAt=\{carryAt\}/g)).toHaveLength(3);
-    expect(pay).toContain('if (carryAt && branch.choice !== carryAt) branch.setBranch(carryAt);');
-    expect(pay).toContain('if (carryAtOk && location !== carryAt) return;');
+    expect(pay).toContain('?? carryBranch ?? branch.choice ?? branch.one ??');
     expect(pay).toContain("setCarryNote(name ? t('carry.elsewhere', { branch: name }) : t('carry.elsewhereUnnamed'));");
     for (const m of [en, hi]) {
       expect(m.payFlow.carry.elsewhere).toContain('{branch}');
@@ -409,6 +408,27 @@ describe('GRW-805 round 8 — the form’s branch, and a carry with nothing for 
     expect(pay).toContain('if (carry.lines.length > 0 && taken.length === 0) dropCarry();');
     // The words are set before it is forgotten.
     expect(pay.indexOf("setCarryNote([t('carry.leftOff'")).toBeLessThan(pay.indexOf('if (carry.lines.length > 0 && taken.length === 0) dropCarry();'));
+  });
+});
+
+describe('GRW-805 round 9 — the form’s branch is this page’s, and its bill is read against that branch’s menu', () => {
+  const read = (p: string) => readFileSync(resolve(__dirname, p), 'utf8');
+  const pay = read('../appointments/new/PayFlow.tsx');
+  const client = read('../appointments/new/NewBookingClient.tsx');
+
+  it('1 — every list of services on screen says whose branch it is, and the carry waits for the till’s own', () => {
+    expect(pay).not.toMatch(/\bsetServices\(/);
+    expect(pay.match(/setServicesFor\(location, /g)?.length).toBe(5);
+    const effect = pay.slice(pay.indexOf("if (carried.current !== 'no' || !carryAsked"), pay.indexOf('const got = takeCarry('));
+    expect(effect).toContain('if (servicesAt !== location) return;');
+    expect(pay).toContain('}, [services, servicesAt, location, session, branch.ready]);');
+  });
+
+  it('2 — the till is at the form’s branch for this page only: the header’s remembered branch is not set, and the page names it', () => {
+    expect(pay).not.toContain('branch.setBranch(carryAt)');
+    expect(pay).toContain("const carryBranch = carryAsked && carryAt && session?.branches?.some((b) => b.id === carryAt) ? carryAt : null;");
+    expect(pay.match(/\{token \|\| carryBranch \? \(/g)).toHaveLength(2);
+    expect(client).toContain('?? carryBranch ?? branch.choice ?? branch.one ?? null');
   });
 });
 
