@@ -42,7 +42,16 @@ export interface SlipSent {
   said?: 'no' | 'unknown' | null;
   /** Security review S7 — the login signed in on this till when the cashier answered No. */
   saidBy?: string | null;
+  /** Live security review SEC-3 — their key's signature of that answer (`notGotText`): another login may send the bill later. */
+  saidBySignature?: string;
 }
+
+/**
+ * SEC-3 — what the till signs for a "No", with the key of who answered: this bill's (or round's) slip and its dishes, under a label of its
+ * own. The API's `notGotText` (`offline-seller.ts`) checks the same text.
+ */
+export const notGotText = (at: { tenantId: string; branch: string; deviceKey: string; ref: string; saidBy: string; station: string | null; lineIds: ReadonlyArray<number | string> }): string =>
+  ['growza.notgot.v1', at.tenantId, at.branch, at.deviceKey, at.ref, at.saidBy, at.station ?? '', at.lineIds.join(',')].map((x) => x.toLowerCase()).join('\n');
 
 export const DEFAULT_STATION_NAME = 'Kitchen';
 
@@ -152,7 +161,11 @@ export interface OfflineSlipJob {
 export function slipJobsOf(
   lines: readonly SlipLine[],
   kitchen: TillKitchenCopy | null | undefined,
-  at: { letter: string; branch: string; day: string; when: string; destination: string | null; offlineToken: string | null; takenBy: string | null; saidBy?: string | null },
+  at: {
+    letter: string; branch: string; day: string; when: string; destination: string | null; offlineToken: string | null; takenBy: string | null; saidBy?: string | null;
+    /** SEC-3 — signs a "No" with `saidBy`'s key on this till; null: no key of theirs here. */
+    sign?: (slip: SlipSent) => Promise<string | null>;
+  },
   note: (sent: SlipSent[]) => void,
   store?: Pick<Storage, 'getItem' | 'setItem'> | null,
 ): OfflineSlipJob[] {
@@ -165,8 +178,14 @@ export function slipJobsOf(
       kot: { ...offlineKot(slip, { number, offlineToken: at.offlineToken ?? '', destination: at.destination, when: at.when, takenBy: at.takenBy }), offlineToken: at.offlineToken },
       stationId: slip.station?.id ?? null,
       told: (outcome) => {
-        sent[i] = slipSent(slip, number, outcome, at.saidBy ?? null);
-        note([...sent]);
+        const said = slipSent(slip, number, outcome, at.saidBy ?? null);
+        const tell = (signature: string | null) => {
+          sent[i] = signature ? { ...said, saidBySignature: signature } : said;
+          note([...sent]);
+        };
+        // Told only once signed: until then the slip is "not told yet", so the bill does not go without its signature.
+        if (said.saidBy && at.sign) void at.sign(said).then(tell, () => tell(null));
+        else tell(null);
       },
     };
   });

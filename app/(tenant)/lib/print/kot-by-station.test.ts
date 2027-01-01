@@ -133,8 +133,8 @@ describe('the Kitchen screen by station', () => {
   it('a tablet picks its station (kept on the tablet), reads only that part, and marks only that part Ready', () => {
     expect(screen).toContain("const STATION_KEY = 'growza.kitchen.station';");
     expect(screen).toContain('const answer = await api.kitchen(location, station);');
-    expect(screen).toContain('await api.kitchenReady(c.saleId, true, station);');
-    expect(screen).toContain('await api.kitchenReady(u.saleId, false, u.station ?? null);');
+    expect(screen).toContain('await api.kitchenReady(c.saleId, true, station, {');
+    expect(screen).toContain('await api.kitchenReady(u.saleId, false, u.station ?? null, {');
     expect(screen).toContain('{stations.length > 0 ? (');
   });
 

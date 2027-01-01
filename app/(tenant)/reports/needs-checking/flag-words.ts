@@ -4,7 +4,7 @@ import type { FlagToCheck } from '../../lib/api-types';
 export interface FlagWords {
   key: 'item_removed' | 'item_removed_other' | 'item_size_removed' | 'item_no_size' | 'item_off_sale' | 'item_other_branch' | 'item_addon' | 'items_changed' | 'tax_in_price' | 'offer_unknown' | 'offer_moved' | 'price_differs' | 'tax_differs' | 'offer_ended' | 'offer_ended_none' | 'coupon_over_limit' | 'large_amount' | 'large_amount_confirmed' | 'branch_closed' | 'free_bill' | 'late' | 'late_counted' | 'clock_wrong' | 'clock_before_till' | 'customer_missing' | 'short_stock' | 'expired_sold' | 'expired_held' | 'expired_or_held' | 'till_lost' | 'tax_shown_unregistered' | 'total_differs_less' | 'total_differs_more' | 'month_closed' | 'month_closed_saved' | 'month_closed_year' | 'month_closed_year_numbered' | 'month_closed_held' | 'month_closed_kept' | 'month_closed_kept_numbered' | 'month_closed_today' | 'month_closed_today_numbered' | 'clock_before_seen' | 'seller_unproven' | 'seller_unproven_named' | 'seller_changed' | 'seller_changed_named' | 'seller_not_on_team' | 'seller_cannot_bill' | 'seller_other_branch' | 'right_free_bill' | 'right_sell_expired' | 'right_both' | 'hand_counted' | 'unknown_product' | 'unknown_product_known' | 'unknown_product_odd_note' | 'late_counted_none' | 'late_count_unclear' | 'expired_on_arrival' | 'time_unproven' | 'recipe_changed'
     // Jira GRW-808 (security review S2, S3) — the cashier said the kitchen did not get the slip; an ingredient was already in a count.
-    | 'kitchen_not_got' | 'already_counted'
+    | 'kitchen_not_got' | 'kitchen_not_got_unproven' | 'already_counted'
     // Jira GRW-805 — a salon's visit kept offline.
     | 'item_service_removed' | 'item_service_deleted' | 'package_ended' | 'staff_off' | 'staff_other_branch' | 'staff_not_here' | 'staff_unknown' | 'closed_day' | 'booking_same_time'
     // Jira GRW-806 — a booking paid offline, and what had become of it by the time the payment came.
@@ -157,7 +157,8 @@ function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say:
     // Jira GRW-808 (security review S2) — the cashier told the till the kitchen did not get the slip: who said it, and the dishes cooked from the screen.
     case 'kitchen_not_got': {
       const who = (Array.isArray(d.saidBy) ? d.saidBy : []).map(text).filter(Boolean).join(', ');
-      return { key: code, names, values: { who: who || '—' } };
+      // Live security review SEC-3 — the till named somebody with no signature of theirs: the sender is named, and said not to be proven.
+      return { key: d.unproven === true ? 'kitchen_not_got_unproven' : code, names, values: { who: who || '—' } };
     }
     // Jira GRW-808 (security review S3) — an ingredient counted after the sale: the use is in the reports and moved no stock.
     case 'already_counted':

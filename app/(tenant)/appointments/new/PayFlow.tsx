@@ -77,7 +77,7 @@ import { whileStillAt } from '../../lib/branch-answer';
 import { nextSeedN, seedAfterScans, type SearchSeed } from './scan-seed';
 import { PaymentDone } from '../../components/PaymentDone';
 import { PrintStatusLine, TillPrintActions, useTicketPrinter, type OfflineSlipJob } from '../../components/TicketPrinter';
-import { pendingSlips, slipJobsOf, SLIP_HOLD_MS, type SlipSent } from '../../lib/print/offline-slips';
+import { notGotText, pendingSlips, slipJobsOf, SLIP_HOLD_MS, type SlipSent } from '../../lib/print/offline-slips';
 import { TableMap } from '../../pos/TableMap';
 import { RoomKeeperBar } from '../../pos/RoomKeeperBar';
 import { OfflineTableSheet } from '../../pos/OfflineTableSheet';
@@ -109,7 +109,7 @@ import { QuickItemSheet, type QuickItemTyped } from './QuickItemSheet';
 import { heldFirst, HeldBillsSheet } from './HeldBillsSheet';
 import { OfflineTillBar, RefusedBillDialog } from '../../components/OfflineTillBar';
 import { useTillPerson } from '../../components/TillPerson';
-import { customerHash, rememberCustomer, signFor } from '../../lib/till-people';
+import { customerHash, rememberCustomer, signFor, signTextFor } from '../../lib/till-people';
 import { DiscountSheet } from './DiscountSheet';
 import { freeBillBlock, isFreeBill, shownPercent } from './bill-discount';
 import { FreeBillReason } from './FreeBillReason';
@@ -2285,8 +2285,16 @@ export function PayFlow({
       const cut = await kitchenLinesFor(branch, refs);
       return cut ? pendingSlips(cut.dishLines, cut.kitchen) : [];
     };
+    /** SEC-3 — a "No" signed by the one signed in, over this bill's or round's slip. */
+    const notGotSigner = (branch: string, ref: string) => async (slip: SlipSent): Promise<string | null> => {
+      const tenantId = session?.tenantId;
+      const device = deviceKey();
+      if (!tenantId || !device || !slip.saidBy) return null;
+      return signTextFor(tenantId, slip.saidBy, notGotText({ tenantId, branch, deviceKey: device, ref, saidBy: slip.saidBy, station: slip.station, lineIds: slip.lineIds }));
+    };
     const kitchenSlipsFor = async (
       branch: string, offlineToken: string | null, takenAt: Date, refs: ReadonlyArray<number | string>, destination: string, note: (sent: SlipSent[]) => void,
+      sign: (slip: SlipSent) => Promise<string | null>,
     ): Promise<OfflineSlipJob[]> => {
       const cut = await kitchenLinesFor(branch, refs);
       if (!cut) return [];
@@ -2298,7 +2306,7 @@ export function PayFlow({
           letter: tillLetter(branch) ?? 'A', branch,
           day: new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(takenAt),
           when: new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', { timeZone: timezone, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(takenAt),
-          destination, offlineToken, takenBy: tillPerson.name?.trim() || null, saidBy: session?.userId ?? null,
+          destination, offlineToken, takenBy: tillPerson.name?.trim() || null, saidBy: session?.userId ?? null, sign,
         },
         note,
       );
@@ -2334,7 +2342,7 @@ export function PayFlow({
         // Jira GRW-808 (FR-1) — the round's slips, one per station, printed here: the kitchen's screen hears of it only at sync.
         if (kept.action.kind === 'round') {
           const actionId = kept.actionId;
-          const jobs = await kitchenSlipsFor(location, null, new Date(kept.takenAt), kept.action.lines.map((l) => l.lineId), `${tPrint('typeDineIn').toLocaleUpperCase()} · ${atTable.label}`, (sent) => void noteRoundSlips(location, actionId, sent));
+          const jobs = await kitchenSlipsFor(location, null, new Date(kept.takenAt), kept.action.lines.map((l) => l.lineId), `${tPrint('typeDineIn').toLocaleUpperCase()} · ${atTable.label}`, (sent) => void noteRoundSlips(location, actionId, sent), notGotSigner(location, actionId));
           if (jobs.length > 0) void printer.printOfflineSlips(jobs);
         }
         nextCustomer();
@@ -2626,7 +2634,7 @@ export function PayFlow({
               // Jira GRW-730 — the slip printed offline names whoever is at this till, as the server's would.
               // QA 2026-12-29 — a shop has no kitchen: no slip, and its paid screen says "Print bill", as online.
               // Jira GRW-808 (FR-1, FR-2) — one slip per station, as the server would cut them, each with the till's own number for the day.
-              const slipJobs = await kitchenSlipsFor(tillAt, offlineToken, takenAt, productLines.map((_, i) => i), (orderTab === 'dine_in' && tablesHere ? tPrint('typeDineIn') : tPrint('typeTakeaway')).toLocaleUpperCase(), (sent) => void noteSlips(attemptKey, sent));
+              const slipJobs = await kitchenSlipsFor(tillAt, offlineToken, takenAt, productLines.map((_, i) => i), (orderTab === 'dine_in' && tablesHere ? tPrint('typeDineIn') : tPrint('typeTakeaway')).toLocaleUpperCase(), (sent) => void noteSlips(attemptKey, sent), notGotSigner(tillAt, attemptKey));
               const at = takenAt.toISOString();
               return {
                 appointmentId: attemptKey, tokenNo: null, offlineToken, schedulableId: 'schedulableId' in doneBy ? doneBy.schedulableId : null, startAt: at, rewards: undefined, kot: undefined as KitchenTicketDto | undefined, offlineSlips: slipJobs,

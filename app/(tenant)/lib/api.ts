@@ -920,7 +920,8 @@ export const api = {
     ),
   /** Jira GRW-733 — with `station`, that station's part is Ready; the order is Ready once every station's is (BR-02). */
   /** Jira GRW-808 (FR-6) — `kept`: pressed with no internet, sent now with its own id and when it was pressed (saved once, at that time). */
-  kitchenReady: (saleId: string, ready: boolean, station?: string | null, kept?: { actionId: string; at: string; seen?: string }) =>
+  /** Re-review N1 — a press made online names itself (`pressId`, `pressedAt`); an Undo names the Ready it takes back (`undoes`). */
+  kitchenReady: (saleId: string, ready: boolean, station?: string | null, kept?: { actionId?: string; at?: string; seen?: string; pressId?: string; pressedAt?: string; undoes?: string }) =>
     post<{ saleId: string; readyAt?: string | null; orderReady?: boolean; applied?: boolean; superseded?: boolean; already?: boolean }>(
       `/api/v1/kitchen/${encodeURIComponent(saleId)}/ready`,
       { ready, ...(station ? { station } : {}), ...(kept ?? {}) },
