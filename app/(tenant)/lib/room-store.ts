@@ -205,8 +205,9 @@ export async function syncBranch(branch: string): Promise<void> {
 async function renewCopy(branch: string): Promise<'online' | 'offline'> {
   await load(branch);
   try {
-    const [map, bills] = await Promise.all([api.diningTables(branch), api.tableOpenBills(branch)]);
-    const copy = keepable({ at: bills.at, branch, areas: map.areas, bills: bills.bills, roomKeepers: bills.roomKeepers });
+    // One request: the map comes with the bills (the map screen's own request stays the only /tables one).
+    const bills = await api.tableOpenBills(branch);
+    const copy = keepable({ at: bills.at, branch, areas: bills.areas, bills: bills.bills, roomKeepers: bills.roomKeepers });
     const row = rowOf(branch);
     await put({ ...row, copy, offlineSince: null, declined: false });
     return 'online';

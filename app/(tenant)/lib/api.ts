@@ -690,6 +690,8 @@ export interface TableOpenBills {
     lines: Array<{ id: string; productId: string | null; variantId: string | null; name: string; kind: string; qty: number; priceMinor: number; paidMinor: number; cancelled: boolean; sent: boolean; takenFromId: string | null }>;
   }>;
   roomKeepers: string[];
+  /** The room's map, in the same answer: the copy is one request, never a second map request. */
+  areas: DiningArea[];
 }
 /** Jira GRW-647 — a DELETE that names what to forget in its body: a push endpoint is too long for a query string. */
 const delWith = <T>(path: string, body: unknown) => send<T>('DELETE', path, body);
