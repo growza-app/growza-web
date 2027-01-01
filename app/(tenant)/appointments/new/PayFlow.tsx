@@ -665,6 +665,18 @@ export function PayFlow({
   const [selectedMode, setSelectedMode] = useState<PaymentMode | null>(null);
   const [badMode, setBadMode] = useState(false);
   const [reason, setError] = useState<string | null>(null);
+  /*
+   * Jira GRW-807 (blind QA) — the table a refusal of the table was about ("This table's bill has moved…"): said there only. Another table
+   * opened, the words go; the bill's lines stay as they always have.
+   */
+  const tableRefusedAt = useRef<string | null>(null);
+  const openTableId = atTable?.id ?? null;
+  useEffect(() => {
+    if (tableRefusedAt.current && tableRefusedAt.current !== openTableId) {
+      tableRefusedAt.current = null;
+      setError(null);
+    }
+  }, [openTableId]);
   /** What Next asked for and did not get. Null until Next is tapped; each half clears itself once answered. */
   const [missing, setMissing] = useState<{ client: boolean; service: boolean } | null>(null);
   const [sale, setSale] = useState<Sale | null>(null);
@@ -2857,6 +2869,7 @@ export function PayFlow({
         // Review 2026-12-29 — only when the till knew it before it sent. A send with no answer may be saved: `lost` says so.
         setError(expired ? t(expired.held ? 'expiry.atSaveHeld' : 'expiry.atSave') : sizeRefused ? (refusedLine ? ts('refused', { name: refusedLine }) : ts('changed')) : e instanceof BillNotKept ? t(`offline.${e.words}`, { n: e.days }) : knownOffline && e instanceof TypeError ? notKept : e instanceof ApiError && !noAnswer(e) && !refusal ? e.message : null);
         if (e instanceof ApiError && e.field === 'products') void api.products(location).then(productsFor(location)).catch(() => {});
+        tableRefusedAt.current = atTable && e instanceof ApiError && (e.code === 'table_changed' || e.code === 'table_unavailable') ? atTable.id : null;
       }
     } finally {
       paying.current = false;

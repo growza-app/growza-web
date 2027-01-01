@@ -24,4 +24,10 @@ describe('Jira GRW-807 review', () => {
     expect(sheet).toContain("const OFF_REASONS = ['changed_mind', 'wrong_dish', 'too_late', 'not_good', 'other'] as const;");
     expect(sheet).toContain("reason: k === 'other' ? '' : tables(`offReasons.${k}`)");
   });
+
+  it('blind QA — a table’s refusal ("the bill has moved…") is cleared when another table is opened; only a table refusal', () => {
+    expect(flow).toContain("tableRefusedAt.current = atTable && e instanceof ApiError && (e.code === 'table_changed' || e.code === 'table_unavailable') ? atTable.id : null;");
+    expect(flow).toMatch(/if \(tableRefusedAt\.current && tableRefusedAt\.current !== openTableId\) \{\s*tableRefusedAt\.current = null;\s*setError\(null\);/);
+    expect(flow).toContain('}, [openTableId]);');
+  });
 });
