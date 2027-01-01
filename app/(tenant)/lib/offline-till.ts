@@ -5,6 +5,7 @@ import { AnswerTooLateError } from './answer-limit';
 import { api, ApiError } from './api';
 import type { StoredBill } from './offline-bill-check';
 import { allowBackground, askToLast, branchName, catchUp, deviceKey, dismissNotice, keepDeviceProof, dropBranchNames, health, keepBranchName, list, markRefused, markWaiting, removeRefused, tidy, watch, type BillList } from './offline-bills';
+import { releaseHeldRooms } from './room-held';
 import { enrolAgain } from './till-people';
 import { billWhole, givenOver, isHeld, maySend, nextLook, onSending, RESEND_MS, sendingNow, sendKept, type Sender, type Sending } from './offline-sender';
 import { KEPT_SENT_EVENT } from './orders-changed';
@@ -254,7 +255,7 @@ export function useOfflineTill(branch: string | null, name: string | null): void
       .then((r) => {
         // N4 — kept even if this page has gone: it is the till's, once. C1 — a key given before it goes again, with it.
         keepDeviceProof(r.deviceProof);
-        if (r.deviceProof) void enrolAgain({ proofNew: true });
+        if (r.deviceProof) void enrolAgain({ proofNew: true }).then(releaseHeldRooms);
         if (gone) return;
         keepLetter(branch, r.letter);
         tillUp(branch); // it can say what it holds only now

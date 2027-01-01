@@ -2,6 +2,7 @@ import { api, ApiError, type TillKeyAnswer, type TillPinCheck } from './api';
 import { deviceProof, oldestWaiting, rewriteBills, tenantsOfBills } from './offline-bills';
 import type { KeptBill } from './offline-bill-check';
 import { pickHolds } from './at-till';
+import { releaseHeldRooms } from './room-held';
 
 /*
  * COPY, in part — `signedText`, `contentHash`, `customerHash`, `CUSTOMER_REMOVED`, `pinMatches` and `wrapKeyOf` are the API's
@@ -556,7 +557,7 @@ export async function enrolOnce(who: Parameters<typeof enrolHere>[0], device: st
     if (!(await enrolHere(who, device))) {
       enrolled = null;
       failed = { who, device };
-    }
+    } else releaseHeldRooms(); // D1 — this person's key is on the server now: changes held for them are tried again at once.
   })();
   giving = run;
   await run;

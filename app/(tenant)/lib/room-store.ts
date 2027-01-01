@@ -5,6 +5,7 @@ import { newAttemptKey } from '../../admin/lib/attempt-key';
 import { api, ApiError } from './api';
 import { deviceKey } from './offline-bills';
 import { noAnswer } from './offline-till';
+import { holdRoom, isRoomHeld, onRoomsReleased, releaseHeldRooms } from './room-held';
 import { signTextFor } from './till-people';
 import { beforeSignOut } from './sign-out';
 import {
@@ -47,7 +48,10 @@ export interface RoomRow {
 /** Who is signed in here, of which business: the room of that business is shown and sent. None: nothing is kept or sent. */
 let who: { tenantId: string; userId: string; name: string | null } | null = null;
 export function roomPerson(person: { tenantId: string | null | undefined; userId: string | null | undefined; name?: string | null } | null): void {
+  const was = who;
   who = person?.tenantId && person.userId ? { tenantId: person.tenantId, userId: person.userId, name: person.name?.trim() || null } : null;
+  // D1 — another person signed in: whatever was held, they try.
+  if (was?.userId !== who?.userId || was?.tenantId !== who?.tenantId) releaseHeldRooms();
 }
 const keyOf = (branch: string): string => roomKey(who?.tenantId, branch) ?? `|${branch}`;
 const EMPTY = (branch: string): RoomRow => ({ key: keyOf(branch), branch, copy: null, queue: [], keeping: false, declined: false, offlineSince: null, syncing: false });
@@ -151,6 +155,8 @@ const learn = (row: RoomRow) => {
   for (const q of row.queue) k.add(q.body.actionId);
 };
 const tell = () => listeners.forEach((l) => l());
+// D1 — let go: the bar's "must sign in" goes, and the next tick sends.
+onRoomsReleased(tell);
 /** The rows made up before the device's own was read: the stored row replaces them. */
 const blank = new WeakSet<RoomRow>();
 /** The same object until the row changes: `useSyncExternalStore` loops for ever on a new object per read. */
@@ -269,12 +275,13 @@ export async function declineRoom(branch: string): Promise<void> {
 }
 
 /**
- * Re-review 2 (C3) — a login that may not send this till's changes (403: not one of this till's own, another branch's): they are not
- * refused, they wait for one who may. Held in memory for this login and branch; the bar says who must sign in. Whoever signs in next tries.
+ * Re-review 2 (C3) — a login that may not send this till's changes (403 not_this_till, or a waiter's forbidden): they are not refused, they
+ * wait for one who may. Re-review 3 (D1) — held for 2 minutes at most, and let go when this person's key reaches the server (`room-held`).
  */
-let heldFor: string | null = null;
 const heldKey = (branch: string) => `${who?.tenantId ?? ''}|${who?.userId ?? ''}|${branch}`;
-export const roomHeld = (branch: string): boolean => heldFor === heldKey(branch);
+export const roomHeld = (branch: string): boolean => isRoomHeld(heldKey(branch));
+/** D2 — only these say "not this person's". Any other 403 (tables_off: the branch switched Table orders off) is a refusal. */
+const NOT_THIS_PERSON = new Set(['not_this_till', 'forbidden']);
 
 async function send(body: ActionBody, onForbidden: () => void = () => undefined): Promise<SendAnswer> {
   try {
@@ -285,7 +292,7 @@ async function send(body: ActionBody, onForbidden: () => void = () => undefined)
     // Review 2027-01-01 (#1) — an error of the server's own is an answer: three on one action and its table goes to Needs checking.
     if (e instanceof ApiError && e.status >= 500) return { ok: false, refused: false, answered: true };
     // C3 — not this login's to send: it waits, never to Needs checking.
-    if (e instanceof ApiError && e.status === 403) {
+    if (e instanceof ApiError && e.status === 403 && NOT_THIS_PERSON.has(e.code ?? '')) {
       onForbidden();
       return { ok: false, refused: false };
     }
@@ -329,7 +336,7 @@ export async function syncBranch(branch: string): Promise<void> {
   let forbidden = false;
   try {
     const r = await syncRoom(row.queue, { send: (b) => send(b, () => (forbidden = true)), giveOver: (tableId, why, rest) => giveOver(branch, tableId, why, rest) });
-    if (forbidden) heldFor = heldKey(branch);
+    if (forbidden) holdRoom(heldKey(branch));
     const now = rowOf(branch);
     // Actions kept while this sync ran stay, after the ones it answered.
     const added = now.queue.filter((q) => !row.queue.some((o) => o.body.actionId === q.body.actionId));

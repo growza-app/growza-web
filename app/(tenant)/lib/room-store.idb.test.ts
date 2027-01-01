@@ -265,4 +265,41 @@ describe('Jira GRW-807 re-review — the room store on IndexedDB', () => {
     expect(vi.mocked(api.offlineTableAction).mock.calls.length).toBe(calls);
     vi.mocked(api.offlineTableAction).mockReset();
   });
+
+  /*
+   * Re-review 3 (D1) — the first start after the deploy: the sync tick goes before C1 gives Meena's key again with the till's secret, so
+   * 403. Once her key is on the server the changes go at once; and, whatever happens, a held room is tried again after 2 minutes.
+   */
+  it('D1 — a held room is let go when this person’s key reaches the server, and tried again after 2 minutes anyway', async () => {
+    const a = await tab();
+    const held = await import('./room-held');
+    const Err = ApiError as unknown as new (s: number, m: string, c: string) => Error;
+    vi.mocked(api.offlineTableAction).mockRejectedValue(new Err(403, 'You are not signed in on that till.', 'not_this_till'));
+    await a.syncBranch('mg');
+    expect(a.roomHeld('mg')).toBe(true);
+    // Her key is given (enrolOnce → releaseHeldRooms): the next sync sends, and the changes go.
+    vi.mocked(api.offlineTableAction).mockReset();
+    vi.mocked(api.offlineTableAction).mockResolvedValue({} as never);
+    held.releaseHeldRooms();
+    expect(a.roomHeld('mg')).toBe(false);
+    await a.syncBranch('mg');
+    const room = idb.dbs.get('growza-room')!.stores.get('rooms')!.rows.get('spice|mg') as { queue: Queued[] };
+    expect(room.queue.every((q) => q.state !== 'waiting')).toBe(true);
+    // Held with nothing to let it go: 2 minutes, then tried again.
+    held.holdRoom('spice|anita|mg', 1_000);
+    expect(held.isRoomHeld('spice|anita|mg', 1_000 + held.RETRY_HELD_MS - 1)).toBe(true);
+    expect(held.isRoomHeld('spice|anita|mg', 1_000 + held.RETRY_HELD_MS)).toBe(false);
+    vi.mocked(api.offlineTableAction).mockReset();
+  });
+
+  /* Re-review 3 (D2) — the branch switched Table orders off (403 tables_off): not "somebody else's", a refusal — Needs checking, as before. */
+  it('D2 — a 403 tables_off is a refusal: the table goes to Needs checking, nothing is held', async () => {
+    const a = await tab();
+    vi.mocked(api.offlineNotSaved).mockClear();
+    vi.mocked(api.offlineTableAction).mockRejectedValue(new (ApiError as unknown as new (s: number, m: string, c: string) => Error)(403, 'Table orders is off at this branch.', 'tables_off'));
+    await a.syncBranch('mg');
+    expect(api.offlineNotSaved).toHaveBeenCalled();
+    expect(a.roomHeld('mg')).toBe(false);
+    vi.mocked(api.offlineTableAction).mockReset();
+  });
 });
