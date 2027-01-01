@@ -5,10 +5,11 @@ import { newAttemptKey } from '../../admin/lib/attempt-key';
 import { api, ApiError } from './api';
 import { deviceKey } from './offline-bills';
 import { noAnswer } from './offline-till';
-import { signFor } from './till-people';
+import { signTextFor } from './till-people';
 import { beforeSignOut } from './sign-out';
 import {
-  afterSync, COPY_EVERY_MS, keepable, makeAction, mapOf, mayGiveBack, mergeRoom, offerTakeover, oldRowIsTheirs, roomKey, roomNow, staysAfterSignOut, syncRoom, tablesToSend,
+  afterSync, COPY_EVERY_MS, foldRows, isPersonRowOf, keepable, makeAction, mapOf, mayGiveBack, mergeRoom, offerTakeover, roomKey, roomNow, staysAfterSignOut, stoppedTableBill, syncRoom,
+  tableChangeText, tablesToSend,
   type ActionBody, type Queued, type RoomAction, type RoomCopy, type RoundLine, type SendAnswer,
 } from './room-keeper';
 
@@ -16,18 +17,20 @@ import {
  * Jira GRW-807 — the room kept on this device: the server's copy, this till's actions, and whether it runs the room. In a database of its
  * own (`growza-room`), so a reload with no internet still shows every open table (AC-7) and nothing waiting is lost.
  *
- * Review 2027-01-01 (S10) — one row per business, person and branch: what one login kept is never shown to, or sent under, another. At
- * sign-out a row with nothing waiting goes; one with changes still waiting stays, under its person, until they sign in again and it is sent
- * (or given to Needs checking when refused). Review #8 — a row is written per action, merged with what another tab wrote (`mergeRoom`).
+ * Re-review 2027-01-01 (R1, R3) — one row per business and branch on this device: the room is the till's, not a login's. The next person
+ * signed in on the keeper till carries on with its copy, and its sync sends every change kept here, whoever is signed in; each change says
+ * who took it, signed with their key (S6, N1), and the server counts it for them. What waits is shown, with whose it is. At sign-out a row
+ * with a change waiting (or a room still run) stays; nothing kept is lost. Review #8 — a row is written per action, merged with what
+ * another tab wrote (`mergeRoom`). Each read and write is one IndexedDB transaction driven by its own callbacks, never across an await.
  */
 const DB = 'growza-room';
 const VERSION = 2;
-/** The rows of version 1, one per branch with no person: read once, into the row of the person who took every change in it. */
+/** The rows of version 1, one per branch with no person: folded once into the room's row, every change in them kept and sent (R4). */
 const OLD = 'room';
 const ROOMS = 'rooms';
 
 export interface RoomRow {
-  /** `business|person|branch`. */
+  /** `business|branch`. */
   key: string;
   branch: string;
   copy: RoomCopy | null;
@@ -41,12 +44,12 @@ export interface RoomRow {
   syncing: boolean;
 }
 
-/** Review S10 — whose room this tab shows: the signed-in person of the business. None: nothing is kept or sent. */
-let who: { tenantId: string; userId: string } | null = null;
-export function roomPerson(person: { tenantId: string | null | undefined; userId: string | null | undefined } | null): void {
-  who = person?.tenantId && person.userId ? { tenantId: person.tenantId, userId: person.userId } : null;
+/** Who is signed in here, of which business: the room of that business is shown and sent. None: nothing is kept or sent. */
+let who: { tenantId: string; userId: string; name: string | null } | null = null;
+export function roomPerson(person: { tenantId: string | null | undefined; userId: string | null | undefined; name?: string | null } | null): void {
+  who = person?.tenantId && person.userId ? { tenantId: person.tenantId, userId: person.userId, name: person.name?.trim() || null } : null;
 }
-const keyOf = (branch: string): string => roomKey(who, branch) ?? `|${branch}`;
+const keyOf = (branch: string): string => roomKey(who?.tenantId, branch) ?? `|${branch}`;
 const EMPTY = (branch: string): RoomRow => ({ key: keyOf(branch), branch, copy: null, queue: [], keeping: false, declined: false, offlineSince: null, syncing: false });
 
 let opening: Promise<IDBDatabase | null> | null = null;
@@ -57,7 +60,7 @@ function open(): Promise<IDBDatabase | null> {
     ask.onupgradeneeded = () => {
       const db = ask.result;
       if (!db.objectStoreNames.contains(ROOMS)) db.createObjectStore(ROOMS, { keyPath: 'key' });
-      // Version 1's rows stay where they are until their person signs in: never dropped, never sent under somebody else.
+      // Version 1's rows stay where they are until the business signs in here: then folded into its room (R4).
       if (!db.objectStoreNames.contains(OLD)) db.createObjectStore(OLD, { keyPath: 'branch' });
     };
     ask.onerror = () => resolve(null);
@@ -72,25 +75,47 @@ function open(): Promise<IDBDatabase | null> {
   });
   return opening;
 }
-const asked = <T>(req: IDBRequest<T>): Promise<T | undefined> =>
-  new Promise((resolve) => {
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => resolve(undefined);
-  });
+/**
+ * The room's row, read once: with the S10 rows of each person of this business and branch and a version 1 row folded in, and written
+ * back, in one transaction whose every step is in the callback of the one before (it is never left to go inactive across an await).
+ */
 async function readRow(branch: string): Promise<RoomRow | null> {
   const db = await open();
   if (!db || !who) return null;
+  const tenantId = who.tenantId;
   const key = keyOf(branch);
-  const had = (await asked(db.transaction(ROOMS, 'readonly').objectStore(ROOMS).get(key))) as RoomRow | undefined;
-  if (had) return had;
-  // S10 — a version 1 row of this branch is this person's only when every change in it was taken by them.
-  const tx = db.transaction([OLD, ROOMS], 'readwrite');
-  const old = (await asked(tx.objectStore(OLD).get(branch))) as Omit<RoomRow, 'key'> | undefined;
-  if (!old || !oldRowIsTheirs(old, who.userId)) return null;
-  const row: RoomRow = { ...old, key };
-  tx.objectStore(ROOMS).put(row);
-  tx.objectStore(OLD).delete(branch);
-  return row;
+  return new Promise((resolve) => {
+    let tx: IDBTransaction;
+    try {
+      tx = db.transaction([OLD, ROOMS], 'readwrite');
+    } catch {
+      resolve(null);
+      return;
+    }
+    const rooms = tx.objectStore(ROOMS);
+    const old = tx.objectStore(OLD);
+    let row: RoomRow | null = null;
+    const all = rooms.getAll();
+    all.onsuccess = () => {
+      const list = (all.result as RoomRow[] | undefined) ?? [];
+      const had = list.find((r) => r.key === key) ?? null;
+      const persons = list.filter((r) => isPersonRowOf(r.key, tenantId, branch));
+      const first = old.get(branch);
+      first.onsuccess = () => {
+        const v1 = (first.result as Omit<RoomRow, 'key'> | undefined) ?? null;
+        const parts = [...(had ? [had] : []), ...persons, ...(v1 ? [{ ...v1, key }] : [])];
+        if (parts.length === 0) return;
+        row = { ...(had ?? parts[0]!), key, branch, syncing: false, ...foldRows(parts) };
+        if (persons.length === 0 && !v1) return;
+        rooms.put(row);
+        for (const p of persons) rooms.delete(p.key);
+        if (v1) old.delete(branch);
+      };
+    };
+    tx.oncomplete = () => resolve(row);
+    tx.onerror = () => resolve(null);
+    tx.onabort = () => resolve(null);
+  });
 }
 /** Review #8 — read, merged per action, and written in one transaction: a second tab's kept change is never written over. */
 async function writeRow(row: RoomRow): Promise<RoomRow | null> {
@@ -173,8 +198,8 @@ function load(branch: string): Promise<void> {
 }
 
 /**
- * Review S10 — signing out: this person's rows with nothing waiting go (the copy has the room's bills); a row with changes still waiting
- * stays, under its person, to be sent when they sign in again. Nothing is sent or shown under whoever signs in next.
+ * Signing out: this business's rows with nothing waiting and no room run from here go. A row with a change waiting stays (a kept payment is
+ * never lost), and so does the room this till runs (R3): the next person signed in here sends it, each change as whoever took it.
  */
 export async function forgetRoomOnSignOut(): Promise<void> {
   const db = await open();
@@ -190,7 +215,7 @@ export async function forgetRoomOnSignOut(): Promise<void> {
     const store = tx.objectStore(ROOMS);
     const all = store.getAll();
     all.onsuccess = () => {
-      for (const r of (all.result as RoomRow[]) ?? []) if (!staysAfterSignOut(r, mine)) store.delete(r.key);
+      for (const r of (all.result as RoomRow[]) ?? []) if (!staysAfterSignOut(r, mine.tenantId)) store.delete(r.key);
     };
     tx.oncomplete = () => resolve();
     tx.onerror = () => resolve();
@@ -214,10 +239,11 @@ export async function keepTableAction(branch: string, tableId: string, action: R
   const device = deviceKey();
   if (!row.keeping || !row.copy || !device) return null;
   const made = makeAction(row.queue, roomNow(row.copy, row.queue), { tableId, action, takenAt: new Date(), deviceKey: device, takenBy, newId: newAttemptKey });
-  // Review S6 — signed by who took it, so the server believes the name when another login sends the sync (a take-off stays theirs).
-  const signed = takenBy && tenantId ? await signFor({ tenantId, branch, deviceKey: device, key: made.actionId, takenAt: made.takenAt, soldBy: takenBy, totalMinor: 0, content: {} }) : null;
-  const body: ActionBody = signed?.signature ? { ...made, takenBySignature: signed.signature } : made;
-  const saved = await put({ ...row, queue: [...row.queue, { body, state: 'waiting' }] });
+  // Review S6, N1 — signed by who took it, over the change itself: the server believes the name when another login sends the sync.
+  const signature = takenBy && tenantId ? await signTextFor(tenantId, takenBy, await tableChangeText({ tenantId, branch, body: made, takenBy })) : null;
+  const body: ActionBody = signature ? { ...made, takenBySignature: signature } : made;
+  const takenByName = takenBy && takenBy === who?.userId ? who.name : null;
+  const saved = await put({ ...rowOf(branch), queue: [...rowOf(branch).queue, { body, state: 'waiting', takenByName }] });
   // A change that could not be stored is not taken: the till says so, and the guest is not told it was.
   if (!saved) {
     await put(row);
@@ -255,15 +281,14 @@ async function send(body: ActionBody): Promise<SendAnswer> {
     return { ok: false, refused: true, error: err.code ?? String(err.status), detail: err.message };
   }
 }
-/** The names on a round are the till's, for the map and the print; the server takes the dish by its id. */
-function stripNames(a: RoomAction): RoomAction {
-  return a.kind === 'round' ? { ...a, lines: a.lines.map(({ name: _n, ...l }) => l) } : a;
-}
 
-/** AC-6 — a table the server stopped: the rest of its changes go to Needs checking, whole, under their own key. */
+/**
+ * AC-6 — a table the server stopped: the rest of its changes go to Needs checking, whole, under their own key. N3 — with their dishes and
+ * the money taken for them, so the card says a payment was taken and nobody charges the guest again.
+ */
 async function giveOver(branch: string, tableId: string, why: string, rest: ActionBody[]): Promise<boolean> {
   const device = deviceKey();
-  const lines = rest.flatMap((b) => (b.action.kind === 'round' ? b.action.lines.map((l) => ({ productId: l.productId, name: l.name ?? null, qty: l.qty, paidMinor: l.paidMinor })) : []));
+  const { totalMinor, bill } = stoppedTableBill(tableId, rest);
   try {
     await api.offlineNotSaved({
       key: rest[0]!.actionId,
@@ -271,8 +296,9 @@ async function giveOver(branch: string, tableId: string, why: string, rest: Acti
       deviceKey: device,
       reason: why.slice(0, 300),
       takenAt: rest[0]!.takenAt,
-      totalMinor: lines.reduce((n, l) => n + l.paidMinor, 0),
-      bill: { table: tableId, tableBillId: rest[0]!.tableBillId, lines, actions: rest.map((b) => ({ actionId: b.actionId, kind: b.action.kind, takenAt: b.takenAt, action: stripNames(b.action) })) },
+      ...(rest[0]!.takenBy ? { takenBy: rest[0]!.takenBy } : {}),
+      totalMinor,
+      bill,
     });
     return true;
   } catch {
@@ -308,7 +334,9 @@ async function renewCopy(branch: string): Promise<'online' | 'offline'> {
   await load(branch);
   try {
     // One request: the map comes with the bills (the map screen's own request stays the only /tables one).
-    const bills = await api.tableOpenBills(branch);
+    // Security re-probe N2 — with the till's key only while nothing of it waits: the server keeps that copy's time as the till's.
+    const now = rowOf(branch);
+    const bills = await api.tableOpenBills(branch, now.queue.some((q) => q.state === 'waiting') ? null : deviceKey());
     const copy = keepable({ at: bills.at, branch, areas: bills.areas, bills: bills.bills, roomKeepers: bills.roomKeepers, ...(bills.gst ? { gst: bills.gst } : {}) });
     const row = rowOf(branch);
     await put({ ...row, copy, offlineSince: null, declined: false });
@@ -339,9 +367,9 @@ export interface RoomView {
 }
 
 /** The room of `branch` on this device; keeps its copy fresh, and sends what waits when the internet is back. */
-export function useRoom(branch: string | null, me: { mayRun: boolean; tenantId?: string | null; userId?: string | null }): RoomView | null {
-  // Review S10 — the room of the person signed in here, and only theirs.
-  roomPerson({ tenantId: me.tenantId, userId: me.userId });
+export function useRoom(branch: string | null, me: { mayRun: boolean; tenantId?: string | null; userId?: string | null; name?: string | null }): RoomView | null {
+  // R1 — the room of the business signed in here; the name marks this person's changes for "what waits on this till".
+  roomPerson({ tenantId: me.tenantId, userId: me.userId, name: me.name });
   const row = useSyncExternalStore(
     (l) => {
       listeners.add(l);

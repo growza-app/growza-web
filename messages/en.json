@@ -6554,7 +6554,10 @@
       "printToken": "Token {token}",
       "gstFollows": "GST bill number follows",
       "updated": "UPDATED",
-      "sentOffline": "{table}: order kept on this till. It is sent when the internet is back."
+      "sentOffline": "{table}: order kept on this till. It is sent when the internet is back.",
+      "waitsHere": "{n, plural, one {# change waits} other {# changes wait}} on this till to be sent: {who}.",
+      "waitsOf": "{name} {n}",
+      "someone": "Not known"
     }
   },
   "pos": {
@@ -9605,7 +9608,8 @@
     "byHandNobody": "Not known",
     "byHandHint": "Each time Growza showed none left with no internet, and the cashier said the piece was in their hand.",
     "byHandUnasked": " · {pieces, plural, one {# piece} other {# pieces}} past the count on {bills, plural, one {# bill} other {# bills}} that did not ask",
-    "byHandQuick": " · {pieces, plural, one {# quick item} other {# quick items}} on {bills, plural, one {# bill} other {# bills}}"
+    "byHandQuick": " · {pieces, plural, one {# quick item} other {# quick items}} on {bills, plural, one {# bill} other {# bills}}",
+    "moneyTaken": "Money was taken for this bill: {paid}. Do not charge the guest again."
   },
   "tills": {
     "till": "Till {letter}",

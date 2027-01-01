@@ -4303,6 +4303,8 @@ export interface NeedsChecking {
     own: boolean;
     reason: string;
     lines: Array<{ name: string; qty: number }>;
+    /** Security re-probe N3 (GRW-807) — the money the till took for it (a stopped table with a kept payment). Absent from a server before. */
+    taken?: Array<{ mode: string; amountMinor: number }>;
     /** Its number is saved with another total or other goods: the owner sees both, and marks it. */
     saved?: { totalMinor: number; lines: Array<{ name: string; qty: number }> } | null;
   }>;

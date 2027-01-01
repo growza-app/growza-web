@@ -1071,7 +1071,9 @@ export const api = {
   freeTable: (tableId: string, keys?: TableKeys) =>
     del<{ areas: DiningArea[] }>(`/api/v1/tables/${encodeURIComponent(tableId)}/seat${keys ? `?${new URLSearchParams({ actionId: keys.actionId, takenAt: keys.takenAt, ...(keys.tableBillId ? { tableBillId: keys.tableBillId } : {}) })}` : ''}`),
   /** Jira GRW-807 (FR-3) — the room's open bills with their dishes, for every device to keep. No guest's phone or name. */
-  tableOpenBills: (location: string) => get<TableOpenBills>(`/api/v1/tables/open-bills?location=${encodeURIComponent(location)}`),
+  /** Security re-probe N2 — `deviceKey`: this till's, while nothing of it waits; the server keeps the copy's time as the till's. */
+  tableOpenBills: (location: string, deviceKey: string | null = null) =>
+    get<TableOpenBills>(`/api/v1/tables/open-bills?location=${encodeURIComponent(location)}${deviceKey ? `&deviceKey=${encodeURIComponent(deviceKey)}` : ''}`),
   /** Jira GRW-807 (FR-4, FR-10) — this till runs the room with no internet, or gives it back. Never a waiter's. */
   roomKeeper: (location: string, deviceKey: string, state: 'took' | 'seen' | 'gave_back') =>
     post<{ letter: string; keeping: boolean; alsoKeeping: string[] }>('/api/v1/tables/room-keeper', { location, deviceKey, state }),
@@ -2282,11 +2284,12 @@ export const api = {
   removeUnsavedBill: (key: string, input: { reason: string; deviceKey: string | null; copy?: UnsavedCopy }) =>
     post<{ removedAt: string; removedBy: string | null; was?: HeldBill }>(`/api/v1/offline/not-saved/${key}/remove`, input),
   /** Jira GRW-716 — this till's letter at its branch, so it can keep billing if the internet drops. */
-  registerTill: (location: string, deviceKey: string) => post<{ letter: string }>('/api/v1/till-devices', { location, deviceKey }),
+  /** N4 (GRW-807) — `deviceProof`: this till's own secret, given once, to the first browser that asks (this one). */
+  registerTill: (location: string, deviceKey: string) => post<{ letter: string; deviceProof?: string }>('/api/v1/till-devices', { location, deviceKey }),
   /** Jira GRW-803 — this person's key on this device (its public half), answered with their PIN check here and the business's seal key. */
   /** Review round 3 (#6) — `waitingSince`: the oldest bill still waiting here, so the server keeps the keys that may prove it. */
-  tillKey: (deviceKey: string, publicKey: { kty: 'EC'; crv: 'P-256'; x: string; y: string }, waitingSince?: string | null) =>
-    post<TillKeyAnswer>('/api/v1/me/till-key', { deviceKey, publicKey, ...(waitingSince ? { waitingSince } : {}) }),
+  tillKey: (deviceKey: string, publicKey: { kty: 'EC'; crv: 'P-256'; x: string; y: string }, waitingSince?: string | null, deviceProof?: string | null) =>
+    post<TillKeyAnswer>('/api/v1/me/till-key', { deviceKey, publicKey, ...(waitingSince ? { waitingSince } : {}), ...(deviceProof ? { deviceProof } : {}) }),
   /**
    * Jira GRW-803 (FR-6) — the person's own till PIN; with `deviceKey`, this device's check of it at once. Review (S5): with the PIN they have
    * now, or with none yet, their account password.

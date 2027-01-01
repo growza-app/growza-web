@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  afterSync, applyToCopy, billTotal, keepable, makeAction, mapOf, mayGiveBack, mayRunRoom, mergeRoom, offerTakeover, offlinePrintHead, oldRowIsTheirs, roomKey, roomNow, staysAfterSignOut, syncRoom, tablesToSend,
+  afterSync, applyToCopy, billTotal, foldRows, isPersonRowOf, keepable, makeAction, mapOf, mayGiveBack, mayRunRoom, mergeRoom, offerTakeover, offlinePrintHead, roomKey, roomNow, staysAfterSignOut, stoppedTableBill,
+  syncRoom, tableChangeText, tablesToSend, waitingBy, type CopyBill,
   TAKE_OVER_AFTER_MS, type ActionBody, type Queued, type RoomAction, type RoomCopy, type SendAnswer,
 } from './room-keeper';
 
@@ -236,18 +237,94 @@ describe('Jira GRW-807 — the room keeper', () => {
     expect(mergeRoom(mine, null, new Set())).toBe(mine);
   });
 
-  /* Review 2027-01-01 (S10) — one room per business and person: never shown to, or sent under, another login; kept while it still waits. */
-  it('S10 — a room is kept per business and person; at sign-out it stays only while a change waits; an old row is its taker’s only', () => {
-    const meena = { tenantId: 'spice', userId: 'meena' };
-    expect(roomKey(meena, 'mg')).toBe('spice|meena|mg');
-    expect(roomKey({ tenantId: 'spice', userId: 'anita' }, 'mg')).not.toBe(roomKey(meena, 'mg'));
-    expect(roomKey({ tenantId: 'chai', userId: 'meena' }, 'mg')).not.toBe(roomKey(meena, 'mg'));
+  /*
+   * Re-review 2027-01-01 (R1, R3, R4) — the room is the till's: one row per business and branch. Meena signs out and Anita carries on with
+   * its copy; her sync sends Meena's changes too, each as Meena's. Nothing waiting, nor a room still run, is dropped at sign-out; every old
+   * row (S10's per person, version 1's) is folded in, none of its changes lost.
+   */
+  it('R1, R3, R4 — one room per business and branch; sign-out keeps what waits and a room still run; old rows fold in whole', () => {
+    expect(roomKey('spice', 'mg')).toBe('spice|mg');
+    expect(roomKey('chai', 'mg')).not.toBe(roomKey('spice', 'mg'));
     expect(roomKey(null, 'mg')).toBeNull();
-    const body = (takenBy: string): ActionBody => ({ actionId: takenBy, tableId: 't2', tableBillId: 'b2', takenAt: at(1).toISOString(), after: null, copyAt: null, deviceKey: 'till-a', takenBy, action: { kind: 'seat', guests: 2 } });
-    expect(staysAfterSignOut({ key: 'spice|meena|mg', queue: [{ body: body('meena'), state: 'waiting' }] }, meena)).toBe(true);
-    expect(staysAfterSignOut({ key: 'spice|meena|mg', queue: [{ body: body('meena'), state: 'stopped' }] }, meena)).toBe(false);
-    expect(staysAfterSignOut({ key: 'spice|anita|mg', queue: [] }, meena)).toBe(true);
-    expect(oldRowIsTheirs({ queue: [{ body: body('meena'), state: 'waiting' }] }, 'meena')).toBe(true);
-    expect(oldRowIsTheirs({ queue: [{ body: body('meena'), state: 'waiting' }, { body: body('anita'), state: 'waiting' }] }, 'meena')).toBe(false);
+    expect(isPersonRowOf('spice|meena|mg', 'spice', 'mg')).toBe(true);
+    expect(isPersonRowOf('spice|mg', 'spice', 'mg')).toBe(false);
+    expect(isPersonRowOf('chai|meena|mg', 'spice', 'mg')).toBe(false);
+    const body = (id: string, takenBy: string | null, min: number): ActionBody => ({ actionId: id, tableId: 't4', tableBillId: 'b4', takenAt: at(min).toISOString(), after: null, copyAt: null, deviceKey: 'till-a', takenBy, action: { kind: 'seat', guests: 2 } });
+    expect(staysAfterSignOut({ key: 'spice|mg', queue: [{ body: body('p1', 'meena', 1), state: 'waiting' }] }, 'spice')).toBe(true);
+    expect(staysAfterSignOut({ key: 'spice|mg', queue: [], keeping: true }, 'spice')).toBe(true);
+    expect(staysAfterSignOut({ key: 'spice|mg', queue: [{ body: body('p1', 'meena', 1), state: 'stopped' }] }, 'spice')).toBe(false);
+    expect(staysAfterSignOut({ key: 'chai|mg', queue: [] }, 'spice')).toBe(true);
+    // R4 — Meena's S10 row, Anita's, and a version 1 row with a change of both and one of nobody: every change, once, in the order taken.
+    const room = { queue: [{ body: body('a2', 'anita', 5), state: 'waiting' as const }], copy: null, keeping: false, declined: false, offlineSince: null };
+    const meenas = { queue: [{ body: body('m1', 'meena', 2), state: 'waiting' as const }, { body: body('a2', 'anita', 5), state: 'waiting' as const }], copy: copy(), keeping: true, declined: false, offlineSince: 1_000 };
+    const v1 = { queue: [{ body: body('x0', null, 1), state: 'waiting' as const }, { body: body('m3', 'meena', 3), state: 'waiting' as const }], copy: { ...copy(), at: '2027-01-01T13:00:00.000Z' }, keeping: false, declined: false, offlineSince: 900 };
+    const folded = foldRows([room, meenas, v1]);
+    expect(folded.queue.map((q) => q.body.actionId)).toEqual(['x0', 'm1', 'm3', 'a2']);
+    expect(folded).toMatchObject({ keeping: true, offlineSince: 900 });
+    expect(folded.copy!.at).toBe(copy().at);
+    // R1 — what waits on this till, and whose.
+    expect(waitingBy([{ ...folded.queue[1]!, takenByName: 'Meena' }, folded.queue[2]!, { ...folded.queue[3]!, takenByName: 'Anita' }, folded.queue[0]!, { body: body('s', 'anita', 9), state: 'sent' }])).toEqual([
+      { userId: 'meena', name: 'Meena', n: 2 }, { userId: 'anita', name: 'Anita', n: 1 }, { userId: null, name: null, n: 1 },
+    ]);
+  });
+
+  /* Security re-probe N1 — the signed text is the server's, to the character (growza offline-tables "N1 — the table change text ..."). */
+  it('N1 — the table change text is the server’s: the change itself, under growza.table.v1', async () => {
+    const body: ActionBody = {
+      actionId: '44444444-4444-4444-4444-44444444444A', tableId: '66666666-6666-6666-6666-666666666666', tableBillId: '77777777-7777-7777-7777-777777777777',
+      takenAt: '2027-01-01T10:15:00.000Z', after: null, copyAt: null, deviceKey: '33333333-3333-3333-3333-333333333333', takenBy: '55555555-5555-5555-5555-555555555555',
+      action: { kind: 'pay', expectedTotalMinor: 184_000, lines: [{ id: '88888888-8888-8888-8888-888888888888', qty: 2 }], paymentMode: 'cash', guestName: ' Kiran ' },
+    };
+    const text = await tableChangeText({ tenantId: '11111111-1111-1111-1111-111111111111', branch: '22222222-2222-2222-2222-222222222222', body, takenBy: body.takenBy! });
+    expect(text.split('\n')).toEqual([
+      'growza.table.v1', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', '33333333-3333-3333-3333-333333333333',
+      '44444444-4444-4444-4444-44444444444a', '2027-01-01t10:15:00.000z', '55555555-5555-5555-5555-555555555555', '66666666-6666-6666-6666-666666666666',
+      '77777777-7777-7777-7777-777777777777', '2d86837167d7656334a4e3320875cf875680987cf478b6534d3b92da8beb2854',
+    ]);
+    // Another change under the same id and time is another text: a kept signature proves nothing of it.
+    const free = await tableChangeText({ tenantId: '11111111-1111-1111-1111-111111111111', branch: '22222222-2222-2222-2222-222222222222', body: { ...body, action: { kind: 'free', reason: 'Guest left' } }, takenBy: body.takenBy! });
+    expect(free).not.toBe(text);
+  });
+
+  /* Security re-probe N3 — Meena's T4: 4 × Butter Naan and ₹1,840 cash kept, then the server stopped the table. */
+  it('N3 — a stopped table goes to Needs checking with its dishes and the money taken, the amount being the money taken', () => {
+    const naan = { lineId: 'l1', productId: 'naan', qty: 4, paidMinor: 24_000, name: 'Butter Naan' };
+    const rest: ActionBody[] = [
+      { actionId: 'r1', tableId: 't4', tableBillId: 'b4', takenAt: at(1).toISOString(), after: null, copyAt: null, deviceKey: 'till-a', takenBy: 'meena', action: { kind: 'round', lines: [naan] } },
+      { actionId: 'p1', tableId: 't4', tableBillId: 'b4', takenAt: at(9).toISOString(), after: 'r1', copyAt: null, deviceKey: 'till-a', takenBy: 'meena', action: { kind: 'pay', expectedTotalMinor: 184_000, lines: [{ id: 'l1', qty: 4 }], paymentMode: 'cash' } },
+    ];
+    const held = stoppedTableBill('t4', rest);
+    expect(held.totalMinor).toBe(184_000);
+    expect(held.bill).toMatchObject({
+      table: 't4', tableBillId: 'b4',
+      products: [{ productId: 'naan', variantId: null, qty: 4, paidMinor: 24_000 }],
+      offline: { bill: { lines: [{ name: 'Butter Naan' }] } },
+      taken: [{ mode: 'cash', amountMinor: 184_000 }],
+    });
+    expect(JSON.stringify((held.bill.actions as unknown[])[0])).not.toContain('Butter Naan');
+    // A split payment, as split.
+    const split = stoppedTableBill('t4', [rest[0]!, { ...rest[1]!, action: { kind: 'pay', expectedTotalMinor: 184_000, lines: [], payments: [{ mode: 'cash', amountMinor: 84_000 }, { mode: 'upi', amountMinor: 100_000 }] } }]);
+    expect(split.bill.taken).toEqual([{ mode: 'cash', amountMinor: 84_000 }, { mode: 'upi', amountMinor: 100_000 }]);
+    // No payment: the amount is the dishes'.
+    expect(stoppedTableBill('t4', [rest[0]!]).totalMinor).toBe(24_000);
+  });
+
+  /* Re-review check — billTotal gives the server's totals (growza offline-tables "GST parity": refreshTaxLineTx on the same bills). */
+  it('GST parity — billTotal equals the server’s total over several rates, amounts and service charges', () => {
+    const cases: Array<{ lines: Array<[number, number | null]>; bp: number | null; total: number }> = [
+      { lines: [[18000, 500], [24000, 500]], bp: null, total: 44100 },
+      { lines: [[33300, 500], [12345, 1800]], bp: 1000, total: 54919 },
+      { lines: [[9999, 1200], [1, 1800], [50050, 500]], bp: 750, total: 69068 },
+      { lines: [[100, null], [250, 500]], bp: 500, total: 382 },
+      { lines: [[45, 500], [55, 500]], bp: 1250, total: 119 },
+      { lines: [[184000, 500]], bp: 500, total: 202860 },
+      { lines: [[7, 1800], [7, 1800], [7, 1800]], bp: 333, total: 25 },
+    ];
+    const bill = (c: (typeof cases)[number]): Pick<CopyBill, 'lines' | 'serviceChargeBp' | 'gstOnTop'> => ({
+      gstOnTop: true,
+      serviceChargeBp: c.bp,
+      lines: c.lines.map(([paid, rate], i) => ({ id: `l${i}`, productId: 'p', variantId: null, name: 'Dish', kind: 'item', qty: 1, priceMinor: paid, paidMinor: paid, cancelled: false, sent: true, takenFromId: null, gstRateBp: rate })),
+    });
+    expect(cases.map((c) => billTotal(bill(c)))).toEqual(cases.map((c) => c.total));
   });
 });

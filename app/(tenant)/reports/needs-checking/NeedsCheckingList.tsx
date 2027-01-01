@@ -205,6 +205,8 @@ export function NeedsCheckingList({
                   {b.token ? <p className="nc-token">{b.token}</p> : null}
                 </div>
                 <p className="nc-what">{t(`notSaved.${notSavedWords(b.reason)}`)}</p>
+                {/* Security re-probe N3 (GRW-807) — a stopped table whose payment the till took: money was taken, so never charge again. */}
+                {b.taken && b.taken.length > 0 ? <p className="nc-what nc-taken">{t('moneyTaken', { paid: b.taken.map((p) => `${money(p.amountMinor)} ${way(p.mode)}`.trim()).join(' + ') })}</p> : null}
                 {b.lines.length > 0 ? <p className="srp-hint">{soldOn(b.lines)}</p> : null}
                 {b.own ? <p className="srp-hint">{t(b.takenBy ? 'own' : 'ownUnknown')}</p> : null}
                 <div className="nc-foot">

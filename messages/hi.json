@@ -6554,7 +6554,10 @@
       "printToken": "टोकन {token}",
       "gstFollows": "GST बिल नंबर बाद में आएगा",
       "updated": "बदला गया",
-      "sentOffline": "{table}: ऑर्डर इस till पर रखा गया। इंटरनेट आने पर भेजा जाएगा।"
+      "sentOffline": "{table}: ऑर्डर इस till पर रखा गया। इंटरनेट आने पर भेजा जाएगा।",
+      "waitsHere": "इस till पर {n, plural, one {# बदलाव भेजा जाना बाकी है} other {# बदलाव भेजे जाने बाकी हैं}}: {who}।",
+      "waitsOf": "{name} {n}",
+      "someone": "पता नहीं"
     }
   },
   "pos": {
@@ -9605,7 +9608,8 @@
     "byHandNobody": "पता नहीं",
     "byHandHint": "हर बार जब इंटरनेट नहीं था, Growza में स्टॉक ख़त्म दिखा, और कैशियर ने कहा पीस उनके हाथ में है।",
     "byHandUnasked": " · {bills, plural, one {# बिल} other {# बिल}} पर गिनती से {pieces, plural, one {# पीस} other {# पीस}} ज़्यादा, बिना पूछे",
-    "byHandQuick": " · {bills, plural, one {# बिल} other {# बिल}} पर {pieces, plural, one {# क्विक आइटम} other {# क्विक आइटम}}"
+    "byHandQuick": " · {bills, plural, one {# बिल} other {# बिल}} पर {pieces, plural, one {# क्विक आइटम} other {# क्विक आइटम}}",
+    "moneyTaken": "इस बिल का पैसा लिया जा चुका है: {paid}। मेहमान से दोबारा पैसा न लें।"
   },
   "tills": {
     "till": "Till {letter}",

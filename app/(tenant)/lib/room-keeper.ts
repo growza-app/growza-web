@@ -109,6 +109,8 @@ export type QueuedState = 'waiting' | 'sent' | 'stopped';
 export interface Queued {
   body: ActionBody;
   state: QueuedState;
+  /** R1 — the name of who took it, for "changes wait on this till: Meena 2". */
+  takenByName?: string | null;
   /** Why the server refused it (or its table stopped before it). */
   why?: string;
   /** Review 2027-01-01 (#1) — how many times the server answered it with an error of its own (5xx). */
@@ -367,13 +369,36 @@ export function mergeRoom<R extends { queue: Queued[]; copy: RoomCopy | null }>(
   return { ...mine, queue, copy };
 }
 
-/** Review S10 — the stored row of a person's room at a branch: `business|person|branch`; nobody signed in keeps none. */
-export const roomKey = (who: { tenantId: string; userId: string } | null, branch: string): string | null => (who ? `${who.tenantId}|${who.userId}|${branch}` : null);
-/** Review S10 — at sign-out, a row of this person stays only while a change in it waits to be sent: it is theirs to send. */
-export const staysAfterSignOut = (row: { key: string; queue: readonly Queued[] }, who: { tenantId: string; userId: string }): boolean =>
-  !row.key.startsWith(`${who.tenantId}|${who.userId}|`) || row.queue.some((q) => q.state === 'waiting');
-/** Review S10 — a row kept before rooms had a person (version 1) is this person's only when they took every change in it. */
-export const oldRowIsTheirs = (row: { queue: readonly Queued[] }, userId: string): boolean => row.queue.every((q) => q.body.takenBy === userId);
+/**
+ * Re-review 2027-01-01 (R1, R3) — the room on this device is the business's at a branch: `business|branch`. The next person signed in on
+ * the keeper till carries on with its copy and sends every change kept there; each change says who took it, signed with their key (S6),
+ * and the server counts it for them. Nobody signed in keeps none.
+ */
+export const roomKey = (tenantId: string | null | undefined, branch: string): string | null => (tenantId ? `${tenantId}|${branch}` : null);
+/** A row of the S10 design (`business|person|branch`) of this business and branch: folded into the room's row. */
+export const isPersonRowOf = (key: string, tenantId: string, branch: string): boolean => {
+  const parts = key.split('|');
+  return parts.length === 3 && parts[0] === tenantId && parts[2] === branch;
+};
+/**
+ * At sign-out, a row of this business stays while a change in it waits to be sent (a kept payment is never lost), or while this till runs
+ * the room (R3: the next person on the till carries on with its copy). Else it goes; the copy has no guest's name or phone (DPDP).
+ */
+export const staysAfterSignOut = (row: { key: string; queue: readonly Queued[]; keeping?: boolean }, tenantId: string): boolean =>
+  !row.key.startsWith(`${tenantId}|`) || row.keeping === true || row.queue.some((q) => q.state === 'waiting');
+/** R1 — what waits on this till, by whose it is: "3 changes wait: Meena 2, Anita 1". */
+export function waitingBy(queue: readonly Queued[]): Array<{ userId: string | null; name: string | null; n: number }> {
+  const by = new Map<string, { userId: string | null; name: string | null; n: number }>();
+  for (const q of queue) {
+    if (q.state !== 'waiting') continue;
+    const k = q.body.takenBy ?? '';
+    const had = by.get(k) ?? { userId: q.body.takenBy, name: null, n: 0 };
+    had.n += 1;
+    had.name ??= q.takenByName ?? null;
+    by.set(k, had);
+  }
+  return [...by.values()];
+}
 
 /** FR-10 — the room is given back when nothing of this till waits. */
 export const mayGiveBack = (queue: readonly Queued[]): boolean => queue.every((q) => q.state !== 'waiting');
@@ -405,5 +430,83 @@ export function keepable(copy: RoomCopy): RoomCopy {
       ...(b.paid ? { paid: true as const } : {}),
       ...(b.changedAfterPrint ? { changedAfterPrint: true as const } : {}),
     })),
+  };
+}
+
+/**
+ * Re-review R3, R4 — rows of one business and branch, folded into its room row: the room's own, the S10 rows of each person, and a
+ * version 1 row. Every change in any of them is kept (in the order taken), none twice; the newest copy; the room still run if one ran it.
+ */
+export function foldRows<R extends { queue: Queued[]; copy: RoomCopy | null; keeping: boolean; declined: boolean; offlineSince: number | null }>(
+  parts: readonly R[],
+): Pick<R, 'queue' | 'copy' | 'keeping' | 'declined' | 'offlineSince'> {
+  const seen = new Set<string>();
+  const queue: Queued[] = [];
+  for (const p of parts) for (const q of p.queue) if (!seen.has(q.body.actionId)) (seen.add(q.body.actionId), queue.push(q));
+  queue.sort((a, b) => Date.parse(a.body.takenAt) - Date.parse(b.body.takenAt));
+  const copies = parts.flatMap((p) => (p.copy ? [p.copy] : []));
+  const copy = copies.reduce<RoomCopy | null>((best, c) => (!best || Date.parse(c.at) > Date.parse(best.at) ? c : best), null);
+  const since = parts.flatMap((p) => (p.offlineSince === null ? [] : [p.offlineSince]));
+  return { queue, copy, keeping: parts.some((p) => p.keeping), declined: parts.some((p) => p.declined), offlineSince: since.length > 0 ? Math.min(...since) : null };
+}
+
+/**
+ * Security re-probe N1 — what the till signs for one table change, as the server's `tableChangeText` (offline-seller.ts) checks it: the
+ * change itself, every field the server acts on, under its own label. A signature of one change never proves another.
+ */
+export function tableActionContent(a: RoomAction): Record<string, unknown> {
+  const lc = (v: unknown) => (typeof v === 'string' ? v.toLowerCase() : null);
+  const n = (v: unknown) => (typeof v === 'number' ? v : null);
+  const txt = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  const yes = (v: unknown) => (typeof v === 'boolean' ? v : null);
+  switch (a.kind) {
+    case 'seat':
+      return { kind: 'seat', guests: n(a.guests) };
+    case 'round':
+      return {
+        kind: 'round', guests: n(a.guests),
+        lines: a.lines.map((l) => ({ lineId: lc(l.lineId), productId: lc(l.productId), variantId: lc(l.variantId), qty: n(l.qty), paidMinor: n(l.paidMinor), addons: (l.addons ?? []).map(lc) })),
+      };
+    case 'take_off':
+      return { kind: 'take_off', lineId: lc(a.lineId), qty: n(a.qty), reason: txt(a.reason), cooked: yes(a.cooked) };
+    case 'service_charge':
+      return { kind: 'service_charge', on: yes(a.on), bp: n(a.bp) };
+    case 'pay':
+      return {
+        kind: 'pay', expectedTotalMinor: n(a.expectedTotalMinor), lines: a.lines.map((l) => ({ id: lc(l.id), qty: n(l.qty) })), paymentMode: txt(a.paymentMode),
+        payments: (a.payments ?? []).map((p) => ({ mode: txt(p.mode), amountMinor: n(p.amountMinor) })), guestName: txt(a.guestName), tokenNo: n(a.tokenNo),
+      };
+    case 'free':
+      return { kind: 'free', reason: txt(a.reason), cooked: yes(a.cooked) };
+  }
+}
+const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+export async function tableChangeText(at: { tenantId: string; branch: string; body: Pick<ActionBody, 'deviceKey' | 'actionId' | 'takenAt' | 'tableId' | 'tableBillId' | 'action'>; takenBy: string }): Promise<string> {
+  const hash = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(tableActionContent(at.body.action)))));
+  const b = at.body;
+  return ['growza.table.v1', at.tenantId, at.branch, b.deviceKey, b.actionId, new Date(b.takenAt).toISOString(), at.takenBy, b.tableId, b.tableBillId].map((x) => x.toLowerCase()).concat(hash).join('\n');
+}
+
+/**
+ * Security re-probe N3 — a table the server stopped, as Needs checking keeps it: its dishes (`products`, with their names), the money the
+ * till took for it (`taken`), and an amount that is the money taken when there was a payment. The card says money was taken, so the guest
+ * is not charged again.
+ */
+export function stoppedTableBill(tableId: string, rest: readonly ActionBody[]): { totalMinor: number; bill: Record<string, unknown> } {
+  const dishes = rest.flatMap((b) => (b.action.kind === 'round' ? b.action.lines : []));
+  const taken = rest.flatMap((b) =>
+    b.action.kind !== 'pay' ? [] : b.action.payments?.length ? b.action.payments.map((p) => ({ mode: p.mode, amountMinor: p.amountMinor })) : [{ mode: b.action.paymentMode ?? 'cash', amountMinor: b.action.expectedTotalMinor }],
+  ).filter((p) => p.amountMinor > 0);
+  const food = dishes.reduce((n, l) => n + l.paidMinor, 0);
+  return {
+    totalMinor: taken.length > 0 ? taken.reduce((n, p) => n + p.amountMinor, 0) : food,
+    bill: {
+      table: tableId,
+      tableBillId: rest[0]?.tableBillId ?? null,
+      products: dishes.map((l) => ({ productId: l.productId, variantId: l.variantId ?? null, qty: l.qty, paidMinor: l.paidMinor })),
+      offline: { bill: { lines: dishes.map((l) => ({ name: l.name ?? '' })) } },
+      taken,
+      actions: rest.map((b) => ({ actionId: b.actionId, kind: b.action.kind, takenAt: b.takenAt, takenBy: b.takenBy, action: b.action.kind === 'round' ? { ...b.action, lines: b.action.lines.map(({ name: _n, ...l }) => l) } : b.action })),
+    },
   };
 }
