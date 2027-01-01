@@ -24,7 +24,7 @@ export interface RoundLine {
   qty: number;
   paidMinor: number;
   addons?: string[];
-  /** Kept on the till for the map and the print; never sent. */
+  /** The name the till showed: for the map and the print, and kept by the server only for a dish since removed from the menu (D1). */
   name?: string;
 }
 export type RoomAction =
@@ -100,7 +100,12 @@ export interface Queued {
   state: QueuedState;
   /** Why the server refused it (or its table stopped before it). */
   why?: string;
+  /** Review 2027-01-01 (#1) — how many times the server answered it with an error of its own (5xx). */
+  failures?: number;
 }
+
+/** Review 2027-01-01 (#1) — a server error this many times on one action is not "no internet": its table goes to Needs checking. */
+export const SERVER_ERRORS_BEFORE_NEEDS_CHECKING = 3;
 
 /** BR-5 — the room keeper is the owner, a manager or the counter. A waiter's phone only looks. */
 export const mayRunRoom = (me: { waiter: boolean; maySell: boolean }): boolean => me.maySell && !me.waiter;
@@ -239,12 +244,15 @@ export function tablesToSend(queue: readonly Queued[]): Set<string> {
   return new Set(queue.filter((q) => q.state === 'waiting').map((q) => q.body.tableId));
 }
 
-export type SendAnswer = { ok: true } | { ok: false; refused: true; error: string; detail: string } | { ok: false; refused: false };
+/** `answered`: the server answered, with an error of its own (5xx); without it, nothing came back (no internet). */
+export type SendAnswer = { ok: true } | { ok: false; refused: true; error: string; detail: string } | { ok: false; refused: false; answered?: boolean };
 export interface SyncResult {
   sent: string[];
   stopped: Array<{ tableId: string; why: string; rest: ActionBody[] }>;
   /** Tables whose next action had no answer: they wait for the next try, under the same ids. */
   waiting: string[];
+  /** Actions the server answered with an error of its own, with how many times now. */
+  failed: Record<string, number>;
 }
 
 /**
@@ -256,8 +264,13 @@ export async function syncRoom(
   io: { send: (body: ActionBody) => Promise<SendAnswer>; giveOver: (tableId: string, why: string, rest: ActionBody[]) => Promise<boolean> },
 ): Promise<SyncResult> {
   const byTable = new Map<string, ActionBody[]>();
-  for (const q of queue) if (q.state === 'waiting') byTable.set(q.body.tableId, [...(byTable.get(q.body.tableId) ?? []), q.body]);
-  const out: SyncResult = { sent: [], stopped: [], waiting: [] };
+  const failures = new Map<string, number>();
+  for (const q of queue) {
+    if (q.state !== 'waiting') continue;
+    byTable.set(q.body.tableId, [...(byTable.get(q.body.tableId) ?? []), q.body]);
+    failures.set(q.body.actionId, q.failures ?? 0);
+  }
+  const out: SyncResult = { sent: [], stopped: [], waiting: [], failed: {} };
   await Promise.all(
     [...byTable.entries()].map(async ([tableId, bodies]) => {
       const ordered = [...bodies].sort((x, y) => Date.parse(x.takenAt) - Date.parse(y.takenAt));
@@ -267,12 +280,15 @@ export async function syncRoom(
           out.sent.push(ordered[i]!.actionId);
           continue;
         }
-        if (!answer.refused) {
+        const id = ordered[i]!.actionId;
+        const times = !answer.refused && answer.answered ? (failures.get(id) ?? 0) + 1 : 0;
+        if (!answer.refused && times < SERVER_ERRORS_BEFORE_NEEDS_CHECKING) {
+          if (times > 0) out.failed[id] = times;
           out.waiting.push(tableId);
           return;
         }
         const rest = ordered.slice(i);
-        const why = `${answer.error}: ${answer.detail}`;
+        const why = answer.refused ? `${answer.error}: ${answer.detail}` : `server_error: The server could not save this change (${times} tries).`;
         if (await io.giveOver(tableId, why, rest)) out.stopped.push({ tableId, why, rest });
         else out.waiting.push(tableId);
         return;
@@ -289,7 +305,9 @@ export function afterSync(queue: readonly Queued[], r: SyncResult): Queued[] {
   return queue.flatMap((q): Queued[] => {
     if (sent.has(q.body.actionId)) return [];
     const why = stopped.get(q.body.actionId);
-    return why ? [{ ...q, state: 'stopped', why }] : [q];
+    if (why) return [{ ...q, state: 'stopped', why }];
+    const failures = r.failed[q.body.actionId];
+    return failures ? [{ ...q, failures }] : [q];
   });
 }
 

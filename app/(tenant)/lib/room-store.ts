@@ -145,9 +145,12 @@ export async function declineRoom(branch: string): Promise<void> {
 
 async function send(body: ActionBody): Promise<SendAnswer> {
   try {
-    await api.offlineTableAction({ ...body, action: stripNames(body.action) });
+    // The round's dish names go too: the server keeps one only for a dish since removed from the menu (D1).
+    await api.offlineTableAction(body);
     return { ok: true };
   } catch (e) {
+    // Review 2027-01-01 (#1) — an error of the server's own is an answer: three on one action and its table goes to Needs checking.
+    if (e instanceof ApiError && e.status >= 500) return { ok: false, refused: false, answered: true };
     if (noAnswer(e)) return { ok: false, refused: false };
     const err = e as ApiError;
     return { ok: false, refused: true, error: err.code ?? String(err.status), detail: err.message };

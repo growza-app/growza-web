@@ -146,6 +146,33 @@ describe('Jira GRW-807 — the room keeper', () => {
     expect(sent).toEqual([a1.actionId]);
   });
 
+  /*
+   * Review 2027-01-01 (#1) — the server answered, with an error of its own (5xx), the same action three times: that is not "no internet".
+   * The table stops and goes to Needs checking with its payment, instead of being sent again for ever and never given back.
+   */
+  it('a server error three times on one action stops its table and gives it to Needs checking; the room can be given back', async () => {
+    const t = till();
+    t.act('t2', { kind: 'round', lines: [{ lineId: 'x1', productId: 'paneer', qty: 1, paidMinor: 32_000, name: 'Paneer Tikka' }] }, 1);
+    t.act('t2', { kind: 'pay', expectedTotalMinor: 32_000, lines: [{ id: 'x1', qty: 1 }], paymentMode: 'cash' }, 5);
+    const given: string[] = [];
+    const sentBodies: ActionBody[] = [];
+    const io = {
+      send: async (b: ActionBody): Promise<SendAnswer> => (sentBodies.push(b), { ok: false, refused: false, answered: true }),
+      giveOver: async (_t: string, why: string) => (given.push(why), true),
+    };
+    for (let i = 0; i < 2; i += 1) {
+      t.queue = afterSync(t.queue, await syncRoom(t.queue, io));
+      expect(given).toEqual([]);
+      expect(mayGiveBack(t.queue)).toBe(false);
+    }
+    t.queue = afterSync(t.queue, await syncRoom(t.queue, io));
+    expect(given).toHaveLength(1);
+    expect(t.queue.map((q) => q.state)).toEqual(['stopped', 'stopped']);
+    expect(mayGiveBack(t.queue)).toBe(true);
+    // The dish's name goes with the round (D1: kept for a dish since removed from the menu).
+    expect(sentBodies[0]!.action).toMatchObject({ kind: 'round', lines: [{ name: 'Paneer Tikka' }] });
+  });
+
   it('offline print — the till token, "GST bill number follows", and UPDATED after a change', () => {
     const t = till();
     t.act('t1', { kind: 'pay', expectedTotalMinor: 28_000, lines: [{ id: 'l-dal', qty: 1 }], paymentMode: 'cash' }, 1);
