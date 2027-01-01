@@ -462,6 +462,13 @@ export function OrderClient({
                       {l.kind === 'service_charge' ? chargeName(l.name, tTables) : l.name}
                       {/* QA, 2026-12-29 — taken off before it was paid for: it read "× 3 ₹0", a dish sold for nothing. */}
                       {l.cancelReason ? <span className="ord-d-quiet"> · {t('detail.takenOff', { reason: reasonWords(l.cancelReason, tTables) })}</span> : null}
+                      {/* Jira GRW-808 (FR-3) — its kitchen slip, printed at the till with no internet; or "the kitchen did not get it", with who said so. */}
+                      {l.kitchenSlip?.notGotSaidBy ? (
+                        <span className="ord-d-quiet"> · {t('detail.slipNotGot', { name: l.kitchenSlip.notGotSaidBy })}</span>
+                      ) : l.kitchenSlip?.printedOfflineAt ? (
+                        <span className="ord-d-quiet"> · {t('detail.slipPrinted', { number: l.kitchenSlip.tillSlip ?? '', when: when(l.kitchenSlip.printedOfflineAt) })}</span>
+                      ) : null}
+                      {l.kitchenSlip?.checkWithCounter ? <span className="ord-d-quiet"> · {t('detail.slipCheck')}</span> : null}
                       {isItemLine(l) && l.returnedQty - l.swappedQty > 0 ? <span className="ord-d-quiet"> · {t('detail.cameBack', { count: l.returnedQty - l.swappedQty })}</span> : null}
                       {l.swappedQty > 0 ? <span className="ord-d-quiet"> · {t('detail.swap.swapped', { count: l.swappedQty })}</span> : null}
                       {l.swappedFromId ? <span className="ord-d-quiet"> · {t('detail.swap.swappedFrom', { name: sizeIn(order.lines.find((o) => o.id === l.swappedFromId)?.name ?? '') })}</span> : null}
