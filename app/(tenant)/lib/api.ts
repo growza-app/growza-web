@@ -1041,6 +1041,8 @@ export const api = {
   /** QA 2026-11-19 — how much of ONE item there is now, typed on the item (the owner or a manager). */
   countItem: (id: string, qty: number) =>
     post<{ counted: { materialId: string; name: string; stockBefore: number; stock: number } }>(`/api/v1/stock/materials/${encodeURIComponent(id)}/count`, { qty }),
+  /** The branch's open count as it stands now, or null: starts nothing. */
+  openStockCount: (location: string) => get<{ count: StockCount | null }>(`/api/v1/stock/counts?location=${encodeURIComponent(location)}`),
   /** The branch's open count, or a new one (one per branch). */
   startCount: (location: string) => post<{ count: StockCount }>('/api/v1/stock/counts', { locationId: location }),
   saveCount: (id: string, entries: Array<{ materialId: string; qty: number | null }>) =>

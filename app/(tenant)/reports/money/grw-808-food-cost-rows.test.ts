@@ -71,7 +71,7 @@ describe('bug 2 — the dishes left out are named', () => {
 
   it('and the Dishes tab says they are left out, why, and where they are listed', () => {
     const panel = findAll(page().tree, (n) => n.props.id === 'fc2-panel')[0]!;
-    expect(words(panel)).toContain('2 dishes have plates left out: an ingredient has no price.');
+    expect(words(panel)).toContain('2 dishes have plates left out: an ingredient had no price.');
     expect(findAll(panel, (n) => n.props.href === '#fc2-attention-h')).toHaveLength(1);
   });
 
@@ -82,8 +82,39 @@ describe('bug 2 — the dishes left out are named', () => {
   });
 
   it('every new word is in Hindi too', () => {
-    for (const k of ['leftOutDish', 'dishesLeftOut', 'seeLeftOut', 'notCountedPrice', 'notCountedRecipe', 'notCounted', 'spentNote', 'countedOnly', 'salesCounted', 'foodCounted']) {
+    for (const k of ['leftOutDish', 'dishesLeftOut', 'seeLeftOut', 'notCountedPrice', 'notCountedRecipe', 'notCountedOff', 'soldBeforePrice', 'notCounted', 'spentNote', 'countedOnly', 'salesCounted', 'foodCounted']) {
       expect((hi.moneyReports.foodCost.clean as Record<string, unknown>)[k], k).toBeTruthy();
     }
+  });
+});
+
+describe('QA round 5 — sold while Inventory was off is its own reason', () => {
+  const off = { ...report, days: [{ ...report.days[0]!, noPriceSalesMinor: 0, noRecipeSalesMinor: 550_000, stockOffSalesMinor: 48_000 }] };
+
+  it('on the top card and on the day, never under “no recipe”', async () => {
+    const screen = page(off);
+    const said = '₹5,500 not counted: no recipe · ₹480 not counted: sold while inventory was off';
+    expect(tile(screen.tree, 'is-sales')).toContain(said);
+    (findAll(screen.tree, (n) => n.props.id === 'fc2-tab-days')[0]!.props.onClick as () => void)();
+    await screen.settle();
+    expect(words(findAll(screen.tree, (n) => n.type === 'tr')[1])).toContain(said);
+  });
+});
+
+describe('QA round 5 — plates sold before their item had a price', () => {
+  const beans = { materialId: 'm3', name: 'Beans' };
+  const attention = (noPrice: object) => words(findAll(page({ ...report, noPrice: { ...report.noPrice, ...noPrice } }).tree, classed('fc2-attention'))[0]);
+
+  it('names the item and the plates, and never says a price will count them', () => {
+    const said = attention({ dishes: 1, items: [], fixableDishes: 0, stuckDishes: 1, soldUnpriced: [beans] });
+    expect(said).toContain('1 dish has plates sold before Beans had a price, so they are not counted. A price added now does not change them.');
+    expect(said).not.toMatch(/give it one|add a price to count/i);
+    expect(said).toContain('Filter Coffee QA · 4 plates · ₹480 not counted');
+  });
+
+  it('with both kinds, “add a price” counts only the dishes a price brings back', () => {
+    const said = attention({ dishes: 3, fixableDishes: 2, stuckDishes: 1, soldUnpriced: [beans] });
+    expect(said).toContain('2 items have no price — add a price to count 2 more dishes');
+    expect(said).toContain('sold before Beans had a price');
   });
 });

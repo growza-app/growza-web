@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createTranslator } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import en from '../../../messages/en.json';
@@ -11,10 +12,11 @@ import { KitchenClient } from './KitchenClient';
 vi.mock('react', async (original) => ({ ...(await original<typeof import('react')>()), ...(await import('../lib/test-support/hooks')).hooks }));
 vi.mock('next-intl', async (original) => {
   const actual = await original<typeof import('next-intl')>();
-  const messages = (await import('../../../messages/en.json')).default;
-  return { ...actual, useLocale: () => 'en', useTranslations: (namespace: string) => actual.createTranslator({ locale: 'en', messages, namespace: namespace as never }) };
+  const all = { en: (await import('../../../messages/en.json')).default, hi: (await import('../../../messages/hi.json')).default };
+  return { ...actual, useLocale: () => 'en', useTranslations: (namespace: string) => actual.createTranslator({ locale: at.lang, messages: all[at.lang], namespace: namespace as never }) };
 });
-vi.mock('../components/BranchProvider', () => ({ useBranch: () => ({ choice: null, one: 'mg' }) }));
+const at = vi.hoisted(() => ({ branch: 'mg', lang: 'en' as 'en' | 'hi' }));
+vi.mock('../components/BranchProvider', () => ({ useBranch: () => ({ choice: null, one: at.branch }) }));
 vi.mock('../components/SessionProvider', () => {
   const session = { tenantId: 'spice', userId: 'ravi', role: 'receptionist', timezone: 'Asia/Kolkata', branches: [{ id: 'mg' }] };
   return { useSession: () => session, useMayOpen: () => () => false, useRecipesOn: () => false, useAreas: () => ({}) };
@@ -32,6 +34,8 @@ let kept: Map<string, string>;
 let screen: ReturnType<typeof mount<ReturnType<typeof KitchenClient>>> | undefined;
 
 beforeEach(() => {
+  at.branch = 'mg';
+  at.lang = 'en';
   kept = new Map();
   vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
 });
@@ -67,6 +71,7 @@ describe('QA round 2, bug 3 — the station this tablet remembered was removed',
     expect(words(screen!.tree)).not.toContain(en.kitchen.empty);
     expect(buttons(screen!.tree, en.kitchen.stationAll)[0]!.props['aria-pressed']).toBe(true);
     expect(kept.has(STATION_KEY)).toBe(false);
+    expect(kept.has(`${STATION_KEY}.mg`)).toBe(false);
     expect(words(screen!.tree)).toContain('The station this screen showed was removed. It now shows all stations.');
     await press(buttons(screen!.tree, 'OK')[0]!);
     expect(words(screen!.tree)).not.toContain('was removed');
@@ -77,8 +82,26 @@ describe('QA round 2, bug 3 — the station this tablet remembered was removed',
     kept.set(STATION_KEY, OVEN.id);
     server();
     await open();
-    expect(kept.get(STATION_KEY)).toBe(OVEN.id);
+    expect(kept.get(`${STATION_KEY}.mg`)).toBe(OVEN.id);
     expect(words(screen!.tree)).not.toContain('was removed');
+  });
+});
+
+describe('QA — a station chosen at one branch, then another branch on screen', () => {
+  const BAR = { id: '22222222-2222-2222-2222-222222222222', name: 'Bar' };
+  it('says nothing was removed, shows all of the other branch, and keeps the first branch’s choice', async () => {
+    vi.spyOn(api, 'kitchen').mockImplementation(async (branch) => ({ lateMinutes: 15, stations: branch === 'mg' ? [OVEN] : [BAR], cards: [card(`${branch}-1`, branch === 'mg' ? 1 : 2)] }) as never);
+    await open();
+    await press(buttons(screen!.tree, 'Oven')[0]!);
+    at.branch = 'air';
+    await press(buttons(screen!.tree, en.kitchen.soundOff)[0]!);
+    expect(words(screen!.tree)).not.toContain('was removed');
+    expect(cardsShown()).toEqual(['#02']);
+    expect(buttons(screen!.tree, en.kitchen.stationAll)[0]!.props['aria-pressed']).toBe(true);
+    at.branch = 'mg';
+    await press(buttons(screen!.tree, en.kitchen.soundOn)[0]!);
+    expect(buttons(screen!.tree, 'Oven')[0]!.props['aria-pressed']).toBe(true);
+    expect(cardsShown()).toEqual(['#01']);
   });
 });
 
@@ -92,6 +115,36 @@ describe('owner D-A — a card the kitchen has on paper', () => {
     expect(classed('is-late')(paper)).toBe(false);
     expect(words(paper)).not.toMatch(/late/i);
     expect(buttons(paper, en.kitchen.ready)).toHaveLength(1);
+  });
+});
+
+describe('owner D-A — the chips and “new” agree with the cards on screen', () => {
+  it('two takeaway orders, both on paper: nothing waiting or new, and the chips count the two they show', async () => {
+    const dish = (id: string) => [{ id, name: 'Pizza', qty: 1, done: false, isNew: true, cancelled: false }];
+    answers([card('s1', 1, { onPaper: true, orderType: 'takeaway', dishes: dish('a') }), card('s2', 2, { onPaper: true, orderType: 'takeaway', dishes: dish('b') })]);
+    await open();
+    expect(findAll(screen!.tree, classed('kd-count')).map(words)).toEqual(['0 waiting']);
+    expect(findAll(screen!.tree, classed('kd-filter')).filter((n) => !classed('kd-station-pick')(n)).map(words)).toEqual(['All 2', `${en.kitchen.type.takeaway} 2`]);
+    expect(findAll(screen!.tree, classed('kd-new'))).toEqual([]);
+  });
+});
+
+describe('house rule — the Inventory report’s notes are set in Growza tokens', () => {
+  it('no one-off size or margin', () => {
+    const css = readFileSync(new URL('../styles/99-food-cost.css', import.meta.url), 'utf8');
+    const rules = css.split('\n').filter((l) => /^\.fc2-(note|stats dd\.fc2-note|counted|left)\b/.test(l));
+    expect(rules).toHaveLength(4);
+    for (const rule of rules) expect(rule).not.toMatch(/(font-size|margin[a-z-]*):[^;]*\drem/);
+  });
+});
+
+describe('QA round 5 — the default station on a card, in Hindi', () => {
+  it('is the filter’s word; a station the owner named stays as typed', async () => {
+    at.lang = 'hi';
+    const dish = (id: string, station: string, defaultStation: boolean) => ({ id, name: 'Pizza', qty: 1, done: false, isNew: false, cancelled: false, station, defaultStation });
+    answers([card('s1', 1, { dishes: [dish('a', 'Kitchen', true), dish('b', 'Oven', false)] })]);
+    await open();
+    expect(findAll(screen!.tree, classed('kd-station')).map(words)).toEqual(['किचन', 'Oven']);
   });
 });
 

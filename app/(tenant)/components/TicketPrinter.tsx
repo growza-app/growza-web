@@ -55,7 +55,13 @@ export type PrintStatus =
    * Jira GRW-808 (FR-5) — a kitchen slip printed with no internet did not come out: "Did the kitchen get this order?", with Print again.
    * No: at sync the order comes up new on the kitchen's screen (or "check with the counter" when it is over an hour old).
    */
-  | { state: 'kitchen'; message: string; retry: () => void; yes: () => void; no: () => void };
+  | { state: 'kitchen'; message: string; about: string; retry: () => void; yes: () => void; no: () => void };
+
+/** One order's "Did the kitchen get this order?", waiting to be answered. `view` null: its slips are being printed again. */
+interface SlipAsk {
+  jobs: readonly OfflineSlipJob[];
+  view: Extract<PrintStatus, { state: 'kitchen' }> | null;
+}
 
 export type { OfflineSlipJob } from '../lib/print/offline-slips';
 
@@ -101,7 +107,7 @@ export function useTicketPrinter() {
    * Jira GRW-808 (owner D-C) — "Did the kitchen get this order?", apart from `status`: a receipt that prints right after the slips has its
    * own line to say, and took the question away. Shown first; whatever else there is to say comes after the answer.
    */
-  const [slipAsk, setSlipAsk] = useState<Extract<PrintStatus, { state: 'kitchen' }> | null>(null);
+  const [slipAsks, setSlipAsks] = useState<SlipAsk[]>([]);
 
   // Read after mount: the server render knows nothing of this device's printer.
   useEffect(() => setSettingsState(readPrinterSettings()), []);
@@ -451,7 +457,9 @@ export function useTicketPrinter() {
       if (jobs.length === 0) return;
       const copy = { ...kotCopy(), copyWord: t('copyMark') };
       const attempt = async (these: readonly OfflineSlipJob[]): Promise<void> => {
-        setSlipAsk(null);
+        // Owner D-C — every order is asked about: only a question on these same slips is being asked again.
+        const same = (q: SlipAsk) => q.jobs.some((j) => these.includes(j));
+        setSlipAsks((all) => all.map((q) => (same(q) ? { ...q, view: null } : q)));
         setStatus({ state: 'printing' });
         const device = readPrinterSettings();
         const missed: OfflineSlipJob[] = [];
@@ -472,32 +480,40 @@ export function useTicketPrinter() {
         }
         const unsaid = [...unsure.keys(), ...missed.filter((j) => !j.printed)];
         if (missed.length === 0 && unsaid.length === 0) {
+          setSlipAsks((all) => all.filter((q) => !same(q)));
           setStatus({ state: 'done' });
           return;
         }
         // The slips are out: "Printing" is over. What another job has said since is kept.
         setStatus((was) => (was.state === 'printing' ? { state: 'idle' } : was));
         const answered = (said: PrintStatus['state']) => {
-          setSlipAsk(null);
+          setSlipAsks((all) => all.filter((q) => q !== ask));
           if (said === 'done') setStatus((was) => (was.state === 'idle' ? { state: 'done' } : was));
         };
-        setSlipAsk({
-          state: 'kitchen',
-          message: missed.length > 0 ? t('offlineSlipFailed') : t('offlineSlipAsk'),
-          retry: () => void attempt([...unsure.keys(), ...missed]),
-          yes: () => {
-            // Told by word of mouth, or seen to come out: the kitchen has it.
-            for (const j of unsaid) {
-              j.told({ printedAt: unsure.get(j) ?? new Date() });
-              j.printed = true;
-            }
-            answered('done');
+        const ask: SlipAsk = {
+          jobs: these,
+          view: {
+            state: 'kitchen',
+            message: missed.length > 0 ? t('offlineSlipFailed') : t('offlineSlipAsk'),
+            // Which order is asked about: with more than one waiting, the words alone are the same.
+            about: [...new Set(these.flatMap((j) => [j.kot.offlineToken, j.kot.destination, j.kot.tillSlip]))].filter(Boolean).join(' · '),
+            retry: () => void attempt([...unsure.keys(), ...missed]),
+            yes: () => {
+              // Told by word of mouth, or seen to come out: the kitchen has it.
+              for (const j of unsaid) {
+                j.told({ printedAt: unsure.get(j) ?? new Date() });
+                j.printed = true;
+              }
+              answered('done');
+            },
+            no: () => {
+              for (const j of unsaid) j.told('no');
+              answered('idle');
+            },
           },
-          no: () => {
-            for (const j of unsaid) j.told('no');
-            answered('idle');
-          },
-        });
+        };
+        // Asked again, it keeps its place; a new one waits behind those already asked.
+        setSlipAsks((all) => (all.some(same) ? all.map((q) => (same(q) ? ask : q)) : [...all, ask]));
       };
       await attempt(jobs);
     },
@@ -505,10 +521,11 @@ export function useTicketPrinter() {
   );
 
   const clearStatus = useCallback(() => {
-    setSlipAsk(null);
+    setSlipAsks([]);
     setStatus({ state: 'idle' });
   }, []);
-  const said: PrintStatus = slipAsk ?? status;
+  // The first question not answered yet; while it prints again, "Printing" — never the next order's question in its place.
+  const said: PrintStatus = slipAsks[0]?.view ?? status;
   // One object for as long as nothing in it changes, so a screen can put the printer in a callback's dependencies
   // without rebuilding that callback on every render.
   return useMemo(
@@ -548,6 +565,7 @@ export function PrintStatusLine({ printer }: { printer: TicketPrinter }) {
     return (
       <p className="tp-status is-failed" role="alert">
         <span>{s.message}</span>
+        <span>{s.about}</span>
         <span>{t('kitchenGotIt')}</span>
         <button type="button" className="btn btn-ghost tp-retry" onClick={s.retry}>
           {t('printAgain')}

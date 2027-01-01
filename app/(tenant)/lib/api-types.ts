@@ -3088,6 +3088,8 @@ export interface KitchenCard {
   dishes: Array<{
     id: string; name: string; qty: number; done: boolean; isNew: boolean; cancelled: boolean; size?: string | null; station?: string | null;
     onPaper?: boolean; tillSlip?: string | null;
+    /** Jira GRW-808 — `station` is the default one: said in the screen's language. */
+    defaultStation?: boolean;
   }>;
   /** Jira GRW-808 (FR-5) — reached us over an hour late, or on a later day, with no slip: the kitchen may have cooked it from paper. No chime. */
   checkWithCounter?: boolean;
@@ -3659,12 +3661,16 @@ export interface FoodCostReportPage {
     foundMinor: number;
   };
   /** `noPriceSalesMinor` and `noRecipeSalesMinor`: what of `salesMinor` is not counted, by why (absent from an older API). */
-  days: Array<{ dateISO: string; salesMinor: number; costedSalesMinor: number; noPriceSalesMinor?: number; noRecipeSalesMinor?: number; foodMinor: number; foodCostPct: number | null; givenFreeMinor: number }>;
+  days: Array<{ dateISO: string; salesMinor: number; costedSalesMinor: number; noPriceSalesMinor?: number; noRecipeSalesMinor?: number; stockOffSalesMinor?: number; foodMinor: number; foodCostPct: number | null; givenFreeMinor: number }>;
   costliest: Array<{ name: string; qty: number; salesMinor: number; foodMinor: number; foodCostPct: number }>;
   /** `stillMissing` (Jira GRW-743) — of `names`, the dishes that have no recipe now either. Absent from an older API. */
   noRecipe: { dishes: number; salesMinor: number; pctOfSales: number | null; names: string[]; stillMissing?: string[] };
   /** `items` (QA 2026-11-19) — the items that still have no price, to open and give one. Absent from an older API. */
-  noPrice: { dishes: number; salesMinor: number; names: string[]; items?: Array<{ materialId: string; name: string }>; left?: Array<{ name: string; qty: number; salesMinor: number }> };
+  /** `fixableDishes` come back in when `items` are priced; `stuckDishes` were sold before `soldUnpriced` had a price, and never will. */
+  noPrice: {
+    dishes: number; salesMinor: number; names: string[]; items?: Array<{ materialId: string; name: string }>; left?: Array<{ name: string; qty: number; salesMinor: number }>;
+    fixableDishes?: number; stuckDishes?: number; soldUnpriced?: Array<{ materialId: string; name: string }>;
+  };
 }
 export type LossKind = 'wasted' | 'lost' | 'found';
 /** `GET /api/v1/reports/stock-loss` */

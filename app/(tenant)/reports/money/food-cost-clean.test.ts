@@ -57,7 +57,7 @@ describe('develop QA 2026-11-21, finding 5 — "Not sure yet" says why', () => {
   it('the price line talks about prices, not recipes', () => {
     expect(en.moneyReports.foodCost.clean.status.partialPrice).toContain('no price');
     expect(en.moneyReports.foodCost.clean.status.partialPrice).not.toContain('recipe');
-    expect(clean).toContain('partialWhy(r.noPrice.dishes > 0, r.noRecipe.dishes > 0)');
+    expect(clean).toContain('partialWhy(r.noPrice.dishes > 0 && (stuck === 0 || pricing), r.noRecipe.dishes > 0)');
   });
 });
 

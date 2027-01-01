@@ -20,6 +20,10 @@ const job = () => ({
   stationId: null,
   told: vi.fn(),
 });
+const numbered = (tillSlip: string) => {
+  const j = job();
+  return { ...j, kot: { ...j.kot, tillSlip } };
+};
 const print = async (outcome: 'dialog' | 'printed') => {
   vi.mocked(printTicket).mockResolvedValue(outcome);
   const screen = mount(() => useTicketPrinter());
@@ -75,6 +79,42 @@ describe('owner D-C — a kitchen slip through the print window', () => {
     await screen.settle();
     expect(j.told).toHaveBeenCalledWith({ printedAt: expect.any(Date) });
     expect(screen.tree.status.state).not.toBe('kitchen');
+  });
+
+  it('two orders sent before either is answered: both are asked, one after another, each saying which', async () => {
+    vi.mocked(printTicket).mockResolvedValue('dialog');
+    const screen = mount(() => useTicketPrinter());
+    const [a, b] = [numbered('A-K12'), numbered('A-K13')];
+    await screen.tree.printOfflineSlips([a]);
+    await screen.settle();
+    await screen.tree.printOfflineSlips([b]);
+    await screen.settle();
+    expect(screen.tree.status).toMatchObject({ state: 'kitchen', about: 'A12 · A-K12' });
+    (screen.tree.status as Ask).yes();
+    await screen.settle();
+    expect(a.told).toHaveBeenCalledWith({ printedAt: expect.any(Date) });
+    expect(b.told).not.toHaveBeenCalled();
+    expect(screen.tree.status).toMatchObject({ state: 'kitchen', about: 'A12 · A-K13' });
+    (screen.tree.status as Ask).no();
+    await screen.settle();
+    expect(b.told).toHaveBeenCalledWith('no');
+    expect(screen.tree.status.state).not.toBe('kitchen');
+  });
+
+  it('“Print again” on the first keeps its place ahead of the second, which is still asked', async () => {
+    vi.mocked(printTicket).mockResolvedValue('dialog');
+    const screen = mount(() => useTicketPrinter());
+    const [a, b] = [numbered('A-K12'), numbered('A-K13')];
+    await screen.tree.printOfflineSlips([a]);
+    await screen.tree.printOfflineSlips([b]);
+    await screen.settle();
+    (screen.tree.status as Ask & { retry: () => void }).retry();
+    await screen.settle();
+    expect(screen.tree.status).toMatchObject({ state: 'kitchen', about: 'A12 · A-K12' });
+    (screen.tree.status as Ask).yes();
+    await screen.settle();
+    expect(screen.tree.status).toMatchObject({ state: 'kitchen', about: 'A12 · A-K13' });
+    expect(b.told).not.toHaveBeenCalled();
   });
 
   it('the words, in both languages', () => {

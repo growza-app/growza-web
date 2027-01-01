@@ -139,7 +139,7 @@ describe('the Kitchen screen by station', () => {
   });
 
   it('on an all-stations screen each dish says whose it is', () => {
-    expect(screen).toContain('{station === null && d.station ? <span className="kd-station">{d.station}</span> : null}');
+    expect(screen).toContain('{station === null && d.station ? <span className="kd-station">{d.defaultStation ? t(\'kitchenStation\') : d.station}</span> : null}');
     for (const k of ['stationAll', 'stationFilterAria', 'stationReadyDone', 'kitchenStation'] as const) {
       expect(en.kitchen[k], k).toBeTruthy();
       expect(hi.kitchen[k], k).toBeTruthy();

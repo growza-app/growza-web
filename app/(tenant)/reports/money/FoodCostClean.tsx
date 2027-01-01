@@ -67,16 +67,17 @@ export function FoodCostClean({
    * Jira GRW-808, QA round 2 — the ratio is over counted dishes only, so every Sales beside it is too, and what is not counted is named
    * with why. `sales − counted` is split by the API; an older one sends no split and it is said without a reason.
    */
-  const notCounted = (sales: number, costed: number, noPrice: number | undefined, noRecipe: number | undefined, money: (minor: number) => string): string | null => {
+  const notCounted = (sales: number, costed: number, noPrice: number | undefined, noRecipe: number | undefined, off: number | undefined, money: (minor: number) => string): string | null => {
     if (sales - costed <= 0) return null;
     const why = [
       noPrice ? tc('notCountedPrice', { value: money(noPrice) }) : null,
       noRecipe ? tc('notCountedRecipe', { value: money(noRecipe) }) : null,
+      off ? tc('notCountedOff', { value: money(off) }) : null,
     ].filter(Boolean);
     return why.length > 0 ? why.join(' · ') : tc('notCounted', { value: money(sales - costed) });
   };
-  const daySum = (key: 'noPriceSalesMinor' | 'noRecipeSalesMinor') => r.days.reduce((n, d) => n + (d[key] ?? 0), 0);
-  const salesNote = notCounted(r.totals.salesMinor, r.totals.costedSalesMinor, daySum('noPriceSalesMinor'), daySum('noRecipeSalesMinor'), f.rupees);
+  const daySum = (key: 'noPriceSalesMinor' | 'noRecipeSalesMinor' | 'stockOffSalesMinor') => r.days.reduce((n, d) => n + (d[key] ?? 0), 0);
+  const salesNote = notCounted(r.totals.salesMinor, r.totals.costedSalesMinor, daySum('noPriceSalesMinor'), daySum('noRecipeSalesMinor'), daySum('stockOffSalesMinor'), f.rupees);
   // Owner D-B, 2027-01-01 — "Spent on ingredients" is every use that has a price, as "Stock used" lists them.
   const spentMinor = loss.used ? loss.used.reduce((n, u) => n + u.valueMinor, 0) : r.totals.foodMinor;
   const differs = r.totals.costedSalesMinor > 0 && (salesNote !== null || spentMinor !== r.totals.foodMinor);
@@ -109,10 +110,17 @@ export function FoodCostClean({
   // What keeps the number from being whole, as short rows — each says what is wrong and where to put it right.
   const attention: { key: string; text: string; detail?: ReactNode; action?: ReactNode }[] = [];
   if (!r.tracking) attention.push({ key: 'tracking', text: t('notTracking') });
-  if (noPriceItems.length > 0) {
+  /*
+   * Jira GRW-808, QA round 5 — "add a price" is said only for plates a price will bring back. A plate sold before its item had one (priced
+   * later by a stock in) stays out, and is said so with the item's name.
+   */
+  const fixable = r.noPrice.fixableDishes ?? r.noPrice.dishes;
+  const stuck = r.noPrice.stuckDishes ?? 0;
+  const pricing = noPriceItems.length > 0 && fixable > 0;
+  if (pricing) {
     attention.push({
       key: 'price',
-      text: tc('noPriceRow', { count: noPriceItems.length, dishes: r.noPrice.dishes }),
+      text: tc('noPriceRow', { count: noPriceItems.length, dishes: fixable }),
       detail: (
         <>
           <span className="fc2-links">
@@ -126,8 +134,12 @@ export function FoodCostClean({
         </>
       ),
     });
-  } else if (r.noPrice.dishes > 0) {
+  } else if (r.noPrice.dishes > 0 && stuck === 0) {
     attention.push({ key: 'price', text: t('noPriceFix', { count: r.noPrice.dishes }), detail: leftOutList });
+  }
+  if (stuck > 0) {
+    const names = (r.noPrice.soldUnpriced ?? []).map((i) => i.name).join(', ');
+    attention.push({ key: 'before-price', text: tc('soldBeforePrice', { count: stuck, names }), detail: pricing ? undefined : leftOutList });
   }
   if (r.noRecipe.dishes > 0 && missing.length > 0) {
     attention.push({
@@ -168,7 +180,7 @@ export function FoodCostClean({
             <span className={`fc2-status is-${tone}`}>
               <span className="fc2-dot" aria-hidden="true" />
               {tone === 'partial'
-                ? tc(partialWhy(r.noPrice.dishes > 0, r.noRecipe.dishes > 0))
+                ? tc(partialWhy(r.noPrice.dishes > 0 && (stuck === 0 || pricing), r.noRecipe.dishes > 0))
                 : tone === 'none'
                   ? tc('status.none')
                   : tc(`status.${tone}`)}
@@ -318,7 +330,7 @@ export function FoodCostClean({
                   </thead>
                   <tbody>
                     {sellingDays.map((d) => {
-                      const note = notCounted(d.salesMinor, d.costedSalesMinor, d.noPriceSalesMinor, d.noRecipeSalesMinor, f.money);
+                      const note = notCounted(d.salesMinor, d.costedSalesMinor, d.noPriceSalesMinor, d.noRecipeSalesMinor, d.stockOffSalesMinor, f.money);
                       return (
                         <tr key={d.dateISO}>
                           <td>

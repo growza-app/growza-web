@@ -1,7 +1,7 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, type KitchenCard } from '../lib/api';
 import { useBranch } from '../components/BranchProvider';
 import AppLink from '../../shared/AppLink';
@@ -29,6 +29,21 @@ const UNDO_MS = 10_000;
 const CHIME_KEY = 'growza.kitchen.chime';
 /** Jira GRW-733 — which station this tablet shows, kept on the tablet: `kitchen` for the default, a station's id, or nothing for all. */
 const STATION_KEY = 'growza.kitchen.station';
+/** One choice per branch: another branch's stations are other stations, never a "removed" one. */
+const stationKeyAt = (location: string) => `${STATION_KEY}.${location}`;
+function savedStation(location: string): string | null {
+  try {
+    // The one key of an earlier build becomes the branch's on screen, once.
+    const old = localStorage.getItem(STATION_KEY);
+    if (old) {
+      if (!localStorage.getItem(stationKeyAt(location))) localStorage.setItem(stationKeyAt(location), old);
+      localStorage.removeItem(STATION_KEY);
+    }
+    return localStorage.getItem(stationKeyAt(location)) || null;
+  } catch {
+    return null;
+  }
+}
 
 export const minutesSince = (iso: string, nowMs: number): number => Math.max(0, Math.floor((nowMs - Date.parse(iso)) / 60_000));
 /** Which words a card's age is said in: "Just now" in its first minute, never "0 min". */
@@ -112,7 +127,10 @@ export function KitchenClient() {
   /** Owner, 2026-11-17 — one kind of order at a time in a rush; on this tablet only, never saved. */
   const [only, setOnly] = useState<'all' | 'dine_in' | 'takeaway' | 'delivery'>('all');
   /** Jira GRW-733 — this tablet's station (null: every station) and the branch's stations, for the filter. */
-  const [station, setStation] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Record<string, string | null>>({});
+  /* Read once for each branch, not on every draw. */
+  const saved = useMemo(() => (location ? savedStation(location) : null), [location]);
+  const station = location && location in picked ? picked[location]! : saved;
   const [stations, setStations] = useState<Array<{ id: string; name: string }>>([]);
   const seen = useRef<Set<string> | null>(null);
   const mayLeave = session?.role === 'owner' || session?.role === 'manager';
@@ -120,7 +138,6 @@ export function KitchenClient() {
   useEffect(() => {
     try {
       setChime(localStorage.getItem(CHIME_KEY) === 'on');
-      setStation(localStorage.getItem(STATION_KEY) || null);
     } catch {
       /* a private window: no chime, as by default */
     }
@@ -175,13 +192,13 @@ export function KitchenClient() {
       const named = answer.stations;
       if (station !== null && named && (station === 'kitchen' ? named.length === 0 : !named.some((s) => s.id === station))) {
         try {
-          localStorage.removeItem(STATION_KEY);
+          localStorage.removeItem(stationKeyAt(location));
         } catch {
           /* stays for this visit */
         }
         seen.current = null;
         setStationGone(true);
-        setStation(null);
+        setPicked((was) => ({ ...was, [location]: null }));
         return;
       }
       const read = readScreen(answer, readQueue(key), station, seen.current);
@@ -213,6 +230,9 @@ export function KitchenClient() {
       }
     }
   }, [location, chime, station, send, session?.tenantId, session?.userId]);
+
+  /* "Removed" was said of the branch before. */
+  useEffect(() => setStationGone(false), [location]);
 
   useEffect(() => {
     void load();
@@ -322,12 +342,13 @@ export function KitchenClient() {
   const sinceWords = offlineSince === null ? null : new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', { hour: 'numeric', minute: '2-digit', ...(session?.timezone ? { timeZone: session.timezone } : {}) }).format(new Date(offlineSince));
   const pickStation = (next: string | null) => {
     setStationGone(false);
-    setStation(next);
+    if (!location) return;
+    setPicked((was) => ({ ...was, [location]: next }));
     setCards(null);
     seen.current = null;
     try {
-      if (next) localStorage.setItem(STATION_KEY, next);
-      else localStorage.removeItem(STATION_KEY);
+      if (next) localStorage.setItem(stationKeyAt(location), next);
+      else localStorage.removeItem(stationKeyAt(location));
     } catch {
       /* stays for this visit */
     }
@@ -342,7 +363,8 @@ export function KitchenClient() {
     }
   };
 
-  // Owner D-A, 2027-01-01 — a card the kitchen has on paper stays, but is not waiting for the screen: in no count, never late.
+  // Owner D-A, 2027-01-01 — a card the kitchen has on paper stays, but is not waiting for the screen: never late or new, in no count of those.
+  // The filter chips count the cards each one shows.
   const waiting = (cards ?? []).filter((c) => !c.onPaper);
   const lateCount = waiting.filter((c) => c.late).length;
 
@@ -446,13 +468,13 @@ export function KitchenClient() {
         <div className="kd-summary" role="group" aria-label={t('summaryAria')}>
           <span className="kd-count">{t('waiting', { n: waiting.length })}</span>
           {lateCount > 0 ? <span className="kd-count is-late">{t('lateCount', { n: lateCount })}</span> : null}
-          {cards.some((c) => c.dishes.some((d) => d.isNew)) ? <span className="kd-count">{t('newCount', { n: cards.filter((c) => c.dishes.some((d) => d.isNew)).length })}</span> : null}
+          {waiting.some((c) => c.dishes.some((d) => d.isNew)) ? <span className="kd-count">{t('newCount', { n: waiting.filter((c) => c.dishes.some((d) => d.isNew)).length })}</span> : null}
           <span className="kd-filters">
             {(['all', 'dine_in', 'takeaway', 'delivery'] as const)
               .filter((k) => k === 'all' || cards.some((c) => c.orderType === k))
               .map((k) => (
                 <button key={k} type="button" className="kd-filter" aria-pressed={only === k} onClick={() => setOnly(k)}>
-                  {k === 'all' ? t('all') : t(`type.${k}`)} {k === 'all' ? waiting.length : waiting.filter((c) => c.orderType === k).length}
+                  {k === 'all' ? t('all') : t(`type.${k}`)} {k === 'all' ? cards.length : cards.filter((c) => c.orderType === k).length}
                 </button>
               ))}
           </span>
@@ -546,8 +568,8 @@ export function KitchenClient() {
                           })()}
                         </span>
                         {/* Jira GRW-733 — on an all-stations screen, whose dish it is. */}
-                        {station === null && d.station ? <span className="kd-station">{d.station}</span> : null}
-                        {d.isNew ? <span className="kd-new">{t('new')}</span> : null}
+                        {station === null && d.station ? <span className="kd-station">{d.defaultStation ? t('kitchenStation') : d.station}</span> : null}
+                        {d.isNew && !c.onPaper ? <span className="kd-new">{t('new')}</span> : null}
                         {d.onPaper && !c.onPaper ? <span className="kd-paper">{d.tillSlip ? t('onPaperSlip', { slip: d.tillSlip }) : t('onPaper')}</span> : null}
                         {d.cancelled ? <span className="kd-off">{t('cancelled')}</span> : null}
                       </button>
