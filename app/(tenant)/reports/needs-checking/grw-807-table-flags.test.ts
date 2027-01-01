@@ -93,11 +93,13 @@ describe('Jira GRW-807 — table flags in Needs checking', () => {
     expect(en).toContain('Table T3 · Rooftop');
     expect(en).toContain('Paneer Tikka × 2 ₹640');
     expect(en).toContain('Dal Makhani × 1 ₹280');
-    expect(en).toContain('Dishes: ₹920, before GST');
+    // Final review — the total and its words agree: every line at its price × quantity, with no GST added on top.
+    expect(en).toContain('Lines: ₹920, each at its price × quantity. GST added on top is not in this.');
+    expect(en).not.toContain('before GST');
     expect(en).toContain('The till says ₹966 cash was taken');
     const hi = draw('hi');
     expect(hi).toContain('टेबल T3 · Rooftop');
     expect(hi).toContain('Paneer Tikka × 2 ₹640');
-    expect(hi).toContain('डिश: ₹920, GST से पहले');
+    expect(hi).toContain('लाइनें: ₹920, हर एक उसकी कीमत × मात्रा पर। ऊपर से जुड़ने वाला GST इसमें नहीं है।');
   });
 });

@@ -9616,7 +9616,7 @@
     "tableDishes": "इस टेबल के डिश",
     "tableDish": "{name} × {qty}",
     "tableNoDishes": "इस टेबल पर कोई डिश नहीं।",
-    "tableTotal": "डिश: {total}, GST से पहले"
+    "tableTotal": "लाइनें: {total}, हर एक उसकी कीमत × मात्रा पर। ऊपर से जुड़ने वाला GST इसमें नहीं है।"
   },
   "tills": {
     "till": "Till {letter}",

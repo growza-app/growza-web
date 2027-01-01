@@ -9616,7 +9616,7 @@
     "tableDishes": "Dishes on this table",
     "tableDish": "{name} × {qty}",
     "tableNoDishes": "No dishes on this table.",
-    "tableTotal": "Dishes: {total}, before GST"
+    "tableTotal": "Lines: {total}, each at its price × quantity. GST added on top is not in this."
   },
   "tills": {
     "till": "Till {letter}",
