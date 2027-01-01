@@ -22,7 +22,8 @@ class ApiError extends Error {
   }
 }
 const notSaved = vi.fn();
-vi.mock('./api', () => ({ ApiError, api: { recordCounterSale: (...a: unknown[]) => post(...a), registerTill: vi.fn(), meNow: () => me(), offlineNotSaved: (b: unknown) => notSaved(b) } }));
+const checkout = vi.fn();
+vi.mock('./api', () => ({ ApiError, api: { recordCounterSale: (...a: unknown[]) => post(...a), checkoutKept: (...a: unknown[]) => checkout(...a), registerTill: vi.fn(), meNow: () => me(), offlineNotSaved: (b: unknown) => notSaved(b) } }));
 
 const NOW = Date.parse('2026-12-29T10:30:00.000Z');
 const SEC = 1_000;
@@ -813,5 +814,21 @@ describe('FR-7 · FR-9 · FR-10 — what the till does with the answer', () => {
     );
     await t.sendKept(who);
     expect(said).toEqual(['0 of 3', '1 of 3', '2 of 3', '-']);
+  });
+});
+
+describe('Jira GRW-806 — a booking paid on this phone', () => {
+  it('goes to the booking’s own checkout, with its key; a walk-in’s bill still goes as a sale', async () => {
+    checkout.mockReset();
+    checkout.mockImplementation(async (id: string) => ({ appointmentId: id, offlineToken: 'A01' }));
+    const t = await tab();
+    const booked = aBill('pay-neha', { takenAt: new Date(NOW - 30 * MIN).toISOString() });
+    await keep(t, 'walk-in', 0);
+    expect(await t.keep({ ...booked, bodyFor: (tokenNo) => ({ ...booked.bodyFor(tokenNo), bookingId: 'appt-neha' }) })).toMatchObject({ ok: true });
+    await t.sendKept(who);
+    expect(checkout).toHaveBeenCalledTimes(1);
+    expect(checkout.mock.calls[0]![0]).toBe('appt-neha');
+    expect(checkout.mock.calls[0]![1]).toMatchObject({ idempotencyKey: 'pay-neha', bookingId: 'appt-neha' });
+    expect(sent()).toEqual(['walk-in']);
   });
 });

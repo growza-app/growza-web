@@ -10,7 +10,8 @@ export type Shown =
   | { is: 'till'; login: TillLogin; till: string };
 
 // Jira GRW-805 — and a salon's Record payment: a walk-in's services are billed with no internet too. Last, so a shop's icon opens as before.
-const TILLS = ['/pos', '/orders/new', '/products/sell', '/appointments/new'] as const;
+// Jira GRW-806 — and today's bookings, whose payment is taken from there. After Record payment: the app's icon still opens the till.
+const TILLS = ['/pos', '/orders/new', '/products/sell', '/appointments/new', '/appointments'] as const;
 /** Where the app's icon, a reload and the sign-in form lead: with somebody signed in here, to the till. */
 const LEADS_TO_TILL = new Set<string>(['/', '/login', '/till-offline']);
 const DAY_MS = 86_400_000;
@@ -23,7 +24,7 @@ const takesVisits = ({ role, areas }: TillLogin['session']): boolean =>
   (areas?.services ?? true) && (areas?.pages ? gridMayUse('visit.recordPayment', areas.pages) : mayUse(role ?? null, 'visit.recordPayment'));
 
 export function tillFor({ session }: Pick<TillLogin, 'session'>, path: string): string | null {
-  const open = TILLS.filter((href) => (href === '/appointments/new' ? takesVisits(session) : canSee(href, (session.role ?? null) as MemberRole | null, session.reportTabs, true, session.areas)));
+  const open = TILLS.filter((href) => (href === '/appointments/new' || href === '/appointments' ? takesVisits(session) : canSee(href, (session.role ?? null) as MemberRole | null, session.reportTabs, true, session.areas)));
   return open.find((href) => href === path) ?? open[0] ?? null;
 }
 

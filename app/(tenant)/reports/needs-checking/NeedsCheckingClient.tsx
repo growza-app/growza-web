@@ -82,6 +82,20 @@ export function NeedsCheckingClient() {
   // The card stays until the list is read again, saying who marked it: it may have been somebody else, a moment before.
   const mark = (flag: FlagToCheck, date?: 'today') =>
     markThen(flag.id, (now, { checkedAt, checkedBy }) => ({ ...now, bills: now.bills.map((b) => ({ ...b, flags: b.flags.map((f) => (f.id === flag.id ? { ...f, checkedAt, checkedBy } : f)) })) }), date);
+  // Jira GRW-806 (AC-4) — the owner's choice of a second payment: given back, or kept as the guest's advance. The list is read again.
+  const decide = async (id: string, decision: 'refund' | 'advance') => {
+    if (busy.has(id)) return;
+    setBusy((now) => new Set(now).add(id));
+    setNotMarked(null);
+    try {
+      await api.decidePaidTwice(id, decision);
+      void load();
+    } catch (e) {
+      setNotMarked(e instanceof ApiError && e.status < 500 ? e.message : t('markFailed'));
+    } finally {
+      setBusy((now) => new Set([...now].filter((x) => x !== id)));
+    }
+  };
   const seen = (bill: NeedsChecking['notSaved'][number]) =>
     markThen(bill.id, (now) => ({ ...now, count: Math.max(0, now.count - 1), notSaved: now.notSaved.filter((b) => b.id !== bill.id) }));
 
@@ -132,7 +146,7 @@ export function NeedsCheckingClient() {
           {notMarked}
         </p>
       ) : null}
-      <NeedsCheckingList data={data} timezone={session?.timezone ?? 'Asia/Kolkata'} several={branches.multi && branch === null} shop={areas.shop} busy={busy} onMark={(f, date) => void mark(f, date)} onSeen={(b) => void seen(b)} loadingMore={loadingMore} onMore={(list) => void more(list)} onRemove={(bill) => setRemoving({ bill, busy: false, error: null })} />
+      <NeedsCheckingList data={data} timezone={session?.timezone ?? 'Asia/Kolkata'} several={branches.multi && branch === null} shop={areas.shop} busy={busy} onMark={(f, date) => void mark(f, date)} onSeen={(b) => void seen(b)} loadingMore={loadingMore} onMore={(list) => void more(list)} onRemove={(bill) => setRemoving({ bill, busy: false, error: null })} isOwner={session?.role === 'owner'} onDecide={(id, decision) => void decide(id, decision)} />
       {removing ? (
         <RemoveBillDialog
           token={removing.bill.token}

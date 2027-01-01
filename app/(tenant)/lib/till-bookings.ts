@@ -1,0 +1,111 @@
+import type { Appointment } from './api-types';
+import type { StoredBill } from './offline-bill-check';
+import type { TillBookingLeg } from './tills';
+
+/**
+ * Jira GRW-806 — today's bookings as the till keeps them (`till-copy.ts`, `readBookings`), read as the dashboard's own bookings, so the
+ * same screens take their payment with no internet. Plain functions: nothing here opens a store.
+ */
+
+/** One leg as a booking of the day's list. What the till does not keep is empty: no phone, no payment, no note. */
+export function asAppointment(leg: TillBookingLeg): Appointment {
+  return {
+    id: leg.id,
+    startAt: leg.startAt,
+    endAt: leg.endAt,
+    status: leg.status,
+    createdVia: 'dashboard',
+    customerName: leg.customerName,
+    customerPhone: null,
+    ...(leg.customerId ? { customerId: leg.customerId } : {}),
+    serviceId: leg.serviceId,
+    serviceName: leg.serviceName,
+    priceMinor: leg.priceMinor,
+    paidAmountMinor: null,
+    paymentMode: null,
+    providerId: leg.providerId,
+    providerName: leg.providerName,
+    reminderSent: false,
+    customerIsNew: false,
+    bookingGroupId: leg.bookingGroupId,
+    offerId: leg.offerId,
+    offerTitle: leg.offerTitle,
+    comboPriceMinor: leg.comboPriceMinor,
+    locationId: leg.locationId,
+  } as Appointment;
+}
+
+/** The visit whose payment is taken: the leg asked for, and its group's other legs still booked. Null: not on the list, or not open. */
+export function visitOf(bookings: readonly TillBookingLeg[], id: string): { appointment: Appointment; legs: Appointment[] } | null {
+  const one = bookings.find((b) => b.id === id && b.status === 'confirmed');
+  if (!one) return null;
+  const legs = one.bookingGroupId ? bookings.filter((b) => b.bookingGroupId === one.bookingGroupId && b.id !== one.id && b.status === 'confirmed') : [];
+  return { appointment: asAppointment(one), legs: legs.map(asAppointment) };
+}
+
+/** A visit of the list: its first leg and the others, in time order. */
+export interface DayVisit {
+  id: string;
+  key: string;
+  startAt: string;
+  endAt: string;
+  status: TillBookingLeg['status'];
+  guest: string | null;
+  stylist: string | null;
+  services: Array<{ name: string; priceMinor: number }>;
+  totalMinor: number;
+}
+
+/** The list as visits, in time order: a booking of three services is one row. A visit is open while any of its legs is. */
+export function visitsOf(bookings: readonly TillBookingLeg[]): DayVisit[] {
+  const groups = new Map<string, TillBookingLeg[]>();
+  for (const b of [...bookings].sort((x, y) => x.startAt.localeCompare(y.startAt) || x.id.localeCompare(y.id))) {
+    const key = b.bookingGroupId ?? b.id;
+    groups.set(key, [...(groups.get(key) ?? []), b]);
+  }
+  return [...groups.entries()].map(([key, legs]) => {
+    const open = legs.filter((l) => l.status === 'confirmed');
+    const head = open[0] ?? legs[0]!;
+    const shown = open.length > 0 ? open : legs;
+    const services = shown.map((l) => ({ name: l.serviceName, priceMinor: Number(l.priceMinor ?? 0) }));
+    return {
+      id: head.id, key, startAt: legs[0]!.startAt, endAt: legs[legs.length - 1]!.endAt, status: head.status, guest: head.customerName, stylist: head.providerName,
+      services, totalMinor: services.reduce((n, s) => n + s.priceMinor, 0),
+    };
+  });
+}
+
+/** FR-5 — the bookings this device took the money of, and has not sent yet: by each booked leg's id. */
+export function paidHere(bills: readonly StoredBill[]): Set<string> {
+  const ids = new Set<string>();
+  for (const b of bills) {
+    const body = b.body as { bookingId?: unknown; groupMembers?: unknown };
+    if (typeof body.bookingId !== 'string') continue;
+    ids.add(body.bookingId);
+    if (Array.isArray(body.groupMembers)) for (const m of body.groupMembers as Array<{ appointmentId?: unknown }>) if (typeof m.appointmentId === 'string') ids.add(m.appointmentId);
+  }
+  return ids;
+}
+
+const plain = (s: string | null | undefined) => (s ?? '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/**
+ * AC-6 — a new walk-in's bill for a name that has a booking still open today on the list: that booking, to ask whether it is the same visit.
+ * The same name, or its first word the booking's first word ("Neha" for "Neha Kapoor"). Not for a bill with no name, or a guest picked by id
+ * whose booking this is not.
+ */
+export function sameVisitAs(bookings: readonly TillBookingLeg[], guest: { id?: string | null; name?: string | null }, paid: ReadonlySet<string> = new Set()): DayVisit | null {
+  const name = plain(guest.name);
+  if (!name && !guest.id) return null;
+  // A visit this phone took the money of already is not asked about: any of its legs says so.
+  const paidVisits = new Set(bookings.filter((b) => paid.has(b.id)).map((b) => b.bookingGroupId ?? b.id));
+  const open = visitsOf(bookings.filter((b) => b.status === 'confirmed' && !paidVisits.has(b.bookingGroupId ?? b.id)));
+  const byId = guest.id ? open.find((v) => bookings.some((b) => b.id === v.id && b.customerId === guest.id)) : undefined;
+  if (byId) return byId;
+  if (!name) return null;
+  const first = name.split(' ')[0]!;
+  return open.find((v) => {
+    const theirs = plain(v.guest);
+    return theirs !== '' && (theirs === name || (!name.includes(' ') && theirs.split(' ')[0] === first));
+  }) ?? null;
+}

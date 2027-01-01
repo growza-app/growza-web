@@ -3,11 +3,13 @@ import type { TillPack } from './api';
 import type { StoredBill } from './offline-bill-check';
 import { aBill, offlineDevice } from './test-support/offline-device';
 import type { BranchCopy, TillLogin } from './till-copy';
+import type { TillBookings } from './tills';
 
 /** Jira GRW-800 — what a till keeps to open with no internet: whole or not at all, for one sign-in, and gone with it. */
 const DB = 'growza-till-copy';
 const tillPack = vi.fn<(branch: string, since?: string) => Promise<TillPack>>();
-vi.mock('./api', async (real) => ({ ...(await real<object>()), api: { tillPack: (b: string, s?: string) => tillPack(b, s) } }));
+const tillBookings = vi.fn<(branch: string) => Promise<TillBookings>>();
+vi.mock('./api', async (real) => ({ ...(await real<object>()), api: { tillPack: (b: string, s?: string) => tillPack(b, s), tillBookings: (b: string) => tillBookings(b) } }));
 
 let device: ReturnType<typeof offlineDevice>;
 /** A page opened on this device. */
@@ -544,5 +546,71 @@ describe('Jira GRW-804 (review C3, S5) — the bills on hold, beside the copy', 
       await a.keepHeldBill(KEY, held('c1'));
       expect(a.keptOpenHeld()).toBe(false);
     });
+  });
+});
+
+describe('Jira GRW-806 — today’s bookings of the branch (FR-2, BR-5, AC-5)', () => {
+  const leg = { id: 'n1', bookingGroupId: null, startAt: '2027-01-01T10:30:00.000Z', endAt: '2027-01-01T11:00:00.000Z', status: 'confirmed', customerId: 'c1', customerName: 'Neha', serviceId: 's1', serviceName: 'Haircut', priceMinor: '120000', offerId: null, offerTitle: null, comboPriceMinor: null, providerId: 'p1', providerName: 'Riya', locationId: 'mg' } as const;
+  const list = (more: Partial<TillBookings> = {}): TillBookings => ({
+    day: '2027-01-01', endsAt: new Date(Date.now() + 3_600_000).toISOString(), at: new Date().toISOString(), of: { user: 'asha', tenant: 'biz', branch: 'mg' }, shown: true, bookings: [leg], ...more,
+  });
+  const signedIn = async () => {
+    const till = await page();
+    tillPack.mockResolvedValue(pack([BAT]));
+    await till.renewCopy('mg', login());
+    return till;
+  };
+  beforeEach(() => tillBookings.mockReset());
+
+  it('is kept for the sign-in it was asked for, with no phone number anywhere in it', async () => {
+    const till = await signedIn();
+    tillBookings.mockResolvedValue(list());
+    expect(await till.renewBookings('mg')).toBe('kept');
+    expect((await (await page()).readBookings('mg'))?.bookings.map((b) => b.customerName)).toEqual(['Neha']);
+    expect(JSON.stringify(device.idb.rows('bookings', DB))).not.toMatch(/\+91|phone/i);
+  });
+
+  it('is renewed every 5 minutes, not more often', async () => {
+    const till = await signedIn();
+    tillBookings.mockResolvedValue(list());
+    expect(till.bookingsDue('mg')).toBe(true);
+    await till.renewBookings('mg');
+    expect(till.bookingsDue('mg')).toBe(false);
+  });
+
+  it('is gone at sign-out (BR-5)', async () => {
+    const till = await signedIn();
+    tillBookings.mockResolvedValue(list());
+    await till.renewBookings('mg');
+    await till.endCopy();
+    expect(device.idb.rows('bookings', DB)).toEqual([]);
+    expect(await (await page()).readBookings('mg')).toBeNull();
+  });
+
+  it('is gone at midnight (BR-5): a list whose day is over is read as none, and taken away', async () => {
+    const till = await signedIn();
+    tillBookings.mockResolvedValue(list({ endsAt: new Date(Date.now() - 1).toISOString() }));
+    await till.renewBookings('mg');
+    expect(await till.readBookings('mg')).toBeNull();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(device.idb.rows('bookings', DB)).toEqual([]);
+  });
+
+  it('another login’s list, or one the server does not show the diary to, is not kept', async () => {
+    const till = await signedIn();
+    tillBookings.mockResolvedValue(list({ of: { user: 'ravi', tenant: 'biz', branch: 'mg' } }));
+    expect(await till.renewBookings('mg')).toBe('none');
+    tillBookings.mockResolvedValue(list({ shown: false, bookings: [] }));
+    expect(await till.renewBookings('mg')).toBe('none');
+    expect(device.idb.rows('bookings', DB)).toEqual([]);
+  });
+
+  it('with no answer the list before stays', async () => {
+    const till = await signedIn();
+    tillBookings.mockResolvedValue(list());
+    await till.renewBookings('mg');
+    tillBookings.mockReturnValueOnce(Promise.resolve(null as unknown as TillBookings).then(() => { throw new TypeError('Failed to fetch'); }));
+    expect(await till.renewBookings('mg')).toBe('later');
+    expect((await till.readBookings('mg'))?.bookings).toHaveLength(1);
   });
 });

@@ -1,0 +1,152 @@
+/*
+ * Jira GRW-806 — today's bookings with no internet: how old the list is, one row per visit, "Take payment", and the booking this phone took
+ * the money of and has not sent yet. Laid out at 344px first; every control is at least 44px tall.
+ */
+
+.tb {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+.tb-title {
+  margin: 0;
+  font-size: var(--fs-8);
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* FR-3 — "Bookings as of 11:55 am. New ones may be missing." */
+.tb-asof {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--amber);
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+  font-size: var(--fs-3);
+  overflow-wrap: anywhere;
+}
+
+.tb-icon {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin-top: 0.0625rem;
+}
+
+.tb-none {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-4);
+}
+
+.tb-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tb-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--sp-2) var(--sp-3);
+  align-items: start;
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.tb-row.is-closed {
+  background: var(--page-bg);
+}
+
+.tb-time {
+  display: block;
+  min-width: 4.5rem;
+  font-size: var(--fs-4);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.tb-what {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.tb-guest,
+.tb-services,
+.tb-meta {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.tb-guest {
+  font-size: var(--fs-5);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.tb-services {
+  font-size: var(--fs-3);
+  color: var(--text);
+}
+
+.tb-meta {
+  font-size: var(--fs-2);
+  color: var(--muted);
+}
+
+/* FR-5 — words and an icon, never colour alone. */
+.tb-paid-here {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  margin: var(--sp-1) 0 0;
+  color: var(--blue);
+  font-size: var(--fs-3);
+  font-weight: 600;
+}
+
+.tb-pay {
+  grid-column: 1 / -1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  width: 100%;
+  text-decoration: none;
+}
+
+@media (min-width: 640px) {
+  .tb-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .tb-pay {
+    grid-column: auto;
+    width: auto;
+    padding-inline: var(--sp-4);
+  }
+}
+
+/* Needs checking — whose visit it was (read now, never kept on the flag). */
+.nc-guest {
+  margin: 0;
+  font-size: var(--fs-4);
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}

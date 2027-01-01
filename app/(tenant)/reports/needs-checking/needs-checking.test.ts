@@ -336,3 +336,19 @@ describe('security review of GRW-801 — what the server makes of a till’s pap
     for (const said of ['A05', 'Sunita']) expect(words(draw(more))).toContain(said);
   });
 });
+
+describe('Jira GRW-806 — what a booking paid offline is flagged for', () => {
+  const say = { money: (m: number) => `₹${m / 100}`, when: (iso: string) => iso.slice(11, 16) };
+  it('moved, cancelled, no-show, paid twice and removed each say what happened', async () => {
+    const { flagWords } = await import('./flag-words');
+    expect(flagWords({ code: 'booking_moved', detail: { fromStartAt: '2027-01-01T10:30:00Z', toStartAt: '2027-01-01T11:00:00Z' } }, say)).toMatchObject({ key: 'booking_moved_time', values: { from: '10:30', to: '11:00' } });
+    expect(flagWords({ code: 'booking_moved', detail: { fromStartAt: 'x', toStartAt: 'x', fromStylist: 'Riya', toStylist: 'Kabir' } }, say)).toMatchObject({ key: 'booking_moved_stylist', values: { fromStylist: 'Riya', toStylist: 'Kabir' } });
+    expect(flagWords({ code: 'booking_was_cancelled', detail: { status: 'cancelled', at: '2027-01-01T07:40:00Z', by: 'Anita' } }, say)).toMatchObject({ key: 'booking_was_cancelled', values: { at: '07:40', by: 'Anita' } });
+    expect(flagWords({ code: 'booking_was_cancelled', detail: { status: 'cancelled', at: '2027-01-01T07:40:00Z', by: null, byGuest: true } }, say).key).toBe('booking_was_cancelled_guest');
+    expect(flagWords({ code: 'booking_was_cancelled', detail: { status: 'no_show', at: '2027-01-01T07:40:00Z', by: 'Anita' } }, say).key).toBe('booking_was_no_show');
+    expect(flagWords({ code: 'paid_twice', detail: { first: { totalMinor: 120_000, paymentMode: 'upi' }, again: [{ totalMinor: 120_000, paymentMode: 'cash' }] } }, say)).toMatchObject({
+      key: 'paid_twice', values: { first: '₹1200', firstWay: 'upi', again: '₹1200', againWay: 'cash', n: 1 },
+    });
+    expect(flagWords({ code: 'booking_removed', detail: { startAt: '2027-01-01T10:30:00Z' } }, say)).toMatchObject({ key: 'booking_removed', values: { at: '10:30' } });
+  });
+});

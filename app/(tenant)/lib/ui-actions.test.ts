@@ -478,7 +478,8 @@ const SCREEN_WRITES: Record<string, readonly string[]> = {
   '/documents': ['DELETE /api/v1/documents/:id/share'],
   // 0127 — returning a product against a settled bill on the Sales register (/sales is gated by guardScreen('/sales')).
   // Jira GRW-798 — the mark on a bill taken offline: the screen is the owner's and the manager's, closed whole by its guard.
-  '/reports/needs-checking': ['POST /api/v1/offline/needs-checking/:id/checked', 'POST /api/v1/offline/not-saved/:id/remove'],
+  // Jira GRW-806 — and the owner's choice of a booking's second payment (the API answers 403 to anybody else).
+  '/reports/needs-checking': ['POST /api/v1/offline/needs-checking/:id/checked', 'POST /api/v1/offline/not-saved/:id/remove', 'POST /api/v1/offline/paid-twice/:id'],
   // Jira GRW-799 — a till's name, and lost or found (the button is drawn for the owner alone).
   '/settings/tills': ['PATCH /api/v1/till-devices/:id'],
   '/sales': ['POST /api/v1/sales/:visitKey/returns', 'POST /api/v1/sales/:visitKey/returns/quote'],

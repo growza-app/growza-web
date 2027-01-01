@@ -21,6 +21,8 @@ export function NeedsCheckingList({
   loadingMore,
   onMore,
   onRemove,
+  isOwner = false,
+  onDecide,
 }: {
   data: NeedsChecking;
   timezone: string;
@@ -38,6 +40,9 @@ export function NeedsCheckingList({
   loadingMore: keyof NeedsChecking['more'] | null;
   onMore: (list: keyof NeedsChecking['more']) => void;
   onRemove: (bill: NeedsChecking['notSaved'][number]) => void;
+  /** Jira GRW-806 — the owner alone says what becomes of a second payment. */
+  isOwner?: boolean;
+  onDecide?: (paymentId: string, decision: 'refund' | 'advance') => void;
 }) {
   const t = useTranslations('needsChecking');
   const locale = useLocale();
@@ -70,6 +75,31 @@ export function NeedsCheckingList({
       {(words.also ?? []).map((k) => ` ${t(`flag.${k}`, words.values)}`).join('')}
     </>
   );
+  // Jira GRW-806 — "Neha's visit may be paid twice: ₹1,200 UPI and ₹1,200 cash": the guest, read now, and each way in plain words.
+  const way = (mode: unknown) => (mode === 'cash' || mode === 'card' || mode === 'upi' || mode === 'other' ? t(`way.${mode}`) : '');
+  const wordsOf = (b: BillToCheck, f: FlagToCheck): FlagWords => {
+    const words = flagWords(f, { money, when, month, day });
+    if (words.key !== 'paid_twice') return words;
+    return { ...words, key: b.guest ? 'paid_twice' : 'paid_twice_nameless', values: { ...words.values, guest: b.guest ?? '', firstWay: way(words.values?.firstWay), againWay: way(words.values?.againWay) } };
+  };
+  /** The second payments of a visit, each with the owner's two ways on, or what the owner chose. */
+  const paidTwice = (b: BillToCheck) =>
+    (b.paidTwice ?? []).map((p) =>
+      p.decision ? (
+        <p key={p.id} className="srp-hint">{t(p.decision === 'refund' ? 'twice.refunded' : 'twice.advanced', { amount: money(p.amountMinor) })}</p>
+      ) : isOwner && onDecide ? (
+        <div key={p.id} className="nc-actions">
+          <button type="button" className="btn nc-btn" disabled={busy.has(p.id)} onClick={() => onDecide(p.id, 'refund')}>
+            {t('twice.refund', { amount: money(p.amountMinor) })}
+          </button>
+          <button type="button" className="btn btn-ghost nc-btn" disabled={busy.has(p.id)} onClick={() => onDecide(p.id, 'advance')}>
+            {t('twice.advance')}
+          </button>
+        </div>
+      ) : (
+        <p key={p.id} className="srp-hint">{t('twice.owner')}</p>
+      ),
+    );
   const notSaved = data.notSaved.filter((b) => !b.saved);
   const differs = data.notSaved.flatMap((b) => (b.saved ? [{ ...b, saved: b.saved }] : []));
   // Nothing to do here, so it is closed until the owner wants it.
@@ -216,13 +246,16 @@ export function NeedsCheckingList({
                   <p className="nc-amount">{money(b.totalMinor)}</p>
                   <p className="nc-token">{b.token ?? t('till', { letter: b.till })}</p>
                 </div>
+                {b.guest ? <p className="nc-guest">{b.guest}</p> : null}
                 <ul className="nc-flags">
                   {b.flags.map((f) => {
-                    const words = flagWords(f, { money, when, month, day });
+                    const words = wordsOf(b, f);
+                    const twice = f.code === 'paid_twice';
                     return (
                       <li key={f.id} className={`nc-flag${f.checkedAt ? ' is-checked' : ''}`}>
                         <p className="nc-what">{flagSays(words)}</p>
-                        {f.checkedAt ? (
+                        {twice ? paidTwice(b) : null}
+                        {twice && !f.checkedAt ? null : f.checkedAt ? (
                           <p className="srp-hint">{markedBy(f.checkedBy, f.checkedAt)}</p>
                         ) : b.own && !words.count ? null : (
                           <div className="nc-actions">

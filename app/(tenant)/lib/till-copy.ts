@@ -2,7 +2,7 @@ import type { SessionInfo } from '../components/SessionProvider';
 import type { TillMoneyRules } from './money';
 import { api, ApiError, type TillPack } from './api';
 import type { AddonGroup, ExpiredOnShelf, Me, Product, ProductCategory, TillBatch } from './api-types';
-import type { ReceiptHead, TillSalon } from './tills';
+import type { ReceiptHead, TillBookingLeg, TillBookings, TillSalon } from './tills';
 import { areasOf } from './areas';
 import type { StoredBill } from './offline-bill-check';
 import { dropBranchNames, list, readLocal, sentSince, writeLocal } from './offline-bills';
@@ -20,13 +20,16 @@ import { HELD_BILLS_MAX, HELD_BILLS_TTL_MS } from './held-bills';
  * id away at once, whatever becomes of the rest, and a tab still open from before can write nothing more.
  */
 const DB = 'growza-till-copy';
-/** Jira GRW-804 (FR-7) — 2: the bills on hold, beside the copy, so a phone restarted with no internet still has them. Review C3 — 3: one row per bill. */
-const VERSION = 3;
+/**
+ * Jira GRW-804 (FR-7) — 2: the bills on hold, beside the copy, so a phone restarted with no internet still has them. Review C3 — 3: one row per bill.
+ * Jira GRW-806 — 4: today's bookings of each till, emptied with the rest at sign-out.
+ */
+const VERSION = 4;
 const SIGN_IN = 'growza.till.copy';
 const CLOCK = 'growza.till.clock';
 /** A product was changed from this device since the copy was made. */
 const STALE = 'growza.till.copy.stale';
-const STORES = ['login', 'packs', 'photos', 'held', 'heldBills'] as const;
+const STORES = ['login', 'packs', 'photos', 'held', 'heldBills', 'bookings'] as const;
 type Store = (typeof STORES)[number];
 const LIMIT_MS = 5_000;
 
@@ -99,6 +102,7 @@ function connect(): Promise<IDBDatabase> {
       if (e.oldVersion < 2) ask.result.createObjectStore('held', { keyPath: 'key' });
       // Review C3 — one row per held bill; `held` (one list per key) is read once more, by `heldKept`, and emptied.
       if (e.oldVersion < 3) ask.result.createObjectStore('heldBills', { keyPath: 'id' });
+      if (e.oldVersion < 4) ask.result.createObjectStore('bookings', { keyPath: 'branch' });
     };
     ask.onerror = () => reject(ask.error);
     ask.onsuccess = () => resolve(ask.result);
@@ -649,4 +653,69 @@ const tellCopy = () => listeners.forEach((l) => l());
 export function onCopy(cb: () => void): () => void {
   listeners.add(cb);
   return () => void listeners.delete(cb);
+}
+
+/* ---------------------------------------------------------------- today's bookings (Jira GRW-806) */
+
+/** FR-2 — renewed this often while the till is online. */
+export const BOOKINGS_RENEW_MS = 5 * 60_000;
+/** One till's bookings of its day, as the server said them at `at`. Gone at sign-out (`empty`) and once `endsAt` has passed (BR-5). */
+export interface BookingsCopy {
+  branch: string;
+  day: string;
+  endsAt: number;
+  at: number;
+  bookings: TillBookingLeg[];
+}
+interface BookingsRow extends BookingsCopy {
+  signIn: string;
+}
+const bookingsAsked = new Map<string, number>();
+export const bookingsDue = (branch: string): boolean => Math.abs(Date.now() - (bookingsAsked.get(branch) ?? 0)) >= BOOKINGS_RENEW_MS;
+
+/** The day's list for this sign-in, or null: none kept, another person's, or its day is over (then it is taken away). */
+export async function readBookings(branch: string): Promise<BookingsCopy | null> {
+  const signIn = readLocal(SIGN_IN);
+  if (!signIn) return null;
+  const row = await run('readonly', (store) => done<BookingsRow | undefined>(store('bookings').get(branch)));
+  if (!row || row.signIn !== signIn) return null;
+  if (Math.max(Date.now(), newestTime()) >= row.endsAt) {
+    void run('readwrite', (store) => done(store('bookings').delete(branch))).catch(() => undefined);
+    return null;
+  }
+  const { signIn: _s, ...copy } = row;
+  return copy;
+}
+
+/**
+ * Asks for the day's bookings and keeps them, for the sign-in whose copy this is. A login the server does not show them to keeps none.
+ * Never throws: with no answer the list before stays, with its own time.
+ */
+export async function renewBookings(branch: string): Promise<'kept' | 'none' | 'later'> {
+  if (over || signOutOwed()) return 'later';
+  const before = readLocal(SIGN_IN);
+  if (!before) return 'later';
+  bookingsAsked.set(branch, Date.now());
+  let list: TillBookings;
+  try {
+    list = await api.tillBookings(branch);
+  } catch {
+    return 'later';
+  }
+  try {
+    return await run('readwrite', async (store) => {
+      if (over || readLocal(SIGN_IN) !== before) return 'later' as const;
+      const login = await done<LoginRow | undefined>(store('login').get('now'));
+      const s = login?.session;
+      const ours = login?.signIn === before && list.of !== undefined && list.of.user === s?.userId && list.of.tenant === s?.tenantId && list.of.branch === branch && list.of.rights === s?.rights;
+      if (!ours || !list.shown || !list.day || !list.endsAt) {
+        await done(store('bookings').delete(branch));
+        return 'none' as const;
+      }
+      await done(store('bookings').put({ branch, day: list.day, endsAt: Date.parse(list.endsAt), at: Date.parse(list.at), bookings: list.bookings, signIn: before } satisfies BookingsRow));
+      return 'kept' as const;
+    });
+  } catch {
+    return 'later';
+  }
 }

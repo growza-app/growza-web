@@ -4047,6 +4047,7 @@
       "rulesMissing": "Connect to the internet once so this till can work out GST.",
       "nameMissing": "Add the client’s name to finish this bill.",
       "visitOffers": "Offers and GST on top are worked out online for a bill with services. Connect to the internet to finish this bill.",
+      "bookingChanged": "With no internet, every service of the booking is paid. To take one off, or use points, connect to the internet.",
       "goesOn": "Goes on {name}",
       "goesOnNobody": "No {noun} on this visit",
       "servicesMissing": "Open the till once with the internet on to load your services.",
@@ -9468,8 +9469,30 @@
       "staff_not_here": "{name} was not at this branch when this was sold. The visit is saved with no staff member.",
       "closed_day": "This branch was marked closed on the day of this sale.",
       "booking_same_time": "This guest had a booking at {at}. It may be the same visit. Check the diary.",
+      "booking_moved": "The booking had moved from {from} with {fromStylist} to {to} with {toStylist}. The payment is saved on the booking as it is now.",
+      "booking_moved_time": "The booking had moved from {from} to {to}. The payment is saved on the booking as it is now.",
+      "booking_moved_stylist": "The booking had moved from {fromStylist} to {toStylist}. The payment is saved on the booking as it is now.",
+      "booking_was_cancelled": "This booking was cancelled at {at} by {by}. The payment came after, so the booking is now done and paid.",
+      "booking_was_cancelled_guest": "The guest cancelled this booking at {at}. The payment came after, so the booking is now done and paid.",
+      "booking_was_no_show": "This booking was marked no-show at {at} by {by}. The payment came after, so the booking is now done and paid.",
+      "paid_twice": "{guest}’s visit may be paid twice: {first} {firstWay} and {again} {againWay}. The second payment is not in sales. Refund it, or keep it as an advance.",
+      "paid_twice_nameless": "This visit may be paid twice: {first} {firstWay} and {again} {againWay}. The second payment is not in sales. Refund it, or keep it as an advance.",
+      "booking_removed": "The booking at {at} was removed before this payment came. It is saved as a walk-in visit with the same services.",
       "unknown_product_odd_note": "A price or GST rate on it is not one the till allows. Check it.",
       "late_count_unclear": "Stock was changed by hand after this sale, before Growza marked counts. Check the count."
+    },
+    "way": {
+      "cash": "cash",
+      "card": "card",
+      "upi": "UPI",
+      "other": "another way"
+    },
+    "twice": {
+      "refund": "Refund {amount}",
+      "advance": "Keep as advance",
+      "owner": "The owner chooses: refund it, or keep it as an advance.",
+      "refunded": "The owner chose to refund {amount}.",
+      "advanced": "The owner kept {amount} as an advance."
     },
     "takenBy": "Taken by {name}",
     "sentBy": "Sent by {name}",
@@ -9622,5 +9645,25 @@
     "pinServiceDown": "Could not reach the sign-in service, so your password was not checked. Try again in a moment.",
     "pinPasswordNotChecked": "Your password could not be checked here. Use your till PIN, or try again later.",
     "pinLocked": "Too many wrong PINs. Use your account password to set a new one."
+  },
+  "tillBookings": {
+    "title": "Today’s bookings",
+    "asOf": "Bookings as of {time}. New ones may be missing.",
+    "noCopy": "Today’s bookings are not on this phone. Open Bookings once with the internet on.",
+    "none": "No bookings today on this phone’s list.",
+    "guest": "Guest",
+    "with": "with {name}",
+    "takePayment": "Take payment",
+    "paidHere": "Paid on this phone, not sent yet",
+    "state": {
+      "confirmed": "Booked",
+      "completed": "Done",
+      "cancelled": "Cancelled",
+      "no_show": "No-show"
+    },
+    "sameTitle": "Is this the same visit?",
+    "sameBody": "{name} has a booking at {time}: {services}.",
+    "sameYes": "Yes, take the booking’s payment",
+    "sameNo": "No, this is a new visit"
   }
 }

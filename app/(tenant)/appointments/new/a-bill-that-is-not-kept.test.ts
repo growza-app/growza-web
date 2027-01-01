@@ -28,11 +28,13 @@ describe('the till and the device’s answer', () => {
   });
 
   it('Jira GRW-801 — no money rules and GST maybe on top keeps no bill (FR-9); far more than the prices is asked first, and the yes goes with it (FR-8)', () => {
+    // Jira GRW-806 — a booking's own keep (`keepBooking`) asks the same question, before it: this is the walk-in's.
+    const walkIn = save.indexOf('const keepOffline = async (largeConfirmed = false) => {');
     const rules = save.indexOf("if (offersHere && !ownMoney && !gstKnownInside) throw new BillNotKept('rulesMissing');");
-    const large = save.indexOf("throw new ApiError(409, 'That amount is far more than this visit usually costs.', 'amount_unusually_large')");
-    expect(rules).toBeGreaterThan(save.indexOf('const keepOffline = async (largeConfirmed = false) => {'));
+    const large = save.indexOf("throw new ApiError(409, 'That amount is far more than this visit usually costs.', 'amount_unusually_large')", walkIn);
+    expect(rules).toBeGreaterThan(walkIn);
     expect(large).toBeGreaterThan(rules);
-    expect(save.indexOf('await keep({')).toBeGreaterThan(large);
+    expect(save.indexOf('await keep({', walkIn)).toBeGreaterThan(large);
     expect(save).toContain('...(largeConfirmed ? { confirmLargeAmount: true } : {}), offline: {');
   });
 

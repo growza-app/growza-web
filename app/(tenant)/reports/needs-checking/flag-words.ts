@@ -4,7 +4,9 @@ import type { FlagToCheck } from '../../lib/api-types';
 export interface FlagWords {
   key: 'item_removed' | 'item_removed_other' | 'item_size_removed' | 'item_no_size' | 'item_off_sale' | 'item_other_branch' | 'item_addon' | 'items_changed' | 'tax_in_price' | 'offer_unknown' | 'offer_moved' | 'price_differs' | 'tax_differs' | 'offer_ended' | 'offer_ended_none' | 'coupon_over_limit' | 'large_amount' | 'large_amount_confirmed' | 'branch_closed' | 'free_bill' | 'late' | 'late_counted' | 'clock_wrong' | 'clock_before_till' | 'customer_missing' | 'short_stock' | 'expired_sold' | 'expired_held' | 'expired_or_held' | 'till_lost' | 'tax_shown_unregistered' | 'total_differs_less' | 'total_differs_more' | 'month_closed' | 'month_closed_saved' | 'month_closed_year' | 'month_closed_year_numbered' | 'month_closed_held' | 'month_closed_kept' | 'month_closed_kept_numbered' | 'month_closed_today' | 'month_closed_today_numbered' | 'clock_before_seen' | 'seller_unproven' | 'seller_unproven_named' | 'seller_changed' | 'seller_changed_named' | 'seller_not_on_team' | 'seller_cannot_bill' | 'seller_other_branch' | 'right_free_bill' | 'right_sell_expired' | 'right_both' | 'hand_counted' | 'unknown_product' | 'unknown_product_known' | 'unknown_product_odd_note' | 'late_counted_none' | 'late_count_unclear' | 'expired_on_arrival' | 'time_unproven'
     // Jira GRW-805 — a salon's visit kept offline.
-    | 'item_service_removed' | 'item_service_deleted' | 'package_ended' | 'staff_off' | 'staff_other_branch' | 'staff_not_here' | 'staff_unknown' | 'closed_day' | 'booking_same_time' | 'unknown';
+    | 'item_service_removed' | 'item_service_deleted' | 'package_ended' | 'staff_off' | 'staff_other_branch' | 'staff_not_here' | 'staff_unknown' | 'closed_day' | 'booking_same_time'
+    // Jira GRW-806 — a booking paid offline, and what had become of it by the time the payment came.
+    | 'booking_moved' | 'booking_moved_time' | 'booking_moved_stylist' | 'booking_was_cancelled' | 'booking_was_cancelled_guest' | 'booking_was_no_show' | 'paid_twice' | 'paid_twice_nameless' | 'booking_removed' | 'unknown';
   values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
@@ -153,6 +155,28 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
       return { key: code, names: [] };
     // FR-7 — the guest had a booking at that time: it may be this visit.
     case 'booking_same_time':
+      return { key: code, names: [], values: { at: text(d.startAt) ? say.when(text(d.startAt)) : '' } };
+    // Jira GRW-806 (FR-7) — moved to another time or stylist meanwhile: paid on the booking as it is now.
+    case 'booking_moved': {
+      const time = text(d.fromStartAt) !== text(d.toStartAt);
+      const who = d.fromStylist !== undefined || d.toStylist !== undefined;
+      const values = { from: text(d.fromStartAt) ? say.when(text(d.fromStartAt)) : '', to: text(d.toStartAt) ? say.when(text(d.toStartAt)) : '', fromStylist: text(d.fromStylist), toStylist: text(d.toStylist) };
+      return { key: time && who ? 'booking_moved' : who ? 'booking_moved_stylist' : 'booking_moved_time', names: [], values };
+    }
+    // Cancelled or a no-show meanwhile: done and paid now. Who closed it, and when; the bill says who took the money.
+    case 'booking_was_cancelled': {
+      const at = text(d.at) ? say.when(text(d.at)) : '';
+      if (d.status === 'no_show') return { key: 'booking_was_no_show', names: [], values: { at, by: text(d.by) } };
+      return { key: d.byGuest === true ? 'booking_was_cancelled_guest' : 'booking_was_cancelled', names: [], values: { at, by: text(d.by) } };
+    }
+    // AC-4 — paid already on another device: this payment is not on the booking. Both, for the owner to give back or keep.
+    case 'paid_twice': {
+      const first = (typeof d.first === 'object' && d.first !== null ? d.first : {}) as Record<string, unknown>;
+      const again = list(d.again)[0] ?? {};
+      return { key: code, names: [], values: { first: money(first.totalMinor), firstWay: text(first.paymentMode), again: money(again.totalMinor), againWay: text(again.paymentMode), n: list(d.again).length } };
+    }
+    // The booking was gone: the payment is a walk-in visit with the same services.
+    case 'booking_removed':
       return { key: code, names: [], values: { at: text(d.startAt) ? say.when(text(d.startAt)) : '' } };
     default:
       // A newer server knows a flag this screen does not: the bill is still shown, and still looked at.

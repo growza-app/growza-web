@@ -690,8 +690,8 @@ describe('a bill paid two ways', () => {
   });
   it('goes to the API as `payments`, the legs\' one word being the larger way, and the done screen says both', () => {
     expect(flow).toMatch(/const howPaid = ways\.length > 1 \? \{ paymentMode: mainMode, payments: ways \} : \{ paymentMode: mode \};/);
-    // Both writes — a walk-in's sale and a booking's checkout — take the same list.
-    expect((flow.match(/\.\.\.howPaid,/g) ?? []).length).toBe(2);
+    // Both writes — a walk-in's sale and a booking's checkout — take the same list; Jira GRW-806, so does a booking kept on the phone.
+    expect((flow.match(/\.\.\.howPaid,/g) ?? []).length).toBe(3);
     expect(flow).toMatch(/modeLabel=\{sale\.paidBy\}/);
     expect(flow).toMatch(/ways\.map\(\(w\) => `\$\{modeWord\(w\.mode\)\} \$\{money\(w\.amountMinor\)\}`\)\.join\(' · '\)/);
   });

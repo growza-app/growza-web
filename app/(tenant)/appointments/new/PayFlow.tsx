@@ -82,7 +82,7 @@ import { TableBillSheet } from '../../pos/TableBillSheet';
 import type { BillShown } from '../../pos/pos-helpers';
 import { useWaiter } from '../../pos/waiter';
 import type { DiningTable } from '../../lib/api';
-import type { KitchenSlips, KitchenTicketDto, VisitRewards } from '../../lib/api-types';
+import type { CheckoutResponse, KitchenSlips, KitchenTicketDto, VisitRewards } from '../../lib/api-types';
 import { receiptRewardsFrom } from '../../lib/receipt-rewards';
 import { guestName, slipsOf } from '../../lib/print/from-api';
 import type { BillData } from '../../lib/print/ticket';
@@ -97,7 +97,8 @@ import { hasLastWord, lostAfter, neverArrived, noAnswer, type LostSend, tillLett
 import { keep } from '../../lib/offline-bills';
 import { leaveTill, setNoAnswer } from '../../lib/no-internet';
 import { refreshWhenFree, markBillOnTill } from '../../lib/open-bill';
-import { ASK_AGAIN_MS, claimHeldBill, copyForTill, daysOver, dropHeldBill, expiredOnDay, hasCopy, heldKept, keepHeldBill, lessSold, lessWaiting, onCopy, pricesRead, SLOW_MS, tillOpen } from '../../lib/till-copy';
+import { ASK_AGAIN_MS, claimHeldBill, copyForTill, daysOver, dropHeldBill, expiredOnDay, hasCopy, heldKept, keepHeldBill, lessSold, lessWaiting, onCopy, pricesRead, readBookings, SLOW_MS, tillOpen } from '../../lib/till-copy';
+import { paidHere, sameVisitAs, type DayVisit } from '../../lib/till-bookings';
 import { QuickItemSheet, type QuickItemTyped } from './QuickItemSheet';
 import { heldFirst, HeldBillsSheet } from './HeldBillsSheet';
 import { OfflineTillBar, RefusedBillDialog } from '../../components/OfflineTillBar';
@@ -133,8 +134,8 @@ const inWholeView = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: 'n
  * that led here is: whether the bill may be saved already is judged by that (`lostAfter`).
  */
 class BillNotKept extends TypeError {
-  /** Jira GRW-805 — `nameMissing`: a salon's bill of services names the guest (FR-8). */
-  constructor(readonly words: 'writeFailed' | 'keepFailed' | 'pricesOver' | 'rulesMissing' | 'nameMissing' | 'visitOffers', readonly days = 0) {
+  /** Jira GRW-805 — `nameMissing`: a salon's bill of services names the guest (FR-8). Jira GRW-806 — `bookingChanged`: a booking's service taken off offline. */
+  constructor(readonly words: 'writeFailed' | 'keepFailed' | 'pricesOver' | 'rulesMissing' | 'nameMissing' | 'visitOffers' | 'bookingChanged', readonly days = 0) {
     super(words);
   }
 }
@@ -546,6 +547,8 @@ export function PayFlow({
    * booking or a token being paid: those need the server.
    */
   const walkInTill = !productsOnly && !visit && !token;
+  /** Jira GRW-806 — and a booking of today's list: its payment is taken from the copy too, with no internet. */
+  const copyTill = walkInTill || (!productsOnly && Boolean(visit) && !token);
   /** Jira GRW-805 — no internet, and no services in this device's copy: the till was never opened online since it sold services. */
   const [servicesMissing, setServicesMissing] = useState(false);
   const [productCategories, setProductCategories] = useState<ProductCategory[]>([]);
@@ -772,13 +775,13 @@ export function PayFlow({
     let staffArrived = false;
     // Review round 2 (R2) — the copy's staff alone: the staff request can fail while the services came.
     const staffFromCopy = (copy: NonNullable<Awaited<ReturnType<typeof copyForTill>>>) => {
-      if (!walkInTill || gone || staffArrived) return;
+      if (!copyTill || gone || staffArrived) return;
       const salon = copy.salon;
       setProviders(salon ? salon.staff.map((p) => ({ id: p.id, displayName: p.displayName, photoUrl: p.photoUrl, locationId: location ?? undefined, title: p.title, sortOrder: p.sortOrder })) : []);
       setProvidersKnown(true);
     };
     const salonFromCopy = (copy: NonNullable<Awaited<ReturnType<typeof copyForTill>>>) => {
-      if (!walkInTill || gone) return;
+      if (!copyTill || gone) return;
       const salon = copy.salon;
       if (!servicesArrived) {
         setServicesMissing(!salon);
@@ -790,7 +793,7 @@ export function PayFlow({
       staffFromCopy(copy);
     };
     const fromCopy = async (): Promise<boolean> => {
-      const copy = (productsOnly || walkInTill) && location ? await copyForTill(location) : null;
+      const copy = (productsOnly || copyTill) && location ? await copyForTill(location) : null;
       if (!copy || gone) return Boolean(copy);
       salonFromCopy(copy);
       if (arrived) return true;
@@ -857,7 +860,7 @@ export function PayFlow({
       })
       .catch(async (e: unknown) => {
         // Jira GRW-805 — no internet: the copy's services, or the words that say how to get them.
-        if (walkInTill && neverArrived(e)) {
+        if (copyTill && neverArrived(e)) {
           const copy = location ? await copyForTill(location) : null;
           if (copy) return salonFromCopy(copy);
           if (!gone) setServicesMissing(true);
@@ -896,7 +899,7 @@ export function PayFlow({
       // needs to run for that case too, or the screen keeps one it is not showing.
       .catch(async (e: unknown) => {
         // Review round 2 (R2) — no internet: the copy's staff, whatever the other requests did.
-        const copy = walkInTill && neverArrived(e) && location ? await copyForTill(location) : null;
+        const copy = copyTill && neverArrived(e) && location ? await copyForTill(location) : null;
         if (copy) return staffFromCopy(copy);
         if (!gone) setProvidersKnown(true);
       });
@@ -904,7 +907,7 @@ export function PayFlow({
       gone = true;
       clearTimeout(slow);
     };
-  }, [location, token, wide, visit, productsOnly, addonsOn, walkInTill]);
+  }, [location, token, wide, visit, productsOnly, addonsOn, walkInTill, copyTill]);
 
   // Jira GRW-800 (FR-9) — sold from the copy, the till asks again: the internet is back, and it is the normal till, its bill as it was.
   useEffect(() => {
@@ -913,7 +916,7 @@ export function PayFlow({
     let gone = false;
     const again = () => {
       // Jira GRW-805 — and a salon's services and staff: the diary's, once the server answers.
-      if (walkInTill) {
+      if (copyTill) {
         void Promise.all([api.services(location), api.providers({ location })])
           .then(([rows, people]) => {
             if (gone) return;
@@ -944,7 +947,7 @@ export function PayFlow({
       window.removeEventListener('online', again);
       setNoAnswer(false);
     };
-  }, [sellsFromCopy, location, addonsOn, walkInTill, productsOnly]);
+  }, [sellsFromCopy, location, addonsOn, copyTill, productsOnly]);
 
   /*
    * Who did it: the booking's own stylist, else the phone's last answer, else the signed-in person's chair.
@@ -2074,6 +2077,13 @@ export function PayFlow({
   useBackCloses(() => (twin ? notAgain(twin.bill) : setOpened(null)), twin !== null || opened !== null);
   /** The bill somebody said is a new sale. */
   const newSale = useRef<string | null>(null);
+  /**
+   * Jira GRW-806 (AC-6) — a walk-in's bill, with no internet, for a guest who has a booking still open on today's list: "Is this the same
+   * visit?" Yes opens the booking's payment (one visit, one bill); No goes on as a new visit, and is not asked again for this bill.
+   */
+  const [sameVisit, setSameVisit] = useState<{ visit: DayVisit; day: string; mode: PaymentMode } | null>(null);
+  const notSameVisit = useRef<string | null>(null);
+  const tb = useTranslations('tillBookings');
   /** The save itself, once what is owed is known. */
   const completePay = async (mode: PaymentMode, pending: boolean) => {
     if (paying.current) return;
@@ -2083,6 +2093,15 @@ export function PayFlow({
       setTwin({ bill: alike, mode });
       setSaving(null);
       return;
+    }
+    if (diaryUnknown && location && !pending && client.kind !== 'none' && notSameVisit.current !== attemptKey) {
+      const day = await readBookings(location).catch(() => null);
+      const same = day ? sameVisitAs(day.bookings, { id: client.kind === 'existing' ? client.id : null, name: client.name }, paidHere(keptHere)) : null;
+      if (same && day) {
+        setSameVisit({ visit: same, day: day.day, mode });
+        setSaving(null);
+        return;
+      }
     }
     const knownOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
     const amounts = spread(baseAmounts.map((priceMinor) => ({ priceMinor })), totalMinor);
@@ -2201,7 +2220,81 @@ export function PayFlow({
             });
             // Whatever of the booking nobody claimed: the client did not have it.
             const cancelMemberIds = cancelled.filter((id) => id !== visit.appointment.id);
-            const r = await guard((confirmed) =>
+            /*
+             * Jira GRW-806 (FR-4) — no internet: the booking's payment is kept on this device under the till's token, and sent to the checkout
+             * when the connection is back, with the booking as the till's list had it. Every booked service is paid (a service taken off, or
+             * points, wait for the internet); services and products may be added, the price may be lowered, and it may be paid two ways.
+             */
+            const bookingTill = visit.appointment.locationId ?? location;
+            const keepBooking = async (largeConfirmed = false): Promise<(CheckoutResponse & { offlineToken: string; replayed: false; paidAt: string }) | null> => {
+              const device = deviceKey();
+              const letter = bookingTill ? tillLetter(bookingTill) : null;
+              if (!bookingTill || !letter || !device || redeemPoints > 0) return null;
+              const days = await daysOver(bookingTill);
+              if (days !== null) throw new BillNotKept('pricesOver', days);
+              const booked = [visit.appointment, ...visit.legs];
+              const bookedIds = [visit.appointment.id, ...groupMembers.map((m) => m.appointmentId)];
+              const bookedOf = bookedIds.map((id) => booked.find((b) => b.id === id));
+              if (originalIdx < 0 || cancelMemberIds.length > 0 || bookedOf.some((b) => !b?.serviceId) || extraServices.some((x) => x.offerId) || (stylistId && stylistId !== visit.appointment.providerId)) {
+                throw new BillNotKept('bookingChanged');
+              }
+              if (totalMinor !== afterOffersMinor || billOffers.taxMinor !== 0) throw new BillNotKept('visitOffers');
+              const paidHere = productLines.reduce((n, p) => n + p.paidMinor, 0) + amounts.reduce((n, a, i) => (lines[i]?.product ? n : n + a), 0);
+              if (!largeConfirmed && paidHere > largeAmountCeiling(worth)) throw new ApiError(409, 'That amount is far more than this visit usually costs.', 'amount_unusually_large');
+              const takenAt = new Date();
+              const paidAmountMinor = amounts[originalIdx]!;
+              const members = groupMembers.map((m) => ({ appointmentId: m.appointmentId, paidAmountMinor: m.paidAmountMinor }));
+              const extras = extraServices.map((x) => ({ serviceId: x.serviceId, paidAmountMinor: x.paidAmountMinor }));
+              const serviceIds = bookedOf.map((b) => b!.serviceId!);
+              const minutesOf = (b: Appointment) => Math.max(1, Math.round((Date.parse(b.endAt) - Date.parse(b.startAt)) / 60_000));
+              const soldServices = [
+                ...bookedOf.map((b, i) => ({ serviceId: b!.serviceId!, name: b!.serviceName, minutes: minutesOf(b!), listMinor: Number(b!.priceMinor ?? 0), paidMinor: i === 0 ? paidAmountMinor : members[i - 1]!.paidAmountMinor })),
+                ...extras.map((x) => {
+                  const listed = services?.find((y) => y.id === x.serviceId);
+                  return { serviceId: x.serviceId, name: listed?.name ?? lines.find((l) => !l.product && l.serviceId === x.serviceId)?.name ?? '', minutes: Math.max(1, listed?.durationMin ?? 1), listMinor: Number(listed?.priceMinor ?? 0), paidMinor: x.paidAmountMinor };
+                }),
+              ];
+              const customerId = visit.appointment.customerId ?? null;
+              // What the server signs it by (`saveOfflineCheckout`): the booking's guest, how it was paid, the products, the services in order, the booked stylist.
+              const content = {
+                customerId, customer: null, paymentMode: howPaid.paymentMode, payments: 'payments' in howPaid ? howPaid.payments : null, products: productLines,
+                services: [{ serviceId: serviceIds[0]!, paidAmountMinor }, ...members.map((m, i) => ({ serviceId: serviceIds[i + 1]!, paidAmountMinor: m.paidAmountMinor })), ...extras],
+                schedulableId: visit.appointment.providerId ?? null,
+              };
+              const seller = session?.tenantId && tillPerson.userId ? await signFor({ tenantId: session.tenantId, branch: bookingTill, deviceKey: device, key: attemptKey, takenAt: takenAt.toISOString(), soldBy: tillPerson.userId, totalMinor: dueMinor, content }) : null;
+              const kept = await keep({
+                id: attemptKey, tenantId: session?.tenantId ?? null, branch: bookingTill, letter, takenAt: takenAt.toISOString(),
+                day: new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(takenAt),
+                lines: productLines.map((p) => {
+                  const key = productLineKey(p.productId, p.variantId, p.addons);
+                  const { name, size } = p.quick ? { name: p.quick.name, size: null } : splitSized(lines.find((l) => lineKey(l) === key)?.name ?? '', Boolean(p.variantId));
+                  return { productId: p.productId, ...(p.variantId ? { variantId: p.variantId } : {}), ...(p.addons ? { addons: p.addons } : {}), name, ...(size ? { size } : {}), qty: p.qty, listMinor: p.drawnMinor ?? p.paidMinor, paidMinor: p.paidMinor };
+                }),
+                services: soldServices,
+                discountMinor: listMinor - totalMinor,
+                offers: { offMinor: 0 },
+                gst: { onTop: false, taxMinor: 0, quoted: billOffers.quoted },
+                totalMinor: dueMinor,
+                payments: ways,
+                // The booking's guest by id alone: no name or phone is kept with the bill.
+                customer: customerId ? { id: customerId } : {},
+                bodyFor: (tokenNo) => ({
+                  bookingId: visit.appointment.id, location: bookingTill, idempotencyKey: attemptKey, paidAmountMinor,
+                  ...(members.length ? { groupMembers: members } : {}), ...(extras.length ? { extraServices: extras } : {}), ...howPaid, ...soldProducts,
+                  ...(largeConfirmed ? { confirmLargeAmount: true } : {}),
+                  offline: {
+                    deviceKey: device, tokenNo, takenAt: takenAt.toISOString(), ...(session?.userId ? { takenBy: session.userId } : {}), ...(seller ?? {}),
+                    booked: { startAt: visit.appointment.startAt, schedulableId: visit.appointment.providerId ?? null, customerId, serviceIds },
+                  },
+                }),
+              });
+              if (!kept.ok && kept.why === 'changed') throw new ApiError(409, t('offline.keptAlready', { token: kept.token }), 'idempotency_key_in_use');
+              if (!kept.ok) throw new BillNotKept(kept.why === 'write_failed' ? 'writeFailed' : 'keepFailed');
+              setProducts((shelf) => lessSold(shelf, productLines));
+              return { appointmentId: visit.appointment.id, originalCancelled: false, bookingGroupId: visit.appointment.bookingGroupId ?? visit.appointment.id, extraAppointmentIds: [], offlineToken: kept.token, replayed: false, paidAt: takenAt.toISOString() };
+            };
+            const keptBooking = knownOffline && bookingTill && tillLetter(bookingTill) ? await guard((confirmed) => keepBooking(confirmed)) : null;
+            const r = keptBooking ?? await guard((confirmed) =>
               api.checkout(visit.appointment.id, {
                 ...(originalIdx >= 0 ? { paidAmountMinor: amounts[originalIdx]! } : {}),
                 ...(stylistId ? { schedulableId: stylistId } : {}),
@@ -2217,7 +2310,13 @@ export function PayFlow({
                 idempotencyKey: attemptKey,
                 ...(confirmed ? { confirmLargeAmount: true } : {}),
               }),
-            );
+            ).catch(async (e: unknown) => {
+              // The request never reached us: kept here, as a walk-in's is.
+              const held = neverArrived(e) ? await guard((confirmed) => keepBooking(confirmed)) : null;
+              if (held) return held;
+              throw e;
+            });
+            const offlineToken = 'offlineToken' in r ? r.offlineToken : undefined;
             return {
               appointmentId: r.appointmentId,
               // What the customer handed over. With points on the bill that is less than the lines come to.
@@ -2229,7 +2328,7 @@ export function PayFlow({
               earnedPoints: r.rewards?.earnedPoints ?? 0,
               rewards: r.rewards ?? null,
               kot: undefined as KitchenSlips | undefined,
-              offlineToken: undefined as string | undefined,
+              offlineToken: offlineToken as string | undefined,
               replayed: r.replayed === true,
             };
           })()
@@ -3321,7 +3420,28 @@ export function PayFlow({
     />
   ) : null;
   // On the way out by default: Enter, or a tap beside it, takes no money twice.
-  const twinDialog = twin ? (
+  // Jira GRW-806 (AC-6) — by default, the booking: one visit is never billed twice.
+  const sameVisitDialog = sameVisit ? (
+    <ConfirmDialog
+      title={tb('sameTitle')}
+      body={tb('sameBody', { name: sameVisit.visit.guest ?? '', time: savedAtWords(sameVisit.visit.startAt), services: sameVisit.visit.services.map((x) => x.name).join(', ') })}
+      confirmLabel={tb('sameNo')}
+      cancelLabel={tb('sameYes')}
+      onConfirm={() => {
+        notSameVisit.current = attemptKey;
+        const { mode } = sameVisit;
+        setSameVisit(null);
+        setSaving(mode);
+        void completePay(mode, false);
+      }}
+      onCancel={() => {
+        const { visit: booked, day } = sameVisit;
+        setSameVisit(null);
+        router.push(`/appointments/new?purpose=payment&visit=${encodeURIComponent(booked.id)}&on=${day}`);
+      }}
+    />
+  ) : null;
+  const twinDialog = sameVisitDialog ?? (twin ? (
     <ConfirmDialog
       title={t('sameSale.title')}
       body={t(`sameSale.${twinWords(twin.bill).body}`, { token: twin.bill.token, amount: formatMoney(String(twin.bill.totalMinor), 'INR', locale), time: savedAtWords(twin.bill.takenAt) })}
@@ -3341,7 +3461,7 @@ export function PayFlow({
     />
   ) : opened ? (
     <RefusedBillDialog id={opened} branches={tillBranches} onRetry={(token) => setError(t('sameSale.kept', { token }))} onClose={() => setOpened(null)} />
-  ) : null;
+  ) : null);
   const queuedPrint =
     queuedBanner?.saleId && queuedBanner.kot ? (
       <TillPrintActions

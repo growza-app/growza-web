@@ -356,7 +356,11 @@ async function giveOver(bill: Parameters<typeof api.offlineNotSaved>[0]): Promis
 }
 
 async function sendOne(bill: StoredBill): Promise<void> {
-  const done = await api.recordCounterSale(bill.body as unknown as Parameters<typeof api.recordCounterSale>[0], true);
+  // Jira GRW-806 — a booking's payment goes to its checkout: the server finds the booking as it is now, and saves it whatever became of it.
+  const booking = typeof bill.body.bookingId === 'string' ? bill.body.bookingId : null;
+  const done = booking
+    ? ((await api.checkoutKept(booking, bill.body)) as unknown as Answer)
+    : await api.recordCounterSale(bill.body as unknown as Parameters<typeof api.recordCounterSale>[0], true);
   if (typeof done?.appointmentId !== 'string') throw new NotOurAnswer('Not our answer');
   answered(bill.id, done);
   const at = { id: bill.id, tenantId: bill.tenantId, branch: bill.branch, was: bill.token, saleId: done.appointmentId };

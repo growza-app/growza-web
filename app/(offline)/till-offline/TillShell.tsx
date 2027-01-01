@@ -9,6 +9,8 @@ import { inVerticalWords } from '../../../i18n/vertical-words';
 import en from '../../../messages/en.json';
 import hi from '../../../messages/hi.json';
 import { NewBookingClient } from '../../(tenant)/appointments/new/NewBookingClient';
+import { OfflineDayList } from '../../(tenant)/appointments/OfflineDayList';
+import { BookingFromCopy } from './BookingFromCopy';
 import { BranchProvider } from '../../(tenant)/components/BranchProvider';
 import { GrowzaMark } from '../../(tenant)/components/GrowzaMark';
 import { KeepTillCopy } from '../../(tenant)/components/KeepTillCopy';
@@ -165,7 +167,13 @@ function Till({ login, labels, path, lang }: { login: TillLogin; labels: Record<
                 </div>
               ) : path === '/appointments/new' ? (
                 // Jira GRW-805 — a salon's walk-in, billed as online: the same three steps, from this device's copy.
-                <NewBookingClient mode="now" purpose="payment" timezone={timezone} />
+                // Jira GRW-806 — or a booking of today's list (`?visit=`): its payment, from the list this phone kept.
+                <BookingFromCopy timezone={timezone} />
+              ) : path === '/appointments' ? (
+                // Jira GRW-806 (FR-2) — today's bookings, as this phone kept them.
+                <div className="page-body">
+                  <OfflineDayList timezone={timezone} />
+                </div>
               ) : (
                 <div className="page-body">
                   <SellProductClient timezone={timezone} {...(path === '/orders/new' ? { backTo: '/orders' as const, heading: takeOrder } : {})} />

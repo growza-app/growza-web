@@ -234,7 +234,7 @@ import type {
   StockSupplier, SupplierPage, SupplierAccount, SendBack, SendBackReason, ToPayPage, ClearedBill, SupplierPaymentRow, SupplierPayMode, SupplierOrderPage, SupplierOrderDetail, SupplierOrderEdit, SupplierOrderState, DeliveryPage, DeliveryDetail, DeliveryInput, CostHistory, RememberedPack, PurchaseSummary, PurchaseDetail, PurchaseInput, WasteReason, MaterialMovement, StockCount, FinishedCount,
   BuyList, PriceTrend, DishCost, FoodCostReportPage, StockLossReportPage, RecipeCostDish, MadeBarcodes, PriceBatch, BillEditState, NeedsChecking } from './api-types';
 import type { DaySummary, HomeOverview, HomePeriod, QueueEntry, ShopDaySummary, TokenBoard } from './home-types';
-import type { TillPack, TillReport, TillRow } from './tills';
+import type { TillBookings, TillPack, TillReport, TillRow } from './tills';
 export type { TillPack, TillReport };
 import type { BranchSettings } from './branch-types';
 
@@ -2132,6 +2132,16 @@ export const api = {
    * called from the sheet — Walk-in now and For later keep `createWalkIn` /
    * `createBooking` untouched, always with a chair.
    */
+  /**
+   * Jira GRW-806 — a booking's payment kept on this device with no internet, sent as it was kept (`offline-sender.ts`). Its answer says what
+   * became of it: paid on the booking, kept as paid twice, or saved as a walk-in because the booking was gone.
+   */
+  checkoutKept: (appointmentId: string, body: Record<string, unknown>) =>
+    postInTime<{ appointmentId: string; bookingGroupId: string; outcome: 'paid' | 'paid_twice' | 'walk_in'; offlineToken: string | null; sentLate?: boolean; flags?: string[]; replayed?: boolean; savedAs?: string; tokenNo?: null }>(
+      `/api/v1/appointments/${encodeURIComponent(appointmentId)}/checkout`,
+      body,
+      true,
+    ),
   recordCounterSale: (
     input: {
       /** Jira GRW-480 — sent again after "That is a large amount" is confirmed. */
@@ -2223,6 +2233,8 @@ export const api = {
   },
   /** Who marked it, and when: the first of two who did at once. */
   /** Jira GRW-802 — `today`: a bill of an ended year that waits is dated today; `billNo`: the number it got when it waited for this. */
+  /** Jira GRW-806 (AC-4) — the owner's choice of a booking's second payment. */
+  decidePaidTwice: (id: string, decision: 'refund' | 'advance') => post<{ decision: string; decidedAt: string }>(`/api/v1/offline/paid-twice/${encodeURIComponent(id)}`, { decision }),
   checkFlag: (flagId: string, date?: 'today') =>
     post<{ checkedAt: string; checkedBy: string | null; billNo?: string }>(`/api/v1/offline/needs-checking/${flagId}/checked`, date ? { date } : {}),
   /** Jira GRW-798 (FR-7) — a kept bill that can never be saved, whole: the owner sees it under Needs checking. */
@@ -2245,6 +2257,8 @@ export const api = {
     put<{ set: true; pin?: TillPinCheck; wrapKey?: string }>('/api/v1/me/till-pin', { pin, ...(deviceKey ? { deviceKey } : {}), ...proof }),
   /** Jira GRW-799 (FR-1) — what this till still holds. By itself, so signed out takes nobody away. `last`: the page is being closed. */
   /** Jira GRW-800 — what a till keeps to sell with no internet: everything, or what changed after the `version` it has. */
+  /** Jira GRW-806 (FR-2) — today's bookings of the branch, for the till to take their payment with no internet. */
+  tillBookings: (location: string) => getQuietly<TillBookings>(`/api/v1/till-pack/bookings?locationId=${encodeURIComponent(location)}`),
   tillPack: (location: string, since?: string) => getQuietly<TillPack>(`/api/v1/till-pack?locationId=${encodeURIComponent(location)}${since ? `&since=${encodeURIComponent(since)}` : ''}`),
   tillPhotos: (location: string, products: readonly string[]) =>
     getQuietly<{ photos: Record<string, string> }>(`/api/v1/till-pack/photos?locationId=${encodeURIComponent(location)}&products=${products.join(',')}`),

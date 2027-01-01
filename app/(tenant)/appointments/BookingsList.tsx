@@ -3,6 +3,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { api, formatMoney, formatTime, type Appointment, type MyEarnings, type Provider, type QueueEntry, type Service } from '../lib/api';
 import { useTranslations, useLocale } from 'next-intl';
+import { useOfflineOrders } from '../lib/offline-till';
+import { paidHere } from '../lib/till-bookings';
 import { countsAsNotMarked, liveState, minutesBetween } from '../lib/live-state';
 import { bookingBill, clientNameLabel, formatDuration, groupBookings, statusChip, summarizeServices, type BookingGroup } from '../lib/appointment-display';
 import { formatDateWithWeekday } from '../lib/format';
@@ -203,6 +205,7 @@ export function BookingsList({
   const t = useTranslations('bookings');
   const ts = useTranslations('status');
   const tsh = useTranslations('chrome.sheet');
+  const tTill = useTranslations('tillBookings');
   const te = useTranslations('errors');
   const [page, setPage] = useState(1);
   const [view, setView] = useState<'table' | 'timeline' | 'list'>('timeline');
@@ -251,6 +254,18 @@ export function BookingsList({
   }, []);
   const mayBook = useMayUse('visit.new');
   const mayCheckout = useMayUse('booking.checkout');
+  // Jira GRW-806 (FR-5) — a booking this phone took the money of, with no internet, and has not sent yet: said, and not paid again here.
+  const keptOnPhone = useOfflineOrders();
+  const paidOnPhone = useMemo(() => paidHere(keptOnPhone.filter((k) => k.state === 'waiting')), [keptOnPhone]);
+  const paidHereBadge = (b: BookingGroup) =>
+    paidOnPhone.has(b.appointments[0]!.id) ? (
+      <span className="tb-paid-here">
+        <svg className="tb-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+          <path d="M4 12.5 9 17.5 20 6.5M17 17h4v4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        <span>{tTill('paidHere')}</span>
+      </span>
+    ) : null;
   const mayCorrect = useMayUse('booking.correct');
   const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
   const closeRowMenu = useCallback(() => setOpenMenuKey(null), []);
@@ -700,10 +715,11 @@ export function BookingsList({
    */
   const actionFor = (b: BookingGroup) => {
     const st = liveState(b, now);
-    const canComplete = mayCheckout && (st === 'in_service' || st === 'needs_answer');
+    const canComplete = mayCheckout && (st === 'in_service' || st === 'needs_answer') && !paidOnPhone.has(b.appointments[0]!.id);
     const cName = clientNameLabel(b, hc.unnamed) ?? bookingRef(b.appointments[0]!.id);
     return (
       <div className="bk-card-actions">
+        {paidHereBadge(b)}
         {canComplete && (
           <button
             type="button"
@@ -1325,7 +1341,7 @@ export function BookingsList({
                 const staffName = b.providerNames.length > 0 ? b.providerNames.join(', ') : '—';
                 const st = liveState(b, now);
                 const isActive = st === 'in_service' || st === 'needs_answer';
-                const canComplete = mayCheckout && isActive;
+                const canComplete = mayCheckout && isActive && !paidOnPhone.has(b.appointments[0]!.id);
                 const dotTone =
                   isActive
                     ? 'green'
@@ -1398,6 +1414,7 @@ export function BookingsList({
                       </td>
                       <td className="bk-td-actions">
                         <div className="hm-v3-act-wrap">
+                          {paidHereBadge(b)}
                           {canComplete && (
                             <button
                               type="button"

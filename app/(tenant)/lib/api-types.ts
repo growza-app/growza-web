@@ -4248,6 +4248,10 @@ export interface BillToCheck {
   returnable?: boolean;
   /** Jira GRW-805 — a salon's visit kept offline (its id is the visit's); absent from an older API. */
   visit?: boolean;
+  /** Jira GRW-806 — a visit's guest, read as the list is asked for; null: a walk-in with no name. Absent from an older API. */
+  guest?: string | null;
+  /** Jira GRW-806 (AC-4) — each payment taken again for a booking paid already, and the owner's choice of it. */
+  paidTwice?: Array<{ id: string; amountMinor: number; paymentMode: string | null; payments: Array<{ mode: string; amountMinor: number }> | null; soldAt: string; token: string | null; decision: 'refund' | 'advance' | null }> | null;
   flags: FlagToCheck[];
 }
 /** `count` is of all of them; each list is one page, and `more` is what to ask the next one with. */
