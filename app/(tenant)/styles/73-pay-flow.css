@@ -2797,3 +2797,8 @@
   font-size: var(--fs-2);
   font-variant-numeric: tabular-nums;
 }
+
+/* Jira GRW-809 (Q9) — with a point key there are thirteen: the tick takes its own row. */
+.pf-key-wide {
+  grid-column: 1 / -1;
+}

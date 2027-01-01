@@ -32,6 +32,12 @@ export const API_MESSAGES_HI: Record<string, string> = {
   // Jira GRW-721 — a table's bill.
   'A table orders dishes at the table': 'टेबल पर सिर्फ़ डिश का ऑर्डर होता है',
   'Only the owner or a manager can take dishes off a table’s bill.': 'टेबल के बिल से डिश सिर्फ़ मालिक या मैनेजर हटा सकते हैं।',
+  // Jira GRW-809 — a pickup order's cancel, its kept steps, and an app's order number.
+  'This order is cooked. Only the owner or a manager can cancel it.': 'यह ऑर्डर बन चुका है। इसे सिर्फ़ मालिक या मैनेजर रद्द कर सकते हैं।',
+  'Say whether it was already cooked.': 'बताएँ कि यह पहले ही बन चुका था या नहीं।',
+  'This order was not saved. See Needs checking.': 'यह ऑर्डर सेव नहीं हुआ। “जाँच बाकी” देखें।',
+  'Enter the Swiggy order number (letters and digits, up to 40).': 'Swiggy ऑर्डर नंबर डालें (अक्षर और अंक, 40 तक)।',
+  'Enter the Zomato order number (letters and digits, up to 40).': 'Zomato ऑर्डर नंबर डालें (अक्षर और अंक, 40 तक)।',
   // Owner, 2026-12-12 (loophole L1) — a number typed on a paid bill by someone who is not the owner or a manager.
   'Only the owner or a manager can save a number after payment.': 'पैसे मिलने के बाद नंबर सिर्फ़ मालिक या मैनेजर सहेज सकते हैं।',
   'This bill is already paid. Take a return instead.': 'इस बिल का भुगतान हो चुका है। इसकी जगह वापसी लें।',

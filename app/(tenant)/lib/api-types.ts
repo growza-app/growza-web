@@ -2062,8 +2062,14 @@ export interface OrdersPage {
 
 /** Jira GRW-615 — one thing that happened to an order after it was placed. Says THAT, never what (no buyer value). */
 export interface OrderHistoryEntry {
-  kind: 'status_change' | 'client_attached' | 'buyer_erased' | 'exchange';
+  /** Jira GRW-809 (FR-3) — dishes added, paid and handed over, each with its time. */
+  kind: 'status_change' | 'client_attached' | 'buyer_erased' | 'exchange' | 'items_added' | 'paid' | 'handed_over';
   at: string;
+  /** `items_added`: the dishes, as words. */
+  items?: string;
+  /** A cancel after its kitchen slip printed: when it printed, and what was said to "was it cooked". */
+  slipAt?: string | null;
+  cooked?: boolean | null;
   from: string | null;
   to: string | null;
   by: string | null;
@@ -3079,6 +3085,8 @@ export interface AddonGroupInput {
 
 /** Jira GRW-714 — one order on the kitchen screen. No money, no phone (BR-01). */
 export interface KitchenCard {
+  /** Jira GRW-809 (J2) — sent only for an order paid later: its guest's name, null when there is none. */
+  guestName?: string | null;
   saleId: string;
   tokenNo: number | null;
   /** Jira GRW-716 — an order taken while the till was offline: its till's token ("A12"); `tokenNo` is then null. */
@@ -4274,7 +4282,8 @@ export interface FlagToCheck {
 export interface BillToCheck {
   saleId: string;
   token: string | null;
-  till: string;
+  /** Null: flagged by an online cancel (Jira GRW-809), which has no till. */
+  till: string | null;
   branch: string;
   locationId: string;
   soldAt: string;

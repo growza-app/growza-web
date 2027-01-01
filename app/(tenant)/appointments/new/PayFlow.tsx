@@ -201,7 +201,7 @@ type Client =
 const TILES = 8;
 
 /** A price in the keypad: whole rupees as they were, paise kept (₹99.50 is "99.5", never rounded up to 100 by pressing ✓). */
-const rupeesText = (minor: number): string => String(minor / 100);
+const rupeesText = (minor: number): string => (minor % 100 === 0 ? String(minor / 100) : (minor / 100).toFixed(2));
 /** The counter-sale route takes 1–30 lines (`MAX_VISIT_LINES` in the API; was 12 until Jira GRW-572). */
 const MAX_LINES = 30;
 /** The phone remembers two things for the next sale: who did it, and whether the done screen speaks. */
@@ -2574,7 +2574,7 @@ export function PayFlow({
               // Jira GRW-809 — a coupon is taken when the money is; a delivery app's order needs its number, once per till.
               if (pending && common.couponCode) throw new ApiError(409, t('offline.laterCoupon'), 'later_coupon');
               if (fromApp) {
-                const no = appOrderNo.trim();
+                const no = appOrderNo.trim().toUpperCase();
                 if (!/^[A-Za-z0-9]{1,40}$/.test(no)) throw new ApiError(409, t('offline.appNumber', { app: appWord(fromApp) }), 'app_number');
                 if (appOrderKeptHere(keptHere, pickupCopy, tillAt, fromApp, no)) throw new ApiError(409, t('offline.appKept', { app: appWord(fromApp), no }), 'app_order_kept');
               }
@@ -2937,7 +2937,9 @@ export function PayFlow({
             ? t('notOnItsDay', { day: new Intl.DateTimeFormat(locale === 'hi' ? 'hi-IN' : 'en-IN', { timeZone: timezone, day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(visit.appointment.startAt)) })
             : e.code === 'paid_ahead'
               ? t('paidAheadRefused')
-              : null;
+              : e.code === 'already_recorded' && fromApp
+                ? t('offline.appKept', { app: appWord(fromApp), no: appOrderNo.trim().toUpperCase() })
+                : null;
         if (ownWords && e instanceof ApiError) e.message = ownWords;
         const refusal = hasLastWord(e) ? (changedWords(e, t, salesMenu) ?? e.message) : null;
         if (refusal) setRefusals((was) => ({ ...was, [attemptKey]: refusal }));
@@ -4201,7 +4203,10 @@ export function PayFlow({
               className={`pf-chip${(fromApp ?? 'counter') === key ? ' pf-chip-on' : ''}`}
               aria-pressed={(fromApp ?? 'counter') === key}
               disabled={saving !== null}
-              onClick={() => setOrderFrom(key)}
+              onClick={() => {
+                setError(null);
+                setOrderFrom(key);
+              }}
             >
               {key === 'counter' ? t('from.counter') : appWord(key)}
             </button>
@@ -4251,6 +4256,7 @@ export function PayFlow({
               if (orderTab !== key) setTypeNudge(true);
               return;
             }
+            setError(null);
             setOrderTab(key);
             setOrderFrom(key === 'delivery' ? (fromApp ?? apps[0] ?? 'counter') : 'counter');
           }}
@@ -5007,6 +5013,7 @@ export function PayFlow({
           <Keypad
             title={keypadFor ? t(keypadFor.one ? 'desk.priceForOne' : 'desk.priceFor', { name: keypadFor.name }) : t('keypadTitle')}
             value={keypad}
+            paise={Boolean(fromApp)}
             hint={keypadFor ? t('listPrice', { amount: money(keypadFor.list) }) : t('billAddsUp', { amount: money(listMinor) })}
             onChange={setKeypad}
             onDone={() => {
@@ -5566,6 +5573,7 @@ export function PayFlow({
         <Keypad
           title={keypadFor ? t(keypadFor.one ? 'desk.priceForOne' : 'desk.priceFor', { name: keypadFor.name }) : t('keypadTitle')}
           value={keypad}
+            paise={Boolean(fromApp)}
           hint={keypadFor ? t('listPrice', { amount: money(keypadFor.list) }) : t('billAddsUp', { amount: money(listMinor) })}
           onChange={setKeypad}
           onDone={() => {

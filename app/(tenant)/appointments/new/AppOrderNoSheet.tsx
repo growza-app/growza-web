@@ -16,6 +16,7 @@ import { useScrimDismiss } from '../../../shared/a11y/scrim-dismiss';
 export function AppOrderNoSheet({ app, value, onDone, onClose }: { app: string; value: string; onDone: (orderNo: string) => void; onClose: () => void }) {
   const t = useTranslations('payFlow.from');
   const nv = useNewVisitCopy();
+  const words = useTranslations('payFlow.offline');
   const ref = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLInputElement>(null);
   useDialog(ref, { onClose, initialFocus: 'container' });
@@ -24,7 +25,11 @@ export function AppOrderNoSheet({ app, value, onDone, onClose }: { app: string; 
     box.current?.focus({ preventScroll: true });
   }, []);
   const [typed, setTyped] = useState(value);
-  const done = () => onDone(typed.trim());
+  // Jira GRW-809 (Q6) — letters and digits only, said as it is typed.
+  const wrong = !/^[A-Za-z0-9]{0,40}$/.test(typed.trim());
+  const done = () => {
+    if (!wrong) onDone(typed.trim());
+  };
 
   // A tap beside the card closes it and presses nothing underneath (owner, 2026-10-28).
   const scrimDismiss = useScrimDismiss(onClose);
@@ -48,9 +53,14 @@ export function AppOrderNoSheet({ app, value, onDone, onClose }: { app: string; 
             <label htmlFor="pf-app-order-no">
               {t('orderNo', { app })} <span className="pf-from-optional">{t('optional')}</span>
             </label>
-            <input id="pf-app-order-no" ref={box} type="text" value={typed} onChange={(e) => setTyped(e.target.value)} maxLength={100} autoComplete="off" autoCorrect="off" spellCheck={false} />
+            <input id="pf-app-order-no" ref={box} type="text" value={typed} onChange={(e) => setTyped(e.target.value)} maxLength={40} autoComplete="off" autoCorrect="off" spellCheck={false} aria-invalid={wrong} aria-describedby={wrong ? 'pf-app-order-no-wrong' : undefined} />
+            {wrong ? (
+              <p id="pf-app-order-no-wrong" className="pf-miss" role="alert">
+                {words('appNumber', { app })}
+              </p>
+            ) : null}
           </div>
-          <button type="submit" className="btn btn-primary">
+          <button type="submit" className="btn btn-primary" disabled={wrong}>
             {t('save')}
           </button>
         </form>

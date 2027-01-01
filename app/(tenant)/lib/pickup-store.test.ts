@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { ageOf } from '../pos/pos-helpers';
 import { ApiError } from './api';
 import type { Appointment } from './api-types';
 import type { StoredBill } from './offline-bill-check';
@@ -55,14 +57,56 @@ describe('the steps kept on this device', () => {
 });
 
 describe('what an answer means for a kept step', () => {
-  const answer = (status: number, code?: string) => stepAnswer(new ApiError(status, 'x', code as never));
+  /** As `api.ts` builds one: `code` is the body's `error`; the server's own `code` is only in the body. */
+  const answer = (status: number, error?: string, code?: string) => stepAnswer(new ApiError(status, 'x', error, undefined, undefined, { error, ...(code ? { code } : {}) }));
   it('waits for its order, is done when the id is saved already, and is refused only on the server’s word', () => {
     expect(answer(409, 'earlier_action_missing')).toBe('wait');
-    expect(answer(409, 'action_changed')).toBe('done');
+    expect(answer(409, 'idempotency_key_in_use', 'action_changed')).toBe('done');
+    expect(answer(409, 'idempotency_key_in_use', 'action_of_another')).toBe('done');
+    expect(answer(409, 'order_not_saved', 'order_not_saved')).toBe('refused');
     expect(answer(401)).toBe('wait');
     expect(answer(503)).toBe('wait');
     expect(answer(404)).toBe('wait');
     expect(answer(400, 'cannot_be_saved')).toBe('refused');
     expect(stepAnswer(new TypeError('offline'))).toBe('wait');
+  });
+});
+
+describe('review fixes', () => {
+  it('R1 — dishes added with no internet are counted once: the till applies the kept steps in one place', () => {
+    const added = [{ productId: 'p', name: 'Chai', qty: 1, paidMinor: '2000', priceMinor: '2000' }];
+    const [shown] = pickupRows([row('s1')], [], [], [step('add_items', 's1', {}, { added })], 'b1');
+    expect(shown!.products).toHaveLength(1);
+    // The till writes no step into the rows it read: `pickupRows` would apply it a second time.
+    expect(readFileSync(new URL('../pos/PosClient.tsx', import.meta.url), 'utf8')).not.toContain('applySteps');
+  });
+
+  it('R3 — a step that waits holds back its own order only; no answer at all stops the round', () => {
+    const store = readFileSync(new URL('./pickup-store.ts', import.meta.url), 'utf8');
+    expect(store).toContain("if (step.state !== 'waiting' || behind.has(step.saleId)) continue;");
+    expect(store).toContain('behind.add(step.saleId);');
+    expect(store).toContain('const nothingGoes = (e: unknown): boolean => !(e instanceof ApiError) || e.status === 401 || e.status === 429;');
+  });
+
+  it('Q1 — the same app number in another case is the same order', () => {
+    expect(appOrderKeptHere([bill('k1', { channel: 'swiggy', externalRef: 'AB12' })], [], 'b1', 'swiggy', 'ab12')).toBe(true);
+  });
+
+  it('Q13 — an age is said in minutes, then hours, then days', () => {
+    expect([ageOf(59), ageOf(60), ageOf(1448)]).toEqual([{ unit: 'min', n: 59 }, { unit: 'hour', n: 1 }, { unit: 'day', n: 1 }]);
+  });
+});
+
+describe('review fixes on the screens', () => {
+  const src = (f: string) => readFileSync(new URL(f, import.meta.url), 'utf8');
+  it('Q7 — the order page says when dishes were added, it was paid and handed over, and a cancel’s slip and answer', () => {
+    const page = src('../orders/[id]/OrderClient.tsx');
+    for (const key of ['detail.itemsAdded', 'detail.handedOver', 'detail.slipAt', 'detail.wasCooked', 'detail.notCooked']) expect(page).toContain(key);
+  });
+  it('J2 — a kitchen card paid later shows its guest, never the staff name', () => {
+    expect(src('../kitchen/KitchenClient.tsx')).toContain("const sentBy = forGuest ? (c.guestName ?? null) : sentByOf(c.takenBy);");
+  });
+  it('Q12 — the add-guest chip is a thumb tall', () => {
+    expect(src('../styles/99-pos.css')).toMatch(/\.pos-qcard-add-client \{[^}]*min-height: 2\.75rem;/);
   });
 });

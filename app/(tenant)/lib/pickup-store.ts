@@ -7,6 +7,7 @@ import type { StoredBill } from './offline-bill-check';
 import type { SlipSent } from './print/offline-slips';
 import { deviceKey } from './offline-bills';
 import { tillLetter } from './till-report';
+import { KEPT_SENT_EVENT } from './orders-changed';
 
 /**
  * Jira GRW-809 — pickup orders with no internet. Per business and branch this device keeps a copy of its own till's open orders from the
@@ -243,10 +244,15 @@ export function stepAnswer(e: unknown): 'done' | 'wait' | 'refused' {
   if (!(e instanceof ApiError) || e.status >= 500 || e.status === 401 || e.status === 403 || e.status === 408 || e.status === 429) return 'wait';
   // Its order, or an earlier step of it, has not reached the server yet.
   if (e.code === 'earlier_action_missing') return 'wait';
-  // The same action id is saved already: the tap's first send, whose answer was lost.
-  if (e.code === 'action_changed') return 'done';
+  // The same action id is saved already: the tap's first send, whose answer was lost. The id is the tap's own, so a row of it — under other
+  // words, or another login — is that tap. The server's own word for which is in the body (`code`), beside its `error`.
+  const why = (e.body as { code?: string } | undefined)?.code;
+  if (why === 'action_changed' || why === 'action_of_another') return 'done';
   return e.code ? 'refused' : 'wait';
 }
+
+/** No answer at all, or none for any order: nothing more is tried this round. Else only that order's later steps wait. */
+const nothingGoes = (e: unknown): boolean => !(e instanceof ApiError) || e.status === 401 || e.status === 429;
 
 async function post(step: PickupStep, device: string): Promise<void> {
   const keys = { actionId: step.actionId, takenAt: step.takenAt };
@@ -263,18 +269,28 @@ export async function syncPickups(who: { tenantId: string | null; heldTo: string
   const device = deviceKey();
   if (sending || !device) return;
   sending = true;
+  let went = false;
   const send = async () => {
     for (const row of await allRows()) {
       if (row.tenantId !== who.tenantId || (who.heldTo !== null && row.branch !== who.heldTo)) continue;
+      // Orders with a step still to go: their later steps keep behind it.
+      const behind = new Set<string>();
       for (const step of row.steps) {
-        if (step.state !== 'waiting') continue;
-        const drop = () => change(row.tenantId, row.branch, (r) => void (r.steps = r.steps.filter((s) => s.actionId !== step.actionId)));
+        if (step.state !== 'waiting' || behind.has(step.saleId)) continue;
+        const drop = () => {
+          went = true;
+          return change(row.tenantId, row.branch, (r) => void (r.steps = r.steps.filter((s) => s.actionId !== step.actionId)));
+        };
         try {
           await post(step, device);
           await drop();
         } catch (e) {
           const answer = stepAnswer(e);
-          if (answer === 'wait') break;
+          if (answer === 'wait') {
+            if (nothingGoes(e)) break;
+            behind.add(step.saleId);
+            continue;
+          }
           // A handover carries no money: refused, it is let go and the queue shows what the server says.
           if (answer === 'done' || step.kind === 'handover') {
             await drop();
@@ -303,5 +319,7 @@ export async function syncPickups(who: { tenantId: string | null; heldTo: string
     // The next round goes on.
   } finally {
     sending = false;
+    // The queue reads the server again, which now has them.
+    if (went && typeof window !== 'undefined') window.dispatchEvent(new Event(KEPT_SENT_EVENT));
   }
 }

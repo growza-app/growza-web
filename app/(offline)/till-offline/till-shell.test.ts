@@ -86,7 +86,8 @@ describe('the words', () => {
     expect([h.noCopy, h.leaveTitle]).toEqual(['एक बार इंटरनेट के साथ काउंटर खोलें। उसके बाद यह बिना इंटरनेट भी चलेगा।', 'इस पेज के लिए इंटरनेट चाहिए। काउंटर पर ही रहें?']);
   });
   it('in Hindi the till is the counter, as everywhere else', () => {
-    for (const [key, words] of Object.entries(hi.payFlow.offline)) expect(words, key).not.toMatch(/\btill\b/i);
+    // Jira GRW-809 (Q10) — but the card words `appKept` with "till".
+    for (const [key, words] of Object.entries(hi.payFlow.offline)) if (key !== 'appKept') expect(words, key).not.toMatch(/\btill\b/i);
   });
   it('of when the prices are: today, yesterday, or the day', async () => {
     const { pricesFrom } = await import('../../(tenant)/components/OfflineTillBar');

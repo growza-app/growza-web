@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Appointment } from './api-types';
-import { MOVED, moveOldQueueMarks, oldMarksToSend } from './old-queue-marks';
+import { movedKey, moveOldQueueMarks, oldMarksToSend } from './old-queue-marks';
 
 /** Jira GRW-809 — the marks an older till kept in this browser are told to the server once, then let go. */
 const row = (id: string, o: Partial<Appointment> = {}) => ({ id, status: 'completed', paymentPending: false, handedOverAt: null, ...o }) as unknown as Appointment;
@@ -26,7 +26,7 @@ describe('the old marks', () => {
     expect(oldMarksToSend('not json', rows)).toEqual([]);
   });
 
-  it('are sent once, every queue key goes, and another day is not sent', async () => {
+  it('are sent once, every queue key of the branch goes, and another day is not sent', async () => {
     window.localStorage.setItem('growza.pos.queue.b1.2027-01-02', marks);
     window.localStorage.setItem('growza.pos.queue.b1.2027-01-01', marks);
     const keep = vi.fn(async () => true);
@@ -34,7 +34,17 @@ describe('the old marks', () => {
     await moveOldQueueMarks('t1', 'b1', '2027-01-02', rows, keep);
     expect(keep).toHaveBeenCalledTimes(1);
     expect(window.localStorage.getItem('growza.pos.queue.b1.2027-01-01')).toBeNull();
-    expect(window.localStorage.getItem(MOVED)).toBe('1');
+    expect(window.localStorage.getItem(movedKey('b1'))).toBe('1');
+  });
+
+  it('R7 — another branch’s marks stay, and are sent when that branch is opened', async () => {
+    window.localStorage.setItem('growza.pos.queue.b1.2027-01-02', marks);
+    window.localStorage.setItem('growza.pos.queue.b2.2027-01-02', marks);
+    const keep = vi.fn(async () => true);
+    await moveOldQueueMarks('t1', 'b1', '2027-01-02', rows, keep);
+    expect(window.localStorage.getItem('growza.pos.queue.b2.2027-01-02')).toBe(marks);
+    await moveOldQueueMarks('t1', 'b2', '2027-01-02', rows, keep);
+    expect(keep).toHaveBeenCalledTimes(2);
   });
 
   it('a step this device could not keep leaves the marks, and the next look uses the same id', async () => {

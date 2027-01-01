@@ -668,6 +668,9 @@ export function homeCopy(lang: Lang, labels: Labels = {}) {
       paymentPendingState: S('Payment pending', 'भुगतान बाकी'),
       nothingNeedsYou: S('Nothing needs you right now', 'अभी आपको कुछ नहीं करना है'),
       minAgo: (n: number) => S(`${n} min ago`, `${n} मिनट पहले`),
+      // Jira GRW-809 (Q13)
+      hourAgo: (n: number) => S(n === 1 ? '1 hour ago' : `${n} hours ago`, `${n} घंटे पहले`),
+      dayAgo: (n: number) => S(n === 1 ? '1 day ago' : `${n} days ago`, `${n} दिन पहले`),
       statePreparing: S('Preparing', 'तैयार हो रहा है'),
       kitchenSub: (name: string) => S(`Here’s how ${name} is doing today.`, `यहाँ देखें आज ${name} कैसा चल रहा है।`),
     },

@@ -40,7 +40,10 @@ describe('one queue rule for the till and Home', () => {
   it('Home and the till both call it, and Home reads the handover from the order row', () => {
     const home = readFileSync(new URL('../components/home/ShopHome.tsx', import.meta.url), 'utf8');
     const till = readFileSync(new URL('./pos-helpers.ts', import.meta.url), 'utf8');
-    expect(home).toContain('queueStateOf({ handedOverAt: o.handedOverAt, paymentPending: o.paymentPending === true, override: ov, elapsedMin, handoverKept: o.handoverKept })');
+    // Jira GRW-809 (Q5) — Home takes the queue from the Queue screen's own server read and rule, for every role.
+    expect(home).toContain("{ includeSales: 'queue' }");
+    expect(home).toContain('tokensStillOnTheBoard(buildDailyTokens(queueRows, branch, {}, Date.now()))');
+    expect(home).not.toContain('growza.pos.queue.');
     expect(home).not.toMatch(/elapsedMin <= 30/);
     expect(till).toContain('const state = queueStateOf({ handedOverAt, paymentPending, override: rawOverride, elapsedMin, handoverKept: first.handoverKept });');
   });

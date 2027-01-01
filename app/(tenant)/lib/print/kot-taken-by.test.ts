@@ -125,7 +125,8 @@ describe('the Kitchen card: "Ravi · 5 min"', () => {
   it('the name sits between the table and the minutes, with a full-name hint in both languages', () => {
     const head = screen.slice(screen.indexOf('kd-card-label'), screen.indexOf('kd-card-age">'));
     expect(head).toContain('className="kd-card-by"');
-    expect(head).toContain("title={t('sentBy', { name: sentBy })}");
+    // Jira GRW-809 (J2) — an order paid later shows its guest there, under their own name.
+    expect(head).toContain("title={forGuest ? sentBy : t('sentBy', { name: sentBy })}");
     expect(en.kitchen.sentBy).toBe('Sent by {name}');
     expect(hi.kitchen.sentBy).toContain('{name}');
   });

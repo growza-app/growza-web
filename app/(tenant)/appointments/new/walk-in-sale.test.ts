@@ -228,7 +228,9 @@ describe('a customer who is a number alone is shown by the number', () => {
     expect(src('../../orders/OrdersClient.tsx')).toContain("const whoOf = (r: OrderListRow) => nameOrNumber(r.who?.name, r.who?.phone, t('list.noName'));");
     // Re-review, 2026-12-29 — and Shop Home: today's orders (the wide list and the phone's) and Recent orders.
     const home = src('../../components/home/ShopHome.tsx');
-    expect(home.match(/nameOrNumber\(o\.who\?\.name, o\.who\?\.phone, s\.noNameCustomer\)/g)).toHaveLength(3);
+    expect(home.match(/nameOrNumber\(o\.who\?\.name, o\.who\?\.phone, s\.noNameCustomer\)/g)).toHaveLength(2);
+    // Jira GRW-809 (Q5) — the queue card's rows are the Queue screen's.
+    expect(home).toContain('nameOrNumber(tk.customerName, tk.customerPhone ?? tk.customerNumber, s.noNameCustomer)');
     expect(home).not.toMatch(/o\.who\?\.name\?\.trim\(\) \|\| s\.noNameCustomer/);
     expect(src('../../orders/[id]/OrderClient.tsx')).toContain("{nameOrNumber(order.client.name, order.client.phone, t('list.noName'))}");
   });

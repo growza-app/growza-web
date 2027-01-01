@@ -4484,7 +4484,8 @@
     },
     "notOnItsDay": "This booking is for {day}. Payment is taken on the day of the visit.",
     "paidAhead": "Paid on {day}: {amount}",
-    "paidAheadRefused": "This service was paid for ahead. It is not charged again: leave it at ₹0."
+    "paidAheadRefused": "This service was paid for ahead. It is not charged again: leave it at ₹0.",
+    "keypadPoint": "Decimal point"
   },
   "help": {
     "title": "Help",
@@ -6690,7 +6691,9 @@
     "unpaidOrders": "{count, plural, one {# order not paid} other {# orders not paid}}, {amount}",
     "onThisTill": "On this till only. It goes to the server when the internet is back.",
     "stepRefused": "{token}: a change could not be saved. {reason}",
-    "handoverNotSaved": "The handover could not be saved. Tap it again."
+    "handoverNotSaved": "The handover could not be saved. Tap it again.",
+    "elapsedHour": "{n, plural, one {# hour ago} other {# hours ago}}",
+    "elapsedDay": "{n, plural, one {# day ago} other {# days ago}}"
   },
   "sales": {
     "scanUnknown": "No product has the code {code}. Check the bottle.",
@@ -7135,7 +7138,12 @@
       "slipCheck": "Sent late: check with the kitchen before cooking",
       "orderChanged": "Order changed",
       "offlineAhead": "Taken while the till was offline. The till’s clock was ahead, so the time here is when the bill reached us. Check it.",
-      "offlineBeforeTill": "Taken while the till was offline. The time on the bill is before that till was set up, so the time here is when the bill reached us. Check it."
+      "offlineBeforeTill": "Taken while the till was offline. The time on the bill is before that till was set up, so the time here is when the bill reached us. Check it.",
+      "itemsAdded": "Dishes added: {items}",
+      "handedOver": "Handed over",
+      "slipAt": "Kitchen slip printed {when}",
+      "wasCooked": "Was it cooked? Yes",
+      "notCooked": "Was it cooked? No"
     },
     "import": {
       "title": "Import orders",
@@ -9606,10 +9614,16 @@
       "second_bill": "Dishes for {table} came after its bill was paid, or were not on the bill the guest paid. They are on this second bill.",
       "taken_off_after_paid": "{name} ×{qty} was taken off after the guest paid ({reason}). The money was not changed.",
       "paid_twice_table": "{table}’s bill was already paid on another device. This payment of {again} is kept on this second bill. Refund it, or keep it.",
-      "app_order_twice": "Same delivery order twice? Number {ref} was rung up again (till number {token}, {again}). Only the first is saved. Check that the food went once.",
+      "app_order_twice": "Same {app} order twice? Number {ref} was rung up again (till number {token}, {again}). Only the first is saved. Check that the food went once.",
       "paid_twice_order": "Paid twice? {again} more was taken for this order with no internet. Give it back or keep it.",
       "paid_when_cancelled": "{again} was taken for a cancelled order. Give it back or keep it.",
-      "right_cancel_cooked": "A cooked order was cancelled by someone who may not cancel it."
+      "right_cancel_cooked": "A cooked order was cancelled by someone who may not cancel it.",
+      "held_elsewhere": "Till {till} was holding this order, and another till changed it with no internet. Check with Till {till}.",
+      "held_elsewhere_unnamed": "This order was changed with no internet by a till that was not holding it. Check it.",
+      "cancelled_after_slip": "Cancelled as not cooked after the kitchen slip was printed ({slipAt}). Check that nothing was made.",
+      "slip_at": "The kitchen slip was printed at {slipAt}.",
+      "clock_before_order": "The till’s clock was behind: this change was dated before the order. We used the order’s time.",
+      "second_bill_order": "Dishes were added after this order was paid or cancelled. They are on this second bill."
     },
     "way": {
       "cash": "cash",

@@ -4,13 +4,13 @@ import { keepStep } from './pickup-store';
 
 /**
  * Jira GRW-809 — once per device: a handover used to be written in this browser only (`growza.pos.queue.<branch>.<day>`). Today's marks at
- * this branch, on paid orders from before the server kept the handover, are sent to it once; then every such key goes. Orders with no mark
+ * this branch, on paid orders from before the server kept the handover, are sent to it once per branch; then this branch's keys go. Orders with no mark
  * keep the old rule, so a day's finished orders do not come back into the queue.
  */
 const PREFIX = 'growza.pos.queue.';
-export const MOVED = `${PREFIX}moved.v1`;
+export const movedKey = (branch: string): string => `${PREFIX}moved.v1.${branch}`;
 /** The steps as first made, so a reload sends them under the same ids. Not under `PREFIX`: it must outlive the keys it was made from. */
-const MOVING = 'growza.pos.moving';
+const movingKey = (branch: string): string => `growza.pos.moving.${branch}`;
 
 /** The marked orders the server is still to be told of. */
 export function oldMarksToSend(raw: string | null, rows: readonly Appointment[]): string[] {
@@ -34,18 +34,18 @@ export async function moveOldQueueMarks(
 ): Promise<void> {
   try {
     const storage = window.localStorage;
-    if (storage.getItem(MOVED)) return;
+    if (storage.getItem(movedKey(branch))) return;
     const raw = storage.getItem(`${PREFIX}${branch}.${today}`);
-    const made = JSON.parse(storage.getItem(MOVING) ?? '{}') as Record<string, { actionId: string; takenAt: string }>;
+    const made = JSON.parse(storage.getItem(movingKey(branch)) ?? '{}') as Record<string, { actionId: string; takenAt: string }>;
     for (const saleId of oldMarksToSend(raw, rows)) made[saleId] ??= { actionId: newAttemptKey(), takenAt: new Date().toISOString() };
-    storage.setItem(MOVING, JSON.stringify(made));
+    storage.setItem(movingKey(branch), JSON.stringify(made));
     for (const [saleId, { actionId, takenAt }] of Object.entries(made)) {
       // Not kept: the marks stay, to be moved on another day's look.
       if (!(await keep({ actionId, takenAt, saleId, branch, tenantId, kind: 'handover', body: { handedOver: true } }))) return;
     }
-    for (const key of Object.keys(storage)) if (key.startsWith(PREFIX)) storage.removeItem(key);
-    storage.removeItem(MOVING);
-    storage.setItem(MOVED, '1');
+    for (const key of Object.keys(storage)) if (key.startsWith(`${PREFIX}${branch}.`)) storage.removeItem(key);
+    storage.removeItem(movingKey(branch));
+    storage.setItem(movedKey(branch), '1');
   } catch {
     // Storage blocked: there are no marks to move.
   }

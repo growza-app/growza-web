@@ -513,3 +513,9 @@ export function orderKindOf(r: { tableName?: string | null; orderType?: string |
   if (r.orderType === 'delivery' || (r.channel && r.channel !== 'counter' && r.channel !== 'pos')) return 'delivery';
   return 'takeaway';
 }
+
+/** Jira GRW-809 (Q13) — an age in words a person reads: minutes under an hour, hours under a day, then days. */
+export function ageOf(min: number): { unit: 'min' | 'hour' | 'day'; n: number } {
+  if (min < 60) return { unit: 'min', n: min };
+  return min < 1440 ? { unit: 'hour', n: Math.floor(min / 60) } : { unit: 'day', n: Math.floor(min / 1440) };
+}

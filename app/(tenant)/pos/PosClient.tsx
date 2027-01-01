@@ -47,7 +47,7 @@ import { newAttemptKey } from '../../admin/lib/attempt-key';
 import { useTillPerson } from '../components/TillPerson';
 import { KEPT_SENT_EVENT } from '../lib/orders-changed';
 import { moveOldQueueMarks } from '../lib/old-queue-marks';
-import { applySteps, keepCopy, keepStep, pickupRows, syncPickups, usePickup, type PickupStep } from '../lib/pickup-store';
+import { keepCopy, keepStep, pickupRows, syncPickups, usePickup, type PickupStep } from '../lib/pickup-store';
 import { addedDishes, type AddedDish } from './pickup-offline';
 import { billChanged, refusedForNow, settleKept, settleKeys, settleOnce, tableOnce, whyNotSettled } from '../lib/sent-again';
 import { useNewVisitCopy } from '../lib/use-copy';
@@ -62,6 +62,7 @@ import { buildSaleRows, type SaleRow } from '../sales/SalesClient';
 import { ReturnProductSheet } from '../sales/ReturnProductSheet';
 import {
   buildDailyTokens,
+  ageOf,
   tokensStillOnTheBoard,
   formatTokenNo,
   guestKept,
@@ -915,7 +916,6 @@ export function PosClient({
         ...(session?.userId ? { takenBy: session.userId } : {}),
       };
       if (!(await keepStep(whole))) return false;
-      setTodayRows((prev) => applySteps(prev, [{ ...whole, state: 'waiting' }]));
       setNowMs(Date.now());
       return true;
     },
@@ -1755,7 +1755,8 @@ export function PosClient({
   const renderTokenCard = (tk: PosDailyToken, isPreparing: boolean, isFirst = false) => {
     const anonymous = isWalkInToken(tk);
     const guest = tokenGuest(tk, { nobody: t('walkInGuest'), noName });
-    const elapsedText = tk.elapsedMin <= 0 ? t('elapsedJustNow') : t('elapsedMin', { min: tk.elapsedMin });
+    const age = ageOf(tk.elapsedMin);
+    const elapsedText = tk.elapsedMin <= 0 ? t('elapsedJustNow') : age.unit === 'min' ? t('elapsedMin', { min: age.n }) : t(age.unit === 'hour' ? 'elapsedHour' : 'elapsedDay', { n: age.n });
     const isOverdue = isPreparing && tk.elapsedMin >= 15;
     const isWarn = isPreparing && tk.elapsedMin >= 10 && tk.elapsedMin < 15;
     const slaTone = isOverdue ? ' is-overdue' : isWarn ? ' is-warn' : ' is-fresh';

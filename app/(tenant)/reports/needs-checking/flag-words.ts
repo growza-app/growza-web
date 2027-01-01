@@ -12,7 +12,9 @@ export interface FlagWords {
     // Jira GRW-807 — a restaurant's table run from one till with no internet.
     | 'both_changed' | 'second_bill' | 'taken_off_after_paid' | 'paid_twice_table' | 'right_take_off' | 'right_free_table' | 'right_below_price' | 'unknown'
     // Jira GRW-809 — a pickup or delivery-app order kept with no internet.
-    | 'app_order_twice' | 'paid_twice_order' | 'paid_when_cancelled' | 'right_cancel_cooked';
+    | 'app_order_twice' | 'paid_twice_order' | 'paid_when_cancelled' | 'right_cancel_cooked'
+    // Jira GRW-809 (R5, S4, R4, Q11) — another till held it; cancelled after its kitchen slip; a clock behind the order; dishes with no table.
+    | 'held_elsewhere' | 'held_elsewhere_unnamed' | 'cancelled_after_slip' | 'slip_at' | 'clock_before_order' | 'second_bill_order';
   values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
@@ -124,6 +126,7 @@ function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say:
     case 'free_bill':
       return { key: code, names: [], values: { list: money(d.listMinor) } };
     case 'clock_wrong':
+      if (d.beforeOrder === true) return { key: 'clock_before_order', names: [] };
       // Review #4 — before the till last said it held nothing: a time that cannot be right, whoever set it.
       if (text(d.heldNoneAt)) return { key: 'clock_before_seen', names: [], values: { received: say.when(text(d.receivedAt)), seen: say.when(text(d.heldNoneAt)) } };
       return { key: Date.parse(text(d.takenAt)) < Date.parse(text(d.receivedAt)) ? 'clock_before_till' : code, names: [], values: { received: say.when(text(d.receivedAt)) } };
@@ -148,6 +151,8 @@ function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say:
     case 'right_missing': {
       const rights = Array.isArray(d.rights) ? d.rights : [];
       // Jira GRW-807 review (#6, S1) — a table's dish taken off, a table freed, or dishes below the menu price, by somebody who may not.
+      // Jira GRW-809 (S4a) — with when its slip was printed.
+      if (rights.length === 1 && rights[0] === 'cancel_cooked' && text(d.slipAt)) return { key: 'right_cancel_cooked', names: [], values: { slipAt: say.when(text(d.slipAt)) }, also: ['slip_at'] };
       const table = { take_off: 'right_take_off', free: 'right_free_table', below_price: 'right_below_price', cancel_cooked: 'right_cancel_cooked' } as const;
       const first = rights[0] as keyof typeof table;
       if (rights.length === 1 && first in table) return { key: table[first], names: [] };
@@ -263,7 +268,8 @@ function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say:
     // Jira GRW-809 (M9) — the same delivery-app number kept on a second till: one sale, and the second is only said.
     case 'app_order_twice': {
       const again = list(d.again)[0] ?? {};
-      return { key: code, names: [], values: { ref: text(d.ref), again: money(again.totalMinor), token: text(again.token), n: list(d.again).length } };
+      const channel = text(d.channel);
+      return { key: code, names: [], values: { app: channel ? channel[0]!.toUpperCase() + channel.slice(1) : '', ref: text(d.ref), again: money(again.totalMinor), token: text(again.token), n: list(d.again).length } };
     }
     // Jira GRW-809 (M7) — money taken for an order that had been cancelled.
     case 'paid_when_cancelled':
@@ -286,7 +292,13 @@ function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say:
     case 'both_changed':
       return { key: code, names: [], values: { table: text(d.table) } };
     case 'second_bill':
+      // Jira GRW-809 — a pickup order's second bill has no table.
+      if (!text(d.table)) return { key: 'second_bill_order', names: [] };
       return { key: code, names: [], values: { table: text(d.table) } };
+    case 'held_elsewhere':
+      return text(d.heldBy) ? { key: code, names: [], values: { till: text(d.heldBy) } } : { key: 'held_elsewhere_unnamed', names: [] };
+    case 'cancelled_after_slip':
+      return { key: code, names: [], values: { slipAt: text(d.slipAt) ? say.when(text(d.slipAt)) : '' } };
     case 'taken_off_after_paid':
       // Blind QA — the sentence names the dish itself (never a second time before it), and a picked reason in the reader's words.
       return { key: code, names: [], values: { name: text(d.name), qty: typeof d.qty === 'number' ? d.qty : 1, reason: say.reason ? say.reason(text(d.reason)) : text(d.reason) } };

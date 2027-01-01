@@ -31,7 +31,8 @@ describe('release review, 2026-10-16 — the till', () => {
     expect(flow).toMatch(/onClick=\{\(\) => setStep\(wide \? 'what' : 'how'\)\}/);
   });
   it('a keypad opens on the exact amount, paise kept, and rounds float-safely', () => {
-    expect(flow).toMatch(/const rupeesText = \(minor: number\): string => String\(minor \/ 100\);/);
+    // Jira GRW-809 (Q9) — paise are shown with two decimals.
+    expect(flow).toContain('const rupeesText = (minor: number): string => (minor % 100 === 0 ? String(minor / 100) : (minor / 100).toFixed(2));');
     expect(flow).not.toMatch(/setKeypad\(String\(Math\.round/);
     expect(flow).toMatch(/Math\.round\(rupees \* 100\)/);
   });

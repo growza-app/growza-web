@@ -303,7 +303,7 @@ export function NeedsCheckingList({
               <li key={billKeyOf(b)} className="srp-card nc-card">
                 <div className="srp-head">
                   <p className="nc-amount">{money(b.totalMinor)}</p>
-                  <p className="nc-token">{b.token ?? t('till', { letter: b.till })}</p>
+                  <p className="nc-token">{b.token ?? (b.till ? t('till', { letter: b.till }) : '')}</p>
                 </div>
                 {b.guest ? <p className="nc-guest">{b.guest}</p> : null}
                 <ul className="nc-flags">
@@ -342,7 +342,7 @@ export function NeedsCheckingList({
                 </ul>
                 {b.own ? <p className="srp-hint">{t(b.takenBy ? 'own' : 'ownUnknown')}</p> : null}
                 <div className="nc-foot">
-                  <p className="srp-hint">{about([when(b.soldAt), t('till', { letter: b.till }), ...people(b), several && b.branch])}</p>
+                  <p className="srp-hint">{about([when(b.soldAt), b.till && t('till', { letter: b.till }), ...people(b), several && b.branch])}</p>
                   {b.returnable === false ? null : (
                     <AppLink className="btn btn-ghost nc-btn" href={returnHref(b)}>
                       {t('return')}
