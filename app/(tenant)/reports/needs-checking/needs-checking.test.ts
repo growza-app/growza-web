@@ -351,9 +351,34 @@ describe('Jira GRW-806 — what a booking paid offline is flagged for', () => {
     });
     expect(flagWords({ code: 'booking_removed', detail: { startAt: '2027-01-01T10:30:00Z' } }, say)).toMatchObject({ key: 'booking_removed', values: { at: '10:30' } });
     // Review R1 — moved to a later day: a walk-in, and the booking to check; with the guest's name, or without one.
-    expect(flagWords({ code: 'booking_moved', detail: { later: true, toStartAt: '2027-01-02T09:30:00Z', guest: 'Neha' } }, say)).toMatchObject({ key: 'booking_moved_later', values: { guest: 'Neha', to: '09:30' } });
-    expect(flagWords({ code: 'booking_moved', detail: { later: true, toStartAt: '2027-01-02T09:30:00Z', guest: null } }, say)).toMatchObject({ key: 'booking_moved_later_nameless', values: { to: '09:30' } });
+    // R1-PII — the flag has no name: a name in it is not read either.
+    expect(flagWords({ code: 'booking_moved', detail: { later: true, toStartAt: '2027-01-02T09:30:00Z', guest: 'Neha' } }, say)).toEqual({ key: 'booking_moved_later_nameless', names: [], values: { to: '09:30' } });
+    // G1 — part of the visit moved later: that service named.
+    expect(flagWords({ code: 'booking_moved', detail: { later: true, part: true, toStartAt: '2027-01-02T09:30:00Z', legs: [{ service: 'Hair colour' }] } }, say)).toMatchObject({ key: 'booking_moved_later_part_nameless', values: { to: '09:30', service: 'Hair colour' } });
+    // K1 — the phone never loaded the list before the cancel; N1b — a close and a payment 40 seconds apart get their own line.
+    expect(flagWords({ code: 'booking_was_cancelled', detail: { status: 'cancelled', at: '2027-01-01T07:40:00Z', by: 'Anita', known: false, unproven: true } }, say)).toMatchObject({ key: 'booking_was_cancelled_unproven' });
+    expect(flagWords({ code: 'booking_was_cancelled', detail: { status: 'cancelled', at: '2027-01-01T07:40:00Z', by: 'Anita', secondsApart: 40 } }, say)).toMatchObject({ key: 'booking_was_cancelled', also: ['cancel_apart'], values: { n: 40 } });
+    expect(flagWords({ code: 'booking_was_cancelled', detail: { status: 'cancelled', at: '2027-01-01T07:40:00Z', by: 'Anita', secondsApart: 180 } }, say).also).toBeUndefined();
     // Security S2 — closed before the phone read the list: not reopened, a new walk-in.
     expect(flagWords({ code: 'booking_was_cancelled', detail: { status: 'cancelled', at: '2027-01-01T07:40:00Z', by: 'Anita', known: true } }, say)).toMatchObject({ key: 'booking_was_closed_known', values: { at: '07:40', by: 'Anita' } });
   });
 });
+
+describe('Jira GRW-806 round 4 — drawn', () => {
+  const guestBill = (f: FlagToCheck) => ({ ...of([f]), bills: [{ ...bill([f]), guest: 'Neha Kapoor' }] }) as NeedsChecking;
+  it('R1-PII, G1 — a booking moved to a later day names the guest as read now, in English and Hindi', () => {
+    const moved = flag('booking_moved', { later: true, toStartAt: '2027-01-02T09:30:00Z' });
+    expect(words(draw(guestBill(moved)))).toContain('Neha Kapoor’s booking had moved to');
+    expect(words(draw(guestBill(moved), { lang: 'hi' }))).toContain('Neha Kapoor की बुकिंग');
+    expect(words(draw(of([moved])))).toContain('The booking had moved to');
+    const part = flag('booking_moved', { later: true, part: true, toStartAt: '2027-01-02T09:30:00Z', legs: [{ service: 'Hair colour' }] });
+    expect(words(draw(guestBill(part)))).toContain('Part of Neha Kapoor’s booking, Hair colour, had moved to');
+  });
+  it('K1, N1b — "had not loaded today’s bookings", and "40 seconds apart" in its own words', () => {
+    expect(words(draw(of([flag('booking_was_cancelled', { status: 'cancelled', unproven: true, known: false })])))).toContain('This phone had not loaded today’s bookings before the cancel');
+    const h = words(draw(of([flag('booking_was_cancelled', { status: 'cancelled', at: '2027-01-01T07:40:00Z', by: 'Anita', secondsApart: 40 })])));
+    expect(h).toContain('The cancel and the payment were 40 seconds apart.');
+    expect(words(draw(of([flag('booking_was_cancelled', { status: 'cancelled', at: '2027-01-01T07:40:00Z', by: 'Anita', secondsApart: 1 })]), { lang: 'hi' }))).toContain('1 सेकंड का फ़र्क');
+  });
+});
+

@@ -79,6 +79,10 @@ export function NeedsCheckingList({
   const way = (mode: unknown) => (mode === 'cash' || mode === 'card' || mode === 'upi' || mode === 'other' ? t(`way.${mode}`) : '');
   const wordsOf = (guest: string | null | undefined, f: Parameters<typeof flagWords>[0]): FlagWords => {
     const words = flagWords(f, { money, when, month, day });
+    // Review R1-PII — a booking moved to a later day names the guest as read now, never from the flag.
+    if (words.key === 'booking_moved_later_nameless' || words.key === 'booking_moved_later_part_nameless') {
+      return guest ? { ...words, key: words.key === 'booking_moved_later_nameless' ? 'booking_moved_later' : 'booking_moved_later_part', values: { ...words.values, guest } } : words;
+    }
     if (words.key !== 'paid_twice') return words;
     return { ...words, key: guest ? 'paid_twice' : 'paid_twice_nameless', values: { ...words.values, guest: guest ?? '', firstWay: way(words.values?.firstWay), againWay: way(words.values?.againWay) } };
   };

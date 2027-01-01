@@ -6,7 +6,7 @@ export interface FlagWords {
     // Jira GRW-805 — a salon's visit kept offline.
     | 'item_service_removed' | 'item_service_deleted' | 'package_ended' | 'staff_off' | 'staff_other_branch' | 'staff_not_here' | 'staff_unknown' | 'closed_day' | 'booking_same_time'
     // Jira GRW-806 — a booking paid offline, and what had become of it by the time the payment came.
-    | 'booking_moved' | 'booking_moved_later' | 'booking_moved_later_nameless' | 'booking_moved_time' | 'booking_moved_stylist' | 'booking_was_cancelled' | 'booking_was_cancelled_guest' | 'booking_was_no_show' | 'booking_was_closed_known' | 'paid_twice' | 'paid_twice_nameless' | 'booking_removed' | 'unknown';
+    | 'booking_moved' | 'booking_moved_later' | 'booking_moved_later_nameless' | 'booking_moved_later_part' | 'booking_moved_later_part_nameless' | 'booking_moved_time' | 'booking_moved_stylist' | 'booking_was_cancelled' | 'booking_was_cancelled_guest' | 'booking_was_no_show' | 'booking_was_closed_known' | 'booking_was_cancelled_unproven' | 'cancel_apart' | 'paid_twice' | 'paid_twice_nameless' | 'booking_removed' | 'unknown';
   values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
@@ -158,10 +158,12 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
       return { key: code, names: [], values: { at: text(d.startAt) ? say.when(text(d.startAt)) : '' } };
     // Jira GRW-806 (FR-7) — moved to another time or stylist meanwhile: paid on the booking as it is now.
     case 'booking_moved': {
-      // Review R1 — moved to a later day: that booking was not paid; the money is a walk-in visit, and the booking is the owner's to check.
+      // Review R1, G1 — moved to a later day: that booking (or that part of the visit) was not paid and stays booked; the owner checks it. The
+      // guest's name is not in the flag (DPDP): the screen reads it live (`wordsOf`), so these say it without a name until then.
       if (d.later === true) {
         const to = text(d.toStartAt) ? say.when(text(d.toStartAt)) : '';
-        return text(d.guest) ? { key: 'booking_moved_later', names: [], values: { guest: text(d.guest), to } } : { key: 'booking_moved_later_nameless', names: [], values: { to } };
+        const service = list(d.legs).map((l) => text(l.service)).filter(Boolean).join(', ');
+        return d.part === true ? { key: 'booking_moved_later_part_nameless', names: [], values: { to, service } } : { key: 'booking_moved_later_nameless', names: [], values: { to } };
       }
       const time = text(d.fromStartAt) !== text(d.toStartAt);
       const who = d.fromStylist !== undefined || d.toStylist !== undefined;
@@ -173,8 +175,13 @@ export function flagWords({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detai
       const at = text(d.at) ? say.when(text(d.at)) : '';
       // Security S2 — closed before this till last read the list, so it was not reopened: the money is a new walk-in visit.
       if (d.known === true) return { key: 'booking_was_closed_known', names: [], values: { at, by: text(d.by) || '—' } };
-      if (d.status === 'no_show') return { key: 'booking_was_no_show', names: [], values: { at, by: text(d.by) } };
-      return { key: d.byGuest === true ? 'booking_was_cancelled_guest' : 'booking_was_cancelled', names: [], values: { at, by: text(d.by) } };
+      // Review K1 — the phone never loaded the day's list before the cancel: nothing shows it held the booking open.
+      if (d.unproven === true) return { key: 'booking_was_cancelled_unproven', names: [], values: { at, by: text(d.by) } };
+      // Security N1b — the cancel and the payment close together (under two minutes): said in its own line.
+      const apart = typeof d.secondsApart === 'number' && d.secondsApart >= 0 && d.secondsApart < 120 ? { also: ['cancel_apart' as const] } : {};
+      const values = { at, by: text(d.by), ...(apart.also ? { n: d.secondsApart as number } : {}) };
+      if (d.status === 'no_show') return { key: 'booking_was_no_show', names: [], values, ...apart };
+      return { key: d.byGuest === true ? 'booking_was_cancelled_guest' : 'booking_was_cancelled', names: [], values, ...apart };
     }
     // AC-4 — paid already on another device: this payment is not on the booking. Both, for the owner to give back or keep.
     case 'paid_twice': {
