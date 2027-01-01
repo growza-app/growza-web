@@ -286,6 +286,42 @@ describe('Jira GRW-807 — the room keeper', () => {
     expect(free).not.toBe(text);
   });
 
+  /*
+   * Re-review 2 — one text per kind, to the character: the server's test/booking/a-table-change-is-signed-as-the-web-signs-it.test.ts
+   * asserts the same six hashes over the same words, parsed as its route parses them. "Add items" and "cancel" are online-only: never kept.
+   */
+  const KEPT: Record<string, RoomAction> = {
+    seat: { kind: 'seat' } as RoomAction,
+    round: {
+      kind: 'round', guests: 3,
+      lines: [
+        { lineId: 'AAAAAAAA-0000-4000-8000-000000000001', productId: 'BBBBBBBB-0000-4000-8000-000000000001', qty: 2, paidMinor: 46_000, name: 'Paneer Tikka' },
+        { lineId: 'AAAAAAAA-0000-4000-8000-000000000002', productId: 'BBBBBBBB-0000-4000-8000-000000000002', variantId: 'CCCCCCCC-0000-4000-8000-000000000001', qty: 1, paidMinor: 12_000, addons: ['DDDDDDDD-0000-4000-8000-000000000001'] },
+      ],
+    } as RoomAction,
+    take_off: { kind: 'take_off', lineId: 'AAAAAAAA-0000-4000-8000-000000000001', qty: 1, reason: ' Too spicy ', cooked: true } as RoomAction,
+    service_charge: { kind: 'service_charge', on: true, bp: 1000 } as RoomAction,
+    pay: { kind: 'pay', expectedTotalMinor: 58_000, lines: [{ id: 'AAAAAAAA-0000-4000-8000-000000000001', qty: 2 }], payments: [{ mode: 'upi', amountMinor: 40_000 }, { mode: 'cash', amountMinor: 18_000 }], tokenNo: 12 } as RoomAction,
+    free: { kind: 'free', reason: 'Guest left' } as RoomAction,
+  };
+  const HASH: Record<string, string> = {
+    seat: '25295fcafcd08bdd0ee46f94a2a44bcddff44ed69c6a097a2056a419658b6d16',
+    round: 'df66fc30850e2da451737916664ed8dba63ea0425255628d8c90b85864228ae9',
+    take_off: 'e447439e1331a8c60215615f03b3ea9e324d5fdc1d5b796ce6825e0500172110',
+    service_charge: '08da7b76f2fd7a1696df6ac7fae9ea2a5f116c343fe5df1e84ceca2adcb5f35e',
+    pay: '3173963c819cc30e6e71756e98ec7ac37c339acc3d6c3c1e795dff51cdcf67fa',
+    free: '08c48a7cc741c52e6eadac06cf973eb1b8fa324c2e278126bebf8db2ff082237',
+  };
+  it.each(Object.keys(KEPT))('re-review 2 — the %s change text, per kind, is the server’s', async (kind) => {
+    const body: ActionBody = {
+      actionId: '44444444-4444-4444-4444-44444444444A', tableId: '66666666-6666-6666-6666-666666666666', tableBillId: '77777777-7777-7777-7777-777777777777',
+      takenAt: '2027-01-01T10:15:00.000Z', after: null, copyAt: null, deviceKey: '33333333-3333-3333-3333-333333333333', takenBy: '55555555-5555-5555-5555-555555555555',
+      action: KEPT[kind]!,
+    };
+    const text = await tableChangeText({ tenantId: '11111111-1111-1111-1111-111111111111', branch: '22222222-2222-2222-2222-222222222222', body, takenBy: body.takenBy! });
+    expect(text.split('\n')[9]).toBe(HASH[kind]);
+  });
+
   /* Security re-probe N3 — Meena's T4: 4 × Butter Naan and ₹1,840 cash kept, then the server stopped the table. */
   it('N3 — a stopped table goes to Needs checking with its dishes and the money taken, the amount being the money taken', () => {
     const naan = { lineId: 'l1', productId: 'naan', qty: 4, paidMinor: 24_000, name: 'Butter Naan' };
