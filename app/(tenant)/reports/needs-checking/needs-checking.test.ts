@@ -465,8 +465,10 @@ describe('a bill to check that was never offline', () => {
 
   it('Hindi says the kitchen’s slip as the counter does, रसोई पर्ची', () => {
     const hi = messages.hi as unknown as { orders: { detail: { slipAt: string } }; needsChecking: { flag: Record<string, string> } };
+    expect(hi.orders.detail.slipAt).toContain('रसोई पर्ची');
+    // A flag says when the kitchen got it, printed or not: रसोई, never किचन.
     for (const line of [hi.orders.detail.slipAt, hi.needsChecking.flag.cancelled_after_slip!, hi.needsChecking.flag.slip_at!]) {
-      expect(line).toContain('रसोई पर्ची');
+      expect(line).toContain('रसोई');
       expect(line).not.toContain('किचन');
     }
     expect(JSON.stringify(messages.hi)).not.toMatch(/किचन (पर्च|स्लिप)/);

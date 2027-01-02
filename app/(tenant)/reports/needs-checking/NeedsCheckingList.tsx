@@ -154,7 +154,7 @@ export function NeedsCheckingList({
             <p className="nc-what">
               {b.code === 'saved_differently' ? differsBy(b.totalMinor, typeof b.detail.totalMinor === 'number' ? b.detail.totalMinor : null) : flagSays(wordsOf(null, b))}
             </p>
-            <p className="srp-hint">{about([markedBy(b.checkedBy, b.checkedAt), b.takenBy && t('takenBy', { name: b.takenBy }), several && b.branch])}</p>
+            <p className="srp-hint">{about([markedBy(b.checkedBy, b.checkedAt), b.cancelledBy && t('cancelledBy', { name: b.cancelledBy }), b.takenBy && t('takenBy', { name: b.takenBy }), several && b.branch])}</p>
           </li>
         ))}
       </ul>
@@ -324,6 +324,7 @@ export function NeedsCheckingList({
                     return (
                       <li key={f.id} className={`nc-flag${f.checkedAt ? ' is-checked' : ''}`}>
                         <p className="nc-what">{flagSays(words)}</p>
+                        {f.cancelledBy ? <p className="srp-hint">{t('cancelledBy', { name: f.cancelledBy })}</p> : null}
                         {/* One list of payments a card, under the first flag that has money waiting. */}
                         {f === b.flags.find(isTwice) ? paidTwice(b) : null}
                         {twice && !f.checkedAt ? null : f.checkedAt ? (
