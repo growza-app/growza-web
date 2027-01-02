@@ -11,7 +11,7 @@ import { useMayOpen } from './SessionProvider';
 
 const LIST = '/reports/needs-checking';
 
-/** Jira GRW-798 (FR-6) — on every Home, above it: how many bills taken offline somebody has to look at. Nothing when there is none, or it cannot be read. */
+/** Jira GRW-798 (FR-6) — on every Home, above it: how many bills somebody has to look at (taken offline, or an online cancel after its slip). Nothing when there is none, or it cannot be read. */
 export function NeedsCheckingLine() {
   return useMayOpen()(LIST) ? <Counted /> : null;
 }

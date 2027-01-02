@@ -7,6 +7,9 @@ import { formatMoney, intlLocale } from '../../lib/format';
 import AppLink from '../../../shared/AppLink';
 import { billKeyOf, flagWords, notSavedWords, type FlagWords } from './flag-words';
 
+/** Jira GRW-809 — an order taken online has a number alone: shown "#03", as the queue says it. A till's own token is as it is. */
+const tokenSays = (token: string | number | null | undefined) => (token != null && /^\d+$/.test(String(token)) ? `#${token}` : token);
+
 /**
  * Jira GRW-798 (FR-5) — one card per bill: the amount and what does not fit first, then who, when and which till. Every flag has its own
  * mark; a count is offered only where the shelf was counted without this sale. None of it is red: the money is taken.
@@ -124,7 +127,7 @@ export function NeedsCheckingList({
           <li key={b.id} className="srp-card nc-card">
             <div className="srp-head">
               <p className="nc-amount">{b.totalMinor === null ? t('amountUnknown') : money(b.totalMinor)}</p>
-              {b.token ? <p className="nc-token">{b.token}</p> : null}
+              {b.token ? <p className="nc-token">{tokenSays(b.token)}</p> : null}
             </div>
             <p className="nc-what">{b.reason}</p>
             {b.lines.length > 0 ? <p className="srp-hint">{soldOn(b.lines)}</p> : null}
@@ -146,7 +149,7 @@ export function NeedsCheckingList({
           <li key={b.id} className="srp-card nc-card">
             <div className="srp-head">
               <p className="nc-amount">{money(b.totalMinor)}</p>
-              {b.token ? <p className="nc-token">{b.token}</p> : null}
+              {b.token ? <p className="nc-token">{tokenSays(b.token)}</p> : null}
             </div>
             <p className="nc-what">
               {b.code === 'saved_differently' ? differsBy(b.totalMinor, typeof b.detail.totalMinor === 'number' ? b.detail.totalMinor : null) : flagSays(wordsOf(null, b))}
@@ -188,7 +191,7 @@ export function NeedsCheckingList({
         {data.notPaid.map((o) => (
           <li key={o.saleId} className="srp-card nc-card">
             <p className="nc-amount">{money(o.totalMinor)}</p>
-            <p className="nc-what">{[o.token, when(o.soldAt), o.branch].filter(Boolean).join(' · ')}</p>
+            <p className="nc-what">{[tokenSays(o.token), when(o.soldAt), o.branch].filter(Boolean).join(' · ')}</p>
             <div className="nc-actions">
               <AppLink className="btn nc-btn" href={`/orders/${o.saleId}`}>
                 {t('openOrder')}
@@ -225,7 +228,7 @@ export function NeedsCheckingList({
               <li key={b.id} className="srp-card nc-card">
                 <div className="srp-head">
                   <p className="nc-amount">{b.totalMinor === null ? t('amountUnknown') : money(b.totalMinor)}</p>
-                  {b.token ? <p className="nc-token">{b.token}</p> : null}
+                  {b.token ? <p className="nc-token">{tokenSays(b.token)}</p> : null}
                 </div>
                 {/* Blind QA re-test (Q1, AC-6) — a stopped table says which table, and shows every dish on its bill with the dishes' total. */}
                 {b.table ? <p className="nc-table">{t('tableName', { table: b.table.name })}</p> : null}
@@ -279,7 +282,7 @@ export function NeedsCheckingList({
               <li key={b.id} className="srp-card nc-card">
                 <div className="srp-head">
                   <p className="nc-amount">{money(b.saved.totalMinor)}</p>
-                  {b.token ? <p className="nc-token">{b.token}</p> : null}
+                  {b.token ? <p className="nc-token">{tokenSays(b.token)}</p> : null}
                 </div>
                 <p className="nc-what">{differsBy(b.saved.totalMinor, b.totalMinor)}</p>
                 {b.saved.lines.length > 0 ? <p className="srp-hint">{t('savedAs.savedItems', { items: soldOn(b.saved.lines) })}</p> : null}
@@ -310,7 +313,7 @@ export function NeedsCheckingList({
               <li key={billKeyOf(b)} className="srp-card nc-card">
                 <div className="srp-head">
                   <p className="nc-amount">{money(b.totalMinor)}</p>
-                  <p className="nc-token">{b.token ?? (b.till ? t('till', { letter: b.till }) : '')}</p>
+                  <p className="nc-token">{b.token ? tokenSays(b.token) : b.till ? t('till', { letter: b.till }) : ''}</p>
                 </div>
                 {b.guest ? <p className="nc-guest">{b.guest}</p> : null}
                 <ul className="nc-flags">
