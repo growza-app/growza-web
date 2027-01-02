@@ -14,7 +14,7 @@ export interface FlagWords {
     // Jira GRW-809 — a pickup or delivery-app order kept with no internet.
     | 'app_order_twice' | 'paid_twice_order' | 'paid_when_cancelled' | 'right_cancel_cooked'
     // Jira GRW-809 (R5, S4, R4, Q11) — another till held it; cancelled after its kitchen slip; a clock behind the order; dishes with no table.
-    | 'held_elsewhere' | 'held_elsewhere_unnamed' | 'cancelled_after_slip' | 'slip_at' | 'clock_before_order' | 'second_bill_order';
+    | 'held_elsewhere' | 'held_elsewhere_unnamed' | 'cancelled_after_slip' | 'cancelled_after_cooked' | 'slip_at' | 'clock_before_order' | 'second_bill_order';
   values?: Record<string, string | number>;
   /** What it is about, when it is about products. */
   names: string[];
@@ -298,6 +298,8 @@ function wordsOf({ code, detail: d }: Pick<FlagToCheck, 'code' | 'detail'>, say:
     case 'held_elsewhere':
       return text(d.heldBy) ? { key: code, names: [], values: { till: text(d.heldBy) } } : { key: 'held_elsewhere_unnamed', names: [] };
     case 'cancelled_after_slip':
+      // Owner, 2027-01-02 — a cooked order the counter cancelled is said as cooked; its slip's time when it had one.
+      if (d.cooked === true) return text(d.slipAt) ? { key: 'cancelled_after_cooked', names: [], values: { slipAt: say.when(text(d.slipAt)) }, also: ['slip_at'] } : { key: 'cancelled_after_cooked', names: [] };
       return { key: code, names: [], values: { slipAt: text(d.slipAt) ? say.when(text(d.slipAt)) : '' } };
     case 'taken_off_after_paid':
       // Blind QA — the sentence names the dish itself (never a second time before it), and a picked reason in the reader's words.

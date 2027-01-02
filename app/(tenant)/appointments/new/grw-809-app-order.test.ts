@@ -23,7 +23,7 @@ describe('an app order’s number', () => {
   });
 
   it('J1 — a cooked order’s refusal is said in Hindi', () => {
-    expect(localiseApiMessage('This order is cooked. Only the owner or a manager can cancel it.', 'hi')).toBe('यह ऑर्डर बन चुका है। इसे सिर्फ़ मालिक या मैनेजर रद्द कर सकते हैं।');
+    expect(localiseApiMessage('This order is cooked. Only the owner, a manager or counter staff can cancel it.', 'hi')).toBe('यह ऑर्डर बन चुका है। इसे सिर्फ़ मालिक, मैनेजर या काउंटर स्टाफ़ रद्द कर सकते हैं।');
   });
 });
 

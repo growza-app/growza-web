@@ -9621,6 +9621,7 @@
       "held_elsewhere": "Till {till} was holding this order, and another till changed it with no internet. Check with Till {till}.",
       "held_elsewhere_unnamed": "This order was changed with no internet by a till that was not holding it. Check it.",
       "cancelled_after_slip": "Cancelled as not cooked after the kitchen slip was printed ({slipAt}). Check that nothing was made.",
+      "cancelled_after_cooked": "Cancelled after it was cooked. The food was not put back into stock.",
       "slip_at": "The kitchen slip was printed at {slipAt}.",
       "clock_before_order": "The till’s clock was behind: this change was dated before the order. We used the order’s time.",
       "second_bill_order": "Dishes were added after this order was paid or cancelled. They are on this second bill."
