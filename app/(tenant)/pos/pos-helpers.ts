@@ -138,6 +138,13 @@ export function openedOver(shown: BillShown | undefined, now: PosDailyToken): Po
   return { ...now, readAgain: 1, movedAtOpen: true };
 }
 
+/**
+ * Jira GRW-809 (FR-2, FR-6) — this device keeps a payment (no internet, or no answer) only for a pickup order that stays on its till.
+ * A table's bill (opened with no token number), an order taken online and another till's are said to have no answer, and sent again as they are.
+ */
+export const mayKeepPayment = (tk: Pick<PosDailyToken, 'tokenNo' | 'offlineToken' | 'heldByLetter'>, letter: string | null): boolean =>
+  (tk.tokenNo !== 0 || Boolean(tk.offlineToken)) && letter !== null && tk.heldByLetter === letter;
+
 /** What the dishes shown come to: the bill without the GST added on top, as the quote counts it. */
 export const dishesMinor = (shown: Pick<PosDailyToken, 'items'>): number => shown.items.reduce((n, i) => (i.tax ? n : n + i.paidMinor), 0);
 

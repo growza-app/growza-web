@@ -72,6 +72,7 @@ import {
   dishesMinor,
   linesShown,
   openedOver,
+  mayKeepPayment,
   mayChangeGuest,
   namedAtTable,
   nameOnBill,
@@ -1324,8 +1325,9 @@ export function PosClient({
         setLastKot(null);
         setQueueNote(t('paidKept', { token: tk.tokenLabel, amount: formatMoney(String(dueMinor)) }));
       };
+      const mayKeep = mayKeepPayment(tk, location ? tillLetter(location) : null);
       try {
-        if (!online) {
+        if (!online && mayKeep) {
           await keptPayment();
           return;
         }
@@ -1480,7 +1482,7 @@ export function PosClient({
           guestOnFile: tk.guestOnFile === true,
         });
       } catch (e) {
-        if (neverArrived(e)) {
+        if (neverArrived(e) && mayKeep) {
           await keptPayment();
           return;
         }
