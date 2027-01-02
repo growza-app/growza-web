@@ -510,7 +510,9 @@ export function KitchenClient() {
           {/* D-A — a card on paper is never late, whatever an older server says. */}
           {cards.filter((c) => only === 'all' || c.orderType === only).map((raw) => (raw.onPaper ? { ...raw, late: false } : raw)).map((c) => {
             const mins = minutesSince(c.placedAt, now);
-            const sentBy = sentByOf(c.takenBy);
+            // Jira GRW-809 (J2) — an order whose money comes after the food is called out by its guest: the server sends the key for those alone.
+            const forGuest = 'guestName' in c;
+            const sentBy = forGuest ? (c.guestName ?? null) : sentByOf(c.takenBy);
             return (
               <li key={c.saleId} className={`kd-card${c.late ? ' is-late' : ''}${c.onPaper ? ' is-paper' : ''}`} aria-label={labelOf(c)}>
                 <div className="kd-card-head">
@@ -533,7 +535,7 @@ export function KitchenClient() {
                     {/* Jira GRW-730 — whom to ask about a dish. A long name gives way (…) before the minutes ever do. */}
                     {sentBy ? (
                       <>
-                        <span className="kd-card-by" title={t('sentBy', { name: sentBy })}>
+                        <span className="kd-card-by" title={forGuest ? sentBy : t('sentBy', { name: sentBy })}>
                           {sentBy}
                         </span>
                         <span className="kd-card-dot" aria-hidden="true">

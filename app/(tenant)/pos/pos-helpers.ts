@@ -24,7 +24,8 @@ export type PosTokenOverride = PosTokenState | `preparing:${number}`;
  * Whether an order is still in the queue — the till's rule, and the one Home's queue card uses too (QA 2026-11-14:
  * Home read "2 in queue" while the till read "All caught up", because Home never looked at the handover).
  *
- * The shop's answer first: handed over on any device is done. Then this device's own flag (a local "done" does not
+ * The shop's answer first: handed over on any device is done, and for an order whose handover the server keeps that is the whole
+ * rule (Jira GRW-809). For one rung up before it did, this device's own flag (a local "done" does not
  * clear an unpaid order). Then the default: unpaid, or rung up within the last thirty minutes, is still preparing.
  */
 export function queueStateOf(o: {
@@ -32,11 +33,26 @@ export function queueStateOf(o: {
   paymentPending: boolean;
   override: PosTokenOverride | undefined;
   elapsedMin: number;
+  /** Jira GRW-809 — the server keeps this order's handover: no device's mark and no clock counts. */
+  handoverKept?: boolean;
 }): PosTokenState {
   if (o.handedOverAt) return 'completed';
+  if (o.handoverKept) return 'preparing';
   if (!o.paymentPending && o.override === 'completed') return 'completed';
   if (o.override === 'preparing' || (typeof o.override === 'string' && o.override.startsWith('preparing:'))) return 'preparing';
   return o.paymentPending || o.elapsedMin <= 30 ? 'preparing' : 'completed';
+}
+
+/**
+ * Jira GRW-809 (M11) — a payment hands the order over only where nothing is still to be cooked: no kitchen, or the kitchen has said
+ * Ready. Otherwise it stays in the queue, paid, with its own "Handed over".
+ */
+export const handsOverOnPayment = (kitchen: boolean, kitchenReady: boolean): boolean => !kitchen || kitchenReady;
+
+/** Jira GRW-809 (FR-8) — the counter's orders still to be paid, and what they come to. */
+export function unpaidSummary(tokens: ReadonlyArray<{ paymentPending: boolean; totalMinor: number }>): { count: number; totalMinor: number } {
+  const unpaid = tokens.filter((tk) => tk.paymentPending);
+  return { count: unpaid.length, totalMinor: unpaid.reduce((sum, tk) => sum + tk.totalMinor, 0) };
 }
 
 /**
@@ -63,6 +79,8 @@ export interface PosTokenItem {
 export interface PosDailyToken {
   /** Jira GRW-714 — the kitchen says it is ready to hand over. */
   kitchenReady?: boolean;
+  /** Jira GRW-809 — the till an unpaid order stays on: only it takes the money with no internet. */
+  heldByLetter?: string;
   id: string;
   /** 0 for an order taken offline: it has no plain number, and `tokenLabel` is its till's token ("A12"). */
   tokenNo: number;
@@ -119,6 +137,13 @@ export function openedOver(shown: BillShown | undefined, now: PosDailyToken): Po
   if (!shown || (shown.totalMinor === now.totalMinor && (!lines || said(shown.lines) === said(lines)))) return now;
   return { ...now, readAgain: 1, movedAtOpen: true };
 }
+
+/**
+ * Jira GRW-809 (FR-2, FR-6) — this device keeps a payment (no internet, or no answer) only for a pickup order that stays on its till.
+ * A table's bill (opened with no token number), an order taken online and another till's are said to have no answer, and sent again as they are.
+ */
+export const mayKeepPayment = (tk: Pick<PosDailyToken, 'tokenNo' | 'offlineToken' | 'heldByLetter'>, letter: string | null): boolean =>
+  (tk.tokenNo !== 0 || Boolean(tk.offlineToken)) && letter !== null && tk.heldByLetter === letter;
 
 /** What the dishes shown come to: the bill without the GST added on top, as the quote counts it. */
 export const dishesMinor = (shown: Pick<PosDailyToken, 'items'>): number => shown.items.reduce((n, i) => (i.tax ? n : n + i.paidMinor), 0);
@@ -394,8 +419,10 @@ export function buildDailyTokens(
     const itemsSummary = items.map((i) => (i.qty > 1 ? `${i.qty}× ${i.name}` : i.name)).join(', ');
     const startMs = Date.parse(first.startAt) || nowMs;
     const rawOverride = overrides[key];
-    const recalledMs =
-      typeof rawOverride === 'string' && rawOverride.startsWith('preparing:')
+    // "Back to queue" starts the order's wait again: from the server's time of it, or this device's old mark.
+    const recalledMs = first.handoverKept
+      ? first.handedOverAt || !first.handoverActionAt ? NaN : Date.parse(first.handoverActionAt)
+      : typeof rawOverride === 'string' && rawOverride.startsWith('preparing:')
         ? Number(rawOverride.slice(10))
         : NaN;
     const effectiveStartMs = Number.isFinite(recalledMs) && recalledMs > 0 ? recalledMs : startMs;
@@ -418,7 +445,7 @@ export function buildDailyTokens(
      * the other direction is this device's own until the server knows better.
      */
     const handedOverAt = first.handedOverAt ?? null;
-    const state = queueStateOf({ handedOverAt, paymentPending, override: rawOverride, elapsedMin });
+    const state = queueStateOf({ handedOverAt, paymentPending, override: rawOverride, elapsedMin, handoverKept: first.handoverKept });
 
     return {
       id: key,
@@ -442,6 +469,7 @@ export function buildDailyTokens(
       handedOverAt,
       elapsedMin,
       kitchenReady: Boolean(first.kitchenReadyAt),
+      ...(first.heldByLetter ? { heldByLetter: first.heldByLetter } : {}),
     };
   });
 }
@@ -491,4 +519,10 @@ export function orderKindOf(r: { tableName?: string | null; orderType?: string |
   if (isTableOrder(r) || r.orderType === 'dine_in') return 'dine_in';
   if (r.orderType === 'delivery' || (r.channel && r.channel !== 'counter' && r.channel !== 'pos')) return 'delivery';
   return 'takeaway';
+}
+
+/** Jira GRW-809 (Q13) — an age in words a person reads: minutes under an hour, hours under a day, then days. */
+export function ageOf(min: number): { unit: 'min' | 'hour' | 'day'; n: number } {
+  if (min < 60) return { unit: 'min', n: min };
+  return min < 1440 ? { unit: 'hour', n: Math.floor(min / 60) } : { unit: 'day', n: Math.floor(min / 1440) };
 }

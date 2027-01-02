@@ -1163,6 +1163,12 @@ export interface Appointment {
   handedOverAt?: string | null;
   /** Jira GRW-714 — the kitchen marked the order ready; null while it is cooking. */
   kitchenReadyAt?: string | null;
+  /** Jira GRW-809 — the server keeps this order's handover: no device's own mark counts. Absent from an older API. */
+  handoverKept?: boolean;
+  /** Jira GRW-809 — when it was last handed over or brought back. */
+  handoverActionAt?: string | null;
+  /** Jira GRW-809 — the till an unpaid order stays on. */
+  heldByLetter?: string | null;
   /**
    * Owner, 9 Nov 2026 — the token this visit or order was given (#01, #02 …), stored when it was issued (API 0174).
    * Absent from an older API, and null for a visit that never had one; then the screens number it as before.
@@ -2041,6 +2047,8 @@ export interface OrderListRow {
   timeDoubt?: 'ahead' | 'before_till' | null;
   /** QA 2026-11-14 — when it was handed over the counter; null while it waits. Absent from an older API. */
   handedOverAt?: string | null;
+  /** Jira GRW-809 — the server keeps this order's handover. Absent from an older API. */
+  handoverKept?: boolean;
 }
 
 export interface OrdersPage {
@@ -2054,8 +2062,14 @@ export interface OrdersPage {
 
 /** Jira GRW-615 — one thing that happened to an order after it was placed. Says THAT, never what (no buyer value). */
 export interface OrderHistoryEntry {
-  kind: 'status_change' | 'client_attached' | 'buyer_erased' | 'exchange';
+  /** Jira GRW-809 (FR-3) — dishes added, paid and handed over, each with its time. */
+  kind: 'status_change' | 'client_attached' | 'buyer_erased' | 'exchange' | 'items_added' | 'paid' | 'handed_over';
   at: string;
+  /** `items_added`: the dishes, as words. */
+  items?: string;
+  /** A cancel after its kitchen slip printed: when it printed, and what was said to "was it cooked". */
+  slipAt?: string | null;
+  cooked?: boolean | null;
   from: string | null;
   to: string | null;
   by: string | null;
@@ -3071,6 +3085,8 @@ export interface AddonGroupInput {
 
 /** Jira GRW-714 — one order on the kitchen screen. No money, no phone (BR-01). */
 export interface KitchenCard {
+  /** Jira GRW-809 (J2) — sent only for an order paid later: its guest's name, null when there is none. */
+  guestName?: string | null;
   saleId: string;
   tokenNo: number | null;
   /** Jira GRW-716 — an order taken while the till was offline: its till's token ("A12"); `tokenNo` is then null. */
@@ -4262,11 +4278,14 @@ export interface FlagToCheck {
   detail: Record<string, unknown>;
   checkedAt: string | null;
   checkedBy: string | null;
+  /** A manager may not mark this one. Absent from an API of before Jira GRW-809: the bill's `own` is used. */
+  own?: boolean;
 }
 export interface BillToCheck {
   saleId: string;
   token: string | null;
-  till: string;
+  /** Null: flagged by an online cancel (Jira GRW-809), which has no till. */
+  till: string | null;
   branch: string;
   locationId: string;
   soldAt: string;
@@ -4289,6 +4308,8 @@ export interface BillToCheck {
 }
 /** `count` is of all of them; each list is one page, and `more` is what to ask the next one with. */
 export interface NeedsChecking {
+  /** Jira GRW-809 (FR-8) — counter orders of past days still waiting for their money. Absent from an older API. */
+  notPaid?: Array<{ saleId: string; token: string | number | null; branch: string; soldAt: string; totalMinor: number }>;
   count: number;
   bills: BillToCheck[];
   more: { bills: string | null; notSaved: string | null; removed?: string | null; checked?: string | null };

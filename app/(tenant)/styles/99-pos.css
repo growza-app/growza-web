@@ -2012,6 +2012,9 @@
 
 .pos-qcard-add-client {
   display: inline-flex;
+  /* Jira GRW-809 (Q12) — a thumb's height on a narrow phone, and never wider than its card. */
+  min-height: 2.75rem;
+  max-width: 100%;
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
@@ -2695,3 +2698,6 @@
   outline: 2px solid var(--accent-deep);
   outline-offset: -2px;
 }
+
+/* Jira GRW-809 — what is still to be paid, and that the queue is this till's own with no internet. */
+.pos-queue-unpaid { margin: 0 0 8px; font-size: 0.875rem; font-weight: 600; overflow-wrap: anywhere; }

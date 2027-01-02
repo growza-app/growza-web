@@ -6,6 +6,7 @@ import { api } from '../../lib/api';
 import { ORDERS_CHANGED_EVENT, ORDERS_CHANGED_KEY, ORDERS_STALE_MS } from '../../lib/orders-changed';
 import { paidCustomers } from '../../lib/paid-customers';
 import type {
+  Appointment,
   AttendanceRegister,
   BestSellersPage,
   ByChannelPage,
@@ -23,7 +24,7 @@ import { LateCash } from './LateCash';
 import { phoneWindow, type PhonePeriod } from '../../lib/phone-window';
 import { canSee, canSeeRevenue, type MemberRole } from '../../lib/nav-policy';
 import { ordersHref } from '../../lib/orders-filter';
-import { formatTokenNo, isTableOrder, orderKindOf, posQueueStorageKey, queueStateOf, tokenNumbersOf, type PosTokenOverride } from '../../pos/pos-helpers';
+import { formatTokenNo, isTableOrder, ageOf, orderKindOf, buildDailyTokens, tokensStillOnTheBoard } from '../../pos/pos-helpers';
 import { allCameBack } from '../../lib/order-items';
 import { channelsOf, isDeliveryApp, sellsOnMarketplaces } from '../../lib/order-channels';
 import type { Lang } from '../../lib/lang';
@@ -421,7 +422,6 @@ export function ShopHome({
    */
   const ordersReadAt = useRef(0);
   useEffect(() => {
-    if (!can('/orders')) return;
     ordersReadAt.current = Date.now();
     let wait: ReturnType<typeof setTimeout> | undefined;
     let gone = false;
@@ -430,6 +430,8 @@ export function ShopHome({
       // A burst (pay, then hand over) is one read.
       wait = setTimeout(() => {
         ordersReadAt.current = Date.now();
+        readQueue();
+        if (!can('/orders')) return;
         api
           .orders({ pageSize: 100, location: branch })
           .then((res) => {
@@ -582,6 +584,11 @@ export function ShopHome({
       ))}
     </div>
   ) : null;
+
+  const ageWords = (min: number): string => {
+    const { unit, n } = ageOf(min);
+    return unit === 'min' ? s.minAgo(n) : unit === 'hour' ? s.hourAgo(n) : s.dayAgo(n);
+  };
 
   const formatShortDate = (iso: string) => {
     try {
@@ -1153,103 +1160,55 @@ export function ShopHome({
   // Owner, 9 Nov 2026 — only guests who have paid: a cancelled order's guest is not counted (`paidCustomers`).
   const customersTotal = paidCustomers(customerStats);
 
+  const [queueRows, setQueueRows] = useState<Appointment[]>([]);
   const queueStats = useMemo(() => {
     const todayISO = fmtDate(new Date());
     const sourceRows = todayOrderRows.length >= recentOrders.length ? todayOrderRows : recentOrders;
-    // QA 2026-11-06 — numbered over EVERY order of the day, like the POS and the receipt; only then is it narrowed to
-    // what this card lists. Numbering the narrowed list made a returned order shift every later token down by one.
-    const tokenNoOf = tokenNumbersOf(sourceRows, (ms) => fmtDate(new Date(ms)) === todayISO);
-    const todaySorted = sourceRows
-      .filter((o) => {
-        if (o.status === 'cancelled' || o.status === 'returned' || o.items <= 0) return false;
-        // Jira GRW-745 BR-02 — a table's order is on the table map, never a pickup token here (the POS Pickup tab's rule).
-        if (isTableOrder(o)) return false;
-        const ms = Date.parse(o.soldAt);
-        return Number.isFinite(ms) && fmtDate(new Date(ms)) === todayISO;
-      })
-      .sort((a, b) => {
-        const ta = Date.parse(a.soldAt) || 0;
-        const tb = Date.parse(b.soldAt) || 0;
-        return ta !== tb ? ta - tb : a.id.localeCompare(b.id);
-      });
-
-    const resolvedLoc = branch ?? branchContext.choice ?? branchContext.one ?? todaySorted[0]?.locationId ?? null;
-    const overrides: Record<string, PosTokenOverride> = {};
-    if (typeof window !== 'undefined') {
-      try {
-        if (!branch) {
-          const suffix = `.${todayISO}`;
-          for (let i = 0; i < window.localStorage.length; i++) {
-            const k = window.localStorage.key(i);
-            if (k && k.startsWith('growza.pos.queue.') && k.endsWith(suffix)) {
-              const raw = window.localStorage.getItem(k);
-              if (raw) {
-                const parsed = JSON.parse(raw) as Record<string, PosTokenOverride>;
-                if (parsed && typeof parsed === 'object') Object.assign(overrides, parsed);
-              }
-            }
-          }
-        }
-        const primaryRaw = window.localStorage.getItem(posQueueStorageKey(resolvedLoc, todayISO));
-        if (primaryRaw) {
-          const parsed = JSON.parse(primaryRaw) as Record<string, PosTokenOverride>;
-          if (parsed && typeof parsed === 'object') Object.assign(overrides, parsed);
-        }
-      } catch {
-        // Ignore storage errors
-      }
-    }
-
-    const now = Date.now();
-    const tokens: Array<{
-      id: string;
-      tokenNo: number;
-      tokenLabel: string;
-      customerName: string;
-      channel: string;
-      soldAt: string;
-      items: number;
-      amountMinor?: number;
-      elapsedMin: number;
-    }> = [];
-
-    todaySorted.forEach((o, idx) => {
-      // Jira GRW-716 — an order taken offline goes by its till's token ("A12"), never a made-up plain number.
-      const tokenNo = o.offlineToken ? 0 : (tokenNoOf.get(o.id) ?? idx + 1);
-      const soldMs = Date.parse(o.soldAt) || now;
-      const ov = overrides[o.id];
-      const recalledMs =
-        typeof ov === 'string' && ov.startsWith('preparing:') ? Number(ov.slice(10)) : NaN;
-      const effectiveStartMs = Number.isFinite(recalledMs) && recalledMs > 0 ? recalledMs : soldMs;
-      const elapsedMin = Math.max(0, Math.round((now - effectiveStartMs) / 60_000));
-      // The till's own rule, so the two never disagree: a handover on any device takes it off this card at once.
-      const isPreparing =
-        queueStateOf({ handedOverAt: o.handedOverAt, paymentPending: o.paymentPending === true, override: ov, elapsedMin }) === 'preparing';
-      if (isPreparing) {
-        tokens.push({
-          id: o.id,
-          tokenNo,
-          tokenLabel: o.offlineToken ?? formatTokenNo(tokenNo),
-          // Re-review, 2026-12-29 — a customer who is a number alone is shown by the number (`nameOrNumber`), not as "No name".
-          customerName: nameOrNumber(o.who?.name, o.who?.phone, s.noNameCustomer),
-          channel: o.channel,
-          soldAt: o.soldAt,
-          items: o.items,
-          amountMinor: o.amountMinor,
-          elapsedMin,
-        });
-      }
+    const todaySorted = sourceRows.filter((o) => {
+      if (o.status === 'cancelled' || o.status === 'returned' || o.items <= 0) return false;
+      // Jira GRW-745 BR-02 — a table's order is on the table map, never a pickup token here (the POS Pickup tab's rule).
+      if (isTableOrder(o)) return false;
+      const ms = Date.parse(o.soldAt);
+      return Number.isFinite(ms) && fmtDate(new Date(ms)) === todayISO;
     });
 
-    tokens.sort((a, b) => b.elapsedMin - a.elapsedMin || a.tokenNo - b.tokenNo);
-    const totalToday = Math.max(data?.today.orders ?? 0, todaySorted.length);
-    const boundedInQueue = tokens.length;
+    // Jira GRW-809 (Q5) — the Queue screen's own read and rule, for every role: the orders list is not opened to a counter login,
+    // and its Home said "0" over a queue of eighteen.
+    const board = tokensStillOnTheBoard(buildDailyTokens(queueRows, branch, {}, Date.now()));
+    const tokens = board
+      .filter((tk) => tk.state === 'preparing')
+      .sort((a, b) => b.elapsedMin - a.elapsedMin || a.tokenNo - b.tokenNo)
+      .map((tk) => ({
+        id: tk.id,
+        tokenNo: tk.tokenNo,
+        tokenLabel: tk.tokenLabel,
+        // Re-review, 2026-12-29 — a customer who is a number alone is shown by the number (`nameOrNumber`), not as "No name".
+        customerName: nameOrNumber(tk.customerName, tk.customerPhone ?? tk.customerNumber, s.noNameCustomer),
+        channel: tk.channel,
+        items: tk.items.reduce((n, i) => n + (i.tax ? 0 : i.qty), 0),
+        // The queue read sends no amounts to a login the takings are not opened to.
+        amountMinor: tk.totalMinor || undefined,
+        elapsedMin: tk.elapsedMin,
+      }));
+    const totalToday = Math.max(data?.today.orders ?? 0, todaySorted.length, board.length);
     return {
-      inQueue: boundedInQueue,
-      completedToday: Math.max(0, totalToday - boundedInQueue),
+      inQueue: tokens.length,
+      completedToday: Math.max(0, totalToday - tokens.length),
       tokens,
     };
-  }, [todayOrderRows, recentOrders, data, branch, branchContext.choice, branchContext.one, fmtDate, queueTick, s.noNameCustomer]);
+  }, [queueRows, todayOrderRows, recentOrders, data, branch, fmtDate, queueTick, s.noNameCustomer]);
+
+  // Jira GRW-809 (Q5) — read when Home opens, when the branch changes and when kept bills are sent; and with the orders below.
+  const readQueue = useCallback(() => {
+    const today = fmtDate(new Date());
+    api
+      .appointments(today, today, undefined, undefined, { includeSales: 'queue' })
+      .then(setQueueRows)
+      .catch(() => {});
+  }, [fmtDate]);
+  useEffect(() => {
+    readQueue();
+  }, [readQueue, branch, keptSent]);
 
   const quickLinks =
     tiles.length > 0 ? (
@@ -2665,7 +2624,7 @@ export function ShopHome({
                                       <strong>{tk.tokenLabel}</strong> · {tk.customerName}
                                     </span>
                                     <span className="shp-recent-meta">
-                                      {channelWord(tk.channel)} · {s.itemCountShort(tk.items)} · {s.minAgo(tk.elapsedMin)}
+                                      {channelWord(tk.channel)} · {s.itemCountShort(tk.items)} · {ageWords(tk.elapsedMin)}
                                     </span>
                                   </span>
                                 </span>

@@ -169,6 +169,8 @@ export function OrderClient({
     },
   };
   const modeWords: Record<string, string> = { cash: t('detail.modes.cash'), card: t('detail.modes.card'), upi: t('detail.modes.upi'), other: t('detail.modes.other') };
+  // Jira GRW-809 (FR-3) — how an order was paid, for its timeline: a split names every way.
+  const paidWords = (to: string | null): string => (order?.payments && order.payments.length > 1 ? order.payments.map((p) => modeWords[p.mode] ?? p.mode).join(' + ') : (modeWords[to ?? ''] ?? to ?? ''));
 
   const when = (iso: string) => new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: timezone }).format(new Date(iso));
   // Jira GRW-637 — "Flipkart refunded ₹450 on 12 May": the marketplace's name as the owner reads it, and the day in the shop's own timezone.
@@ -772,7 +774,13 @@ export function OrderClient({
             {order.history.map((h, i) => (
               <li key={i}>
                 <span>
-                  {h.kind === 'status_change'
+                  {h.kind === 'items_added'
+                    ? t('detail.itemsAdded', { items: h.items ?? '' })
+                    : h.kind === 'paid'
+                      ? t('detail.paidBy', { mode: paidWords(h.to) })
+                      : h.kind === 'handed_over'
+                        ? t('detail.handedOver')
+                        : h.kind === 'status_change'
                     ? // Something done to the order that moved it nowhere (a dish taken off, a table changed) read "Unknown · by Asha".
                       h.to ? t('detail.movedTo', { state: stateWord(h.to) }) : t('detail.orderChanged')
                     : h.kind === 'client_attached'
@@ -781,6 +789,8 @@ export function OrderClient({
                         ? t('detail.swap.history', { from: h.from ?? '', to: h.to ?? '' })
                         : t('detail.buyerErased')}
                   {h.by ? <span className="ord-d-quiet"> · {t('detail.by', { name: h.by })}</span> : null}
+                  {h.slipAt ? <span className="ord-d-quiet"> · {t('detail.slipAt', { when: when(h.slipAt) })}</span> : null}
+                  {typeof h.cooked === 'boolean' ? <span className="ord-d-quiet"> · {t(h.cooked ? 'detail.wasCooked' : 'detail.notCooked')}</span> : null}
                 </span>
                 <span className="ord-d-quiet">{when(h.at)}</span>
               </li>

@@ -98,6 +98,10 @@ export interface KeptBill {
   payments: Array<{ mode: PaymentMode; amountMinor: number }>;
   /** A customer on file: the id alone. A new one, as typed: the server makes them from it. */
   customer: { id?: string; name?: string; phone?: string };
+  /** Jira GRW-809 — an order that waits for its money: nothing has been paid. */
+  pending?: true;
+  /** Jira GRW-809 — a delivery app's order: paid to the app, not at the counter. */
+  app_order?: { channel: string; ref: string };
   /** What is sent to the server. */
   body: OfflineOrderBody;
   /**
@@ -179,7 +183,9 @@ export function problemOf(b: NewBill): 'id' | 'lines' | 'payments' | 'amount' | 
   const services = b.services ?? [];
   if (services.length > MAX_SERVICES || services.some((s) => !text(s.serviceId) || !Number.isInteger(s.minutes) || s.minutes < 1)) return 'lines';
   if (b.lines.length + services.length < 1 || b.lines.length > MAX_LINES || b.lines.some((l) => !text(l.productId) || !Number.isInteger(l.qty) || l.qty < 1)) return 'lines';
-  if (b.payments.length < 1 || b.payments.length > MAX_PAYMENTS) return 'payments';
+  // Jira GRW-809 — an order still to be paid, or paid to a delivery app, takes no money at this counter.
+  const unpaidHere = Boolean(b.pending || b.app_order);
+  if (unpaidHere ? b.payments.length !== 0 : b.payments.length < 1 || b.payments.length > MAX_PAYMENTS) return 'payments';
   const amounts = [b.totalMinor, b.offers.offMinor, b.gst.taxMinor, ...b.lines.flatMap((l) => [l.listMinor, l.paidMinor]), ...services.flatMap((s) => [s.listMinor, s.paidMinor]), ...b.payments.map((p) => p.amountMinor)];
   if (!amounts.every(money) || !Number.isInteger(b.discountMinor)) return 'amount';
   // A service is paid what its share of the bill is: the services and products, as paid, are the total (no GST on top, no offer, as online).
@@ -189,7 +195,7 @@ export function problemOf(b: NewBill): 'id' | 'lines' | 'payments' | 'amount' | 
   }
   const lines = b.lines.reduce((n, l) => n + l.listMinor, 0);
   if (lines - b.discountMinor - b.offers.offMinor + (b.gst.onTop ? b.gst.taxMinor : 0) !== b.totalMinor) return 'total';
-  return b.payments.reduce((n, p) => n + p.amountMinor, 0) === b.totalMinor ? null : 'paid';
+  return unpaidHere || b.payments.reduce((n, p) => n + p.amountMinor, 0) === b.totalMinor ? null : 'paid';
 }
 
 /** Two tries of one bill: the same but for the moment and the token. */

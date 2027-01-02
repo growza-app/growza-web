@@ -7,6 +7,9 @@ import { formatMoney, intlLocale } from '../../lib/format';
 import AppLink from '../../../shared/AppLink';
 import { billKeyOf, flagWords, notSavedWords, type FlagWords } from './flag-words';
 
+/** Jira GRW-809 — an order taken online has a number alone: shown "#03", as the queue says it. A till's own token is as it is. */
+const tokenSays = (token: string | number | null | undefined) => (token != null && /^\d+$/.test(String(token)) ? `#${token}` : token);
+
 /**
  * Jira GRW-798 (FR-5) — one card per bill: the amount and what does not fit first, then who, when and which till. Every flag has its own
  * mark; a count is offered only where the shelf was counted without this sale. None of it is red: the money is taken.
@@ -94,6 +97,8 @@ export function NeedsCheckingList({
     return { ...words, key: guest ? 'paid_twice' : 'paid_twice_nameless', values: { ...words.values, guest: guest ?? '', firstWay: way(words.values?.firstWay), againWay: way(words.values?.againWay) } };
   };
   /** The second payments of a visit, each with the owner's two ways on, or what the owner chose. */
+  // Money kept beside the sale: its flag is closed by the owner's choice of each payment, never by "Looks right".
+  const isTwice = (f: FlagToCheck) => f.code === 'paid_twice' || f.code === 'paid_when_cancelled';
   const paidTwice = (b: BillToCheck) =>
     (b.paidTwice ?? []).map((p) =>
       p.decision ? (
@@ -122,7 +127,7 @@ export function NeedsCheckingList({
           <li key={b.id} className="srp-card nc-card">
             <div className="srp-head">
               <p className="nc-amount">{b.totalMinor === null ? t('amountUnknown') : money(b.totalMinor)}</p>
-              {b.token ? <p className="nc-token">{b.token}</p> : null}
+              {b.token ? <p className="nc-token">{tokenSays(b.token)}</p> : null}
             </div>
             <p className="nc-what">{b.reason}</p>
             {b.lines.length > 0 ? <p className="srp-hint">{soldOn(b.lines)}</p> : null}
@@ -144,7 +149,7 @@ export function NeedsCheckingList({
           <li key={b.id} className="srp-card nc-card">
             <div className="srp-head">
               <p className="nc-amount">{money(b.totalMinor)}</p>
-              {b.token ? <p className="nc-token">{b.token}</p> : null}
+              {b.token ? <p className="nc-token">{tokenSays(b.token)}</p> : null}
             </div>
             <p className="nc-what">
               {b.code === 'saved_differently' ? differsBy(b.totalMinor, typeof b.detail.totalMinor === 'number' ? b.detail.totalMinor : null) : flagSays(wordsOf(null, b))}
@@ -178,7 +183,27 @@ export function NeedsCheckingList({
     </details>
   ) : null;
 
-  if (data.bills.length === 0 && data.notSaved.length === 0) {
+  // Jira GRW-809 (FR-8) — orders of earlier days still to be paid: each opens on its order page.
+  const notPaid = data.notPaid?.length ? (
+    <section aria-labelledby="nc-not-paid">
+      <h2 id="nc-not-paid" className="nc-title">{t('notPaidTitle')}</h2>
+      <ul className="srp-list">
+        {data.notPaid.map((o) => (
+          <li key={o.saleId} className="srp-card nc-card">
+            <p className="nc-amount">{money(o.totalMinor)}</p>
+            <p className="nc-what">{[tokenSays(o.token), when(o.soldAt), o.branch].filter(Boolean).join(' · ')}</p>
+            <div className="nc-actions">
+              <AppLink className="btn nc-btn" href={`/orders/${o.saleId}`}>
+                {t('openOrder')}
+              </AppLink>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ) : null;
+
+  if (data.bills.length === 0 && data.notSaved.length === 0 && !notPaid) {
     return (
       <>
         <div className="srp-empty" role="status">
@@ -193,6 +218,7 @@ export function NeedsCheckingList({
   }
   return (
     <>
+      {notPaid}
       {notSaved.length > 0 ? (
         <section aria-labelledby="nc-not-saved">
           <h2 id="nc-not-saved" className="nc-title">{t('notSavedTitle')}</h2>
@@ -202,7 +228,7 @@ export function NeedsCheckingList({
               <li key={b.id} className="srp-card nc-card">
                 <div className="srp-head">
                   <p className="nc-amount">{b.totalMinor === null ? t('amountUnknown') : money(b.totalMinor)}</p>
-                  {b.token ? <p className="nc-token">{b.token}</p> : null}
+                  {b.token ? <p className="nc-token">{tokenSays(b.token)}</p> : null}
                 </div>
                 {/* Blind QA re-test (Q1, AC-6) — a stopped table says which table, and shows every dish on its bill with the dishes' total. */}
                 {b.table ? <p className="nc-table">{t('tableName', { table: b.table.name })}</p> : null}
@@ -256,7 +282,7 @@ export function NeedsCheckingList({
               <li key={b.id} className="srp-card nc-card">
                 <div className="srp-head">
                   <p className="nc-amount">{money(b.saved.totalMinor)}</p>
-                  {b.token ? <p className="nc-token">{b.token}</p> : null}
+                  {b.token ? <p className="nc-token">{tokenSays(b.token)}</p> : null}
                 </div>
                 <p className="nc-what">{differsBy(b.saved.totalMinor, b.totalMinor)}</p>
                 {b.saved.lines.length > 0 ? <p className="srp-hint">{t('savedAs.savedItems', { items: soldOn(b.saved.lines) })}</p> : null}
@@ -278,50 +304,58 @@ export function NeedsCheckingList({
           <h2 id="nc-flagged" className="nc-title">{t('flaggedTitle')}</h2>
           <p className="srp-hint">{t('intro')}</p>
           <ul className="srp-list">
-            {data.bills.map((b) => (
+            {data.bills.map((b) => {
+              // Each flag has its own people (Jira GRW-809). An older API says it of the bill only.
+              const ownFlag = (f: FlagToCheck) => f.own ?? b.own;
+              const open = b.flags.filter((f) => !f.checkedAt && !isTwice(f));
+              const allOwn = open.length > 0 ? open.every(ownFlag) : b.own;
+              return (
               <li key={billKeyOf(b)} className="srp-card nc-card">
                 <div className="srp-head">
                   <p className="nc-amount">{money(b.totalMinor)}</p>
-                  <p className="nc-token">{b.token ?? t('till', { letter: b.till })}</p>
+                  <p className="nc-token">{b.token ? tokenSays(b.token) : b.till ? t('till', { letter: b.till }) : ''}</p>
                 </div>
                 {b.guest ? <p className="nc-guest">{b.guest}</p> : null}
                 <ul className="nc-flags">
                   {b.flags.map((f) => {
                     const words = wordsOf(b.guest, f);
-                    const twice = f.code === 'paid_twice';
+                    const twice = isTwice(f);
+                    const own = ownFlag(f);
                     return (
                       <li key={f.id} className={`nc-flag${f.checkedAt ? ' is-checked' : ''}`}>
                         <p className="nc-what">{flagSays(words)}</p>
-                        {twice ? paidTwice(b) : null}
+                        {/* One list of payments a card, under the first flag that has money waiting. */}
+                        {f === b.flags.find(isTwice) ? paidTwice(b) : null}
                         {twice && !f.checkedAt ? null : f.checkedAt ? (
                           <p className="srp-hint">{markedBy(f.checkedBy, f.checkedAt)}</p>
-                        ) : b.own && !words.count ? null : (
+                        ) : own && !words.count ? null : (
                           <div className="nc-actions">
                             {words.count ? (
                               <AppLink className="btn nc-btn" href={countHref(b, words.count.name)}>
                                 {t('count')}
                               </AppLink>
                             ) : null}
-                            {b.own ? null : (
+                            {own ? null : (
                               <button type="button" className={`btn${words.count ? ' btn-ghost' : ''} nc-btn`} disabled={busy.has(f.id)} onClick={() => onMark(f)}>
                                 {t(words.key === 'month_closed_held' ? 'keepDate' : 'looksRight')}
                               </button>
                             )}
                             {/* Jira GRW-802 (re-review #1) — or its GST bill is dated today, in this year's series. */}
-                            {!b.own && words.key === 'month_closed_held' ? (
+                            {!own && words.key === 'month_closed_held' ? (
                               <button type="button" className="btn btn-ghost nc-btn" disabled={busy.has(f.id)} onClick={() => onMark(f, 'today')}>
                                 {t('dateToday')}
                               </button>
                             ) : null}
                           </div>
                         )}
+                        {own && !allOwn && !twice && !f.checkedAt ? <p className="srp-hint">{t('ownFlag')}</p> : null}
                       </li>
                     );
                   })}
                 </ul>
-                {b.own ? <p className="srp-hint">{t(b.takenBy ? 'own' : 'ownUnknown')}</p> : null}
+                {allOwn ? <p className="srp-hint">{t(b.takenBy ? 'own' : 'ownUnknown')}</p> : null}
                 <div className="nc-foot">
-                  <p className="srp-hint">{about([when(b.soldAt), t('till', { letter: b.till }), ...people(b), several && b.branch])}</p>
+                  <p className="srp-hint">{about([when(b.soldAt), b.till && t('till', { letter: b.till }), ...people(b), several && b.branch])}</p>
                   {b.returnable === false ? null : (
                     <AppLink className="btn btn-ghost nc-btn" href={returnHref(b)}>
                       {t('return')}
@@ -329,7 +363,8 @@ export function NeedsCheckingList({
                   )}
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ul>
           {more('bills')}
         </section>

@@ -212,7 +212,7 @@ describe('saved, and the till had it differently', () => {
 // Blind QA, 29 Dec 2026 — "The money is in and they are saved" stood above bills that are not saved.
 describe('each group has its own words, and they are true of it', () => {
   const differs = { ...unsaved, id: 'u2', totalMinor: 80_000, saved: { totalMinor: 50_000, lines: [] } };
-  const SAVED = { en: 'The money is in and they are saved.', hi: 'पैसे मिल चुके हैं और बिल सेव हैं।' };
+  const SAVED = { en: 'Something on these bills does not match.', hi: 'इन बिलों में कुछ मेल नहीं खाता।' };
   const NOT = { en: 'we could not save them. They are not in your sales.', hi: 'सेव नहीं हो सके। ये आपकी बिक्री में नहीं हैं।' };
   const DIFFERS = { en: 'These bills are in your sales, but the till had something else.', hi: 'ये बिल आपकी बिक्री में हैं, पर काउंटर पर कुछ और था।' };
   it.each(['en', 'hi'] as const)('%s', (lang) => {
@@ -287,9 +287,9 @@ describe('the empty list, Home, and who sees them', () => {
     expect(words(draw({ ...of([]), count: 0, bills: [] }))).toContain('No bills need checking.');
   });
   it('FR-6: Home counts them, and says nothing of none', () => {
-    expect(line(3, 'en')).toContain('3 offline bills need checking');
-    expect(line(1, 'en')).toContain('1 offline bill needs checking');
-    expect(line(3, 'hi')).toContain('3 ऑफ़लाइन बिल जाँचने हैं');
+    expect(line(3, 'en')).toContain('3 bills need checking');
+    expect(line(1, 'en')).toContain('1 bill needs checking');
+    expect(line(3, 'hi')).toContain('3 बिल जाँचने हैं');
     expect(line(0, 'en')).toBe('');
   });
   it('the owner and the manager, in every kind of business; a desk with Reports opened for it does not, nor a role that only looks', () => {
@@ -393,3 +393,82 @@ describe('Jira GRW-806 round 4 — drawn', () => {
   });
 });
 
+/* Jira GRW-809 — one card can hold several people's flags: each flag's `own` rules its buttons, as the API judges the mark. */
+describe('own, flag by flag', () => {
+  const mixed = [flag('branch_closed', {}, { own: true }), flag('total_differs', { takenMinor: 100, serverMinor: 200 }, { own: false })];
+  const row = (h: string, n: number) => words(h.split('<li class="nc-flag')[n]!);
+
+  it('a manager’s own first flag does not hide the Mark button of a cashier’s later one', () => {
+    const h = draw({ ...of([]), bills: [{ ...bill(mixed), own: true }] });
+    expect(row(h, 1)).not.toContain('Looks right');
+    expect(row(h, 1)).toContain('The owner must check this one.');
+    expect(row(h, 2)).toContain('Looks right');
+    expect(words(h)).not.toContain('so the owner must check it');
+  });
+
+  it('an own flag on a card that is not own has no button; when every flag is own, the card says it once', () => {
+    expect(row(draw(of(mixed)), 1)).not.toContain('Looks right');
+    const all = words(draw(of(mixed.map((f) => ({ ...f, own: true })))));
+    expect(all).not.toContain('Looks right');
+    expect(all).not.toContain('The owner must check this one.');
+    expect(all).toContain('You took or sent this bill, so the owner must check it.');
+  });
+});
+
+/* Jira GRW-809 — money taken for a cancelled order waits for Refund or Keep as advance, as a second payment does. */
+describe('paid when cancelled', () => {
+  const payment = (decision: 'refund' | null) => ({ id: 'p1', amountMinor: 70_000, paymentMode: 'cash' as const, payments: null, soldAt: '2027-01-01T06:00:00.000Z', token: 'A05', decision });
+  const owner = (flags: FlagToCheck[], decision: 'refund' | null) =>
+    words(renderToStaticMarkup(createElement(NextIntlClientProvider, {
+      locale: 'en', messages: messages.en, timeZone: 'Asia/Kolkata',
+      children: createElement(NeedsCheckingList, { data: of([], { bills: [{ ...bill(flags), paidTwice: [payment(decision)] }] }), timezone: 'Asia/Kolkata', several: false, shop: false, busy: new Set<string>(), onMark: () => undefined, onSeen: () => undefined, loadingMore: null, onMore: () => undefined, onRemove: () => undefined, isOwner: true, onDecide: () => undefined }),
+    })));
+  const cancelled = flag('paid_when_cancelled', { takenMinor: 70_000 });
+
+  it('shows Refund and Keep as advance, and no Looks right, until it is decided', () => {
+    const h = owner([cancelled], null);
+    expect(h).toContain(messages.en.needsChecking.twice.advance);
+    expect(h).toContain(messages.en.needsChecking.twice.refund.replace('{amount}', '₹700'));
+    expect(h).not.toContain('Looks right');
+    const done = owner([{ ...cancelled, checkedAt: '2027-01-01T07:00:00.000Z', checkedBy: 'Farah' }], 'refund');
+    expect(done).not.toContain(messages.en.needsChecking.twice.advance);
+    expect(done).toContain(messages.en.needsChecking.twice.refunded.replace('{amount}', '₹700'));
+  });
+
+  it('shows the payments once when the card also has a second payment', () => {
+    const h = owner([flag('paid_twice', { takenMinor: 70_000 }), cancelled], null);
+    expect(h.split(messages.en.needsChecking.twice.advance)).toHaveLength(2);
+  });
+});
+
+
+/** Jira GRW-809 (QA 2) — an online cancel after its slip is here too: nothing says these bills were taken offline. */
+describe('a bill to check that was never offline', () => {
+  const cancelled = flag('cancelled_after_slip', { cooked: false, slipAt: '2026-12-29T05:00:00.000Z' });
+  const online = of([cancelled], { bills: [{ ...bill([cancelled]), token: '03', till: null }] });
+
+  it('shows its number as #03, under words that fit', () => {
+    for (const lang of ['en', 'hi'] as const) {
+      const html = draw(online, { lang });
+      expect(words(html)).toContain('#03');
+      expect(words(html)).not.toMatch(/no internet|offline|इंटरनेट|ऑफ़लाइन/i);
+    }
+  });
+
+  it('a till’s own token is left as it is', () => {
+    expect(words(draw(of([flag('late')], { bills: [{ ...bill([flag('late')]), token: 'A809' }] })))).not.toContain('#A809');
+  });
+
+  it('the Home line does not call it offline', () => {
+    for (const lang of ['en', 'hi'] as const) expect(messages[lang].needsChecking.home).not.toMatch(/offline|ऑफ़लाइन/i);
+  });
+
+  it('Hindi says the kitchen’s slip as the counter does, रसोई पर्ची', () => {
+    const hi = messages.hi as unknown as { orders: { detail: { slipAt: string } }; needsChecking: { flag: Record<string, string> } };
+    for (const line of [hi.orders.detail.slipAt, hi.needsChecking.flag.cancelled_after_slip!, hi.needsChecking.flag.slip_at!]) {
+      expect(line).toContain('रसोई पर्ची');
+      expect(line).not.toContain('किचन');
+    }
+    expect(JSON.stringify(messages.hi)).not.toMatch(/किचन (पर्च|स्लिप)/);
+  });
+});

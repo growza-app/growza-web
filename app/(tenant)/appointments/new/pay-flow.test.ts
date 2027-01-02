@@ -762,8 +762,8 @@ describe('the first digit on a pad replaces the figure it opened with', () => {
   });
   it('the screen’s keys and a real keyboard go one way, and any key ends it', () => {
     expect(keypad).toContain("const [filledIn, setFilledIn] = useState(value !== '');");
-    expect(keypad).toContain('useTypedDigits(digit, backspace, onDone);');
-    expect(keypad).toContain('<Keys onDigit={digit} onBackspace={backspace} onDone={onDone} />');
+    expect(keypad).toContain('useTypedDigits(digit, backspace, onDone, true, dot);');
+    expect(keypad).toContain('<Keys onDigit={digit} onBackspace={backspace} onDone={onDone} onDot={dot} />');
     expect(keypad).toContain("onClick={() => change('')}");
     expect(keypad).toMatch(/const change = \(next: string\) => \{\s*setFilledIn\(false\);\s*onChange\(next\);/);
   });

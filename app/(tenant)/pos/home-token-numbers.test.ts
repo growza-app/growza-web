@@ -91,11 +91,10 @@ describe('Home numbers its tokens the way the POS does', () => {
 describe('Home uses it', () => {
   const home = readFileSync(resolve(__dirname, '../components/home/ShopHome.tsx'), 'utf8');
 
-  it('numbers over every order of the day, then narrows to what the card lists', () => {
-    expect(home).toMatch(/const tokenNoOf = tokenNumbersOf\(sourceRows, /);
-    // Jira GRW-716 — an order taken offline takes no plain number at all.
-    expect(home).toMatch(/const tokenNo = o\.offlineToken \? 0 : \(tokenNoOf\.get\(o\.id\) \?\? idx \+ 1\);/);
-    // The position in the narrowed list is only a fallback for an order the day's list does not hold.
-    expect(home.indexOf('tokenNoOf = tokenNumbersOf')).toBeLessThan(home.indexOf('const todaySorted = sourceRows'));
+  // Jira GRW-809 (Q5) — Home's queue card is the Queue screen's own read and numbering, so the two cannot differ.
+  it('takes its numbers from the Queue screen’s builder', () => {
+    expect(home).toContain('tokensStillOnTheBoard(buildDailyTokens(queueRows, branch, {}, Date.now()))');
+    expect(home).toContain('tokenLabel: tk.tokenLabel');
+    expect(home).not.toContain('tokenNumbersOf');
   });
 });

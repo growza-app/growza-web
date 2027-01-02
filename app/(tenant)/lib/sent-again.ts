@@ -9,14 +9,22 @@ type Words = (key: 'offline.notKept' | 'billChanged' | LostSend['words'] | `chan
  * QA 2026-12-29 — the payment of an order that is already open (a table's, a Pickup token's) has one key until it is taken, on
  * whichever screen it is tapped again: the server answers the same payment as taken, and refuses a changed one.
  */
-const settling = new Map<string, { key: string; lost: LostSend | null; offline: boolean }>();
-
-export async function settleOnce(saleId: string, input: Omit<Parameters<typeof api.settleCounterSale>[1], 'idempotencyKey'>): ReturnType<typeof api.settleCounterSale> {
-  const sent = settling.get(saleId) ?? { key: newAttemptKey(), lost: null, offline: false };
+const settling = new Map<string, { key: string; takenAt: string; lost: LostSend | null; offline: boolean }>();
+/** Jira GRW-809 — this tap's action id and time: sent now or kept for later, the payment is one action. */
+export function settleKeys(saleId: string): { actionId: string; takenAt: string } {
+  const sent = settling.get(saleId) ?? { key: newAttemptKey(), takenAt: new Date().toISOString(), lost: null, offline: false };
   settling.set(saleId, sent);
+  return { actionId: sent.key, takenAt: sent.takenAt };
+}
+/** The payment is kept on this device under its keys: the next one is a new tap. */
+export const settleKept = (saleId: string): void => void settling.delete(saleId);
+
+export async function settleOnce(saleId: string, input: Omit<Parameters<typeof api.settleCounterSale>[1], 'idempotencyKey'>, pickup = false): ReturnType<typeof api.settleCounterSale> {
+  const keys = settleKeys(saleId);
+  const sent = settling.get(saleId)!;
   sent.offline = typeof navigator !== 'undefined' && navigator.onLine === false;
   try {
-    const settled = await api.settleCounterSale(saleId, { ...input, idempotencyKey: sent.key });
+    const settled = await api.settleCounterSale(saleId, { ...input, idempotencyKey: sent.key, ...(pickup ? keys : {}) });
     settling.delete(saleId);
     // Review #5 — paid: the bill's earlier unanswered changes are of a bill that has moved on.
     tableMovedOn(saleId);
