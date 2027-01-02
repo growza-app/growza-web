@@ -284,13 +284,15 @@ async function post(step: PickupStep, device: string): Promise<void> {
 let sending = false;
 /** Every waiting step of this sign-in's branches, per branch in the order taken. Never throws. */
 export async function syncPickups(who: { tenantId: string | null; heldTo: string | null }): Promise<void> {
-  const device = deviceKey();
-  if (sending || !device) return;
+  if (sending) return;
   sending = true;
   let went = false;
   const send = async () => {
-    for (const row of await allRows()) {
-      if (row.tenantId !== who.tenantId || (who.heldTo !== null && row.branch !== who.heldTo)) continue;
+    const mine = (await allRows()).filter((r) => r.tenantId === who.tenantId && (who.heldTo === null || r.branch === who.heldTo) && r.steps.some((s) => s.state === 'waiting'));
+    // Every signed-in page looks here, and one with nothing to send must not make a till's id: a copied session would share it (GRW-799).
+    const device = mine.length > 0 ? deviceKey() : null;
+    if (!device) return;
+    for (const row of mine) {
       // Orders with a step still to go: their later steps keep behind it.
       const behind = new Set<string>();
       for (const step of row.steps) {

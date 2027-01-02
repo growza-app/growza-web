@@ -101,4 +101,15 @@ describe('sending the kept steps', () => {
     expect(waiting()).toEqual([['s1', 'handover', 'refused']]);
     expect(held.get('t1|b1')!.steps[0]!.reason).toBe('Order not found');
   });
+
+  it('a page with nothing to send makes no till id: a copied session would share it', async () => {
+    const setItem = vi.fn();
+    vi.stubGlobal('window', { localStorage: { getItem: () => null, setItem }, dispatchEvent: () => true });
+    await syncPickups(who);
+    expect(setItem).not.toHaveBeenCalled();
+    await keep('s1', 'handover');
+    held.get('t1|b1')!.steps[0]!.state = 'refused';
+    await syncPickups(who);
+    expect(setItem).not.toHaveBeenCalled();
+  });
 });
