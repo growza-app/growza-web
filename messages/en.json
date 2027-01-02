@@ -7141,7 +7141,7 @@
       "offlineBeforeTill": "Taken while the till was offline. The time on the bill is before that till was set up, so the time here is when the bill reached us. Check it.",
       "itemsAdded": "Dishes added: {items}",
       "handedOver": "Handed over",
-      "slipAt": "Kitchen slip printed {when}",
+      "slipAt": "Reached the kitchen {when}",
       "wasCooked": "Was it cooked? Yes",
       "notCooked": "Was it cooked? No"
     },
