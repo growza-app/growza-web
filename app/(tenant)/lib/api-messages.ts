@@ -33,7 +33,7 @@ export const API_MESSAGES_HI: Record<string, string> = {
   'A table orders dishes at the table': 'टेबल पर सिर्फ़ डिश का ऑर्डर होता है',
   'Only the owner or a manager can take dishes off a table’s bill.': 'टेबल के बिल से डिश सिर्फ़ मालिक या मैनेजर हटा सकते हैं।',
   // Jira GRW-809 — a pickup order's cancel, its kept steps, and an app's order number.
-  'This order is cooked. Only the owner or a manager can cancel it.': 'यह ऑर्डर बन चुका है। इसे सिर्फ़ मालिक या मैनेजर रद्द कर सकते हैं।',
+  'This order is cooked. Only the owner, a manager or counter staff can cancel it.': 'यह ऑर्डर बन चुका है। इसे सिर्फ़ मालिक, मैनेजर या काउंटर स्टाफ़ रद्द कर सकते हैं।',
   'Say whether it was already cooked.': 'बताएँ कि यह पहले ही बन चुका था या नहीं।',
   'This order was not saved. See Needs checking.': 'यह ऑर्डर सेव नहीं हुआ। “जाँच बाकी” देखें।',
   'Enter the Swiggy order number (letters and digits, up to 40).': 'Swiggy ऑर्डर नंबर डालें (अक्षर और अंक, 40 तक)।',

@@ -4280,6 +4280,8 @@ export interface FlagToCheck {
   checkedBy: string | null;
   /** A manager may not mark this one. Absent from an API of before Jira GRW-809: the bill's `own` is used. */
   own?: boolean;
+  /** Jira GRW-809 — who cancelled, on a cancel's flag. */
+  cancelledBy?: string | null;
 }
 export interface BillToCheck {
   saleId: string;

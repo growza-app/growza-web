@@ -463,11 +463,15 @@ describe('a bill to check that was never offline', () => {
     for (const lang of ['en', 'hi'] as const) expect(messages[lang].needsChecking.home).not.toMatch(/offline|ऑफ़लाइन/i);
   });
 
-  it('Hindi says the kitchen’s slip as the counter does, रसोई पर्ची', () => {
-    const hi = messages.hi as unknown as { orders: { detail: { slipAt: string } }; needsChecking: { flag: Record<string, string> } };
+  // The stored time is when the kitchen got the order, printed or only on its screen: the order page and Needs checking say the same.
+  it('says when the kitchen got it, on the order page as in Needs checking, and never किचन', () => {
+    type Words = { orders: { detail: { slipAt: string } }; needsChecking: { flag: Record<string, string> } };
+    const [en, hi] = [messages.en as unknown as Words, messages.hi as unknown as Words];
+    expect(en.orders.detail.slipAt).toBe('Reached the kitchen {when}');
+    expect(hi.orders.detail.slipAt).toBe('रसोई को {when} पर मिला');
     for (const line of [hi.orders.detail.slipAt, hi.needsChecking.flag.cancelled_after_slip!, hi.needsChecking.flag.slip_at!]) {
-      expect(line).toContain('रसोई पर्ची');
-      expect(line).not.toContain('किचन');
+      expect(line).toContain('रसोई');
+      expect(line).not.toMatch(/किचन|पर्ची/);
     }
     expect(JSON.stringify(messages.hi)).not.toMatch(/किचन (पर्च|स्लिप)/);
   });

@@ -7141,7 +7141,7 @@
       "offlineBeforeTill": "Taken while the till was offline. The time on the bill is before that till was set up, so the time here is when the bill reached us. Check it.",
       "itemsAdded": "Dishes added: {items}",
       "handedOver": "Handed over",
-      "slipAt": "Kitchen slip printed {when}",
+      "slipAt": "Reached the kitchen {when}",
       "wasCooked": "Was it cooked? Yes",
       "notCooked": "Was it cooked? No"
     },
@@ -9620,8 +9620,9 @@
       "right_cancel_cooked": "A cooked order was cancelled by someone who may not cancel it.",
       "held_elsewhere": "Till {till} was holding this order, and another till changed it with no internet. Check with Till {till}.",
       "held_elsewhere_unnamed": "This order was changed with no internet by a till that was not holding it. Check it.",
-      "cancelled_after_slip": "Cancelled as not cooked after the kitchen slip was printed ({slipAt}). Check that nothing was made.",
-      "slip_at": "The kitchen slip was printed at {slipAt}.",
+      "cancelled_after_slip": "Cancelled as not cooked. The kitchen got it at {slipAt}. Check that nothing was made.",
+      "cancelled_after_cooked": "Cancelled after it was cooked. The food was not put back into stock.",
+      "slip_at": "The kitchen got it at {slipAt}.",
       "clock_before_order": "The till’s clock was behind: this change was dated before the order. We used the order’s time.",
       "second_bill_order": "Dishes were added after this order was paid or cancelled. They are on this second bill."
     },
@@ -9638,6 +9639,7 @@
       "refunded": "The owner chose to refund {amount}.",
       "advanced": "The owner kept {amount} as an advance."
     },
+    "cancelledBy": "Cancelled by {name}",
     "takenBy": "Taken by {name}",
     "sentBy": "Sent by {name}",
     "own": "You took or sent this bill, so the owner must check it.",
