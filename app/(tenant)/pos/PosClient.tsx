@@ -89,7 +89,7 @@ import {
   unpaidSummary,
   type PosTokenState,
 } from './pos-helpers';
-import { cookedFor, type CancelCooked } from './cancel-cooked';
+import { useCancelCooked } from './cancel-cooked';
 import { useNouns } from '../lib/use-nouns';
 import { isDeliveryApp } from '../lib/order-channels';
 
@@ -853,12 +853,7 @@ export function PosClient({
   const [cancelBusy, setCancelBusy] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   // Jira GRW-737 — the server asked whether the kitchen had already cooked it (`cooked_unknown`): asked in the cancel dialog, required.
-  const [cookedState, setCookedState] = useState<CancelCooked>(null);
-  const { ask: cancelAskCooked, answer: cancelCooked } = cookedFor(cookedState, cancelTarget?.id);
-  // A closed dialog forgets it: the same order, opened again, is asked again by the server.
-  useEffect(() => {
-    if (!cancelTarget) setCookedState(null);
-  }, [cancelTarget]);
+  const { ask: cancelAskCooked, answer: cancelCooked, raise: askCooked, say: sayCooked } = useCancelCooked(cancelTarget?.id);
   const [queueNote, setQueueNote] = useState<string | null>(null);
   /** Jira GRW-713 — this till's printer, and the last KOT the queue made (an addition, a cancellation) to print. */
   const printer = useTicketPrinter();
@@ -1176,7 +1171,7 @@ export function PosClient({
       }
       // Jira GRW-809 — with no internet a kitchen is always asked: its slip may be on the pass.
       if (!online && orderQueue && cancelCooked === undefined) {
-        setCookedState({ orderId: tk.id });
+        askCooked(tk.id);
         return;
       }
       let lastKeys: { actionId: string; takenAt: string } = { actionId: newAttemptKey(), takenAt: new Date().toISOString() };
@@ -1214,7 +1209,7 @@ export function PosClient({
       void loadTodayTokens();
     } catch (e) {
       if (e instanceof ApiError && e.code === 'cooked_unknown') {
-        setCookedState({ orderId: tk.id });
+        askCooked(tk.id);
         return;
       }
       setCancelError(e instanceof Error && e.message ? e.message : t('cancelFailed'));
@@ -1223,7 +1218,7 @@ export function PosClient({
     } finally {
       setCancelBusy(false);
     }
-  }, [cancelTarget, cancelBusy, loadTodayTokens, t, tTables, printer, cancelAskCooked, cancelCooked, otherTill, online, orderQueue, keepOnTill]);
+  }, [cancelTarget, cancelBusy, loadTodayTokens, t, tTables, printer, cancelAskCooked, cancelCooked, otherTill, online, orderQueue, keepOnTill, askCooked]);
 
   const startAddingTo = useCallback((tk: PosDailyToken) => {
     if (otherTill(tk)) {
@@ -2467,10 +2462,10 @@ export function PosClient({
             <fieldset className="tb-cooked">
               <legend className="field-hint">{tTables('cookedQuestion')}</legend>
               <div className="tb-cooked-pair">
-                <button type="button" className={`btn btn-ghost ${cancelCooked === false ? 'is-on' : ''}`} aria-pressed={cancelCooked === false} onClick={() => setCookedState({ orderId: cancelTarget.id, answer: false })}>
+                <button type="button" className={`btn btn-ghost ${cancelCooked === false ? 'is-on' : ''}`} aria-pressed={cancelCooked === false} onClick={() => sayCooked(cancelTarget.id, false)}>
                   {tTables('cookedNo')}
                 </button>
-                <button type="button" className={`btn btn-ghost ${cancelCooked === true ? 'is-on' : ''}`} aria-pressed={cancelCooked === true} onClick={() => setCookedState({ orderId: cancelTarget.id, answer: true })}>
+                <button type="button" className={`btn btn-ghost ${cancelCooked === true ? 'is-on' : ''}`} aria-pressed={cancelCooked === true} onClick={() => sayCooked(cancelTarget.id, true)}>
                   {tTables('cookedYes')}
                 </button>
               </div>

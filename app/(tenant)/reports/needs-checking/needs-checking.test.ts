@@ -469,5 +469,6 @@ describe('a bill to check that was never offline', () => {
       expect(line).toContain('रसोई पर्ची');
       expect(line).not.toContain('किचन');
     }
+    expect(JSON.stringify(messages.hi)).not.toMatch(/किचन (पर्ची|स्लिप)/);
   });
 });
